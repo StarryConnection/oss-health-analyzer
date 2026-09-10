@@ -6,7 +6,7 @@
 
 ## Current Phase
 
-Phase 7: 本地数据标准化与清洗（已完成）
+Phase 8: 本地活跃度指标计算（已完成）
 
 ## Phases
 
@@ -57,6 +57,15 @@ Phase 7: 本地数据标准化与清洗（已完成）
 - [x] 补充处理测试、文档和真实采集样例验证
 - **Status:** complete
 
+### Phase 8: 本地活跃度指标计算
+
+- [x] 实现标准化运行校验和按月指标聚合
+- [x] 实现 Commit、Issue、Pull Request、Contributor 和 Release 指标
+- [x] 实现 PR 合并率、生命周期中位数和活跃贡献者统计
+- [x] 实现 `summary.json`、`metrics.jsonl`、CLI 和输入校验
+- [x] 补充测试、文档和真实标准化样例验证
+- **Status:** complete
+
 ## Decisions Made
 
 | Decision | Rationale |
@@ -72,6 +81,10 @@ Phase 7: 本地数据标准化与清洗（已完成）
 | 标准化结果使用五个独立 JSONL 文件 | 保持资源边界清晰，后续指标和 Spark/Hive 表容易映射 |
 | 标准化记录保留统一字段和完整 `raw` 对象 | 便于指标计算，同时避免 GitHub 新字段导致信息丢失 |
 | 去重只作用于单次运行，异常记录跳过并统计 | 不混淆不同采集快照，并让单条坏数据不阻断整批处理 |
+| 指标按月聚合，动作按各自时间字段归属 | 让创建、关闭和合并趋势反映实际发生月份 |
+| PR 合并率使用关闭 PR 作为分母，零分母返回 null | 避免把没有关闭样本误解为 0% |
+| 首版不计算 Issue 关闭率和积压量 | 当前输入可能不是完整历史，避免输出不完整结论 |
+| 处理结果使用 `summary.json` 和 `metrics.jsonl` | 总体摘要和月度序列分离，方便后续 API 和图表读取 |
 
 ## Errors Encountered
 

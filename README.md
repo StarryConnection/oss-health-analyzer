@@ -2,7 +2,7 @@
 
 《基于大数据的开源软件项目活跃度分析与健康度趋势评估系统设计与实现》是一个面向 GitHub 开源项目的软件工程数据分析系统。项目计划采集 Commit、Issue、Pull Request、Contributor、Release 以及 Star、Fork 等公开数据，经过清洗、聚合和指标计算，形成项目健康度评分、趋势变化和风险原因分析，并通过 Web 页面进行可视化展示。
 
-当前仓库已经完成基础初始化，并具备本地 Python 开发所需的最小骨架、FastAPI 健康检查接口、GitHub REST 数据采集 CLI 和本地数据标准化 CLI；GH Archive、Spark/HDFS 处理、健康度模型、数据库和前端功能将在后续阶段逐步实现。
+当前仓库已经完成基础初始化，并具备本地 Python 开发所需的最小骨架、FastAPI 健康检查接口、GitHub REST 数据采集 CLI、本地数据标准化 CLI 和月度活跃度指标 CLI；GH Archive、Spark/HDFS 处理、健康度模型、数据库和前端功能将在后续阶段逐步实现。
 
 ## 项目背景
 
@@ -61,6 +61,7 @@ Star 和 Fork 等静态指标能够反映项目的关注度，但不能单独说
 | 后端 | FastAPI、Uvicorn | 已建立最小入口 |
 | 数据采集 | Python 标准库 HTTP、GitHub REST API | 已实现第一版本地 CLI |
 | 数据处理 | Python、PySpark、Spark SQL | 已实现本地 Python 标准化，后续接入 |
+| 业务分析 | Python 统计模块 | 已实现月度活跃度指标，健康度模型后续接入 |
 | 大数据存储 | Hadoop、HDFS、Hive | 后续接入 |
 | 结果存储 | MySQL、Hive | 后续接入 |
 | 前端 | Vue、ECharts | 已预留目录，尚未实现 |
@@ -86,7 +87,7 @@ data/raw 或 HDFS 原始数据层
 data/processed 标准化数据层
           |
           v
-指标计算 / PySpark 清洗与聚合
+本地 Python 指标计算 / PySpark 清洗与聚合
           |
           v
 项目指标计算
@@ -106,7 +107,7 @@ Vue + ECharts 可视化
 
 ## 当前开发阶段
 
-当前为“GitHub REST 数据采集与本地标准化阶段”，已完成：
+当前为“GitHub REST 数据采集、本地标准化与活跃度指标阶段”，已完成：
 
 - Git 仓库基础结构。
 - 本地 Python 依赖清单。
@@ -115,6 +116,7 @@ Vue + ECharts 可视化
 - `/health` 健康检查接口和对应测试。
 - GitHub REST API 五类资源采集 CLI、本地 JSONL 存储和 manifest。
 - 本地数据标准化 CLI、五类处理后 JSONL、UTC 时间统一、单次运行去重和异常统计。
+- 月度活跃度指标 CLI、summary.json、metrics.jsonl、PR 合并率和生命周期时长统计。
 - 数据采集、处理、分析、数据分层、文档和前端目录边界说明。
 
 当前未实现：
@@ -124,7 +126,7 @@ Vue + ECharts 可视化
 - 健康度评分模型和趋势算法。
 - Vue 页面与 ECharts 图表。
 
-已实现的采集和标准化功能当前仍属于本地第一版，主要用于有限时间窗口、单仓库和小规模样例验证，尚未接入定时任务、批量仓库和大规模存储。
+已实现的采集、标准化和指标功能当前仍属于本地第一版，主要用于有限时间窗口、单仓库和小规模样例验证，尚未接入定时任务、批量仓库和大规模存储。
 
 ## GitHub 数据采集
 
@@ -167,14 +169,26 @@ python -m project_health.processing.cli `
 
 结果写入 `data/processed/<owner>__<repo>/<run-id>/`，包含五个资源 JSONL 和一个处理 `manifest.json`。处理过程会在单次运行内去重，跳过异常记录并统计原因，不修改 `data/raw`。
 
+## 本地活跃度指标
+
+指标 CLI 从一次处理成功的标准化运行读取五类 JSONL，按月生成 `summary.json` 和 `metrics.jsonl`，用于后续健康度模型和 Web 接口。
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m project_health.analytics.cli `
+  --input-dir data/processed/<owner>__<repo>/<run-id> `
+  --output-dir data/curated
+```
+
+首版统计 Commit、Issue、Pull Request、Contributor 和 Release 的基础活跃度；PR 合并率使用 0 到 1 的小数，Issue 和 PR 生命周期使用天数中位数。Issue 关闭率、积压量和健康度评分留到后续阶段。
+
 ## 后续开发计划
 
 1. 扩展本地 GitHub 采集的仓库配置、断点续采和批量任务能力。
-2. 实现 Commit、Issue、PR、Contributor 和 Release 的基础指标计算。
-3. 设计并验证健康度评分权重、分级标准和趋势变化原因分析。
-4. 将稳定的本地处理流程迁移到 PySpark，并按需要接入 HDFS/Hive。
-5. 建立 FastAPI 查询接口和 MySQL/Hive 结果存储。
-6. 开发 Vue + ECharts 可视化页面，完成联调和毕业设计验证。
+2. 设计并验证健康度评分权重、分级标准和趋势变化原因分析。
+3. 建立 FastAPI 查询接口和 MySQL/Hive 结果存储。
+4. 开发 Vue + ECharts 可视化页面，完成联调和毕业设计验证。
+5. 将稳定的本地处理流程迁移到 PySpark，并按需要接入 GH Archive、HDFS 和 Hive。
 
 ## 基本运行方式
 
@@ -247,6 +261,8 @@ PYTHONPATH=src python -m pytest
 │   │   ├── normalizer.py        # 五类资源标准化、去重和异常统计
 │   │   └── cli.py               # 本地标准化命令行入口
 │   └── analytics/               # 指标、健康度评分和趋势分析
+│       ├── metrics.py           # 月度活跃度指标计算
+│       └── cli.py               # 本地指标计算命令行入口
 ├── tests/                       # 自动化测试
 ├── task_plan.md                 # 本次初始化的工作计划
 ├── findings.md                  # 初始化阶段发现和技术决策

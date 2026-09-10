@@ -103,6 +103,26 @@
   - `task_plan.md`
   - `progress.md`
 
+### Phase 8: 本地活跃度指标计算
+
+- **Status:** complete
+- Actions taken:
+  - 增加标准化运行校验和五类 JSONL 读取。
+  - 按月计算 Commit、Issue、Pull Request、Contributor 和 Release 指标。
+  - 按动作时间统计 Issue/PR 关闭和合并数量。
+  - 增加 PR 合并率、Issue/PR 生命周期中位数和月度活跃贡献者统计。
+  - 生成 `summary.json` 和 `metrics.jsonl`，不计算健康度评分或 Issue 积压量。
+  - 增加指标 CLI、输入校验、测试和分析文档。
+  - 使用真实标准化样例完成本地指标计算验证。
+- Files created/modified:
+  - `src/project_health/analytics/metrics.py`
+  - `src/project_health/analytics/cli.py`
+  - `tests/test_metrics.py`
+  - `src/project_health/analytics/README.md`
+  - `README.md`
+  - `task_plan.md`
+  - `progress.md`
+
 ## Test Results
 
 | Test | Expected | Actual | Status |
@@ -116,6 +136,7 @@
 | Ignore rules | 敏感、临时和大文件路径被忽略；`.env.example` 可提交 | 检查通过 | PASS |
 | Ingestion test suite | 模拟 HTTP 场景全部通过 | 9 passed | PASS |
 | Processing test suite | 标准化、去重、异常和 CLI 场景全部通过 | 6 passed | PASS |
+| Metrics test suite | 月度聚合、比率、时长、快照和 CLI 场景全部通过 | 5 passed | PASS |
 | CLI validation | 非法仓库和反向日期均非零退出 | 退出码 2 | PASS |
 | Feature staged diff | 只包含采集功能预期文件 | 11 files, whitespace check passed | PASS |
 
@@ -123,11 +144,11 @@
 
 | Question | Answer |
 |----------|--------|
-| Where am I? | GitHub 采集和本地数据标准化均已完成 |
-| Where am I going? | 下一阶段开发活跃度指标计算 |
-| What's the goal? | 将五类 GitHub 活动数据转换为可重复分析的标准化结果 |
-| What have I learned? | 原始数据按采集运行隔离；处理层需要保留资源边界和 raw 追溯信息 |
-| What have I done? | 已完成采集 CLI、标准化 CLI、JSONL 输出、异常统计、测试和文档 |
+| Where am I? | GitHub 采集、标准化和活跃度指标均已完成 |
+| Where am I going? | 下一阶段设计健康度评分和趋势分析 |
+| What's the goal? | 将五类 GitHub 活动数据转换为可解释的月度分析指标 |
+| What have I learned? | 动作应按自身时间归属；Issue 关闭率需要完整历史积压数据 |
+| What have I done? | 已完成采集 CLI、标准化 CLI、指标 CLI、JSONL 输出、测试和文档 |
 
 ## Error Log
 
