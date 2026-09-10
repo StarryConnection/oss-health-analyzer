@@ -123,6 +123,25 @@
   - `task_plan.md`
   - `progress.md`
 
+### Phase 9: 健康度评分与趋势分析
+
+- **Status:** complete
+- Actions taken:
+  - 使用 `data/curated` 的月度指标作为唯一输入。
+  - 实现活动度、协作度、响应度三项透明基线评分。
+  - 输出月度 0–100 分、等级、相邻月份趋势和组件变化驱动因素。
+  - 增加输入 schema 校验、已有输出保护和原子 JSON 写入。
+  - 保持 Python 标准库实现，不接入网络、数据库、Spark 或 HDFS。
+  - 使用真实标准化样例生成 79 个月的 `health.json`。
+- Files created/modified:
+  - `src/project_health/analytics/health.py`
+  - `src/project_health/analytics/health_cli.py`
+  - `tests/test_health_scoring.py`
+  - `src/project_health/analytics/README.md`
+  - `README.md`
+  - `task_plan.md`
+  - `progress.md`
+
 ## Test Results
 
 | Test | Expected | Actual | Status |
@@ -137,6 +156,9 @@
 | Ingestion test suite | 模拟 HTTP 场景全部通过 | 9 passed | PASS |
 | Processing test suite | 标准化、去重、异常和 CLI 场景全部通过 | 6 passed | PASS |
 | Metrics test suite | 月度聚合、比率、时长、快照和 CLI 场景全部通过 | 5 passed | PASS |
+| Health scoring test suite | 组件评分、缺失响应度、趋势、输入校验和 CLI 全部通过 | 4 passed | PASS |
+| Full regression suite | 采集、标准化、指标和健康度测试全部通过 | 24 passed, 2 dependency warnings | PASS |
+| Real metrics sample | 生成健康度结果并保持输出被忽略 | 79 periods, `health.json` generated | PASS |
 | CLI validation | 非法仓库和反向日期均非零退出 | 退出码 2 | PASS |
 | Feature staged diff | 只包含采集功能预期文件 | 11 files, whitespace check passed | PASS |
 
@@ -144,11 +166,11 @@
 
 | Question | Answer |
 |----------|--------|
-| Where am I? | GitHub 采集、标准化和活跃度指标均已完成 |
-| Where am I going? | 下一阶段设计健康度评分和趋势分析 |
-| What's the goal? | 将五类 GitHub 活动数据转换为可解释的月度分析指标 |
-| What have I learned? | 动作应按自身时间归属；Issue 关闭率需要完整历史积压数据 |
-| What have I done? | 已完成采集 CLI、标准化 CLI、指标 CLI、JSONL 输出、测试和文档 |
+| Where am I? | GitHub 采集、标准化、活跃度指标和健康度基线均已完成 |
+| Where am I going? | 下一阶段校准健康度模型，并准备 FastAPI 查询接口 |
+| What's the goal? | 将月度 GitHub 活动指标转换为可解释的健康度评分与趋势 |
+| What have I learned? | 缺少响应度样本不应等同于低分；初版权重必须保留为可校准假设 |
+| What have I done? | 已完成采集 CLI、标准化 CLI、指标 CLI、健康度 CLI、JSONL/JSON 输出、测试和文档 |
 
 ## Error Log
 
@@ -156,3 +178,4 @@
 |-------|---------|------------|
 | 测试从仓库上级目录执行，导致 `project_health` 无法导入 | 1 | 已确认原因，改为从仓库根目录执行测试 |
 | JSONL 测试断言把单行记录当作 JSON 数组 | 1 | 改为逐行解析 JSONL 后再断言记录列表 |
+| 规划文件补丁首次未匹配当前决策表文本 | 1 | 重新读取文件中的精确行后，使用针对性补丁完成计划更新 |

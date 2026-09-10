@@ -2,7 +2,7 @@
 
 《基于大数据的开源软件项目活跃度分析与健康度趋势评估系统设计与实现》是一个面向 GitHub 开源项目的软件工程数据分析系统。项目计划采集 Commit、Issue、Pull Request、Contributor、Release 以及 Star、Fork 等公开数据，经过清洗、聚合和指标计算，形成项目健康度评分、趋势变化和风险原因分析，并通过 Web 页面进行可视化展示。
 
-当前仓库已经完成基础初始化，并具备本地 Python 开发所需的最小骨架、FastAPI 健康检查接口、GitHub REST 数据采集 CLI、本地数据标准化 CLI 和月度活跃度指标 CLI；GH Archive、Spark/HDFS 处理、健康度模型、数据库和前端功能将在后续阶段逐步实现。
+当前仓库已经完成基础初始化，并具备本地 Python 开发所需的最小骨架、FastAPI 健康检查接口、GitHub REST 数据采集 CLI、本地数据标准化 CLI、月度活跃度指标 CLI 和健康度基线评分 CLI；GH Archive、Spark/HDFS 处理、模型校准、数据库和前端功能将在后续阶段逐步实现。
 
 ## 项目背景
 
@@ -61,7 +61,7 @@ Star 和 Fork 等静态指标能够反映项目的关注度，但不能单独说
 | 后端 | FastAPI、Uvicorn | 已建立最小入口 |
 | 数据采集 | Python 标准库 HTTP、GitHub REST API | 已实现第一版本地 CLI |
 | 数据处理 | Python、PySpark、Spark SQL | 已实现本地 Python 标准化，后续接入 |
-| 业务分析 | Python 统计模块 | 已实现月度活跃度指标，健康度模型后续接入 |
+| 业务分析 | Python 标准库 | 已实现月度活跃度指标和 baseline-v1 健康度评分 |
 | 大数据存储 | Hadoop、HDFS、Hive | 后续接入 |
 | 结果存储 | MySQL、Hive | 后续接入 |
 | 前端 | Vue、ECharts | 已预留目录，尚未实现 |
@@ -93,7 +93,7 @@ data/processed 标准化数据层
 项目指标计算
           |
           v
-健康度评分与趋势分析
+本地健康度评分与趋势分析
           |
           v
 MySQL / Hive 结果存储
@@ -107,7 +107,7 @@ Vue + ECharts 可视化
 
 ## 当前开发阶段
 
-当前为“GitHub REST 数据采集、本地标准化与活跃度指标阶段”，已完成：
+当前为“GitHub REST 数据采集、本地标准化、活跃度指标与健康度基线阶段”，已完成：
 
 - Git 仓库基础结构。
 - 本地 Python 依赖清单。
@@ -117,16 +117,17 @@ Vue + ECharts 可视化
 - GitHub REST API 五类资源采集 CLI、本地 JSONL 存储和 manifest。
 - 本地数据标准化 CLI、五类处理后 JSONL、UTC 时间统一、单次运行去重和异常统计。
 - 月度活跃度指标 CLI、summary.json、metrics.jsonl、PR 合并率和生命周期时长统计。
+- 健康度 baseline-v1 评分 CLI、月度组件分数、等级、趋势和简单变化驱动因素。
 - 数据采集、处理、分析、数据分层、文档和前端目录边界说明。
 
 当前未实现：
 
 - GH Archive 下载与解析。
 - HDFS、Spark、Hive 和 MySQL 接入。
-- 健康度评分模型和趋势算法。
+- 基于论文依据和完整历史样本校准健康度评分权重、阈值和趋势规则。
 - Vue 页面与 ECharts 图表。
 
-已实现的采集、标准化和指标功能当前仍属于本地第一版，主要用于有限时间窗口、单仓库和小规模样例验证，尚未接入定时任务、批量仓库和大规模存储。
+已实现的采集、标准化、指标和健康度功能当前仍属于本地第一版，主要用于有限时间窗口、单仓库和小规模样例验证；健康度权重尚未经过论文实验校准，系统尚未接入定时任务、批量仓库和大规模存储。
 
 ## GitHub 数据采集
 
@@ -180,15 +181,27 @@ python -m project_health.analytics.cli `
   --output-dir data/curated
 ```
 
-首版统计 Commit、Issue、Pull Request、Contributor 和 Release 的基础活跃度；PR 合并率使用 0 到 1 的小数，Issue 和 PR 生命周期使用天数中位数。Issue 关闭率、积压量和健康度评分留到后续阶段。
+首版统计 Commit、Issue、Pull Request、Contributor 和 Release 的基础活跃度；PR 合并率使用 0 到 1 的小数，Issue 和 PR 生命周期使用天数中位数。Issue 关闭率和积压量留到后续阶段，健康度 baseline-v1 见下一节。
+
+## 本地健康度评分
+
+健康度 CLI 读取已经生成的 `data/curated` 指标结果，输出同一运行目录下的 `health.json`：
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m project_health.analytics.health_cli `
+  --input-dir data/curated/<owner>__<repo>/<run-id>
+```
+
+当前版本提供可解释的 baseline-v1：活动度、协作度和响应度分别按 40%、35% 和 25% 加权，输出 0–100 分、健康等级、月度趋势和组件变化驱动因素。缺少响应度数据时按可用组件重新归一化；该规则仅作为开发基线，后续需要结合论文依据和完整样本校准。
 
 ## 后续开发计划
 
-1. 扩展本地 GitHub 采集的仓库配置、断点续采和批量任务能力。
-2. 设计并验证健康度评分权重、分级标准和趋势变化原因分析。
+1. 结合论文依据和完整历史样本校准健康度评分权重、分级标准和趋势规则。
+2. 扩展本地采集的仓库配置、断点续采、批量任务和 GH Archive 历史事件能力。
 3. 建立 FastAPI 查询接口和 MySQL/Hive 结果存储。
-4. 开发 Vue + ECharts 可视化页面，完成联调和毕业设计验证。
-5. 将稳定的本地处理流程迁移到 PySpark，并按需要接入 GH Archive、HDFS 和 Hive。
+4. 开发 Vue + ECharts 可视化页面，展示指标、评分和趋势原因。
+5. 将稳定的本地处理流程迁移到 PySpark，并按需要接入 HDFS 和 Hive。
 
 ## 基本运行方式
 
@@ -262,7 +275,9 @@ PYTHONPATH=src python -m pytest
 │   │   └── cli.py               # 本地标准化命令行入口
 │   └── analytics/               # 指标、健康度评分和趋势分析
 │       ├── metrics.py           # 月度活跃度指标计算
-│       └── cli.py               # 本地指标计算命令行入口
+│       ├── cli.py               # 本地指标计算命令行入口
+│       ├── health.py             # baseline-v1 健康度评分和趋势分析
+│       └── health_cli.py         # 本地健康度评分命令行入口
 ├── tests/                       # 自动化测试
 ├── task_plan.md                 # 本次初始化的工作计划
 ├── findings.md                  # 初始化阶段发现和技术决策
