@@ -1,0 +1,65 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python caches and environments
+__pycache__/
+*.py[cod]
+*.pyd
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# IDE and editor files
+.idea/
+.vscode/
+*.code-workspace
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs and local runtime output
+*.log
+logs/
+*.pid
+
+# Local data files: keep only directory documentation
+data/raw/*
+!data/raw/README.md
+data/processed/*
+!data/processed/README.md
+data/curated/*
+!data/curated/README.md
+data/**/*.csv
+data/**/*.jsonl
+data/**/*.parquet
+data/**/*.orc
+data/**/*.avro
+data/**/*.gz
+data/**/*.zip
+
+# Hadoop, Spark and local warehouse output
+.sparkStaging/
+.spark-warehouse/
+metastore_db/
+derby.log
+checkpoints/
+tmp/
+temp/
+*.crc
+
+# Build and distribution output
+build/
+dist/
