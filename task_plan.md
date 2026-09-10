@@ -6,7 +6,7 @@
 
 ## Current Phase
 
-Phase 10: FastAPI 本地只读查询接口（已完成）
+Phase 11: 健康度模型配置化与初步校准评估（已完成）
 
 ## Phases
 
@@ -84,6 +84,14 @@ Phase 10: FastAPI 本地只读查询接口（已完成）
 - [x] 补充 API 测试、文档和真实样例验证
 - **Status:** complete
 
+### Phase 11: 健康度模型配置化与初步校准评估
+
+- [x] 将 baseline-v1 参数迁移到版本化 JSON 配置并保持结果兼容
+- [x] 增加 calibrated-v1 候选模型和独立输出文件
+- [x] 增加固定场景约束检查、模型对比和单因素敏感性评估
+- [x] 补充配置校验、CLI、测试、文档和真实样例验证
+- **Status:** complete
+
 ## Decisions Made
 
 | Decision | Rationale |
@@ -112,6 +120,10 @@ Phase 10: FastAPI 本地只读查询接口（已完成）
 | 月份筛选使用包含两端的 `YYYY-MM` 闭区间 | 方便前端按自然月份查询，且与月度 JSONL 记录一一对应 |
 | 健康度筛选重新计算选中月份的摘要、相邻趋势和驱动因素 | 避免筛选后的月份与整次运行的整体结论混用 |
 | 缺失或不完整结果返回 404，已存在但结构损坏返回 500 | 区分资源不存在和服务端数据错误，便于客户端处理 |
+| 健康度参数集中放在 `config/health_models.json` | 让模型版本、权重、上限和阈值可审查、可复现，不增加运行时依赖 |
+| 保留 baseline-v1，并让 calibrated-v1 显式写入独立文件 | 避免破坏已有 `health.json` 和 FastAPI 查询语义 |
+| 没有人工标注数据时使用固定场景约束和敏感性分析 | 验证评分方向与边界，但明确标记为初步校准而非论文最终结论 |
+| calibrated-v1 只将权重调整为 0.35/0.35/0.30 | 适度提高响应度影响，控制候选模型相对 baseline 的变化范围 |
 
 ## Errors Encountered
 

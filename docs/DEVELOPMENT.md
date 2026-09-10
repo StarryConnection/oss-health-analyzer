@@ -80,7 +80,8 @@ python -m compileall -q src tests
 3. Commit、Issue、Pull Request、Contributor、Release 指标计算。
 4. 健康度评分和趋势分析。
 5. FastAPI 查询接口与结果存储。
-6. Vue + ECharts 可视化。
-7. PySpark、HDFS 和 Hive 的规模化处理。
+6. 健康度模型配置化与初步校准评估。
+7. Vue + ECharts 可视化。
+8. PySpark、HDFS 和 Hive 的规模化处理。
 
 每个阶段继续遵守“一个独立功能一个 Commit”的规则，并在进入下一阶段前保留可运行、可验证的版本。

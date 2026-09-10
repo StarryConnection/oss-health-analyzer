@@ -33,6 +33,11 @@
 | API 通过 owner、repo、run_id 构造并校验根目录内路径 | 避免把任意本地路径暴露给 HTTP 请求 |
 | 月度筛选是包含起止月份的 `YYYY-MM` 区间 | 与现有 `metrics.jsonl` 的自然月记录保持直观一致 |
 | 健康度筛选重新生成 periods 的 baseline、相邻变化和整体摘要 | 让 API 响应严格对应用户请求的时间范围 |
+| 健康度参数集中放在 `config/health_models.json` | 让模型版本、权重、上限和阈值可审查、可复现，不新增运行时依赖 |
+| 使用冻结的 `HealthModelConfig` 和只读映射承载参数 | 防止评分过程意外修改模型配置，并保持调用方接口简单 |
+| 保留 baseline-v1，calibrated-v1 使用独立的 `health-calibrated.json` | 避免覆盖已有 `health.json`，保持 FastAPI 当前查询契约不变 |
+| 没有人工标注数据时采用固定场景约束与单因素敏感性分析 | 能验证评分方向、边界和缺失数据处理，但不会伪装成最终论文校准 |
+| calibrated-v1 只将组件权重调整为 0.35/0.35/0.30 | 适度提高响应度影响，控制候选模型相对 baseline 的变化范围 |
 
 ## Issues Encountered
 

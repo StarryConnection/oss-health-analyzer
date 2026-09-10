@@ -1,6 +1,6 @@
 # 业务分析
 
-本目录负责从标准化数据计算月度活跃度指标、健康度基线评分和趋势，并在后续阶段继续校准模型和扩展变化原因分析。当前实现只使用本地 Python，不访问网络，不依赖数据库、Spark 或 HDFS。
+本目录负责从标准化数据计算月度活跃度指标、健康度评分和趋势，并提供本地模型对比与敏感性评估。当前实现只使用本地 Python，不访问网络，不依赖数据库、Spark 或 HDFS。
 
 ## 运行方式
 
@@ -49,7 +49,7 @@ data/curated/
 - 活跃贡献者使用 Commit、Issue 和 PR 的 `actor_login` 按月去重。
 - Contributor 文件只用于 summary 中的快照人数和贡献次数，不人为分配到月份。
 
-首版不计算 Issue 关闭率和 Issue 月末积压量；健康度分数和趋势等级见下节，当前仍属于待校准的 baseline-v1。
+首版不计算 Issue 关闭率和 Issue 月末积压量；健康度分数和趋势等级见下节，当前模型仍属于需要真实样本和论文依据验证的候选版本。
 
 ## 健康度评分与趋势
 
@@ -63,7 +63,7 @@ python -m project_health.analytics.health_cli `
 
 也可以用 `--output-file` 指定其他 JSON 路径。`health.json` 保存模型版本、整体分数、月度分数、等级、趋势和组件变化驱动因素。
 
-当前 `baseline-v1` 仅用于本地流程验证，规则如下：
+当前 `baseline-v1` 用于保持已有结果兼容，规则如下：
 
 - 活动度（40%）：Commit、Issue、PR 和 Release 数量分别按 10、10、10、1 的月度上限归一化后取平均。
 - 协作度（35%）：活跃贡献者按 5 人上限归一化，与可用的 PR 合并率取平均；没有关闭 PR 时不强行补 0。
@@ -73,4 +73,35 @@ python -m project_health.analytics.health_cli `
 - 月度趋势比较相邻月份的评分，变化达到 5 分才标记为 `up` 或 `down`，首个月份标记为 `baseline`。
 - 变化驱动因素列出变化达到 5 分的组件，便于后续 Web 页面解释趋势。
 
-整体分数是所有可评分月份的平均值，整体趋势比较第一个和最后一个可评分月份。该模型的权重、上限和等级阈值是可替换的初始假设，不代表最终论文结论；后续应结合文献、完整历史样本和实验结果校准。
+整体分数是所有可评分月份的平均值，整体趋势比较第一个和最后一个可评分月份。模型参数集中在仓库根目录的 `config/health_models.json`，生成的 `health.json` 会嵌入实际使用的参数，便于追溯。
+
+## 模型配置和候选版本
+
+模型配置文件使用 `schema_version: 1`，每个模型包含组件权重、活动指标上限、活跃贡献者上限、生命周期上限、等级阈值和趋势阈值。当前提供：
+
+- `baseline-v1`：活动度、协作度和响应度权重为 0.40、0.35、0.25，保持现有默认行为。
+- `calibrated-v1`：权重为 0.35、0.35、0.30，适度提高响应度影响；其他参数暂时与 baseline-v1 相同。
+
+显式生成候选模型结果时，默认输出为 `health-calibrated.json`，不会覆盖 `health.json`：
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m project_health.analytics.health_cli `
+  --input-dir data/curated/<owner>__<repo>/<run-id> `
+  --model calibrated-v1
+```
+
+也可以使用 `--model-config` 指定一份用于本地实验的配置文件。配置不合法、模型不存在或输出文件已存在时命令失败。
+
+## 初步校准评估
+
+评估命令对同一指标运行同时计算两个模型，并输出整体分数、等级、月度分数变化、固定场景约束检查和单因素敏感性结果：
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m project_health.analytics.calibration_cli `
+  --input-dir data/curated/<owner>__<repo>/<run-id> `
+  --output-file data/reports/health_calibration.json
+```
+
+评估使用本地固定场景验证指标变化方向、分数范围、等级边界、趋势阈值和缺少响应度数据时的处理方式。报告的 `provisional` 为 `true`；没有专家标注、多个真实仓库和论文实验数据前，`calibrated-v1` 不能作为最终论文模型。

@@ -165,6 +165,29 @@
   - `progress.md`
   - `findings.md`
 
+### Phase 11: 健康度模型配置化与初步校准评估
+
+- **Status:** complete
+- Actions taken:
+  - 将 baseline-v1 和 calibrated-v1 参数集中到版本化 JSON 配置文件。
+  - 使用不可变 `HealthModelConfig` 读取、校验并嵌入实际模型参数。
+  - 扩展健康度 CLI，保留默认 baseline-v1，并为 calibrated-v1 提供独立输出文件。
+  - 增加本地模型对比、固定场景约束检查和单因素敏感性评估 CLI。
+  - 使用本地测试样例和真实 79 个月指标样例完成验证，没有访问外部网络。
+- Files created/modified:
+  - `config/health_models.json`
+  - `src/project_health/analytics/health.py`
+  - `src/project_health/analytics/health_cli.py`
+  - `src/project_health/analytics/calibration.py`
+  - `src/project_health/analytics/calibration_cli.py`
+  - `tests/test_health_calibration.py`
+  - `.gitignore`
+  - `README.md`
+  - `src/project_health/analytics/README.md`
+  - `task_plan.md`
+  - `progress.md`
+  - `findings.md`
+
 ## Test Results
 
 | Test | Expected | Actual | Status |
@@ -184,18 +207,23 @@
 | Real metrics sample | 生成健康度结果并保持输出被忽略 | 79 periods, `health.json` generated | PASS |
 | API test suite | 路由、运行发现、筛选、错误和只读性场景全部通过 | 7 passed | PASS |
 | API real sample | Uvicorn 进程级查询成功 | `/health=ok`, metrics/health each 2 periods | PASS |
+| Health calibration test suite | 配置、双模型输出、场景检查、敏感性和 CLI 全部通过 | 4 passed | PASS |
+| Health calibration real sample | 生成 calibrated-v1 和双模型评估报告 | 79 periods, 2 models, 10 sensitivity records, checks passed | PASS |
 | CLI validation | 非法仓库和反向日期均非零退出 | 退出码 2 | PASS |
-| Feature staged diff | 只包含采集功能预期文件 | 11 files, whitespace check passed | PASS |
+| Full regression suite after Plan 6 | 采集、标准化、指标、健康度和 API 测试全部通过 | 35 passed, 2 dependency warnings | PASS |
+| Python compileall after Plan 6 | `src` 和 `tests` 无语法错误 | 无输出且退出码为 0 | PASS |
+| Sensitive and ignore scan | 实验输出不进入 Git，未发现敏感信息 | `data/reports/*` ignored, no secret match | PASS |
+| `git diff --check` | 无空白错误 | 通过 | PASS |
 
 ## 5-Question Reboot Check
 
 | Question | Answer |
 |----------|--------|
-| Where am I? | GitHub 采集、标准化、活跃度指标和健康度基线均已完成 |
-| Where am I going? | 下一阶段校准健康度模型，并准备 FastAPI 查询接口 |
-| What's the goal? | 将月度 GitHub 活动指标转换为可解释的健康度评分与趋势 |
+| Where am I? | GitHub 采集、标准化、活跃度指标、健康度模型、初步校准和 FastAPI 查询均已完成 |
+| Where am I going? | 下一阶段准备最终模型实验，随后扩展批量采集、数据存储和 Vue 可视化 |
+| What's the goal? | 将月度 GitHub 活动指标转换为可解释、可配置和可验证的健康度评分与趋势 |
 | What have I learned? | 缺少响应度样本不应等同于低分；初版权重必须保留为可校准假设 |
-| What have I done? | 已完成采集 CLI、标准化 CLI、指标 CLI、健康度 CLI、JSONL/JSON 输出、测试和文档 |
+| What have I done? | 已完成采集 CLI、标准化 CLI、指标 CLI、健康度 CLI、模型评估 CLI、JSONL/JSON 输出、测试和文档 |
 
 ## Error Log
 
@@ -204,5 +232,4 @@
 | 测试从仓库上级目录执行，导致 `project_health` 无法导入 | 1 | 已确认原因，改为从仓库根目录执行测试 |
 | JSONL 测试断言把单行记录当作 JSON 数组 | 1 | 改为逐行解析 JSONL 后再断言记录列表 |
 | 规划文件补丁首次未匹配当前决策表文本 | 1 | 重新读取文件中的精确行后，使用针对性补丁完成计划更新 |
-| 真实样例 API 验收命令首次发生 PowerShell/Python 引号错误 | 1 | 改用 PowerShell 单引号包裹 Python 代码后完成 TestClient 验收 |
 | 真实样例 API 验收命令首次发生 PowerShell/Python 引号错误 | 1 | 改用 PowerShell 单引号包裹 Python 代码后完成 TestClient 验收 |

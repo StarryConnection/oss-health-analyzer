@@ -107,7 +107,7 @@ Vue + ECharts 可视化
 
 ## 当前开发阶段
 
-当前为“GitHub REST 数据采集、本地标准化、活跃度指标与健康度基线阶段”，已完成：
+当前为“GitHub REST 数据采集、本地标准化、活跃度指标、健康度模型与本地查询阶段”，已完成：
 
 - Git 仓库基础结构。
 - 本地 Python 依赖清单。
@@ -118,6 +118,7 @@ Vue + ECharts 可视化
 - 本地数据标准化 CLI、五类处理后 JSONL、UTC 时间统一、单次运行去重和异常统计。
 - 月度活跃度指标 CLI、summary.json、metrics.jsonl、PR 合并率和生命周期时长统计。
 - 健康度 baseline-v1 评分 CLI、月度组件分数、等级、趋势和简单变化驱动因素。
+- 健康度模型 JSON 配置、calibrated-v1 候选模型和本地场景敏感性评估。
 - FastAPI 本地只读查询接口，可读取运行列表、summary、月度指标和 health 结果，并按月份筛选。
 - 数据采集、处理、分析、数据分层、文档和前端目录边界说明。
 
@@ -125,10 +126,10 @@ Vue + ECharts 可视化
 
 - GH Archive 下载与解析。
 - HDFS、Spark、Hive 和 MySQL 接入。
-- 基于论文依据和完整历史样本校准健康度评分权重、阈值和趋势规则。
+- 基于论文依据、专家标注和完整历史样本完成最终健康度模型校准。
 - Vue 页面与 ECharts 图表。
 
-已实现的采集、标准化、指标、健康度和查询接口当前仍属于本地第一版，主要用于有限时间窗口、单仓库和小规模样例验证；健康度权重尚未经过论文实验校准，系统尚未接入定时任务、批量仓库和大规模存储。
+已实现的采集、标准化、指标、健康度和查询接口当前仍属于本地第一版，主要用于有限时间窗口、单仓库和小规模样例验证；`calibrated-v1` 只是没有人工标注数据时的候选模型，系统尚未接入定时任务、批量仓库和大规模存储。
 
 ## GitHub 数据采集
 
@@ -196,6 +197,30 @@ python -m project_health.analytics.health_cli `
 
 当前版本提供可解释的 baseline-v1：活动度、协作度和响应度分别按 40%、35% 和 25% 加权，输出 0–100 分、健康等级、月度趋势和组件变化驱动因素。缺少响应度数据时按可用组件重新归一化；该规则仅作为开发基线，后续需要结合论文依据和完整样本校准。
 
+模型参数位于 `config/health_models.json`。`baseline-v1` 保持现有结果兼容，`calibrated-v1` 只调整为更均衡的响应度权重（35%、35%、30%），用于本地实验，不代表最终论文模型。
+
+## 健康度模型评估
+
+可以显式生成 `calibrated-v1` 结果；默认不会覆盖已有的 `health.json`：
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m project_health.analytics.health_cli `
+  --input-dir data/curated/<owner>__<repo>/<run-id> `
+  --model calibrated-v1
+```
+
+未指定 `--output-file` 时，候选结果写入同一运行目录下的 `health-calibrated.json`。校准评估会对两个模型执行固定场景约束检查和单因素敏感性分析：
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m project_health.analytics.calibration_cli `
+  --input-dir data/curated/<owner>__<repo>/<run-id> `
+  --output-file data/reports/health_calibration.json
+```
+
+评估报告中的 `provisional` 固定为 `true`，表示当前结果用于本地流程和模型假设验证，不替代后续基于论文、专家标注和多仓库样本的最终校准。
+
 ## FastAPI 本地查询接口
 
 API 只读访问 `data/curated`，默认数据根目录为 `data/curated`，也可以在 `.env` 中通过 `CURATED_DATA_ROOT` 修改。启动方式：
@@ -218,7 +243,7 @@ GET /api/v1/projects/{owner}/{repo}/runs/{run_id}/health
 
 ## 后续开发计划
 
-1. 结合论文依据和完整历史样本校准健康度评分权重、分级标准和趋势规则。
+1. 结合论文依据、专家标注和完整历史样本完成健康度模型最终校准。
 2. 扩展本地采集的仓库配置、断点续采、批量任务和 GH Archive 历史事件能力。
 3. 将稳定的结果写入 MySQL/Hive，并保留 FastAPI 的查询契约。
 4. 开发 Vue + ECharts 可视化页面，展示指标、评分和趋势原因。
@@ -276,6 +301,8 @@ PYTHONPATH=src python -m pytest
 ├── .gitignore                   # Python、IDE、日志、数据和大数据临时文件忽略规则
 ├── README.md                    # 项目说明和开发入口
 ├── requirements.txt             # 当前本地开发依赖
+├── config/
+│   └── health_models.json        # baseline-v1 和 calibrated-v1 模型参数
 ├── docs/                        # 需求、设计、数据字典和实验记录
 │   ├── DEVELOPMENT.md           # 本地开发和 Git 提交流程
 │   └── README.md                # 文档目录说明
@@ -299,8 +326,10 @@ PYTHONPATH=src python -m pytest
 │   └── analytics/               # 指标、健康度评分和趋势分析
 │       ├── metrics.py           # 月度活跃度指标计算
 │       ├── cli.py               # 本地指标计算命令行入口
-│       ├── health.py             # baseline-v1 健康度评分和趋势分析
-│       └── health_cli.py         # 本地健康度评分命令行入口
+│       ├── health.py             # 可配置健康度评分和趋势分析
+│       ├── health_cli.py         # 本地健康度评分命令行入口
+│       ├── calibration.py        # 模型对比、场景检查和敏感性分析
+│       └── calibration_cli.py    # 本地模型评估命令行入口
 ├── tests/                       # 自动化测试
 ├── task_plan.md                 # 本次初始化的工作计划
 ├── findings.md                  # 初始化阶段发现和技术决策

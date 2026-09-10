@@ -6,12 +6,15 @@ import json
 import math
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 
-MODEL_NAME = "baseline-v1"
+DEFAULT_MODEL_NAME = "baseline-v1"
+MODEL_NAME = DEFAULT_MODEL_NAME
 SCORE_MIN = 0.0
 SCORE_MAX = 100.0
 TREND_THRESHOLD = 5.0
@@ -51,22 +54,166 @@ _OPTIONAL_NUMBER_FIELDS = (
     "issue_closed_median_days",
     "pr_merged_median_days",
 )
+_COMPONENT_NAMES = ("activity", "collaboration", "responsiveness")
+_LEVEL_NAMES = ("healthy", "stable", "warning")
+_MODEL_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+_DEFAULT_CONFIG_FILE = (
+    Path(__file__).resolve().parents[3] / "config" / "health_models.json"
+)
 
 
 class HealthError(RuntimeError):
     """Raised when a curated metrics run cannot be scored."""
 
 
-def calculate_health(input_dir: Path, output_file: Path | None = None) -> Path:
+@dataclass(frozen=True)
+class HealthModelConfig:
+    """Validated, immutable parameters for one health scoring model."""
+
+    name: str
+    component_weights: Mapping[str, float]
+    activity_caps: Mapping[str, int]
+    active_contributor_cap: int
+    duration_cap_days: float
+    level_thresholds: Mapping[str, float]
+    trend_threshold: float
+
+    @classmethod
+    def from_mapping(
+        cls,
+        name: str,
+        value: Mapping[str, Any],
+        *,
+        allow_legacy_active_cap: bool = False,
+    ) -> "HealthModelConfig":
+        if not isinstance(value, Mapping):
+            raise HealthError(f"model {name} must be an object")
+        if not isinstance(name, str) or _MODEL_NAME_PATTERN.fullmatch(name) is None:
+            raise HealthError("model name is invalid")
+
+        component_weights = _validated_number_mapping(
+            value.get("component_weights"),
+            "component_weights",
+            _COMPONENT_NAMES,
+            minimum=0.0,
+            maximum=1.0,
+        )
+        if not math.isclose(
+            sum(component_weights.values()),
+            1.0,
+            rel_tol=0.0,
+            abs_tol=1e-6,
+        ):
+            raise HealthError(f"model {name} component weights must sum to 1")
+
+        activity_caps = _validated_integer_mapping(
+            value.get("activity_caps"),
+            "activity_caps",
+            tuple(ACTIVITY_CAPS),
+            minimum=1,
+        )
+        if "active_contributor_cap" not in value:
+            if not allow_legacy_active_cap:
+                raise HealthError(f"model {name} active_contributor_cap is missing")
+            active_cap = 5
+        else:
+            active_cap = value["active_contributor_cap"]
+        _validate_positive_integer(active_cap, "active_contributor_cap")
+
+        duration_cap = value.get("duration_cap_days")
+        _validate_positive_number(duration_cap, "duration_cap_days")
+
+        level_thresholds = _validated_number_mapping(
+            value.get("level_thresholds"),
+            "level_thresholds",
+            _LEVEL_NAMES,
+            minimum=0.0,
+            maximum=100.0,
+        )
+        if not (
+            level_thresholds["healthy"]
+            > level_thresholds["stable"]
+            > level_thresholds["warning"]
+        ):
+            raise HealthError(f"model {name} level thresholds must be descending")
+
+        trend_threshold = value.get("trend_threshold")
+        _validate_positive_number(trend_threshold, "trend_threshold")
+
+        return cls(
+            name=name,
+            component_weights=MappingProxyType(component_weights),
+            activity_caps=MappingProxyType(activity_caps),
+            active_contributor_cap=int(active_cap),
+            duration_cap_days=float(duration_cap),
+            level_thresholds=MappingProxyType(level_thresholds),
+            trend_threshold=float(trend_threshold),
+        )
+
+    def as_output(self) -> dict[str, Any]:
+        """Return JSON-serializable model metadata embedded in health output."""
+
+        return {
+            "name": self.name,
+            "score_range": [SCORE_MIN, SCORE_MAX],
+            "component_weights": dict(self.component_weights),
+            "activity_caps": dict(self.activity_caps),
+            "active_contributor_cap": self.active_contributor_cap,
+            "duration_cap_days": self.duration_cap_days,
+            "level_thresholds": dict(self.level_thresholds),
+            "trend_threshold": self.trend_threshold,
+        }
+
+
+def load_model_config(
+    model_name: str = DEFAULT_MODEL_NAME,
+    config_file: Path | None = None,
+) -> HealthModelConfig:
+    """Load and validate one model from the versioned JSON configuration."""
+
+    if (
+        not isinstance(model_name, str)
+        or _MODEL_NAME_PATTERN.fullmatch(model_name) is None
+    ):
+        raise HealthError("model name is invalid")
+    path = Path(config_file) if config_file is not None else _DEFAULT_CONFIG_FILE
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HealthError(f"unable to read model configuration: {path}") from exc
+    if not isinstance(document, Mapping):
+        raise HealthError("model configuration must be a JSON object")
+    if document.get("schema_version") != 1:
+        raise HealthError("model configuration schema_version must be 1")
+    models = document.get("models")
+    if not isinstance(models, Mapping):
+        raise HealthError("model configuration models must be an object")
+    model = models.get(model_name)
+    if not isinstance(model, Mapping):
+        raise HealthError(f"unknown health model: {model_name}")
+    return HealthModelConfig.from_mapping(model_name, model)
+
+
+def calculate_health(
+    input_dir: Path,
+    output_file: Path | None = None,
+    model_name: str = DEFAULT_MODEL_NAME,
+    config_file: Path | None = None,
+) -> Path:
     """Calculate and atomically write health scores for one metrics run."""
 
     source_dir = Path(input_dir)
     summary, rows = _read_input(source_dir)
-    target = Path(output_file) if output_file is not None else source_dir / "health.json"
+    config = load_model_config(model_name, config_file)
+    target = (
+        Path(output_file)
+        if output_file is not None
+        else source_dir / _default_output_name(config.name)
+    )
     if target.exists():
         raise HealthError(f"output file already exists: {target}")
 
-    result = _build_result(summary, rows)
+    result = _build_result(summary, rows, config)
     _write_json_atomic(target, result)
     return target
 
@@ -94,12 +241,98 @@ def select_health_periods(
         if (start_period is None or period.get("period", "") >= start_period)
         and (end_period is None or period.get("period", "") <= end_period)
     ]
-    return _build_health_view(document, selected)
+    return _build_health_view(
+        document,
+        selected,
+        _config_from_health_document(document),
+    )
+
+
+def _default_output_name(model_name: str) -> str:
+    if model_name == DEFAULT_MODEL_NAME:
+        return "health.json"
+    if model_name == "calibrated-v1":
+        return "health-calibrated.json"
+    return f"health-{model_name}.json"
+
+
+def _config_from_health_document(
+    document: Mapping[str, Any],
+) -> HealthModelConfig:
+    model = document.get("model")
+    if not isinstance(model, Mapping):
+        raise HealthError("health document model is invalid")
+    name = model.get("name")
+    if not isinstance(name, str):
+        raise HealthError("health document model name is invalid")
+    return HealthModelConfig.from_mapping(
+        name,
+        model,
+        allow_legacy_active_cap=True,
+    )
+
+
+def _validated_number_mapping(
+    value: Any,
+    field_name: str,
+    expected_keys: tuple[str, ...],
+    *,
+    minimum: float,
+    maximum: float,
+) -> dict[str, float]:
+    if not isinstance(value, Mapping) or set(value) != set(expected_keys):
+        raise HealthError(f"{field_name} has invalid keys")
+    result: dict[str, float] = {}
+    for key in expected_keys:
+        number = value.get(key)
+        if (
+            isinstance(number, bool)
+            or not isinstance(number, (int, float))
+            or not math.isfinite(float(number))
+            or not minimum <= float(number) <= maximum
+        ):
+            raise HealthError(f"{field_name}.{key} is invalid")
+        result[key] = float(number)
+    return result
+
+
+def _validated_integer_mapping(
+    value: Any,
+    field_name: str,
+    expected_keys: tuple[str, ...],
+    *,
+    minimum: int,
+) -> dict[str, int]:
+    if not isinstance(value, Mapping) or set(value) != set(expected_keys):
+        raise HealthError(f"{field_name} has invalid keys")
+    result: dict[str, int] = {}
+    for key in expected_keys:
+        number = value.get(key)
+        if isinstance(number, bool) or not isinstance(number, int) or number < minimum:
+            raise HealthError(f"{field_name}.{key} is invalid")
+        result[key] = number
+    return result
+
+
+def _validate_positive_integer(value: Any, field_name: str) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise HealthError(f"{field_name} must be a positive integer")
+
+
+def _validate_positive_number(value: Any, field_name: str) -> None:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(float(value))
+        or float(value) <= 0
+    ):
+        raise HealthError(f"{field_name} must be a positive number")
 
 
 def _build_health_view(
     document: Mapping[str, Any],
     source_periods: list[Any],
+    config: HealthModelConfig,
 ) -> dict[str, Any]:
     periods: list[dict[str, Any]] = []
     previous_components: dict[str, float | None] | None = None
@@ -114,7 +347,7 @@ def _build_health_view(
             raise HealthError("health document period components are invalid")
         current_components = {
             name: components.get(name)
-            for name in COMPONENT_WEIGHTS
+            for name in config.component_weights
         }
         score = source_period.get("score")
         if score is not None and (
@@ -124,9 +357,11 @@ def _build_health_view(
         score_change = _difference(score, previous_score)
         period = dict(source_period)
         period["components"] = current_components
-        period["trend"] = _trend(score_change) if has_previous_period else "baseline"
+        period["trend"] = (
+            _trend(score_change, config) if has_previous_period else "baseline"
+        )
         period["score_change"] = score_change
-        period["drivers"] = _drivers(previous_components, current_components)
+        period["drivers"] = _drivers(previous_components, current_components, config)
         periods.append(period)
         previous_components = current_components
         previous_score = float(score) if score is not None else None
@@ -151,11 +386,15 @@ def _build_health_view(
             "period_count": len(periods),
             "scored_period_count": len(scored_periods),
             "overall_score": overall_score,
-            "overall_level": _level(overall_score),
+            "overall_level": _level(overall_score, config),
             "latest_score": last["score"] if last is not None else None,
             "latest_period": last["period"] if last is not None else None,
             "trend": {
-                "direction": _trend(overall_change) if overall_change is not None else "unknown",
+                "direction": (
+                    _trend(overall_change, config)
+                    if overall_change is not None
+                    else "unknown"
+                ),
                 "score_change": overall_change,
                 "from_period": first["period"] if first is not None else None,
                 "to_period": last["period"] if last is not None else None,
@@ -310,14 +549,15 @@ def _validate_period_range(
 def _build_result(
     summary: Mapping[str, Any],
     rows: list[dict[str, Any]],
+    config: HealthModelConfig,
 ) -> dict[str, Any]:
     periods: list[dict[str, Any]] = []
     previous_components: dict[str, float | None] | None = None
     previous_score: float | None = None
 
     for row in rows:
-        components = _component_scores(row)
-        score = _weighted_score(components)
+        components = _component_scores(row, config)
+        score = _weighted_score(components, config)
         score_change = _difference(score, previous_score)
         periods.append(
             {
@@ -325,11 +565,15 @@ def _build_result(
                 "period_start": row["period_start"],
                 "period_end": row["period_end"],
                 "score": score,
-                "level": _level(score),
+                "level": _level(score, config),
                 "components": components,
-                "trend": "baseline" if previous_score is None else _trend(score_change),
+                "trend": (
+                    "baseline"
+                    if previous_score is None
+                    else _trend(score_change, config)
+                ),
                 "score_change": score_change,
-                "drivers": _drivers(previous_components, components),
+                "drivers": _drivers(previous_components, components, config),
             }
         )
         previous_components = components
@@ -351,25 +595,21 @@ def _build_result(
         "repo": summary["repo"],
         "source_run_id": summary["source_run_id"],
         "generated_at": _format_timestamp(datetime.now(timezone.utc)),
-        "model": {
-            "name": MODEL_NAME,
-            "score_range": [SCORE_MIN, SCORE_MAX],
-            "component_weights": COMPONENT_WEIGHTS,
-            "activity_caps": ACTIVITY_CAPS,
-            "duration_cap_days": DURATION_CAP_DAYS,
-            "level_thresholds": LEVEL_THRESHOLDS,
-            "trend_threshold": TREND_THRESHOLD,
-        },
+        "model": config.as_output(),
         "period_start": summary.get("period_start"),
         "period_end": summary.get("period_end"),
         "period_count": len(periods),
         "scored_period_count": len(scored_periods),
         "overall_score": overall_score,
-        "overall_level": _level(overall_score),
+        "overall_level": _level(overall_score, config),
         "latest_score": last["score"] if last is not None else None,
         "latest_period": last["period"] if last is not None else None,
         "trend": {
-            "direction": _trend(overall_change) if overall_change is not None else "unknown",
+            "direction": (
+                _trend(overall_change, config)
+                if overall_change is not None
+                else "unknown"
+            ),
             "score_change": overall_change,
             "from_period": first["period"] if first is not None else None,
             "to_period": last["period"] if last is not None else None,
@@ -378,21 +618,24 @@ def _build_result(
     }
 
 
-def _component_scores(row: Mapping[str, Any]) -> dict[str, float | None]:
+def _component_scores(
+    row: Mapping[str, Any],
+    config: HealthModelConfig,
+) -> dict[str, float | None]:
     activity = _average(
         _capped_score(row[field_name], cap)
-        for field_name, cap in ACTIVITY_CAPS.items()
+        for field_name, cap in config.activity_caps.items()
     )
 
     collaboration_values = [
-        _capped_score(row["active_contributor_count"], 5),
+        _capped_score(row["active_contributor_count"], config.active_contributor_cap),
     ]
     if row["pr_merge_rate"] is not None:
         collaboration_values.append(round(float(row["pr_merge_rate"]) * 100, 2))
 
     responsiveness_values = [
-        _duration_score(row["issue_closed_median_days"]),
-        _duration_score(row["pr_merged_median_days"]),
+        _duration_score(row["issue_closed_median_days"], config.duration_cap_days),
+        _duration_score(row["pr_merged_median_days"], config.duration_cap_days),
     ]
     responsiveness = _average(value for value in responsiveness_values if value is not None)
     return {
@@ -402,9 +645,12 @@ def _component_scores(row: Mapping[str, Any]) -> dict[str, float | None]:
     }
 
 
-def _weighted_score(components: Mapping[str, float | None]) -> float | None:
+def _weighted_score(
+    components: Mapping[str, float | None],
+    config: HealthModelConfig,
+) -> float | None:
     available = [
-        (value, COMPONENT_WEIGHTS[name])
+        (value, config.component_weights[name])
         for name, value in components.items()
         if value is not None
     ]
@@ -419,10 +665,13 @@ def _capped_score(value: int | float, cap: int | float) -> float:
     return _rounded(min(float(value) / cap, 1.0) * 100)
 
 
-def _duration_score(value: int | float | None) -> float | None:
+def _duration_score(
+    value: int | float | None,
+    duration_cap_days: float,
+) -> float | None:
     if value is None:
         return None
-    return _rounded(max(0.0, 1.0 - float(value) / DURATION_CAP_DAYS) * 100)
+    return _rounded(max(0.0, 1.0 - float(value) / duration_cap_days) * 100)
 
 
 def _average(values: Any) -> float | None:
@@ -441,38 +690,39 @@ def _difference(current: float | None, previous: float | None) -> float | None:
 def _drivers(
     previous: Mapping[str, float | None] | None,
     current: Mapping[str, float | None],
+    config: HealthModelConfig,
 ) -> list[dict[str, Any]]:
     if previous is None:
         return []
     changes = []
-    for component in COMPONENT_WEIGHTS:
+    for component in config.component_weights:
         change = _difference(current[component], previous[component])
-        if change is not None and abs(change) >= TREND_THRESHOLD:
+        if change is not None and abs(change) >= config.trend_threshold:
             changes.append(
                 {
                     "component": component,
                     "change": change,
-                    "direction": _trend(change),
+                    "direction": _trend(change, config),
                 }
             )
     return sorted(changes, key=lambda item: abs(item["change"]), reverse=True)
 
 
-def _level(score: float | None) -> str:
+def _level(score: float | None, config: HealthModelConfig) -> str:
     if score is None:
         return "unknown"
-    for level, threshold in LEVEL_THRESHOLDS.items():
+    for level, threshold in config.level_thresholds.items():
         if score >= threshold:
             return level
     return "risk"
 
 
-def _trend(change: float | None) -> str:
+def _trend(change: float | None, config: HealthModelConfig) -> str:
     if change is None:
         return "unknown"
-    if change >= TREND_THRESHOLD:
+    if change >= config.trend_threshold:
         return "up"
-    if change <= -TREND_THRESHOLD:
+    if change <= -config.trend_threshold:
         return "down"
     return "stable"
 
