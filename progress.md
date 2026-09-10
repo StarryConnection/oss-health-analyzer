@@ -247,6 +247,31 @@
 - Next:
   - 运行边界专项测试和完整回归，创建 `fix(analytics): enforce collection window boundaries`。
 
+### Phase 14: 计划 9 真实样本实验评估功能（代码完成，真实采集待执行）
+
+- **Status:** in_progress
+- Actions taken:
+  - 增加 `config/repositories.experiment.json`，固定 5 个公开仓库、2025 年全年窗口、每页 100 条和最多 100 页。
+  - 增加只读实验评估器和 CLI，读取 batch manifest、pipeline report、raw/processed manifest、summary、metrics 和双模型 health 文件。
+  - 增加窗口一致性、处理异常、窗口外关闭/合并动作、至少 6 个月、模型身份和指标结构质量门槛。
+  - 增加 baseline-v1/calibrated-v1 稳定排名、分数差统计、等级/趋势变化和数据覆盖摘要。
+  - 增加实验说明、人工标注 CSV 模板，并明确 `provisional: true` 不代表最终论文模型。
+  - 增加 6 个离线实验评估测试，覆盖成功、窗口缺失、月份不足、阶段失败、报告保护、路径穿越和 CLI。
+- Files created/modified:
+  - `config/repositories.experiment.json`
+  - `src/project_health/analytics/experiment.py`
+  - `src/project_health/analytics/experiment_cli.py`
+  - `tests/test_experiment.py`
+  - `docs/experiments/README.md`
+  - `docs/experiments/health_annotations.example.csv`
+  - `README.md`
+  - `src/project_health/analytics/README.md`
+  - `docs/README.md`
+  - `task_plan.md`
+  - `progress.md`
+- Next:
+  - 完成全量测试和安全扫描后提交 `feat(experiment): add real sample evaluation report`，再运行固定 5 仓库真实实验。
+
 ## Test Results
 
 | Test | Expected | Actual | Status |

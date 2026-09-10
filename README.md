@@ -2,7 +2,7 @@
 
 《基于大数据的开源软件项目活跃度分析与健康度趋势评估系统设计与实现》是一个面向 GitHub 开源项目的软件工程数据分析系统。项目计划采集 Commit、Issue、Pull Request、Contributor、Release 以及 Star、Fork 等公开数据，经过清洗、聚合和指标计算，形成项目健康度评分、趋势变化和风险原因分析，并通过 Web 页面进行可视化展示。
 
-当前仓库已经完成基础初始化，并具备本地 Python 开发所需的最小骨架、FastAPI 健康检查和本地结果查询接口、GitHub REST 数据采集 CLI、本地数据标准化 CLI、月度活跃度指标 CLI、可配置健康度评分 CLI 以及批量本地分析流水线；GH Archive、Spark/HDFS 处理、数据库和前端功能将在后续阶段逐步实现。
+当前仓库已经完成基础初始化，并具备本地 Python 开发所需的最小骨架、FastAPI 健康检查和本地结果查询接口、GitHub REST 数据采集 CLI、本地数据标准化 CLI、月度活跃度指标 CLI、可配置健康度评分 CLI、批量本地分析流水线和真实样本实验评估器；GH Archive、Spark/HDFS 处理、数据库和前端功能将在后续阶段逐步实现。
 
 ## 项目背景
 
@@ -122,6 +122,7 @@ Vue + ECharts 可视化
 - FastAPI 本地只读查询接口，可读取运行列表、summary、月度指标和 health 结果，并按月份筛选。
 - 多仓库批量采集配置、串行执行、批量 manifest 和单仓库失败隔离。
 - 基于批量 manifest 的本地串行流水线，可完成标准化、指标计算、baseline-v1 与 calibrated-v1 双模型评分，并生成跨仓库 JSON 对比报告。
+- 计划 9 的 2025 年固定实验配置、采集窗口边界审计、数据质量门槛、双模型真实样本对比和人工标注准备模板。
 - 数据采集、处理、分析、数据分层、文档和前端目录边界说明。
 
 当前未实现：
@@ -199,6 +200,38 @@ python -m project_health.pipeline_cli `
 每个成功仓库依次生成 `data/processed/<owner>__<repo>/<run-id>/`、`data/curated/<owner>__<repo>/<run-id>/`、`health.json` 和 `health-calibrated.json`。最终报告只保存相对目录、指标摘要、两种模型的摘要排名和分数差值，不复制完整月度数据，也不包含 Token 或绝对路径。
 
 处理阶段失败时不会回滚或覆盖已有结果；流水线会记录失败阶段和脱敏错误，继续处理后续仓库。只要存在输入采集失败或流水线失败，报告状态就是 `failed`，但仍会写出完整报告，CLI 返回非零退出码。报告和中间数据均由 Git 忽略。
+
+## 计划 9：真实多仓库实验
+
+论文主实验配置位于 `config/repositories.experiment.json`，固定使用 `pallets/flask`、`fastapi/fastapi`、`psf/requests`、`django/django` 和 `pandas-dev/pandas`，采集窗口为 2025 年全年，即 UTC 左闭右开区间 `[2025-01-01T00:00:00Z, 2026-01-01T00:00:00Z)`。`config/repositories.example.json` 仍只用于小规模冒烟测试。
+
+执行真实实验时按以下顺序运行：
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m project_health.ingestion.batch_cli `
+  --config config/repositories.experiment.json `
+  --output-dir data/raw
+
+python -m project_health.pipeline_cli `
+  --input-manifest data/raw/batches/<batch-id>/manifest.json `
+  --raw-root data/raw `
+  --processed-root data/processed `
+  --curated-root data/curated `
+  --report-file data/reports/batch_pipeline/<batch-id>.json
+
+python -m project_health.analytics.experiment_cli `
+  --pipeline-report data/reports/batch_pipeline/<batch-id>.json `
+  --experiment-id health-v1-2025 `
+  --raw-root data/raw `
+  --processed-root data/processed `
+  --curated-root data/curated `
+  --output-file data/reports/experiments/health-v1-2025.json
+```
+
+实验评估器只读取已有 manifest、summary、metrics 和两种 health 文件，不重新采集或评分。它会检查窗口是否一致、处理异常数量、窗口外关闭/合并动作、至少 6 个月指标、模型身份和跨仓库排名，并输出 baseline-v1 与 calibrated-v1 的分数差异、等级/趋势变化和覆盖情况。实验报告固定标记 `provisional: true`：没有人工标注数据时，它只能作为真实样本验证和候选模型筛选依据，不能直接作为最终论文模型结论。
+
+窗口内创建但窗口外关闭或合并的 Issue/PR 会保留在 raw 和 processed 记录中，但不计入当前实验窗口的关闭、合并和生命周期指标。真实实验记录和报告继续由 `.gitignore` 排除。
 
 ## 本地数据标准化
 
@@ -284,11 +317,12 @@ GET /api/v1/projects/{owner}/{repo}/runs/{run_id}/health
 
 ## 后续开发计划
 
-1. 使用批量采集的多个真实仓库，结合论文依据和专家标注完成健康度模型最终校准。
-2. 扩展可靠性能力：断点续采、任务记录和 GH Archive 历史事件处理。
-3. 将稳定的结果写入 MySQL/Hive，并保留 FastAPI 的查询契约。
-4. 开发 Vue + ECharts 可视化页面，接入运行列表、指标、健康度和跨仓库比较报告。
-5. 根据数据规模和实验需要迁移 PySpark、HDFS 和 Hive。
+1. 审核计划 9 的真实样本实验报告，补充专家/人工健康度标注并制定标注一致性规则。
+2. 基于人工标注、多个时间窗口和更多真实仓库，独立评估 baseline-v1 与 calibrated-v1，必要时再校准模型参数。
+3. 扩展可靠性能力：断点续采、任务记录和 GH Archive 历史事件处理。
+4. 将稳定的结果写入 MySQL/Hive，并保留 FastAPI 的查询契约。
+5. 开发 Vue + ECharts 可视化页面，接入运行列表、指标、健康度和跨仓库比较报告。
+6. 根据数据规模和实验需要迁移 PySpark、HDFS 和 Hive。
 
 ## 基本运行方式
 
@@ -344,10 +378,12 @@ PYTHONPATH=src python -m pytest
 ├── requirements.txt             # 当前本地开发依赖
 ├── config/
 │   ├── health_models.json        # baseline-v1 和 calibrated-v1 模型参数
-│   └── repositories.example.json # 多仓库采集配置示例
+│   ├── repositories.example.json # 多仓库采集配置示例
+│   └── repositories.experiment.json # 计划 9 固定真实实验配置
 ├── docs/                        # 需求、设计、数据字典和实验记录
 │   ├── DEVELOPMENT.md           # 本地开发和 Git 提交流程
-│   └── README.md                # 文档目录说明
+│   ├── README.md                # 文档目录说明
+│   └── experiments/              # 真实样本实验说明和人工标注模板
 ├── data/
 │   ├── raw/                     # 原始采集数据，不提交真实大文件
 │   ├── processed/               # 清洗和标准化数据
@@ -374,7 +410,9 @@ PYTHONPATH=src python -m pytest
 │       ├── health.py             # 可配置健康度评分和趋势分析
 │       ├── health_cli.py         # 本地健康度评分命令行入口
 │       ├── calibration.py        # 模型对比、场景检查和敏感性分析
-│       └── calibration_cli.py    # 本地模型评估命令行入口
+│       ├── calibration_cli.py    # 本地模型评估命令行入口
+│       ├── experiment.py         # 真实样本窗口审计和候选模型比较
+│       └── experiment_cli.py     # 真实样本实验评估命令行入口
 │   ├── pipeline.py              # 批量本地分析流水线和跨仓库报告
 │   └── pipeline_cli.py          # 批量分析流水线命令行入口
 ├── tests/                       # 自动化测试

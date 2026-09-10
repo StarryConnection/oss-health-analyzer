@@ -107,3 +107,22 @@ python -m project_health.analytics.calibration_cli `
 ```
 
 评估使用本地固定场景验证指标变化方向、分数范围、等级边界、趋势阈值和缺少响应度数据时的处理方式。报告的 `provisional` 为 `true`；没有专家标注、多个真实仓库和论文实验数据前，`calibrated-v1` 不能作为最终论文模型。
+
+## 真实样本实验评估
+
+计划 9 使用 `config/repositories.experiment.json` 固定的 5 个公开仓库和 2025 年全年窗口。批量采集、批量分析完成后，实验评估器只读取已有结果，不重新访问 GitHub 或执行评分：
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m project_health.analytics.experiment_cli `
+  --pipeline-report data/reports/batch_pipeline/<batch-id>.json `
+  --experiment-id health-v1-2025 `
+  --raw-root data/raw `
+  --processed-root data/processed `
+  --curated-root data/curated `
+  --output-file data/reports/experiments/health-v1-2025.json
+```
+
+评估器检查批量流水线阶段、raw/processed manifest 状态、固定窗口一致性、窗口外关闭/合并动作、处理异常数量、指标 schema、至少 6 个月有效数据以及两种 health 文件的身份和模型名称。只有全部门槛通过的仓库才进入模型排名；部分失败仍会写出 `status: failed` 的报告，CLI 返回非零退出码。
+
+报告包括每个仓库的指标摘要、Contributor 快照、资源覆盖、响应度样本、baseline-v1 与 calibrated-v1 模型摘要、分数差、稳定排名和等级/趋势变化统计。`provisional: true` 表示报告是候选模型的真实样本验证，不是最终论文结论；没有人工标注时不得据此宣称模型已经完成最终校准。人工标注字段和允许值见 `docs/experiments/health_annotations.example.csv`。

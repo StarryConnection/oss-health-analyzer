@@ -1,0 +1,443 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from typing import Any
+
+import pytest
+
+from project_health.analytics.experiment import ExperimentError, evaluate_experiment
+from project_health.analytics.health import calculate_health
+
+
+REPOSITORIES = (
+    "pallets/flask",
+    "fastapi/fastapi",
+    "psf/requests",
+    "django/django",
+    "pandas-dev/pandas",
+)
+WINDOW = {
+    "start": "2025-01-01T00:00:00Z",
+    "end_exclusive": "2026-01-01T00:00:00Z",
+}
+RESOURCE_FILES = {
+    "commits": "commits.jsonl",
+    "issues": "issues.jsonl",
+    "pull_requests": "pull_requests.jsonl",
+    "contributors": "contributors.jsonl",
+    "releases": "releases.jsonl",
+}
+
+
+def _metric_row(repo: str, run_id: str, month: int, base: int) -> dict[str, Any]:
+    period = f"2025-{month:02d}"
+    next_month = month + 1
+    next_period = (
+        f"2025-{next_month:02d}" if next_month <= 12 else "2026-01"
+    )
+    return {
+        "schema_version": 1,
+        "repo": repo,
+        "source_run_id": run_id,
+        "period": period,
+        "period_start": f"{period}-01T00:00:00Z",
+        "period_end": f"{next_period}-01T00:00:00Z",
+        "commit_count": base + month,
+        "issue_opened_count": 2,
+        "issue_closed_count": 1,
+        "pr_opened_count": 2,
+        "pr_closed_count": 1,
+        "pr_merged_count": 1,
+        "pr_merge_rate": 1.0,
+        "active_contributor_count": 2,
+        "release_count": 1,
+        "issue_closed_duration_sample_count": 1,
+        "issue_closed_median_days": 2.0,
+        "pr_merged_duration_sample_count": 1,
+        "pr_merged_median_days": 3.0,
+    }
+
+
+def _write_json(path: Path, value: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _make_fixture(
+    tmp_path: Path,
+    *,
+    period_count: int = 6,
+    failed_repo: str | None = None,
+    legacy_repo: str | None = None,
+    pipeline_status: str = "success",
+) -> dict[str, Path]:
+    raw_root = tmp_path / "raw"
+    processed_root = tmp_path / "processed"
+    curated_root = tmp_path / "curated"
+    batch_id = "batch-001"
+    batch_items: list[dict[str, Any]] = []
+    pipeline_items: list[dict[str, Any]] = []
+
+    for index, repo in enumerate(REPOSITORIES, start=1):
+        run_id = f"run-{index:03d}"
+        slug = repo.replace("/", "__", 1)
+        relative = f"{slug}/{run_id}"
+        raw_dir = raw_root / relative
+        processed_dir = processed_root / relative
+        curated_dir = curated_root / relative
+        raw_dir.mkdir(parents=True)
+        processed_dir.mkdir(parents=True)
+        curated_dir.mkdir(parents=True)
+
+        batch_items.append(
+            {
+                "repo": repo,
+                "status": "success",
+                "run_id": run_id,
+                "run_directory": relative,
+            }
+        )
+        stages = {
+            "processing": "success",
+            "metrics": "success",
+            "baseline-v1": "success",
+            "calibrated-v1": "success",
+        }
+        item_status = "success"
+        if repo == failed_repo:
+            stages["metrics"] = "failed"
+            item_status = "failed"
+        pipeline_items.append(
+            {
+                "repo": repo,
+                "source_run_id": run_id,
+                "source_status": "success",
+                "status": item_status,
+                "run_directory": relative,
+                "processed_directory": relative,
+                "curated_directory": relative,
+                "stages": stages,
+                "metrics": None,
+                "models": {},
+                "errors": [],
+            }
+        )
+
+        _write_json(
+            raw_dir / "manifest.json",
+            {
+                "status": "success",
+                "repo": repo,
+                "since": "2025-01-01",
+                "until": "2025-12-31",
+                "window": WINDOW,
+                "resources": {},
+            },
+        )
+
+        processed_manifest: dict[str, Any] = {
+            "status": "success",
+            "repo": repo,
+            "source_run_id": run_id,
+            "schema_version": 1,
+            "window": WINDOW,
+            "resources": {},
+        }
+        processed_payloads = {
+            "commits": [],
+            "issues": [
+                {
+                    "closed_at": "2026-02-01T00:00:00Z",
+                    "raw": {"sensitive_test_marker": "do-not-copy"},
+                }
+            ],
+            "pull_requests": [
+                {
+                    "closed_at": "2026-02-02T00:00:00Z",
+                    "merged_at": "2026-02-03T00:00:00Z",
+                    "raw": {"sensitive_test_marker": "do-not-copy"},
+                }
+            ],
+            "contributors": [],
+            "releases": [],
+        }
+        for resource, filename in RESOURCE_FILES.items():
+            records = processed_payloads[resource]
+            (processed_dir / filename).write_text(
+                "".join(json.dumps(record) + "\n" for record in records),
+                encoding="utf-8",
+            )
+            processed_manifest["resources"][resource] = {
+                "status": "success",
+                "input_records": len(records),
+                "written": len(records),
+                "invalid": 0,
+                "duplicates": 0,
+                "skipped": 0,
+            }
+        if repo == legacy_repo:
+            processed_manifest.pop("window")
+        _write_json(processed_dir / "manifest.json", processed_manifest)
+
+        rows = [
+            _metric_row(repo, run_id, month, index)
+            for month in range(1, period_count + 1)
+        ]
+        totals = {
+            field: sum(row[field] for row in rows)
+            for field in (
+                "commit_count",
+                "issue_opened_count",
+                "issue_closed_count",
+                "pr_opened_count",
+                "pr_closed_count",
+                "pr_merged_count",
+                "release_count",
+            )
+        }
+        totals.update(
+            {
+                "pr_merge_rate": 1.0,
+                "active_contributor_peak": 2,
+                "issue_closed_duration_sample_count": period_count,
+                "pr_merged_duration_sample_count": period_count,
+            }
+        )
+        summary = {
+            "schema_version": 1,
+            "repo": repo,
+            "source_run_id": run_id,
+            "generated_at": "2026-09-10T00:00:00Z",
+            "granularity": "month",
+            "period_start": rows[0]["period_start"],
+            "period_end": rows[-1]["period_end"],
+            "period_count": period_count,
+            "totals": totals,
+            "snapshot": {
+                "contributor_count": 2,
+                "contribution_total": 10,
+                "collected_at": "2026-09-10T00:00:00Z",
+            },
+        }
+        _write_json(curated_dir / "summary.json", summary)
+        (curated_dir / "metrics.jsonl").write_text(
+            "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
+        )
+        calculate_health(curated_dir, curated_dir / "health.json", "baseline-v1")
+        calculate_health(
+            curated_dir,
+            curated_dir / "health-calibrated.json",
+            "calibrated-v1",
+        )
+
+    _write_json(
+        raw_root / "batches" / batch_id / "manifest.json",
+        {
+            "schema_version": 1,
+            "batch_id": batch_id,
+            "status": "success",
+            "request": {
+                "since": "2025-01-01",
+                "until": "2025-12-31",
+                "per_page": 100,
+                "max_pages": 100,
+            },
+            "items": batch_items,
+        },
+    )
+    _write_json(
+        tmp_path / "pipeline.json",
+        {
+            "schema_version": 1,
+            "batch_id": batch_id,
+            "status": pipeline_status,
+            "repository_count": len(pipeline_items),
+            "items": pipeline_items,
+        },
+    )
+    return {
+        "pipeline": tmp_path / "pipeline.json",
+        "raw": raw_root,
+        "processed": processed_root,
+        "curated": curated_root,
+    }
+
+
+def test_experiment_report_successfully_audits_and_compares_models(
+    tmp_path: Path,
+) -> None:
+    fixture = _make_fixture(tmp_path)
+    output = evaluate_experiment(
+        fixture["pipeline"],
+        tmp_path / "reports" / "experiment.json",
+        fixture["raw"],
+        fixture["processed"],
+        fixture["curated"],
+    )
+    report = json.loads(output.read_text(encoding="utf-8"))
+
+    assert report["status"] == "success"
+    assert report["provisional"] is True
+    assert report["repository_count"] == 5
+    assert report["eligible_repository_count"] == 5
+    assert report["window"]["end_exclusive"] == "2026-01-01T00:00:00Z"
+    assert report["comparison"]["models"][0]["available_count"] == 5
+    assert report["comparison"]["score_deltas"][0]["delta"] is not None
+    assert report["comparison"]["delta_summary"]["available_count"] == 5
+    assert report["comparison"]["coverage"]["total_event_count"] > 0
+
+    first = report["items"][0]
+    assert first["data_quality"]["window_audit"] == {
+        "out_of_window_close_events": 2,
+        "out_of_window_merge_events": 1,
+    }
+    assert first["models"]["baseline-v1"]["component_average_scores"]
+    serialized = output.read_text(encoding="utf-8")
+    assert "sensitive_test_marker" not in serialized
+    assert str(tmp_path) not in serialized
+
+
+def test_experiment_excludes_legacy_and_short_runs(tmp_path: Path) -> None:
+    fixture = _make_fixture(
+        tmp_path,
+        period_count=5,
+        legacy_repo="pallets/flask",
+    )
+    report = json.loads(
+        evaluate_experiment(
+            fixture["pipeline"],
+            tmp_path / "experiment.json",
+            fixture["raw"],
+            fixture["processed"],
+            fixture["curated"],
+        ).read_text(encoding="utf-8")
+    )
+
+    assert report["status"] == "failed"
+    assert report["eligible_repository_count"] == 0
+    reasons = {
+        reason
+        for item in report["items"]
+        for reason in item["exclusion_reasons"]
+    }
+    assert "legacy_window_unavailable" in reasons
+    assert "period_count_below_minimum" in reasons
+
+
+def test_failed_pipeline_item_does_not_block_other_items(tmp_path: Path) -> None:
+    fixture = _make_fixture(tmp_path, failed_repo="django/django")
+    report = json.loads(
+        evaluate_experiment(
+            fixture["pipeline"],
+            tmp_path / "experiment.json",
+            fixture["raw"],
+            fixture["processed"],
+            fixture["curated"],
+        ).read_text(encoding="utf-8")
+    )
+
+    failed = next(item for item in report["items"] if item["repo"] == "django/django")
+    assert report["status"] == "failed"
+    assert failed["eligible"] is False
+    assert "pipeline_stage_failed:metrics" in failed["exclusion_reasons"]
+    assert report["eligible_repository_count"] == 4
+    assert report["comparison"]["models"][0]["available_count"] == 4
+
+
+def test_pipeline_failed_status_is_preserved_and_existing_output_is_protected(
+    tmp_path: Path,
+) -> None:
+    fixture = _make_fixture(tmp_path, pipeline_status="failed")
+    output = tmp_path / "experiment.json"
+    evaluate_experiment(
+        fixture["pipeline"], output, fixture["raw"], fixture["processed"], fixture["curated"]
+    )
+    with pytest.raises(ExperimentError, match="already exists"):
+        evaluate_experiment(
+            fixture["pipeline"], output, fixture["raw"], fixture["processed"], fixture["curated"]
+        )
+
+
+def test_path_traversal_in_pipeline_report_is_rejected(tmp_path: Path) -> None:
+    fixture = _make_fixture(tmp_path)
+    payload = json.loads(fixture["pipeline"].read_text(encoding="utf-8"))
+    payload["items"][0]["run_directory"] = "../outside/run-001"
+    fixture["pipeline"].write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(ExperimentError, match="run directory"):
+        evaluate_experiment(
+            fixture["pipeline"],
+            tmp_path / "experiment.json",
+            fixture["raw"],
+            fixture["processed"],
+            fixture["curated"],
+        )
+
+
+def test_experiment_cli_help_and_success_exit_code(tmp_path: Path) -> None:
+    fixture = _make_fixture(tmp_path)
+    environment = os.environ.copy()
+    environment["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+    help_result = subprocess.run(
+        [sys.executable, "-m", "project_health.analytics.experiment_cli", "--help"],
+        capture_output=True,
+        text=True,
+        env=environment,
+        check=False,
+    )
+    assert help_result.returncode == 0
+    assert "--pipeline-report" in help_result.stdout
+
+    success_result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "project_health.analytics.experiment_cli",
+            "--pipeline-report",
+            str(fixture["pipeline"]),
+            "--raw-root",
+            str(fixture["raw"]),
+            "--processed-root",
+            str(fixture["processed"]),
+            "--curated-root",
+            str(fixture["curated"]),
+            "--output-file",
+            str(tmp_path / "cli-report.json"),
+        ],
+        capture_output=True,
+        text=True,
+        env=environment,
+        check=False,
+    )
+    assert success_result.returncode == 0
+
+
+def test_experiment_cli_returns_nonzero_for_excluded_run(tmp_path: Path) -> None:
+    fixture = _make_fixture(tmp_path, period_count=5)
+    environment = os.environ.copy()
+    environment["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "project_health.analytics.experiment_cli",
+            "--pipeline-report",
+            str(fixture["pipeline"]),
+            "--raw-root",
+            str(fixture["raw"]),
+            "--processed-root",
+            str(fixture["processed"]),
+            "--curated-root",
+            str(fixture["curated"]),
+            "--output-file",
+            str(tmp_path / "failed-report.json"),
+        ],
+        capture_output=True,
+        text=True,
+        env=environment,
+        check=False,
+    )
+    assert result.returncode == 1
+    assert (tmp_path / "failed-report.json").is_file()
