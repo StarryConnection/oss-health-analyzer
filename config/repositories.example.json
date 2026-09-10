@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "since": "2026-01-01",
+  "until": "2026-01-31",
+  "per_page": 100,
+  "max_pages": 100,
+  "repositories": [
+    "octocat/Hello-World",
+    "githubtraining/hellogitworld"
+  ]
+}

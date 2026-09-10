@@ -188,6 +188,26 @@
   - `progress.md`
   - `findings.md`
 
+### Phase 12: 多仓库实验配置与批量采集（计划 7）
+
+- **Status:** complete
+- Actions taken:
+  - 增加 `config/repositories.example.json`，统一声明时间窗口、分页参数和仓库顺序。
+  - 增加批量配置校验、串行采集编排和 `data/raw/batches/<batch-id>/manifest.json`。
+  - 复用现有单仓库采集器；单仓库失败时记录脱敏错误并继续后续仓库，整批最终保持 `failed` 状态。
+  - 增加 `--dry-run`，配置校验阶段不读取 Token、不访问网络、不创建数据文件。
+  - 增加 16 个离线批量采集测试，并更新采集、项目计划、进度和发现文档。
+- Files created/modified:
+  - `config/repositories.example.json`
+  - `src/project_health/ingestion/batch.py`
+  - `src/project_health/ingestion/batch_cli.py`
+  - `tests/test_batch_ingestion.py`
+  - `src/project_health/ingestion/README.md`
+  - `README.md`
+  - `task_plan.md`
+  - `progress.md`
+  - `findings.md`
+
 ## Test Results
 
 | Test | Expected | Actual | Status |
@@ -209,6 +229,8 @@
 | API real sample | Uvicorn 进程级查询成功 | `/health=ok`, metrics/health each 2 periods | PASS |
 | Health calibration test suite | 配置、双模型输出、场景检查、敏感性和 CLI 全部通过 | 4 passed | PASS |
 | Health calibration real sample | 生成 calibrated-v1 和双模型评估报告 | 79 periods, 2 models, 10 sensitivity records, checks passed | PASS |
+| Batch ingestion test suite | 配置校验、顺序、失败隔离、脱敏、dry-run 和 CLI 退出码 | 16 passed | PASS |
+| Batch syntax and whitespace checks | 新增批量模块无语法和空白错误 | `compileall`、`git diff --check` 通过 | PASS |
 | CLI validation | 非法仓库和反向日期均非零退出 | 退出码 2 | PASS |
 | Full regression suite after Plan 6 | 采集、标准化、指标、健康度和 API 测试全部通过 | 35 passed, 2 dependency warnings | PASS |
 | Python compileall after Plan 6 | `src` 和 `tests` 无语法错误 | 无输出且退出码为 0 | PASS |

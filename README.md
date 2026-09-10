@@ -120,6 +120,7 @@ Vue + ECharts 可视化
 - 健康度 baseline-v1 评分 CLI、月度组件分数、等级、趋势和简单变化驱动因素。
 - 健康度模型 JSON 配置、calibrated-v1 候选模型和本地场景敏感性评估。
 - FastAPI 本地只读查询接口，可读取运行列表、summary、月度指标和 health 结果，并按月份筛选。
+- 多仓库批量采集配置、串行执行、批量 manifest 和单仓库失败隔离。
 - 数据采集、处理、分析、数据分层、文档和前端目录边界说明。
 
 当前未实现：
@@ -129,7 +130,7 @@ Vue + ECharts 可视化
 - 基于论文依据、专家标注和完整历史样本完成最终健康度模型校准。
 - Vue 页面与 ECharts 图表。
 
-已实现的采集、标准化、指标、健康度和查询接口当前仍属于本地第一版，主要用于有限时间窗口、单仓库和小规模样例验证；`calibrated-v1` 只是没有人工标注数据时的候选模型，系统尚未接入定时任务、批量仓库和大规模存储。
+已实现的采集、标准化、指标、健康度、批量采集和查询接口当前仍属于本地第一版，主要用于有限时间窗口和小规模样例验证；`calibrated-v1` 只是没有人工标注数据时的候选模型，系统尚未接入定时任务和大规模存储。
 
 ## GitHub 数据采集
 
@@ -158,6 +159,27 @@ python -m project_health.ingestion.cli `
 $env:PYTHONPATH = "src"
 python -m pytest -q tests/test_ingestion.py
 ```
+
+### 多仓库批量采集
+
+批量入口复用同一套单仓库采集器，从 JSON 配置读取统一时间窗口和仓库列表，按配置顺序串行执行：
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m project_health.ingestion.batch_cli `
+  --config config/repositories.example.json `
+  --output-dir data/raw
+```
+
+配置检查不会加载 Token、访问 GitHub 或创建数据文件：
+
+```powershell
+python -m project_health.ingestion.batch_cli `
+  --config config/repositories.example.json `
+  --dry-run
+```
+
+每个仓库仍写入 `data/raw/<owner>__<repo>/<run-id>/`，批量汇总写入 `data/raw/batches/<batch-id>/manifest.json`。单仓库失败不会阻塞后续仓库，但只要有失败项，批量任务最终状态为 `failed` 并返回非零退出码。原始数据和批量 manifest 已被 Git 忽略。
 
 ## 本地数据标准化
 
@@ -243,11 +265,11 @@ GET /api/v1/projects/{owner}/{repo}/runs/{run_id}/health
 
 ## 后续开发计划
 
-1. 结合论文依据、专家标注和完整历史样本完成健康度模型最终校准。
-2. 扩展本地采集的仓库配置、断点续采、批量任务和 GH Archive 历史事件能力。
-3. 将稳定的结果写入 MySQL/Hive，并保留 FastAPI 的查询契约。
-4. 开发 Vue + ECharts 可视化页面，展示指标、评分和趋势原因。
-5. 将稳定的本地处理流程迁移到 PySpark，并按需要接入 HDFS 和 Hive。
+1. 使用批量采集的多个真实仓库，结合论文依据和专家标注完成健康度模型最终校准。
+2. 增加批量标准化、指标计算、健康度生成和跨仓库对比报告。
+3. 扩展可靠性能力：断点续采、任务记录和 GH Archive 历史事件处理。
+4. 将稳定的结果写入 MySQL/Hive，并保留 FastAPI 的查询契约。
+5. 开发 Vue + ECharts 可视化页面，再按数据规模迁移 PySpark、HDFS 和 Hive。
 
 ## 基本运行方式
 
@@ -302,7 +324,8 @@ PYTHONPATH=src python -m pytest
 ├── README.md                    # 项目说明和开发入口
 ├── requirements.txt             # 当前本地开发依赖
 ├── config/
-│   └── health_models.json        # baseline-v1 和 calibrated-v1 模型参数
+│   ├── health_models.json        # baseline-v1 和 calibrated-v1 模型参数
+│   └── repositories.example.json # 多仓库采集配置示例
 ├── docs/                        # 需求、设计、数据字典和实验记录
 │   ├── DEVELOPMENT.md           # 本地开发和 Git 提交流程
 │   └── README.md                # 文档目录说明
@@ -319,7 +342,9 @@ PYTHONPATH=src python -m pytest
 │   │   ├── github_client.py      # REST 请求、分页、重试和限流处理
 │   │   ├── collector.py         # 五类资源采集和时间过滤
 │   │   ├── storage.py           # JSONL 和 manifest 写入
-│   │   └── cli.py               # 本地采集命令行入口
+│   │   ├── cli.py               # 单仓库采集命令行入口
+│   │   ├── batch.py             # 批量配置校验和串行采集
+│   │   └── batch_cli.py         # 多仓库采集命令行入口
 │   ├── processing/              # 数据清洗、转换、聚合和 Spark 适配
 │   │   ├── normalizer.py        # 五类资源标准化、去重和异常统计
 │   │   └── cli.py               # 本地标准化命令行入口
