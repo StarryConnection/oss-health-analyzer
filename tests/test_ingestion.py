@@ -1,0 +1,284 @@
+from __future__ import annotations
+
+import io
+import json
+from email.message import Message
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+from urllib.error import HTTPError
+
+import pytest
+
+from project_health.ingestion.collector import CollectionRequest, RepositoryCollector
+from project_health.ingestion.github_client import GitHubApiError, GitHubClient
+
+
+class FakeResponse:
+    def __init__(self, payload: Any, *, status: int = 200, headers: dict[str, str] | None = None) -> None:
+        self.status = status
+        self.headers = Message()
+        for key, value in (headers or {}).items():
+            self.headers[key] = value
+        self._body = json.dumps(payload).encode("utf-8")
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self) -> "FakeResponse":
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+
+def make_http_error(status: int, message: str, headers: dict[str, str] | None = None) -> HTTPError:
+    error_headers = Message()
+    for key, value in (headers or {}).items():
+        error_headers[key] = value
+    body = io.BytesIO(json.dumps({"message": message}).encode("utf-8"))
+    return HTTPError("https://api.github.com/test", status, message, error_headers, body)
+
+
+def test_paginate_follows_next_link_and_sets_headers() -> None:
+    responses = iter(
+        [
+            FakeResponse(
+                [{"id": 1}],
+                headers={"Link": '<https://api.github.com/test?page=2>; rel="next"'},
+            ),
+            FakeResponse([{"id": 2}]),
+        ]
+    )
+    requests: list[Any] = []
+
+    def fake_urlopen(request: Any, timeout: float) -> FakeResponse:
+        requests.append((request, timeout))
+        return next(responses)
+
+    client = GitHubClient(token="test-token", sleep=lambda _: None)
+    with patch("project_health.ingestion.github_client.urlopen", fake_urlopen):
+        records = list(client.paginate("/test", params={"per_page": 100}, max_pages=2))
+
+    assert [record["id"] for record in records] == [1, 2]
+    assert len(requests) == 2
+    assert requests[0][0].get_header("Accept") == "application/vnd.github+json"
+    assert requests[0][0].get_header("User-agent") == "project-health/0.1.0"
+    assert requests[0][0].get_header("Authorization") == "Bearer test-token"
+    assert "test-token" not in requests[0][0].full_url
+    assert requests[1][0].full_url.endswith("/test?page=2")
+
+
+def test_retry_after_is_used_for_rate_limit() -> None:
+    responses = iter(
+        [
+            make_http_error(429, "rate limited", {"Retry-After": "2"}),
+            FakeResponse([]),
+        ]
+    )
+    delays: list[float] = []
+
+    def fake_urlopen(_: Any, timeout: float) -> FakeResponse:
+        return next(responses)
+
+    client = GitHubClient(max_retries=1, sleep=delays.append)
+    with patch("project_health.ingestion.github_client.urlopen", fake_urlopen):
+        assert list(client.paginate("/test", params={}, max_pages=1)) == []
+
+    assert delays == [2.0]
+
+
+def test_rate_limit_reset_header_is_used_for_403() -> None:
+    responses = iter(
+        [
+            make_http_error(
+                403,
+                "API rate limit exceeded",
+                {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "110"},
+            ),
+            FakeResponse([]),
+        ]
+    )
+    delays: list[float] = []
+
+    def fake_urlopen(_: Any, timeout: float) -> FakeResponse:
+        return next(responses)
+
+    client = GitHubClient(max_retries=1, sleep=delays.append, clock=lambda: 100.0)
+    with patch("project_health.ingestion.github_client.urlopen", fake_urlopen):
+        assert list(client.paginate("/test", params={}, max_pages=1)) == []
+
+    assert delays == [10.0]
+
+
+def test_non_retryable_http_error_fails_immediately() -> None:
+    delays: list[float] = []
+
+    def fake_urlopen(_: Any, timeout: float) -> FakeResponse:
+        raise make_http_error(404, "Not Found")
+
+    client = GitHubClient(max_retries=3, sleep=delays.append)
+    with patch("project_health.ingestion.github_client.urlopen", fake_urlopen):
+        with pytest.raises(GitHubApiError) as error:
+            list(client.paginate("/test", params={}, max_pages=1))
+
+    assert error.value.status == 404
+    assert delays == []
+
+
+def test_max_pages_does_not_silently_truncate() -> None:
+    response = FakeResponse(
+        [{"id": 1}],
+        headers={"Link": '<https://api.github.com/test?page=2>; rel="next"'},
+    )
+
+    def fake_urlopen(_: Any, timeout: float) -> FakeResponse:
+        return response
+
+    client = GitHubClient()
+    with patch("project_health.ingestion.github_client.urlopen", fake_urlopen):
+        with pytest.raises(GitHubApiError, match="pagination limit"):
+            list(client.paginate("/test", params={}, max_pages=1))
+
+
+def test_collection_request_validates_repo_dates_and_page_size(tmp_path: Path) -> None:
+    request = CollectionRequest.from_strings(
+        repo="octocat/Hello-World",
+        since="2026-01-01",
+        until="2026-01-31",
+        output_dir=tmp_path,
+    )
+    assert request.owner == "octocat"
+    assert request.repository_name == "Hello-World"
+
+    with pytest.raises(ValueError, match="owner/name"):
+        CollectionRequest.from_strings(
+            repo="invalid-repository",
+            since="2026-01-01",
+            until="2026-01-31",
+        )
+    with pytest.raises(ValueError, match="not be later"):
+        CollectionRequest.from_strings(
+            repo="octocat/Hello-World",
+            since="2026-02-01",
+            until="2026-01-31",
+        )
+    with pytest.raises(ValueError, match="between 1 and 100"):
+        CollectionRequest.from_strings(
+            repo="octocat/Hello-World",
+            since="2026-01-01",
+            until="2026-01-31",
+            per_page=101,
+        )
+
+
+class FakeClient:
+    base_url = "https://api.github.com"
+
+    def __init__(self, payloads: dict[str, list[dict[str, Any]]]) -> None:
+        self.payloads = payloads
+
+    def paginate(
+        self,
+        path: str,
+        *,
+        params: dict[str, str | int],
+        max_pages: int,
+        on_page: Any,
+    ) -> Any:
+        resource = path.rsplit("/", maxsplit=1)[-1]
+        on_page(1)
+        yield from self.payloads[resource]
+
+
+def test_collector_filters_resources_and_writes_manifest(tmp_path: Path) -> None:
+    payloads = {
+        "commits": [
+            {"sha": "inside", "commit": {"author": {"date": "2026-01-10T12:00:00Z"}}},
+            {"sha": "outside", "commit": {"author": {"date": "2025-12-31T12:00:00Z"}}},
+        ],
+        "issues": [
+            {"number": 1, "created_at": "2026-01-05T12:00:00Z"},
+            {
+                "number": 2,
+                "created_at": "2026-01-06T12:00:00Z",
+                "pull_request": {"url": "https://api.github.com/pulls/2"},
+            },
+            {"number": 3, "created_at": "2026-02-01T12:00:00Z"},
+        ],
+        "pulls": [{"number": 4, "created_at": "2026-01-07T12:00:00Z"}],
+        "contributors": [{"login": "octocat", "contributions": 10}],
+        "releases": [
+            {"tag_name": "v2", "published_at": "2026-01-20T12:00:00Z"},
+            {
+                "tag_name": "v1",
+                "published_at": None,
+                "created_at": "2026-01-21T12:00:00Z",
+            },
+            {"tag_name": "old", "published_at": "2025-12-01T12:00:00Z"},
+        ],
+    }
+    request = CollectionRequest.from_strings(
+        repo="octocat/Hello-World",
+        since="2026-01-01",
+        until="2026-01-31",
+        output_dir=tmp_path,
+    )
+
+    run_dir = RepositoryCollector(FakeClient(payloads)).collect(request)
+    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+
+    assert manifest["status"] == "success"
+    assert manifest["resources"]["commits"]["written"] == 1
+    assert manifest["resources"]["issues"]["written"] == 1
+    assert manifest["resources"]["pull_requests"]["written"] == 1
+    assert manifest["resources"]["contributors"]["written"] == 1
+    assert manifest["resources"]["releases"]["written"] == 2
+    issue_records = [
+        json.loads(line)
+        for line in (run_dir / "issues.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    assert issue_records == [
+        {"number": 1, "created_at": "2026-01-05T12:00:00Z"}
+    ]
+
+
+class FailingClient(FakeClient):
+    def paginate(
+        self,
+        path: str,
+        *,
+        params: dict[str, str | int],
+        max_pages: int,
+        on_page: Any,
+    ) -> Any:
+        if path.endswith("/pulls"):
+            raise GitHubApiError("temporary API failure", status=503, url=path)
+        yield from super().paginate(path, params=params, max_pages=max_pages, on_page=on_page)
+
+
+def test_collector_stops_and_writes_failed_manifest(tmp_path: Path) -> None:
+    payloads = {
+        "commits": [],
+        "issues": [],
+        "pulls": [],
+        "contributors": [],
+        "releases": [],
+    }
+    request = CollectionRequest.from_strings(
+        repo="octocat/Hello-World",
+        since="2026-01-01",
+        until="2026-01-31",
+        output_dir=tmp_path,
+    )
+
+    with pytest.raises(GitHubApiError, match="temporary API failure"):
+        RepositoryCollector(FailingClient(payloads)).collect(request)
+
+    run_dirs = list((tmp_path / "octocat__Hello-World").iterdir())
+    assert len(run_dirs) == 1
+    run_dir = run_dirs[0]
+    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["status"] == "failed"
+    assert manifest["resources"]["commits"]["status"] == "success"
+    assert not (run_dir / "releases.jsonl").exists()

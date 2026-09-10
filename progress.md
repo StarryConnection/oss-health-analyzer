@@ -55,6 +55,34 @@
   - `task_plan.md`
   - `progress.md`
 
+### Phase 5: GitHub REST 采集功能
+
+- **Status:** complete
+- Actions taken:
+  - 创建 `GitHubClient`，支持请求头、分页、有限重试和限流等待。
+  - 创建五类资源采集器和 UTC 日期窗口过滤。
+  - 创建 JSONL、运行目录和 manifest 存储。
+  - 创建 `python -m project_health.ingestion.cli` 命令行入口。
+  - 补充模拟 HTTP、分页、失败、时间过滤和文件输出测试。
+- Files created/modified:
+  - `requirements.txt`
+  - `README.md`
+  - `src/project_health/ingestion/`
+  - `tests/test_ingestion.py`
+
+### Phase 6: GitHub 采集功能验证
+
+- **Status:** complete
+- Actions taken:
+  - 完整 Pytest 通过。
+  - `compileall` 通过。
+  - CLI 参数错误返回非零退出码。
+  - README、目录、敏感信息和忽略规则检查通过。
+  - 暂存区检查通过，准备提交功能 Commit。
+- Files created/modified:
+  - `task_plan.md`
+  - `progress.md`
+
 ## Test Results
 
 | Test | Expected | Actual | Status |
@@ -66,6 +94,9 @@
 | README and structure | 必需路径和章节全部存在 | 检查通过 | PASS |
 | Sensitive-value scan | 无真实 Token、密码或密钥 | 无匹配 | PASS |
 | Ignore rules | 敏感、临时和大文件路径被忽略；`.env.example` 可提交 | 检查通过 | PASS |
+| Ingestion test suite | 模拟 HTTP 场景全部通过 | 9 passed | PASS |
+| CLI validation | 非法仓库和反向日期均非零退出 | 退出码 2 | PASS |
+| Feature staged diff | 只包含采集功能预期文件 | 11 files, whitespace check passed | PASS |
 
 ## 5-Question Reboot Check
 
@@ -82,3 +113,4 @@
 | Error | Attempt | Resolution |
 |-------|---------|------------|
 | 测试从仓库上级目录执行，导致 `project_health` 无法导入 | 1 | 已确认原因，改为从仓库根目录执行测试 |
+| JSONL 测试断言把单行记录当作 JSON 数组 | 1 | 改为逐行解析 JSONL 后再断言记录列表 |

@@ -6,7 +6,7 @@
 
 ## Current Phase
 
-Phase 4: 验证与交付（已完成）
+Phase 6: GitHub 采集功能验证（已完成）
 
 ## Phases
 
@@ -35,6 +35,20 @@ Phase 4: 验证与交付（已完成）
 - [x] 记录验证结果并交付总结
 - **Status:** complete
 
+### Phase 5: GitHub REST 采集功能
+
+- [x] 实现客户端、分页、重试和限流处理
+- [x] 实现五类资源采集、时间过滤和 JSONL/manifest 存储
+- [x] 实现本地 CLI、模拟 HTTP 测试和功能文档
+- **Status:** complete
+
+### Phase 6: GitHub 采集功能验证
+
+- [x] 运行完整测试和 Python 编译检查
+- [x] 检查 CLI 参数校验、README 一致性和敏感信息
+- [x] 检查暂存文件并准备独立功能 Commit
+- **Status:** complete
+
 ## Decisions Made
 
 | Decision | Rationale |
@@ -43,6 +57,10 @@ Phase 4: 验证与交付（已完成）
 | 先以普通本地 Python 环境为默认开发方式 | 不让 Hadoop、HDFS、Spark 集群阻塞第一阶段开发 |
 | 采用 `src` 下的 `api`、`ingestion`、`processing`、`analytics` 边界 | 让采集、处理、分析和服务解耦，同时避免过度抽象 |
 | 依赖文件先保持轻量 | 当前只需要 FastAPI 服务骨架和测试能力，不提前引入 Spark/Hadoop/MySQL 客户端 |
+| GitHub 客户端使用 Python 标准库 HTTP，CLI 使用 `argparse` | 减少运行时依赖；当前功能不需要异步或第三方 API SDK |
+| 使用 `python-dotenv` 加载本地 `.env`，Token 仍只来自环境变量 | 保持本地启动方便，同时避免 Token 进入命令行参数 |
+| 每次采集创建 UTC 时间目录，并用临时文件改名完成原子写入 | 重跑不覆盖历史结果，失败时可识别部分文件 |
+| 先提交基线，再把采集实现、测试和文档作为一个功能 Commit | 与开发手册中“一功能一 Commit”规则一致 |
 
 ## Errors Encountered
 
@@ -50,3 +68,4 @@ Phase 4: 验证与交付（已完成）
 |-------|---------|------------|
 | 计划文件首次写入到仓库上级目录 | 1 | 确认实际路径后移除上级文件，并改为写入 `项目` 仓库根目录 |
 | 测试命令从仓库上级目录执行，导致 `PYTHONPATH` 指向错误 | 1 | 改用 `D:\作业\毕设\项目` 作为工作目录重新执行 |
+| JSONL 测试断言把单行记录当作 JSON 数组 | 1 | 改为逐行解析 JSONL 后再断言记录列表 |
