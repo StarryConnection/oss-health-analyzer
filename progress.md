@@ -83,6 +83,26 @@
   - `task_plan.md`
   - `progress.md`
 
+### Phase 7: 本地数据标准化与清洗
+
+- **Status:** complete
+- Actions taken:
+  - 增加成功采集运行的源 manifest 和五个资源文件校验。
+  - 增加 Commit、Issue、Pull Request、Contributor 和 Release 的标准化记录。
+  - 统一 UTC 时间、保留完整 `raw`、单次运行去重并统计异常原因。
+  - 增加本地处理 CLI、处理 manifest 和原子 JSONL 输出。
+  - 使用内联样例测试成功处理、时间回退、去重、异常跳过、失败输入和 CLI。
+  - 使用真实采集样例完成本地处理验证，未修改原始数据。
+- Files created/modified:
+  - `src/project_health/processing/normalizer.py`
+  - `src/project_health/processing/cli.py`
+  - `tests/test_processing.py`
+  - `src/project_health/processing/README.md`
+  - `data/processed/README.md`
+  - `README.md`
+  - `task_plan.md`
+  - `progress.md`
+
 ## Test Results
 
 | Test | Expected | Actual | Status |
@@ -95,6 +115,7 @@
 | Sensitive-value scan | 无真实 Token、密码或密钥 | 无匹配 | PASS |
 | Ignore rules | 敏感、临时和大文件路径被忽略；`.env.example` 可提交 | 检查通过 | PASS |
 | Ingestion test suite | 模拟 HTTP 场景全部通过 | 9 passed | PASS |
+| Processing test suite | 标准化、去重、异常和 CLI 场景全部通过 | 6 passed | PASS |
 | CLI validation | 非法仓库和反向日期均非零退出 | 退出码 2 | PASS |
 | Feature staged diff | 只包含采集功能预期文件 | 11 files, whitespace check passed | PASS |
 
@@ -102,11 +123,11 @@
 
 | Question | Answer |
 |----------|--------|
-| Where am I? | 项目基础初始化已完成 |
-| Where am I going? | 下一阶段开发 GitHub 数据采集模块 |
-| What's the goal? | 建立可本地开发、可扩展到大数据和 Web 的项目骨架 |
-| What have I learned? | 当前仓库初始为空；需求依据在上级项目文档中 |
-| What have I done? | 已创建配置、文档、最小 API、目录边界和验证测试 |
+| Where am I? | GitHub 采集和本地数据标准化均已完成 |
+| Where am I going? | 下一阶段开发活跃度指标计算 |
+| What's the goal? | 将五类 GitHub 活动数据转换为可重复分析的标准化结果 |
+| What have I learned? | 原始数据按采集运行隔离；处理层需要保留资源边界和 raw 追溯信息 |
+| What have I done? | 已完成采集 CLI、标准化 CLI、JSONL 输出、异常统计、测试和文档 |
 
 ## Error Log
 

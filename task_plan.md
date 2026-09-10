@@ -6,7 +6,7 @@
 
 ## Current Phase
 
-Phase 6: GitHub 采集功能验证（已完成）
+Phase 7: 本地数据标准化与清洗（已完成）
 
 ## Phases
 
@@ -49,6 +49,14 @@ Phase 6: GitHub 采集功能验证（已完成）
 - [x] 检查暂存文件并准备独立功能 Commit
 - **Status:** complete
 
+### Phase 7: 本地数据标准化与清洗
+
+- [x] 实现成功采集运行的 manifest 校验和五类 JSONL 标准化
+- [x] 实现 UTC 时间统一、单次运行去重和异常记录统计
+- [x] 实现处理 CLI、处理 manifest 和原子 JSONL 输出
+- [x] 补充处理测试、文档和真实采集样例验证
+- **Status:** complete
+
 ## Decisions Made
 
 | Decision | Rationale |
@@ -61,6 +69,9 @@ Phase 6: GitHub 采集功能验证（已完成）
 | 使用 `python-dotenv` 加载本地 `.env`，Token 仍只来自环境变量 | 保持本地启动方便，同时避免 Token 进入命令行参数 |
 | 每次采集创建 UTC 时间目录，并用临时文件改名完成原子写入 | 重跑不覆盖历史结果，失败时可识别部分文件 |
 | 先提交基线，再把采集实现、测试和文档作为一个功能 Commit | 与开发手册中“一功能一 Commit”规则一致 |
+| 标准化结果使用五个独立 JSONL 文件 | 保持资源边界清晰，后续指标和 Spark/Hive 表容易映射 |
+| 标准化记录保留统一字段和完整 `raw` 对象 | 便于指标计算，同时避免 GitHub 新字段导致信息丢失 |
+| 去重只作用于单次运行，异常记录跳过并统计 | 不混淆不同采集快照，并让单条坏数据不阻断整批处理 |
 
 ## Errors Encountered
 
