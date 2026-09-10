@@ -226,6 +226,27 @@
   - `progress.md`
   - `findings.md`
 
+### Phase 14: 计划 9 时间边界修复（进行中）
+
+- **Status:** in_progress
+- Actions taken:
+  - 发现旧样例中窗口内创建、窗口外关闭或合并的 Issue/PR 会把指标月份延伸到采集窗口之外。
+  - 在 processed manifest 中保存源采集窗口，指标层对 Issue 关闭和 PR 关闭/合并动作使用左闭右开窗口过滤。
+  - 保留标准化记录中的原始动作时间，不修改 `raw` 或标准化 JSONL。
+  - 对没有窗口字段的旧 processed manifest 保留兼容行为，并将其留给计划 9 实验评估器标记为不可用。
+  - 增加窗口边界、窗口内动作和原始输入不变测试。
+- Files created/modified:
+  - `src/project_health/processing/normalizer.py`
+  - `src/project_health/analytics/metrics.py`
+  - `tests/test_processing.py`
+  - `tests/test_metrics.py`
+  - `src/project_health/processing/README.md`
+  - `src/project_health/analytics/README.md`
+  - `task_plan.md`
+  - `progress.md`
+- Next:
+  - 运行边界专项测试和完整回归，创建 `fix(analytics): enforce collection window boundaries`。
+
 ## Test Results
 
 | Test | Expected | Actual | Status |

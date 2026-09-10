@@ -13,7 +13,7 @@ python -m project_health.processing.cli `
   --output-dir data/processed
 ```
 
-`--input-dir` 必须指向采集成功且包含 `manifest.json` 和五个资源 JSONL 的运行目录。处理结果沿用源仓库和运行 ID，写入 `data/processed/<owner>__<repo>/<run-id>/`。
+`--input-dir` 必须指向采集成功且包含 `manifest.json` 和五个资源 JSONL 的运行目录。处理结果沿用源仓库和运行 ID，写入 `data/processed/<owner>__<repo>/<run-id>/`。处理 manifest 会复制源采集窗口的 `window.start` 和 `window.end_exclusive`，供后续指标层审计动作是否发生在同一窗口内。
 
 ## 标准化记录
 
@@ -42,6 +42,7 @@ Commit、Issue、Pull Request、Contributor 和 Release 在公共字段之外保
 - Commit 使用 `sha`，Issue/PR 使用 GitHub `id` 回退到 `number`，Contributor 使用用户 ID 回退到 `login`，Release 使用 Release ID 回退到 `tag_name`。
 - 缺少稳定 ID、关键时间无法解析、超出源时间窗口、字段类型错误或 Issue 中出现 Pull Request 标记时，跳过该条记录并在处理 manifest 中统计原因。
 - 输入源 manifest 失败、资源文件缺失或输出失败时，整批处理失败。
+- 原始 `closed_at` 和 `merged_at` 保留在标准化记录中；是否参与当前采集窗口的指标统计由指标层依据 processed manifest 的窗口判断。
 
 真实处理结果默认被 Git 忽略；源 `data/raw` 文件不会被修改。
 

@@ -141,6 +141,10 @@ def test_process_run_writes_all_resources_and_preserves_raw(
     assert manifest["repo"] == "example/project"
     assert manifest["source_run_id"] == "run-001"
     assert manifest["schema_version"] == 1
+    assert manifest["window"] == {
+        "start": "2026-01-01T00:00:00Z",
+        "end_exclusive": "2026-02-01T00:00:00Z",
+    }
 
     expected_written = {
         "commits": 1,

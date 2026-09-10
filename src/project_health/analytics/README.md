@@ -49,6 +49,8 @@ data/curated/
 - 活跃贡献者使用 Commit、Issue 和 PR 的 `actor_login` 按月去重。
 - Contributor 文件只用于 summary 中的快照人数和贡献次数，不人为分配到月份。
 
+如果 processed manifest 包含 `window.start` 和 `window.end_exclusive`，Issue 的关闭以及 PR 的关闭、合并动作只在左闭右开窗口 `[start, end_exclusive)` 内参与统计。窗口外动作不会从标准化记录中删除，因此仍可用于后续审计，但不会制造窗口外月份。旧的、没有窗口字段的 processed manifest 继续按历史行为计算，以保持本地旧样例兼容；这类运行不应直接作为计划 9 的论文实验样本。
+
 首版不计算 Issue 关闭率和 Issue 月末积压量；健康度分数和趋势等级见下节，当前模型仍属于需要真实样本和论文依据验证的候选版本。
 
 ## 健康度评分与趋势

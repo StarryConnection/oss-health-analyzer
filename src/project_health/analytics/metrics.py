@@ -40,6 +40,8 @@ class SourceMetadata:
 
     repo: str
     source_run_id: str
+    window_start: datetime | None = None
+    window_end: datetime | None = None
 
 
 @dataclass
@@ -93,7 +95,7 @@ class _Accumulator:
         if resource == "issues":
             event_bucket.issue_opened_count += 1
             closed_at = _optional_record_time(record, "closed_at")
-            if closed_at is not None:
+            if closed_at is not None and self._in_source_window(closed_at):
                 self.period_timestamps.append(closed_at)
                 closed_bucket = self._bucket(closed_at)
                 closed_bucket.issue_closed_count += 1
@@ -104,11 +106,11 @@ class _Accumulator:
         if resource == "pull_requests":
             event_bucket.pr_opened_count += 1
             closed_at = _optional_record_time(record, "closed_at")
-            if closed_at is not None:
+            if closed_at is not None and self._in_source_window(closed_at):
                 self.period_timestamps.append(closed_at)
                 self._bucket(closed_at).pr_closed_count += 1
             merged_at = _optional_record_time(record, "merged_at")
-            if merged_at is not None:
+            if merged_at is not None and self._in_source_window(merged_at):
                 self.period_timestamps.append(merged_at)
                 merged_bucket = self._bucket(merged_at)
                 merged_bucket.pr_merged_count += 1
@@ -120,6 +122,11 @@ class _Accumulator:
             event_bucket.release_count += 1
             return
         raise MetricsError(f"unsupported resource: {resource}")
+
+    def _in_source_window(self, value: datetime) -> bool:
+        if self.metadata.window_start is None or self.metadata.window_end is None:
+            return True
+        return self.metadata.window_start <= value < self.metadata.window_end
 
     def _bucket(self, value: datetime) -> _MonthBucket:
         month = _month_start(value)
@@ -287,7 +294,29 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
         raise MetricsError("source_run_id does not match the input directory")
     if manifest.get("schema_version") != 1:
         raise MetricsError("source manifest schema_version must be 1")
-    return SourceMetadata(repo=repo, source_run_id=source_run_id)
+
+    window_start: datetime | None = None
+    window_end: datetime | None = None
+    window = manifest.get("window")
+    if window is not None:
+        if not isinstance(window, Mapping):
+            raise MetricsError("source manifest window must be an object")
+        try:
+            window_start = _parse_timestamp(window.get("start"), "window.start")
+            window_end = _parse_timestamp(
+                window.get("end_exclusive"), "window.end_exclusive"
+            )
+        except MetricsError as exc:
+            raise MetricsError("source manifest window is invalid") from exc
+        if window_start >= window_end:
+            raise MetricsError("source manifest window must have a positive duration")
+
+    return SourceMetadata(
+        repo=repo,
+        source_run_id=source_run_id,
+        window_start=window_start,
+        window_end=window_end,
+    )
 
 
 def _read_records(

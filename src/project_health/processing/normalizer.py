@@ -78,6 +78,10 @@ def process_run(
         "source_run_id": metadata.source_run_id,
         "schema_version": 1,
         "processed_at": _format_timestamp(datetime.now(timezone.utc)),
+        "window": {
+            "start": _format_timestamp(metadata.window_start),
+            "end_exclusive": _format_timestamp(metadata.window_end),
+        },
         "resources": {},
     }
     _write_manifest(destination_dir, manifest)

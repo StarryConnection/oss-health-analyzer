@@ -49,6 +49,7 @@ def make_processed_run(
     payloads: dict[str, list[dict[str, Any]]] | None = None,
     *,
     status: str = "success",
+    window: tuple[str, str] | None = None,
 ) -> tuple[Path, dict[str, bytes]]:
     source_dir = tmp_path / "processed" / "example__project" / "run-001"
     source_dir.mkdir(parents=True)
@@ -59,6 +60,11 @@ def make_processed_run(
         "schema_version": 1,
         "processed_at": "2026-03-01T00:00:00Z",
     }
+    if window is not None:
+        manifest["window"] = {
+            "start": window[0],
+            "end_exclusive": window[1],
+        }
     (source_dir / "manifest.json").write_text(
         json.dumps(manifest), encoding="utf-8"
     )
@@ -215,6 +221,70 @@ def test_empty_events_produce_empty_metrics_and_snapshot_summary(tmp_path: Path)
     assert summary["period_count"] == 0
     assert summary["snapshot"]["contributor_count"] == 1
     assert summary["snapshot"]["contribution_total"] == 4
+
+
+def test_window_excludes_out_of_window_issue_and_pull_request_actions(
+    tmp_path: Path,
+) -> None:
+    payloads = {
+        "commits": [],
+        "issues": [
+            record(
+                "issue",
+                "i-in",
+                "2026-01-05T00:00:00Z",
+                number=1,
+                closed_at="2026-01-20T00:00:00Z",
+            ),
+            record(
+                "issue",
+                "i-out",
+                "2026-01-06T00:00:00Z",
+                number=2,
+                closed_at="2026-02-05T00:00:00Z",
+            ),
+        ],
+        "pull_requests": [
+            record(
+                "pull_request",
+                "pr-in",
+                "2026-01-07T00:00:00Z",
+                number=1,
+                closed_at="2026-01-21T00:00:00Z",
+                merged_at="2026-01-22T00:00:00Z",
+            ),
+            record(
+                "pull_request",
+                "pr-out",
+                "2026-01-08T00:00:00Z",
+                number=2,
+                closed_at="2026-02-06T00:00:00Z",
+                merged_at="2026-02-07T00:00:00Z",
+            ),
+        ],
+        "contributors": [],
+        "releases": [],
+    }
+    source_dir, before = make_processed_run(
+        tmp_path,
+        payloads,
+        window=("2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z"),
+    )
+
+    output_dir = calculate_metrics(source_dir, tmp_path / "curated")
+    metrics = read_jsonl(output_dir / "metrics.jsonl")
+
+    assert [item["period"] for item in metrics] == ["2026-01"]
+    assert metrics[0]["issue_opened_count"] == 2
+    assert metrics[0]["issue_closed_count"] == 1
+    assert metrics[0]["pr_opened_count"] == 2
+    assert metrics[0]["pr_closed_count"] == 1
+    assert metrics[0]["pr_merged_count"] == 1
+    assert metrics[0]["issue_closed_duration_sample_count"] == 1
+    assert metrics[0]["pr_merged_duration_sample_count"] == 1
+
+    for filename, content in before.items():
+        assert (source_dir / filename).read_bytes() == content
 
 
 def test_invalid_source_or_record_is_rejected(tmp_path: Path) -> None:
