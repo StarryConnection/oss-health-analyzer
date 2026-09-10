@@ -71,6 +71,101 @@ def calculate_health(input_dir: Path, output_file: Path | None = None) -> Path:
     return target
 
 
+def select_health_periods(
+    document: Mapping[str, Any],
+    start_period: str | None = None,
+    end_period: str | None = None,
+) -> dict[str, Any]:
+    """Return a health document rebuilt for an inclusive monthly range."""
+
+    periods = document.get("periods")
+    if not isinstance(periods, list):
+        raise HealthError("health document periods are invalid")
+    if start_period is not None:
+        _parse_period(start_period, "start_period")
+    if end_period is not None:
+        _parse_period(end_period, "end_period")
+    if start_period is not None and end_period is not None and start_period > end_period:
+        raise HealthError("start_period must not be after end_period")
+
+    selected = [
+        period
+        for period in periods
+        if (start_period is None or period.get("period", "") >= start_period)
+        and (end_period is None or period.get("period", "") <= end_period)
+    ]
+    return _build_health_view(document, selected)
+
+
+def _build_health_view(
+    document: Mapping[str, Any],
+    source_periods: list[Any],
+) -> dict[str, Any]:
+    periods: list[dict[str, Any]] = []
+    previous_components: dict[str, float | None] | None = None
+    previous_score: float | None = None
+    has_previous_period = False
+
+    for source_period in source_periods:
+        if not isinstance(source_period, Mapping):
+            raise HealthError("health document period is invalid")
+        components = source_period.get("components")
+        if not isinstance(components, Mapping):
+            raise HealthError("health document period components are invalid")
+        current_components = {
+            name: components.get(name)
+            for name in COMPONENT_WEIGHTS
+        }
+        score = source_period.get("score")
+        if score is not None and (
+            isinstance(score, bool) or not isinstance(score, (int, float))
+        ):
+            raise HealthError("health document period score is invalid")
+        score_change = _difference(score, previous_score)
+        period = dict(source_period)
+        period["components"] = current_components
+        period["trend"] = _trend(score_change) if has_previous_period else "baseline"
+        period["score_change"] = score_change
+        period["drivers"] = _drivers(previous_components, current_components)
+        periods.append(period)
+        previous_components = current_components
+        previous_score = float(score) if score is not None else None
+        has_previous_period = True
+
+    scored_periods = [period for period in periods if period.get("score") is not None]
+    scores = [float(period["score"]) for period in scored_periods]
+    overall_score = _rounded(sum(scores) / len(scores)) if scores else None
+    first = scored_periods[0] if scored_periods else None
+    last = scored_periods[-1] if scored_periods else None
+    overall_change = (
+        _difference(last["score"], first["score"])
+        if first is not None and last is not None and len(scored_periods) > 1
+        else None
+    )
+
+    result = dict(document)
+    result.update(
+        {
+            "period_start": periods[0]["period_start"] if periods else None,
+            "period_end": periods[-1]["period_end"] if periods else None,
+            "period_count": len(periods),
+            "scored_period_count": len(scored_periods),
+            "overall_score": overall_score,
+            "overall_level": _level(overall_score),
+            "latest_score": last["score"] if last is not None else None,
+            "latest_period": last["period"] if last is not None else None,
+            "trend": {
+                "direction": _trend(overall_change) if overall_change is not None else "unknown",
+                "score_change": overall_change,
+                "from_period": first["period"] if first is not None else None,
+                "to_period": last["period"] if last is not None else None,
+            },
+            "periods": periods,
+        }
+    )
+    return result
+
+
 def _read_input(source_dir: Path) -> tuple[Mapping[str, Any], list[dict[str, Any]]]:
     if not source_dir.is_dir():
         raise HealthError(f"input directory does not exist: {source_dir}")

@@ -1,0 +1,433 @@
+"""Read-only access to curated metric and health result files."""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+from collections.abc import Mapping
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from dotenv import load_dotenv
+
+from project_health.analytics.health import select_health_periods
+
+
+_SAFE_COMPONENT = re.compile(r"^[A-Za-z0-9_.-]+$")
+_PERIOD_PATTERN = re.compile(r"^(\d{4})-(\d{2})$")
+_COUNT_FIELDS = (
+    "commit_count",
+    "issue_opened_count",
+    "issue_closed_count",
+    "pr_opened_count",
+    "pr_closed_count",
+    "pr_merged_count",
+    "active_contributor_count",
+    "release_count",
+    "issue_closed_duration_sample_count",
+    "pr_merged_duration_sample_count",
+)
+_NUMBER_FIELDS = (
+    "pr_merge_rate",
+    "issue_closed_median_days",
+    "pr_merged_median_days",
+)
+
+
+class CuratedDataError(RuntimeError):
+    """An expected HTTP-facing error while reading curated data."""
+
+    def __init__(self, status_code: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+
+
+def list_runs() -> list[dict[str, Any]]:
+    """List complete curated runs in deterministic order."""
+
+    root = _curated_root()
+    if not root.is_dir():
+        return []
+
+    items: list[dict[str, Any]] = []
+    try:
+        repository_dirs = sorted(root.iterdir(), key=lambda path: path.name)
+        for repository_dir in repository_dirs:
+            if not repository_dir.is_dir() or repository_dir.is_symlink():
+                continue
+            run_dirs = sorted(repository_dir.iterdir(), key=lambda path: path.name)
+            for run_dir in run_dirs:
+                if not run_dir.is_dir() or run_dir.is_symlink():
+                    continue
+                summary_path = run_dir / "summary.json"
+                metrics_path = run_dir / "metrics.jsonl"
+                if not summary_path.is_file() or not metrics_path.is_file():
+                    continue
+                summary = _read_json(summary_path, "summary.json", 500)
+                _validate_summary(
+                    summary,
+                    expected_run_id=run_dir.name,
+                    expected_repository_dir=repository_dir.name,
+                )
+                _read_metrics(metrics_path, summary)
+                items.append(
+                    {
+                        "repo": summary["repo"],
+                        "source_run_id": summary["source_run_id"],
+                        "period_start": summary["period_start"],
+                        "period_end": summary["period_end"],
+                        "period_count": summary["period_count"],
+                        "health_available": (run_dir / "health.json").is_file(),
+                    }
+                )
+    except OSError as exc:
+        raise CuratedDataError(500, "unable to read curated data") from exc
+    return sorted(items, key=lambda item: (item["repo"], item["source_run_id"]))
+
+
+def get_summary(owner: str, repo: str, run_id: str) -> dict[str, Any]:
+    """Return one validated run summary without changing its fields."""
+
+    run_dir = _run_directory(owner, repo, run_id)
+    summary, _ = _load_run(run_dir, owner, repo, run_id)
+    return summary
+
+
+def get_metrics(
+    owner: str,
+    repo: str,
+    run_id: str,
+    start_period: str | None = None,
+    end_period: str | None = None,
+) -> dict[str, Any]:
+    """Return monthly metrics, optionally filtered by an inclusive range."""
+
+    run_dir = _run_directory(owner, repo, run_id)
+    summary, rows = _load_run(run_dir, owner, repo, run_id)
+    selected = _filter_periods(rows, start_period, end_period)
+    return {
+        "repo": summary["repo"],
+        "source_run_id": summary["source_run_id"],
+        "period_start": selected[0]["period_start"] if selected else None,
+        "period_end": selected[-1]["period_end"] if selected else None,
+        "period_count": len(selected),
+        "items": selected,
+    }
+
+
+def get_health(
+    owner: str,
+    repo: str,
+    run_id: str,
+    start_period: str | None = None,
+    end_period: str | None = None,
+) -> dict[str, Any]:
+    """Return health data, rebuilding summary fields for a filtered range."""
+
+    run_dir = _run_directory(owner, repo, run_id)
+    summary, rows = _load_run(run_dir, owner, repo, run_id)
+    health = _read_json(run_dir / "health.json", "health.json", 404)
+    _validate_health(health, summary, rows)
+    _validate_period_filter(start_period, end_period)
+    return select_health_periods(health, start_period, end_period)
+
+
+def _curated_root() -> Path:
+    load_dotenv(Path.cwd() / ".env", override=False)
+    configured = os.getenv("CURATED_DATA_ROOT", "").strip() or "data/curated"
+    return Path(configured).expanduser()
+
+
+def _run_directory(owner: str, repo: str, run_id: str) -> Path:
+    owner = _safe_component(owner, "owner")
+    repo = _safe_component(repo, "repo")
+    run_id = _safe_component(run_id, "run_id")
+    root = _curated_root()
+    try:
+        resolved_root = root.resolve()
+        candidate = (resolved_root / f"{owner}__{repo}" / run_id).resolve()
+        candidate.relative_to(resolved_root)
+    except ValueError as exc:
+        raise CuratedDataError(400, "invalid curated data path") from exc
+    except OSError as exc:
+        raise CuratedDataError(500, "unable to resolve curated data path") from exc
+    if not candidate.is_dir():
+        raise CuratedDataError(404, "curated run not found")
+    return candidate
+
+
+def _safe_component(value: str, field_name: str) -> str:
+    if (
+        not _SAFE_COMPONENT.fullmatch(value)
+        or value in {".", ".."}
+        or ".." in value
+    ):
+        raise CuratedDataError(400, f"invalid {field_name}")
+    return value
+
+
+def _load_run(
+    run_dir: Path,
+    owner: str,
+    repo: str,
+    run_id: str,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    summary = _read_json(run_dir / "summary.json", "summary.json", 404)
+    _validate_summary(
+        summary,
+        expected_repo=f"{owner}/{repo}",
+        expected_run_id=run_id,
+        expected_repository_dir=f"{owner}__{repo}",
+    )
+    metrics_path = run_dir / "metrics.jsonl"
+    if not metrics_path.is_file():
+        raise CuratedDataError(404, "metrics.jsonl not found")
+    rows = _read_metrics(metrics_path, summary)
+    return summary, rows
+
+
+def _read_json(path: Path, label: str, missing_status: int) -> dict[str, Any]:
+    if not path.is_file():
+        raise CuratedDataError(missing_status, f"{label} not found")
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CuratedDataError(500, f"{label} is invalid") from exc
+    if not isinstance(value, dict):
+        raise CuratedDataError(500, f"{label} is invalid")
+    return value
+
+
+def _validate_summary(
+    summary: Mapping[str, Any],
+    *,
+    expected_repo: str | None = None,
+    expected_run_id: str | None = None,
+    expected_repository_dir: str | None = None,
+) -> None:
+    if summary.get("schema_version") != 1:
+        raise CuratedDataError(500, "summary.json has an unsupported schema")
+    repo = summary.get("repo")
+    if not isinstance(repo, str) or not re.fullmatch(
+        r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", repo
+    ):
+        raise CuratedDataError(500, "summary.json has an invalid repo")
+    source_run_id = summary.get("source_run_id")
+    if not isinstance(source_run_id, str) or not _SAFE_COMPONENT.fullmatch(source_run_id):
+        raise CuratedDataError(500, "summary.json has an invalid source run")
+    if summary.get("granularity") != "month":
+        raise CuratedDataError(500, "summary.json has an invalid granularity")
+    period_count = summary.get("period_count")
+    if isinstance(period_count, bool) or not isinstance(period_count, int) or period_count < 0:
+        raise CuratedDataError(500, "summary.json has an invalid period count")
+    if expected_repo is not None and repo != expected_repo:
+        raise CuratedDataError(500, "summary.json identity does not match the request")
+    if expected_run_id is not None and source_run_id != expected_run_id:
+        raise CuratedDataError(500, "summary.json identity does not match the path")
+    if expected_repository_dir is not None and repo.replace("/", "__", 1) != expected_repository_dir:
+        raise CuratedDataError(500, "summary.json repository does not match the path")
+
+    period_start = summary.get("period_start")
+    period_end = summary.get("period_end")
+    if period_count == 0:
+        if period_start is not None or period_end is not None:
+            raise CuratedDataError(500, "summary.json has an invalid empty period")
+    else:
+        _parse_timestamp(period_start, "summary period_start")
+        _parse_timestamp(period_end, "summary period_end")
+
+
+def _read_metrics(path: Path, summary: Mapping[str, Any]) -> list[dict[str, Any]]:
+    try:
+        handle = path.open("r", encoding="utf-8")
+    except OSError as exc:
+        raise CuratedDataError(500, "metrics.jsonl cannot be read") from exc
+
+    rows: list[dict[str, Any]] = []
+    with handle:
+        for line_number, line in enumerate(handle, start=1):
+            if not line.strip():
+                raise CuratedDataError(500, f"metrics.jsonl line {line_number} is invalid")
+            try:
+                value = json.loads(line)
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise CuratedDataError(500, f"metrics.jsonl line {line_number} is invalid") from exc
+            if not isinstance(value, dict):
+                raise CuratedDataError(500, f"metrics.jsonl line {line_number} is invalid")
+            _validate_metric_row(value, summary, line_number)
+            rows.append(value)
+
+    if summary["period_count"] != len(rows):
+        raise CuratedDataError(500, "metrics.jsonl count does not match summary")
+    if not rows:
+        if summary["period_start"] is not None or summary["period_end"] is not None:
+            raise CuratedDataError(500, "metrics.jsonl empty range does not match summary")
+        return rows
+
+    if _parse_timestamp(summary["period_start"], "summary period_start") != _parse_timestamp(
+        rows[0]["period_start"], "period_start"
+    ):
+        raise CuratedDataError(500, "metrics.jsonl start does not match summary")
+    if _parse_timestamp(summary["period_end"], "summary period_end") != _parse_timestamp(
+        rows[-1]["period_end"], "period_end"
+    ):
+        raise CuratedDataError(500, "metrics.jsonl end does not match summary")
+    for previous, current in zip(rows, rows[1:]):
+        if previous["period_end"] != current["period_start"]:
+            raise CuratedDataError(500, "metrics.jsonl periods are not contiguous")
+    return rows
+
+
+def _validate_metric_row(
+    row: Mapping[str, Any],
+    summary: Mapping[str, Any],
+    line_number: int,
+) -> None:
+    location = f"metrics.jsonl line {line_number}"
+    if row.get("schema_version") != 1:
+        raise CuratedDataError(500, f"{location} has an unsupported schema")
+    if row.get("repo") != summary["repo"] or row.get("source_run_id") != summary["source_run_id"]:
+        raise CuratedDataError(500, f"{location} identity is invalid")
+    period_start = _parse_period(row.get("period"), f"{location} period")
+    if _parse_timestamp(row.get("period_start"), "period_start") != period_start:
+        raise CuratedDataError(500, f"{location} start is invalid")
+    if _parse_timestamp(row.get("period_end"), "period_end") != _next_month(period_start):
+        raise CuratedDataError(500, f"{location} end is invalid")
+    for field_name in _COUNT_FIELDS:
+        value = row.get(field_name)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise CuratedDataError(500, f"{location} {field_name} is invalid")
+    for field_name in _NUMBER_FIELDS:
+        value = row.get(field_name)
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise CuratedDataError(500, f"{location} {field_name} is invalid")
+        if not math.isfinite(float(value)) or value < 0:
+            raise CuratedDataError(500, f"{location} {field_name} is invalid")
+        if field_name == "pr_merge_rate" and value > 1:
+            raise CuratedDataError(500, f"{location} {field_name} is invalid")
+    if row["issue_closed_duration_sample_count"] == 0 and row["issue_closed_median_days"] is not None:
+        raise CuratedDataError(500, f"{location} issue duration is invalid")
+    if row["pr_merged_duration_sample_count"] == 0 and row["pr_merged_median_days"] is not None:
+        raise CuratedDataError(500, f"{location} PR duration is invalid")
+    if row["issue_closed_duration_sample_count"] > 0 and row["issue_closed_median_days"] is None:
+        raise CuratedDataError(500, f"{location} issue duration is incomplete")
+    if row["pr_merged_duration_sample_count"] > 0 and row["pr_merged_median_days"] is None:
+        raise CuratedDataError(500, f"{location} PR duration is incomplete")
+
+
+def _validate_health(
+    health: Mapping[str, Any],
+    summary: Mapping[str, Any],
+    rows: list[dict[str, Any]],
+) -> None:
+    if health.get("schema_version") != 1:
+        raise CuratedDataError(500, "health.json has an unsupported schema")
+    if health.get("repo") != summary["repo"] or health.get("source_run_id") != summary["source_run_id"]:
+        raise CuratedDataError(500, "health.json identity is invalid")
+    if health.get("period_count") != len(rows):
+        raise CuratedDataError(500, "health.json count does not match metrics")
+    periods = health.get("periods")
+    if not isinstance(periods, list) or len(periods) != len(rows):
+        raise CuratedDataError(500, "health.json periods are invalid")
+    if health.get("period_start") != summary["period_start"] or health.get("period_end") != summary["period_end"]:
+        raise CuratedDataError(500, "health.json range does not match summary")
+    for index, period in enumerate(periods, start=1):
+        source_row = rows[index - 1]
+        if (
+            not isinstance(period, dict)
+            or period.get("period") != source_row["period"]
+            or period.get("period_start") != source_row["period_start"]
+            or period.get("period_end") != source_row["period_end"]
+        ):
+            raise CuratedDataError(500, f"health.json period {index} is invalid")
+        score = period.get("score")
+        if score is not None and (
+            isinstance(score, bool)
+            or not isinstance(score, (int, float))
+            or not math.isfinite(float(score))
+            or not 0 <= score <= 100
+        ):
+            raise CuratedDataError(500, f"health.json period {index} score is invalid")
+        components = period.get("components")
+        if not isinstance(components, Mapping):
+            raise CuratedDataError(500, f"health.json period {index} components are invalid")
+        for component in ("activity", "collaboration", "responsiveness"):
+            if component not in components:
+                raise CuratedDataError(500, f"health.json period {index} component is invalid")
+            value = components.get(component)
+            if value is not None and (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(float(value))
+                or not 0 <= value <= 100
+            ):
+                raise CuratedDataError(500, f"health.json period {index} component is invalid")
+
+
+def _filter_periods(
+    rows: list[dict[str, Any]],
+    start_period: str | None,
+    end_period: str | None,
+) -> list[dict[str, Any]]:
+    _validate_period_filter(start_period, end_period)
+    if start_period is None and end_period is None:
+        return rows
+    return [
+        row
+        for row in rows
+        if (start_period is None or row["period"] >= start_period)
+        and (end_period is None or row["period"] <= end_period)
+    ]
+
+
+def _validate_period_filter(
+    start_period: str | None,
+    end_period: str | None,
+) -> None:
+    if start_period is not None:
+        _parse_period(start_period, "start_period")
+    if end_period is not None:
+        _parse_period(end_period, "end_period")
+    if start_period is not None and end_period is not None and start_period > end_period:
+        raise CuratedDataError(400, "start_period must not be after end_period")
+
+
+def _parse_period(value: Any, field_name: str) -> datetime:
+    if not isinstance(value, str):
+        raise CuratedDataError(500, f"{field_name} is invalid")
+    match = _PERIOD_PATTERN.fullmatch(value)
+    if match is None:
+        status_code = 400 if field_name in {"start_period", "end_period"} else 500
+        raise CuratedDataError(status_code, f"{field_name} must be YYYY-MM")
+    year, month = int(match.group(1)), int(match.group(2))
+    if not 1 <= month <= 12:
+        status_code = 400 if field_name in {"start_period", "end_period"} else 500
+        raise CuratedDataError(status_code, f"{field_name} must be YYYY-MM")
+    return datetime(year, month, 1, tzinfo=timezone.utc)
+
+
+def _parse_timestamp(value: Any, field_name: str) -> datetime:
+    if not isinstance(value, str) or not value.strip():
+        raise CuratedDataError(500, f"{field_name} is invalid")
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError as exc:
+        raise CuratedDataError(500, f"{field_name} is invalid") from exc
+    if parsed.tzinfo is None:
+        raise CuratedDataError(500, f"{field_name} is invalid")
+    return parsed.astimezone(timezone.utc)
+
+
+def _next_month(value: datetime) -> datetime:
+    if value.month == 12:
+        return datetime(value.year + 1, 1, 1, tzinfo=timezone.utc)
+    return datetime(value.year, value.month + 1, 1, tzinfo=timezone.utc)

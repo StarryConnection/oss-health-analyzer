@@ -142,6 +142,29 @@
   - `task_plan.md`
   - `progress.md`
 
+### Phase 10: FastAPI 本地只读查询接口
+
+- **Status:** complete
+- Actions taken:
+  - 使用 `CURATED_DATA_ROOT` 或默认 `data/curated` 读取已有指标和健康度 JSON 文件。
+  - 增加运行列表、摘要、月度指标和健康度分资源 GET 接口。
+  - 支持月份闭区间筛选，健康度结果按筛选范围重算摘要和趋势。
+  - 保留 `/health`，不触发计算、不写文件、不接入数据库或外部网络。
+  - 增加安全路径校验、结果结构校验、404/400/500 错误映射和 Pydantic 响应外壳。
+  - 使用真实指标样例完成运行列表、摘要、指标筛选和健康度筛选验证。
+- Files created/modified:
+  - `src/project_health/api/curated.py`
+  - `src/project_health/api/main.py`
+  - `src/project_health/api/README.md`
+  - `src/project_health/analytics/health.py`
+  - `tests/test_api.py`
+  - `.env.example`
+  - `data/curated/README.md`
+  - `README.md`
+  - `task_plan.md`
+  - `progress.md`
+  - `findings.md`
+
 ## Test Results
 
 | Test | Expected | Actual | Status |
@@ -159,6 +182,8 @@
 | Health scoring test suite | 组件评分、缺失响应度、趋势、输入校验和 CLI 全部通过 | 4 passed | PASS |
 | Full regression suite | 采集、标准化、指标和健康度测试全部通过 | 24 passed, 2 dependency warnings | PASS |
 | Real metrics sample | 生成健康度结果并保持输出被忽略 | 79 periods, `health.json` generated | PASS |
+| API test suite | 路由、运行发现、筛选、错误和只读性场景全部通过 | 7 passed | PASS |
+| API real sample | Uvicorn 进程级查询成功 | `/health=ok`, metrics/health each 2 periods | PASS |
 | CLI validation | 非法仓库和反向日期均非零退出 | 退出码 2 | PASS |
 | Feature staged diff | 只包含采集功能预期文件 | 11 files, whitespace check passed | PASS |
 
@@ -179,3 +204,5 @@
 | 测试从仓库上级目录执行，导致 `project_health` 无法导入 | 1 | 已确认原因，改为从仓库根目录执行测试 |
 | JSONL 测试断言把单行记录当作 JSON 数组 | 1 | 改为逐行解析 JSONL 后再断言记录列表 |
 | 规划文件补丁首次未匹配当前决策表文本 | 1 | 重新读取文件中的精确行后，使用针对性补丁完成计划更新 |
+| 真实样例 API 验收命令首次发生 PowerShell/Python 引号错误 | 1 | 改用 PowerShell 单引号包裹 Python 代码后完成 TestClient 验收 |
+| 真实样例 API 验收命令首次发生 PowerShell/Python 引号错误 | 1 | 改用 PowerShell 单引号包裹 Python 代码后完成 TestClient 验收 |

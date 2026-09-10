@@ -2,7 +2,7 @@
 
 《基于大数据的开源软件项目活跃度分析与健康度趋势评估系统设计与实现》是一个面向 GitHub 开源项目的软件工程数据分析系统。项目计划采集 Commit、Issue、Pull Request、Contributor、Release 以及 Star、Fork 等公开数据，经过清洗、聚合和指标计算，形成项目健康度评分、趋势变化和风险原因分析，并通过 Web 页面进行可视化展示。
 
-当前仓库已经完成基础初始化，并具备本地 Python 开发所需的最小骨架、FastAPI 健康检查接口、GitHub REST 数据采集 CLI、本地数据标准化 CLI、月度活跃度指标 CLI 和健康度基线评分 CLI；GH Archive、Spark/HDFS 处理、模型校准、数据库和前端功能将在后续阶段逐步实现。
+当前仓库已经完成基础初始化，并具备本地 Python 开发所需的最小骨架、FastAPI 健康检查和本地结果查询接口、GitHub REST 数据采集 CLI、本地数据标准化 CLI、月度活跃度指标 CLI 和健康度基线评分 CLI；GH Archive、Spark/HDFS 处理、模型校准、数据库和前端功能将在后续阶段逐步实现。
 
 ## 项目背景
 
@@ -118,6 +118,7 @@ Vue + ECharts 可视化
 - 本地数据标准化 CLI、五类处理后 JSONL、UTC 时间统一、单次运行去重和异常统计。
 - 月度活跃度指标 CLI、summary.json、metrics.jsonl、PR 合并率和生命周期时长统计。
 - 健康度 baseline-v1 评分 CLI、月度组件分数、等级、趋势和简单变化驱动因素。
+- FastAPI 本地只读查询接口，可读取运行列表、summary、月度指标和 health 结果，并按月份筛选。
 - 数据采集、处理、分析、数据分层、文档和前端目录边界说明。
 
 当前未实现：
@@ -127,7 +128,7 @@ Vue + ECharts 可视化
 - 基于论文依据和完整历史样本校准健康度评分权重、阈值和趋势规则。
 - Vue 页面与 ECharts 图表。
 
-已实现的采集、标准化、指标和健康度功能当前仍属于本地第一版，主要用于有限时间窗口、单仓库和小规模样例验证；健康度权重尚未经过论文实验校准，系统尚未接入定时任务、批量仓库和大规模存储。
+已实现的采集、标准化、指标、健康度和查询接口当前仍属于本地第一版，主要用于有限时间窗口、单仓库和小规模样例验证；健康度权重尚未经过论文实验校准，系统尚未接入定时任务、批量仓库和大规模存储。
 
 ## GitHub 数据采集
 
@@ -195,11 +196,31 @@ python -m project_health.analytics.health_cli `
 
 当前版本提供可解释的 baseline-v1：活动度、协作度和响应度分别按 40%、35% 和 25% 加权，输出 0–100 分、健康等级、月度趋势和组件变化驱动因素。缺少响应度数据时按可用组件重新归一化；该规则仅作为开发基线，后续需要结合论文依据和完整样本校准。
 
+## FastAPI 本地查询接口
+
+API 只读访问 `data/curated`，默认数据根目录为 `data/curated`，也可以在 `.env` 中通过 `CURATED_DATA_ROOT` 修改。启动方式：
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m uvicorn project_health.api.main:app --host 127.0.0.1 --port 8000
+```
+
+主要接口：
+
+```text
+GET /api/v1/runs
+GET /api/v1/projects/{owner}/{repo}/runs/{run_id}/summary
+GET /api/v1/projects/{owner}/{repo}/runs/{run_id}/metrics
+GET /api/v1/projects/{owner}/{repo}/runs/{run_id}/health
+```
+
+`metrics` 和 `health` 支持 `start_period=YYYY-MM`、`end_period=YYYY-MM` 闭区间筛选。健康度筛选会重新计算当前范围的整体评分和趋势；没有 `health.json` 时返回 404。API 不执行采集、标准化或评分，也不会修改结果文件。启动后可访问 <http://127.0.0.1:8000/docs> 查看 OpenAPI 文档。
+
 ## 后续开发计划
 
 1. 结合论文依据和完整历史样本校准健康度评分权重、分级标准和趋势规则。
 2. 扩展本地采集的仓库配置、断点续采、批量任务和 GH Archive 历史事件能力。
-3. 建立 FastAPI 查询接口和 MySQL/Hive 结果存储。
+3. 将稳定的结果写入 MySQL/Hive，并保留 FastAPI 的查询契约。
 4. 开发 Vue + ECharts 可视化页面，展示指标、评分和趋势原因。
 5. 将稳定的本地处理流程迁移到 PySpark，并按需要接入 HDFS 和 Hive。
 
@@ -265,6 +286,8 @@ PYTHONPATH=src python -m pytest
 ├── frontend/                    # Vue + ECharts 前端预留目录
 ├── src/project_health/
 │   ├── api/                     # FastAPI 应用入口和接口路由
+│   │   ├── main.py              # FastAPI 应用和版本化查询路由
+│   │   └── curated.py           # curated 文件读取、校验和筛选
 │   ├── ingestion/               # GitHub API、GH Archive 等数据采集
 │   │   ├── github_client.py      # REST 请求、分页、重试和限流处理
 │   │   ├── collector.py         # 五类资源采集和时间过滤
