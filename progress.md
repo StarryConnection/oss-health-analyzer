@@ -208,6 +208,24 @@
   - `progress.md`
   - `findings.md`
 
+### Phase 13: 批量本地流水线与跨仓库健康度评估（计划 8）
+
+- **Status:** complete
+- Actions taken:
+  - 新增 `project_health.pipeline`，以计划 7 批量 manifest 为唯一输入，按 manifest 顺序串行处理成功仓库。
+  - 复用标准化、月度指标和健康度计算函数，依次生成 processed、curated、baseline-v1 和 calibrated-v1 结果。
+  - 对单仓库的处理、指标和模型阶段进行失败隔离；不覆盖已有输出，并继续处理后续仓库。
+  - 生成只包含相对目录和必要摘要的跨仓库 JSON 报告，包含模型排名和 calibrated-baseline 分数差值。
+  - 增加批量流水线测试、CLI 入口和本阶段文档更新；未访问网络、未读取 Token、未修改原始数据。
+- Files created/modified:
+  - `src/project_health/pipeline.py`
+  - `src/project_health/pipeline_cli.py`
+  - `tests/test_pipeline.py`
+  - `README.md`
+  - `task_plan.md`
+  - `progress.md`
+  - `findings.md`
+
 ## Test Results
 
 | Test | Expected | Actual | Status |
@@ -236,16 +254,21 @@
 | Python compileall after Plan 6 | `src` 和 `tests` 无语法错误 | 无输出且退出码为 0 | PASS |
 | Sensitive and ignore scan | 实验输出不进入 Git，未发现敏感信息 | `data/reports/*` ignored, no secret match | PASS |
 | `git diff --check` | 无空白错误 | 通过 | PASS |
+| Pipeline test suite | manifest 校验、顺序执行、阶段失败隔离、双模型报告和 CLI 退出码 | 14 passed | PASS |
+| Pipeline compile/help | 批量模块语法正确且 CLI 帮助可显示 | `compileall` 通过，`--help` 正常显示 | PASS |
+| Full regression suite after Plan 8 | 全部项目测试通过 | 65 passed, 2 dependency warnings | PASS |
+| Plan 8 sensitive scan | 未发现真实 Token、密钥或私密路径 | 扫描无匹配；测试仅使用占位值并验证脱敏 | PASS |
+| Plan 8 `git diff --check` | 无空白错误 | 通过 | PASS |
 
 ## 5-Question Reboot Check
 
 | Question | Answer |
 |----------|--------|
-| Where am I? | GitHub 采集、标准化、活跃度指标、健康度模型、初步校准和 FastAPI 查询均已完成 |
-| Where am I going? | 下一阶段准备最终模型实验，随后扩展批量采集、数据存储和 Vue 可视化 |
+| Where am I? | GitHub 采集、标准化、活跃度指标、健康度模型、初步校准、FastAPI 查询和批量本地流水线均已完成 |
+| Where am I going? | 下一阶段使用批量结果开展真实样本实验，再扩展 GH Archive、数据存储和 Vue 可视化 |
 | What's the goal? | 将月度 GitHub 活动指标转换为可解释、可配置和可验证的健康度评分与趋势 |
 | What have I learned? | 缺少响应度样本不应等同于低分；初版权重必须保留为可校准假设 |
-| What have I done? | 已完成采集 CLI、标准化 CLI、指标 CLI、健康度 CLI、模型评估 CLI、JSONL/JSON 输出、测试和文档 |
+| What have I done? | 已完成采集 CLI、标准化 CLI、指标 CLI、健康度 CLI、模型评估 CLI、批量流水线、跨仓库报告、测试和文档 |
 
 ## Error Log
 
@@ -255,3 +278,4 @@
 | JSONL 测试断言把单行记录当作 JSON 数组 | 1 | 改为逐行解析 JSONL 后再断言记录列表 |
 | 规划文件补丁首次未匹配当前决策表文本 | 1 | 重新读取文件中的精确行后，使用针对性补丁完成计划更新 |
 | 真实样例 API 验收命令首次发生 PowerShell/Python 引号错误 | 1 | 改用 PowerShell 单引号包裹 Python 代码后完成 TestClient 验收 |
+| 计划 8 专项测试首次因测试模块遗漏导入 `pipeline_cli_module` 失败 | 1 | 补充显式导入后重新执行，专项测试通过 |

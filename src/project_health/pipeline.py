@@ -1,0 +1,492 @@
+"""Run the local raw-to-health pipeline for one batch manifest."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import json
+from collections.abc import Mapping
+from pathlib import Path
+import re
+from typing import Any
+
+from .analytics.health import calculate_health
+from .analytics.metrics import calculate_metrics
+from .processing.normalizer import process_run
+
+
+class PipelineError(RuntimeError):
+    """Raised when a batch pipeline input or report cannot be handled."""
+
+
+MODEL_NAMES = ("baseline-v1", "calibrated-v1")
+_REPOSITORY_PATTERN = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$"
+)
+_SAFE_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+_WINDOWS_PATH_PATTERN = re.compile(r"(?i)(?:[A-Z]:[\\/]|\\\\)[^\r\n]*")
+_TOKEN_PATTERN = re.compile(
+    r"(?i)\b(?:gh[opusr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|bearer\s+[A-Za-z0-9._-]+)\b"
+)
+
+
+@dataclass(frozen=True)
+class _BatchItem:
+    repo: str
+    source_status: str
+    run_id: str | None
+    run_directory: str | None
+    raw_directory: Path | None
+    source_error: dict[str, Any] | None
+
+
+def run_batch_pipeline(
+    input_manifest: Path,
+    raw_root: Path = Path("data/raw"),
+    processed_root: Path = Path("data/processed"),
+    curated_root: Path = Path("data/curated"),
+    report_file: Path | None = None,
+    model_config: Path | None = None,
+) -> Path:
+    """Process one batch manifest and atomically write a comparison report."""
+
+    manifest, items = _load_batch_manifest(Path(input_manifest), Path(raw_root))
+    batch_id = manifest["batch_id"]
+    target = (
+        Path(report_file)
+        if report_file is not None
+        else Path("data/reports") / "batch_pipeline" / f"{batch_id}.json"
+    )
+    if target.exists():
+        raise PipelineError("report file already exists")
+
+    report_items = [
+        _run_item(
+            item,
+            processed_root=Path(processed_root),
+            curated_root=Path(curated_root),
+            model_config=model_config,
+        )
+        for item in items
+    ]
+    success_count = sum(item["status"] == "success" for item in report_items)
+    failure_count = len(report_items) - success_count
+    report = {
+        "schema_version": 1,
+        "batch_id": batch_id,
+        "generated_at": _format_timestamp(datetime.now(timezone.utc)),
+        "status": (
+            "success"
+            if manifest["status"] == "success" and failure_count == 0
+            else "failed"
+        ),
+        "input_status": manifest["status"],
+        "repository_count": len(report_items),
+        "success_count": success_count,
+        "failure_count": failure_count,
+        "items": report_items,
+        "comparison": _build_comparison(report_items),
+    }
+    _write_json_atomic(target, report)
+    return target
+
+
+def _load_batch_manifest(
+    manifest_path: Path,
+    raw_root: Path,
+) -> tuple[Mapping[str, Any], list[_BatchItem]]:
+    try:
+        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise PipelineError("input batch manifest does not exist") from exc
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise PipelineError("unable to read input batch manifest") from exc
+
+    if not isinstance(payload, Mapping):
+        raise PipelineError("input batch manifest must be a JSON object")
+    if payload.get("schema_version") != 1:
+        raise PipelineError("input batch manifest schema_version must be 1")
+
+    batch_id = payload.get("batch_id")
+    if not _is_safe_name(batch_id):
+        raise PipelineError("input batch manifest batch_id is invalid")
+
+    batch_status = payload.get("status")
+    if batch_status not in {"success", "failed"}:
+        raise PipelineError("input batch manifest status must be success or failed")
+
+    raw_items = payload.get("items")
+    if not isinstance(raw_items, list) or not raw_items:
+        raise PipelineError("input batch manifest items must be a non-empty list")
+
+    root = raw_root.resolve()
+    items: list[_BatchItem] = []
+    seen_repositories: set[str] = set()
+    for index, raw_item in enumerate(raw_items):
+        if not isinstance(raw_item, Mapping):
+            raise PipelineError(f"input batch manifest item {index} is invalid")
+        repo = raw_item.get("repo")
+        if not isinstance(repo, str) or not _REPOSITORY_PATTERN.fullmatch(repo):
+            raise PipelineError(f"input batch manifest item {index} repo is invalid")
+        if repo.casefold() in seen_repositories:
+            raise PipelineError(f"input batch manifest contains duplicate repo: {repo}")
+        seen_repositories.add(repo.casefold())
+
+        source_status = raw_item.get("status")
+        if source_status not in {"success", "failed"}:
+            raise PipelineError(f"input batch manifest item {index} status is invalid")
+
+        if source_status == "failed":
+            error = raw_item.get("error")
+            if not isinstance(error, str) or not error.strip():
+                raise PipelineError(
+                    f"input batch manifest failed item {index} has no error"
+                )
+            items.append(
+                _BatchItem(
+                    repo=repo,
+                    source_status=source_status,
+                    run_id=None,
+                    run_directory=None,
+                    raw_directory=None,
+                    source_error={
+                        "type": raw_item.get("error_type", "CollectionError"),
+                        "message": _sanitize_error(error),
+                    },
+                )
+            )
+            continue
+
+        run_id = raw_item.get("run_id")
+        run_directory = raw_item.get("run_directory")
+        if not _is_safe_name(run_id):
+            raise PipelineError(f"input batch manifest item {index} run_id is invalid")
+        if not isinstance(run_directory, str) or not run_directory.strip():
+            raise PipelineError(
+                f"input batch manifest item {index} run_directory is missing"
+            )
+        normalized_directory = run_directory.replace("\\", "/")
+        expected_directory = f"{_repository_slug(repo)}/{run_id}"
+        if normalized_directory != expected_directory:
+            raise PipelineError(
+                f"input batch manifest item {index} run_directory does not match repo"
+            )
+        raw_directory = _safe_child(root, normalized_directory)
+        items.append(
+            _BatchItem(
+                repo=repo,
+                source_status=source_status,
+                run_id=run_id,
+                run_directory=expected_directory,
+                raw_directory=raw_directory,
+                source_error=None,
+            )
+        )
+
+    return payload, items
+
+
+def _run_item(
+    item: _BatchItem,
+    *,
+    processed_root: Path,
+    curated_root: Path,
+    model_config: Path | None,
+) -> dict[str, Any]:
+    stages = {
+        "processing": "skipped",
+        "metrics": "skipped",
+        "baseline-v1": "skipped",
+        "calibrated-v1": "skipped",
+    }
+    result: dict[str, Any] = {
+        "repo": item.repo,
+        "source_run_id": item.run_id,
+        "source_status": item.source_status,
+        "status": "failed",
+        "run_directory": item.run_directory,
+        "processed_directory": None,
+        "curated_directory": None,
+        "stages": stages,
+        "metrics": None,
+        "models": {},
+        "errors": [],
+    }
+
+    if item.source_status == "failed":
+        stages["source"] = "failed"
+        result["errors"].append(
+            {
+                "stage": "source_collection",
+                "type": item.source_error["type"],
+                "message": item.source_error["message"],
+            }
+        )
+        return result
+
+    try:
+        processed_directory = process_run(item.raw_directory, processed_root)
+        stages["processing"] = "success"
+        result["processed_directory"] = _run_directory(item)
+    except Exception as exc:  # ponytail: isolate one run; add retries if stages become remote
+        _record_error(result, stages, "processing", exc)
+        return result
+
+    try:
+        curated_directory = calculate_metrics(processed_directory, curated_root)
+        result["curated_directory"] = _run_directory(item)
+        result["metrics"] = _read_metrics_summary(
+            curated_directory,
+            item.repo,
+            item.run_id,
+        )
+        stages["metrics"] = "success"
+    except Exception as exc:
+        _record_error(result, stages, "metrics", exc)
+        return result
+
+    try:
+        baseline_file = calculate_health(
+            curated_directory,
+            curated_directory / "health.json",
+            "baseline-v1",
+            model_config,
+        )
+        result["models"]["baseline-v1"] = _read_model_summary(
+            baseline_file,
+            item.repo,
+            item.run_id,
+            "baseline-v1",
+        )
+        stages["baseline-v1"] = "success"
+    except Exception as exc:
+        _record_error(result, stages, "baseline-v1", exc)
+        return result
+
+    try:
+        calibrated_file = calculate_health(
+            curated_directory,
+            curated_directory / "health-calibrated.json",
+            "calibrated-v1",
+            model_config,
+        )
+        result["models"]["calibrated-v1"] = _read_model_summary(
+            calibrated_file,
+            item.repo,
+            item.run_id,
+            "calibrated-v1",
+        )
+        stages["calibrated-v1"] = "success"
+    except Exception as exc:
+        _record_error(result, stages, "calibrated-v1", exc)
+        return result
+
+    result["status"] = "success"
+    return result
+
+
+def _read_metrics_summary(
+    curated_directory: Path,
+    repo: str,
+    run_id: str | None,
+) -> dict[str, Any]:
+    path = curated_directory / "summary.json"
+    document = _read_json_object(path, "metrics summary")
+    if document.get("schema_version") != 1:
+        raise PipelineError("metrics summary schema_version must be 1")
+    if document.get("repo") != repo or document.get("source_run_id") != run_id:
+        raise PipelineError("metrics summary identity does not match batch item")
+    if not isinstance(document.get("totals"), Mapping):
+        raise PipelineError("metrics summary totals are invalid")
+    if not isinstance(document.get("snapshot"), Mapping):
+        raise PipelineError("metrics summary snapshot is invalid")
+    period_count = document.get("period_count")
+    if isinstance(period_count, bool) or not isinstance(period_count, int) or period_count < 0:
+        raise PipelineError("metrics summary period_count is invalid")
+    return {
+        "period_start": document.get("period_start"),
+        "period_end": document.get("period_end"),
+        "period_count": period_count,
+        "totals": dict(document["totals"]),
+        "snapshot": dict(document["snapshot"]),
+    }
+
+
+def _read_model_summary(
+    path: Path,
+    repo: str,
+    run_id: str | None,
+    model_name: str,
+) -> dict[str, Any]:
+    document = _read_json_object(path, f"{model_name} health")
+    if document.get("schema_version") != 1:
+        raise PipelineError(f"{model_name} health schema_version must be 1")
+    if document.get("repo") != repo or document.get("source_run_id") != run_id:
+        raise PipelineError(f"{model_name} health identity does not match batch item")
+    model = document.get("model")
+    if not isinstance(model, Mapping) or model.get("name") != model_name:
+        raise PipelineError(f"{model_name} health model metadata is invalid")
+    trend = document.get("trend")
+    if not isinstance(trend, Mapping) or not isinstance(trend.get("direction"), str):
+        raise PipelineError(f"{model_name} health trend is invalid")
+    return {
+        "overall_score": _optional_number(document.get("overall_score")),
+        "overall_level": document.get("overall_level"),
+        "latest_score": _optional_number(document.get("latest_score")),
+        "latest_period": document.get("latest_period"),
+        "period_count": document.get("period_count"),
+        "scored_period_count": document.get("scored_period_count"),
+        "trend": trend["direction"],
+    }
+
+
+def _build_comparison(items: list[dict[str, Any]]) -> dict[str, Any]:
+    model_comparisons = []
+    for model_name in MODEL_NAMES:
+        ranking = []
+        for item in items:
+            model = item["models"].get(model_name)
+            if model is None:
+                continue
+            ranking.append(
+                {
+                    "repo": item["repo"],
+                    "source_run_id": item["source_run_id"],
+                    "overall_score": model["overall_score"],
+                    "overall_level": model["overall_level"],
+                    "latest_score": model["latest_score"],
+                    "latest_period": model["latest_period"],
+                    "period_count": model["period_count"],
+                    "trend": model["trend"],
+                }
+            )
+        ranking.sort(key=_ranking_key)
+        model_comparisons.append(
+            {
+                "name": model_name,
+                "available_count": len(ranking),
+                "ranking": ranking,
+            }
+        )
+
+    deltas = []
+    for item in items:
+        baseline = item["models"].get("baseline-v1")
+        calibrated = item["models"].get("calibrated-v1")
+        baseline_score = baseline["overall_score"] if baseline else None
+        calibrated_score = calibrated["overall_score"] if calibrated else None
+        delta = (
+            round(calibrated_score - baseline_score, 2)
+            if baseline_score is not None and calibrated_score is not None
+            else None
+        )
+        deltas.append(
+            {
+                "repo": item["repo"],
+                "source_run_id": item["source_run_id"],
+                "baseline_score": baseline_score,
+                "calibrated_score": calibrated_score,
+                "delta": delta,
+            }
+        )
+    return {"models": model_comparisons, "score_deltas": deltas}
+
+
+def _ranking_key(item: Mapping[str, Any]) -> tuple[bool, float, str, str]:
+    score = item["overall_score"]
+    return (
+        score is None,
+        0.0 if score is None else -float(score),
+        item["repo"],
+        item["source_run_id"],
+    )
+
+
+def _record_error(
+    result: dict[str, Any],
+    stages: dict[str, str],
+    stage: str,
+    error: Exception,
+) -> None:
+    stages[stage] = "failed"
+    result["errors"].append(
+        {
+            "stage": stage,
+            "type": type(error).__name__,
+            "message": _sanitize_error(str(error)),
+        }
+    )
+
+
+def _read_json_object(path: Path, name: str) -> Mapping[str, Any]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise PipelineError(f"unable to read {name}") from exc
+    if not isinstance(value, Mapping):
+        raise PipelineError(f"{name} must be a JSON object")
+    return value
+
+
+def _write_json_atomic(target: Path, value: Mapping[str, Any]) -> None:
+    if target.exists():
+        raise PipelineError("report file already exists")
+    partial = target.with_suffix(f"{target.suffix}.partial")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with partial.open("w", encoding="utf-8", newline="\n") as handle:
+            json.dump(value, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+        partial.replace(target)
+    except OSError as exc:
+        partial.unlink(missing_ok=True)
+        raise PipelineError("unable to write batch pipeline report") from exc
+
+
+def _safe_child(root: Path, relative: str) -> Path:
+    relative_path = Path(relative)
+    if relative_path.is_absolute() or ".." in relative_path.parts:
+        raise PipelineError("batch run directory must stay inside raw_root")
+    candidate = (root / relative_path).resolve()
+    try:
+        candidate.relative_to(root)
+    except ValueError as exc:
+        raise PipelineError("batch run directory must stay inside raw_root") from exc
+    return candidate
+
+
+def _is_safe_name(value: Any) -> bool:
+    return isinstance(value, str) and _SAFE_NAME_PATTERN.fullmatch(value) is not None
+
+
+def _repository_slug(repo: str) -> str:
+    owner, repository = repo.split("/", maxsplit=1)
+    return f"{owner}__{repository}"
+
+
+def _run_directory(item: _BatchItem) -> str:
+    if item.run_directory is None:
+        raise PipelineError("successful batch item has no run directory")
+    return item.run_directory
+
+
+def _optional_number(value: Any) -> float | int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise PipelineError("health score must be a number or null")
+    return value
+
+
+def _sanitize_error(message: str) -> str:
+    message = re.sub(
+        r"(?i)\b[A-Z0-9_]*(?:token|password|secret)[A-Z0-9_]*\s*[:=]\s*[^,;\s]+",
+        "[REDACTED]",
+        message,
+    )
+    message = _TOKEN_PATTERN.sub("[REDACTED]", message)
+    return _WINDOWS_PATH_PATTERN.sub("[PATH]", message)
+
+
+def _format_timestamp(value: datetime) -> str:
+    return value.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")

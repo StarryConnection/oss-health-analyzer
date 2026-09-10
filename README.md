@@ -2,7 +2,7 @@
 
 《基于大数据的开源软件项目活跃度分析与健康度趋势评估系统设计与实现》是一个面向 GitHub 开源项目的软件工程数据分析系统。项目计划采集 Commit、Issue、Pull Request、Contributor、Release 以及 Star、Fork 等公开数据，经过清洗、聚合和指标计算，形成项目健康度评分、趋势变化和风险原因分析，并通过 Web 页面进行可视化展示。
 
-当前仓库已经完成基础初始化，并具备本地 Python 开发所需的最小骨架、FastAPI 健康检查和本地结果查询接口、GitHub REST 数据采集 CLI、本地数据标准化 CLI、月度活跃度指标 CLI 和健康度基线评分 CLI；GH Archive、Spark/HDFS 处理、模型校准、数据库和前端功能将在后续阶段逐步实现。
+当前仓库已经完成基础初始化，并具备本地 Python 开发所需的最小骨架、FastAPI 健康检查和本地结果查询接口、GitHub REST 数据采集 CLI、本地数据标准化 CLI、月度活跃度指标 CLI、可配置健康度评分 CLI 以及批量本地分析流水线；GH Archive、Spark/HDFS 处理、数据库和前端功能将在后续阶段逐步实现。
 
 ## 项目背景
 
@@ -121,6 +121,7 @@ Vue + ECharts 可视化
 - 健康度模型 JSON 配置、calibrated-v1 候选模型和本地场景敏感性评估。
 - FastAPI 本地只读查询接口，可读取运行列表、summary、月度指标和 health 结果，并按月份筛选。
 - 多仓库批量采集配置、串行执行、批量 manifest 和单仓库失败隔离。
+- 基于批量 manifest 的本地串行流水线，可完成标准化、指标计算、baseline-v1 与 calibrated-v1 双模型评分，并生成跨仓库 JSON 对比报告。
 - 数据采集、处理、分析、数据分层、文档和前端目录边界说明。
 
 当前未实现：
@@ -130,7 +131,7 @@ Vue + ECharts 可视化
 - 基于论文依据、专家标注和完整历史样本完成最终健康度模型校准。
 - Vue 页面与 ECharts 图表。
 
-已实现的采集、标准化、指标、健康度、批量采集和查询接口当前仍属于本地第一版，主要用于有限时间窗口和小规模样例验证；`calibrated-v1` 只是没有人工标注数据时的候选模型，系统尚未接入定时任务和大规模存储。
+已实现的采集、标准化、指标、健康度、批量采集、批量分析和查询接口当前仍属于本地第一版，主要用于有限时间窗口和小规模样例验证；`calibrated-v1` 只是没有人工标注数据时的候选模型，系统尚未接入定时任务和大规模存储。
 
 ## GitHub 数据采集
 
@@ -180,6 +181,24 @@ python -m project_health.ingestion.batch_cli `
 ```
 
 每个仓库仍写入 `data/raw/<owner>__<repo>/<run-id>/`，批量汇总写入 `data/raw/batches/<batch-id>/manifest.json`。单仓库失败不会阻塞后续仓库，但只要有失败项，批量任务最终状态为 `failed` 并返回非零退出码。原始数据和批量 manifest 已被 Git 忽略。
+
+## 本地批量分析流水线
+
+计划 7 生成的批量 manifest 是本阶段唯一入口。流水线不会扫描整个 `data/raw`，只按 manifest 中的顺序处理 `status=success` 的仓库，并复用已有的标准化、指标和健康度函数：
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m project_health.pipeline_cli `
+  --input-manifest data/raw/batches/<batch-id>/manifest.json `
+  --raw-root data/raw `
+  --processed-root data/processed `
+  --curated-root data/curated `
+  --report-file data/reports/batch_pipeline/<batch-id>.json
+```
+
+每个成功仓库依次生成 `data/processed/<owner>__<repo>/<run-id>/`、`data/curated/<owner>__<repo>/<run-id>/`、`health.json` 和 `health-calibrated.json`。最终报告只保存相对目录、指标摘要、两种模型的摘要排名和分数差值，不复制完整月度数据，也不包含 Token 或绝对路径。
+
+处理阶段失败时不会回滚或覆盖已有结果；流水线会记录失败阶段和脱敏错误，继续处理后续仓库。只要存在输入采集失败或流水线失败，报告状态就是 `failed`，但仍会写出完整报告，CLI 返回非零退出码。报告和中间数据均由 Git 忽略。
 
 ## 本地数据标准化
 
@@ -266,10 +285,10 @@ GET /api/v1/projects/{owner}/{repo}/runs/{run_id}/health
 ## 后续开发计划
 
 1. 使用批量采集的多个真实仓库，结合论文依据和专家标注完成健康度模型最终校准。
-2. 增加批量标准化、指标计算、健康度生成和跨仓库对比报告。
-3. 扩展可靠性能力：断点续采、任务记录和 GH Archive 历史事件处理。
-4. 将稳定的结果写入 MySQL/Hive，并保留 FastAPI 的查询契约。
-5. 开发 Vue + ECharts 可视化页面，再按数据规模迁移 PySpark、HDFS 和 Hive。
+2. 扩展可靠性能力：断点续采、任务记录和 GH Archive 历史事件处理。
+3. 将稳定的结果写入 MySQL/Hive，并保留 FastAPI 的查询契约。
+4. 开发 Vue + ECharts 可视化页面，接入运行列表、指标、健康度和跨仓库比较报告。
+5. 根据数据规模和实验需要迁移 PySpark、HDFS 和 Hive。
 
 ## 基本运行方式
 
@@ -332,7 +351,8 @@ PYTHONPATH=src python -m pytest
 ├── data/
 │   ├── raw/                     # 原始采集数据，不提交真实大文件
 │   ├── processed/               # 清洗和标准化数据
-│   └── curated/                # 面向分析和展示的结果数据
+│   ├── curated/                 # 面向分析和展示的结果数据
+│   └── reports/                 # 批量对比和实验报告，不提交生成结果
 ├── frontend/                    # Vue + ECharts 前端预留目录
 ├── src/project_health/
 │   ├── api/                     # FastAPI 应用入口和接口路由
@@ -355,6 +375,8 @@ PYTHONPATH=src python -m pytest
 │       ├── health_cli.py         # 本地健康度评分命令行入口
 │       ├── calibration.py        # 模型对比、场景检查和敏感性分析
 │       └── calibration_cli.py    # 本地模型评估命令行入口
+│   ├── pipeline.py              # 批量本地分析流水线和跨仓库报告
+│   └── pipeline_cli.py          # 批量分析流水线命令行入口
 ├── tests/                       # 自动化测试
 ├── task_plan.md                 # 本次初始化的工作计划
 ├── findings.md                  # 初始化阶段发现和技术决策
