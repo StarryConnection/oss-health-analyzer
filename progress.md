@@ -305,6 +305,25 @@
 | Full regression suite after Plan 8 | 全部项目测试通过 | 65 passed, 2 dependency warnings | PASS |
 | Plan 8 sensitive scan | 未发现真实 Token、密钥或私密路径 | 扫描无匹配；测试仅使用占位值并验证脱敏 | PASS |
 | Plan 8 `git diff --check` | 无空白错误 | 通过 | PASS |
+| Plan 9 real batch collection | 固定 5 个仓库、2025 全年窗口和完整资源采集 | batch `20260911T010314970330Z`，5/5 成功；Issues API 使用窗口 `since`，实验配置最多 500 页 | PASS |
+| Plan 9 local batch pipeline | 五个仓库完成 processing、metrics、baseline-v1、calibrated-v1 | 5/5 仓库四阶段全部成功，均生成 12 个月结果 | PASS |
+| Plan 9 experiment evaluation | 所有仓库通过窗口、身份、结构和月份质量门槛 | `health-v1-2025-final.json`：success，5 eligible，0 excluded，provisional=true | PASS |
+| Plan 9 full regression | 全部测试、编译、CLI 帮助和 diff 检查通过 | 75 passed，2 个既有依赖弃用警告；`compileall`、`git diff --check` 通过 | PASS |
+
+### Phase 14: 计划 9 真实样本执行
+
+- **Status:** complete
+- Actions taken:
+  - 修复 GitHub 传输层超时、不完整响应和网络 I/O 异常的有限重试，提交 `b65e542`。
+  - 发现高活跃仓库会超过 100 页，并将论文实验配置上限调整为 500；提交 `6ffe58e`。
+  - 发现 Issues API 从最早历史页分页，增加 `since` 服务端下限并保留本地 `created_at` 过滤；提交 `b831ccd`。
+  - 发现 GitHub raw 文本中的 `U+2028` 会被 `splitlines()` 误拆，改为 JSONL 文件流逐行审计；提交 `e180068`。
+  - 完成第三个全新真实批次、批量本地流水线和实验评估报告；保留此前失败报告和失败运行目录作为被忽略的审计材料，不覆盖或删除。
+- Results:
+  - 五个仓库均完成采集、标准化、指标计算和双模型评分；每个仓库均有 12 个月数据。
+  - 实验报告总事件数为 16,466，资源记录数为 commits 3,310、issues 1,090、pull requests 4,674、contributors 2,062、releases 61。
+  - baseline-v1 与 calibrated-v1 的健康等级均未变化；趋势方向变化 1 家，平均分差为 1.30。
+  - 报告路径：`data/reports/experiments/health-v1-2025-final.json`；所有真实数据和报告均被 `.gitignore` 排除。
 
 ## 5-Question Reboot Check
 

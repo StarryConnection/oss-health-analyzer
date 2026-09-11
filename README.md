@@ -235,6 +235,8 @@ python -m project_health.analytics.experiment_cli `
 
 窗口内创建但窗口外关闭或合并的 Issue/PR 会保留在 raw 和 processed 记录中，但不计入当前实验窗口的关闭、合并和生命周期指标。真实实验记录和报告继续由 `.gitignore` 排除。
 
+当前固定实验批次 `20260911T010314970330Z` 已完成 5/5 仓库采集、批量分析和双模型评估；实验报告状态为 `success`，但仍保留 `provisional: true`，因为尚未加入专家人工标注。
+
 ## 本地数据标准化
 
 处理 CLI 读取一次采集成功的原始运行，将五个 JSONL 文件转换为带统一字段和完整 `raw` 对象的标准化数据。处理层只使用本地 Python，不访问 GitHub。
