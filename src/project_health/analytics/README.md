@@ -126,3 +126,18 @@ python -m project_health.analytics.experiment_cli `
 评估器检查批量流水线阶段、raw/processed manifest 状态、固定窗口一致性、窗口外关闭/合并动作、处理异常数量、指标 schema、至少 6 个月有效数据以及两种 health 文件的身份和模型名称。只有全部门槛通过的仓库才进入模型排名；部分失败仍会写出 `status: failed` 的报告，CLI 返回非零退出码。
 
 报告包括每个仓库的指标摘要、Contributor 快照、资源覆盖、响应度样本、baseline-v1 与 calibrated-v1 模型摘要、分数差、稳定排名和等级/趋势变化统计。`provisional: true` 表示报告是候选模型的真实样本验证，不是最终论文结论；没有人工标注时不得据此宣称模型已经完成最终校准。人工标注字段和允许值见 `docs/experiments/health_annotations.example.csv`。
+
+## 人工健康度标注工作流
+
+计划 10 固定使用计划 9 的 5 个仓库和 2025 年 12 个月，共 60 个 repository-month 样本。先生成待填写 CSV：
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m project_health.analytics.annotation_cli prepare `
+  --experiment-report data/reports/experiments/health-v1-2025-final.json `
+  --output-file data/annotations/health-v1-2025.csv
+```
+
+CSV 表头为 `repo,period,expert_level,confidence,reason,annotator`。模板只填 `repo` 和 `period`，其余空字段表示待标注，不等于 `unknown`。完成标注时，等级必须是 `healthy`、`stable`、`warning`、`risk` 或 `unknown`，`confidence` 使用 0 到 1 的小数，`annotator` 必须非空；同一个 `repo + period + annotator` 不得重复。CSV 结构错误会整批拒绝。
+
+同一个 repository-month 有多个标注者时采用多数投票，最高票并列时共识为 `unknown`；`confidence` 只用于记录和后续统计，不参与投票。第一功能只负责模板、输入校验和共识准备，下一功能会用共识标签比较 baseline-v1 与 calibrated-v1。标注数据和生成报告放在 `data/` 下并被 Git 忽略。

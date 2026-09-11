@@ -325,6 +325,30 @@
   - baseline-v1 与 calibrated-v1 的健康等级均未变化；趋势方向变化 1 家，平均分差为 1.30。
   - 报告路径：`data/reports/experiments/health-v1-2025-final.json`；所有真实数据和报告均被 `.gitignore` 排除。
 
+### Phase 15: 计划 10 人工标注模板与共识工作流（第一功能完成）
+
+- **Status:** complete for the first feature; label-based evaluation pending
+- Actions taken:
+  - 新增人工标注上下文校验，固定要求计划 9 的 5 个仓库和 60 个月份样本。
+  - 新增 CSV 模板生成，按仓库和月份稳定排序，只预填 `repo`、`period`，不生成伪造标签。
+  - 新增 CSV 严格校验，支持空行待标注、`unknown`、0–1 置信度和标注者唯一键。
+  - 新增多标注者多数投票、并列处理、冲突数和基础一致性统计。
+  - 新增 `annotation_cli prepare` 命令和离线专项测试。
+- Files created/modified:
+  - `src/project_health/analytics/annotations.py`
+  - `src/project_health/analytics/annotation_cli.py`
+  - `tests/test_annotation_evaluation.py`
+  - `README.md`
+  - `src/project_health/analytics/README.md`
+  - `docs/experiments/README.md`
+  - `task_plan.md`
+  - `progress.md`
+  - `findings.md`
+- Test results:
+  - `python -m pytest -q tests/test_annotation_evaluation.py`: 5 passed
+- Next:
+  - 完成文档和第一功能提交后，实现双模型标签评估与报告输出。
+
 ## 5-Question Reboot Check
 
 | Question | Answer |

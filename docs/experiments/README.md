@@ -36,9 +36,22 @@ python -m project_health.analytics.experiment_cli `
 
 Issue 或 Pull Request 可以在实验窗口内创建，却在实验窗口结束后关闭或合并。原始时间和标准化记录完整保留；指标层只统计窗口内的关闭、合并和生命周期样本，并在实验报告中记录窗口外动作数量。没有窗口字段的旧 processed manifest 会被标记为 `legacy_window_unavailable`，不能进入论文实验比较。
 
-## 人工标注限制
+## 计划 10 人工标注工作流
 
-当前没有专家标注数据，因此不会自动拟合新权重，也不会把 `calibrated-v1` 升级为最终模型。后续填写 `health_annotations.example.csv` 的副本时，应记录仓库、月份、专家等级、置信度、判断理由和标注者，并另行制定标注一致性和参数优化方案。
+首轮人工标注固定覆盖计划 9 的 5 个仓库和 2025 年 12 个月，共 60 个 repository-month。生成待填写模板：
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m project_health.analytics.annotation_cli prepare `
+  --experiment-report data/reports/experiments/health-v1-2025-final.json `
+  --output-file data/annotations/health-v1-2025.csv
+```
+
+模板表头为 `repo,period,expert_level,confidence,reason,annotator`，只预填仓库和月份；其他字段为空表示待标注。只有显式填写 `unknown` 才表示人工判断为未知。已完成标注的等级必须为 `healthy`、`stable`、`warning`、`risk` 或 `unknown`，置信度为 0 到 1，且必须填写标注者。重复键、非法值、未知仓库或未知月份会导致整批拒绝。
+
+流程兼容多个标注者。同一 repository-month 采用多数投票，最高票并列时共识为 `unknown`；置信度只记录，不参与加权。基础报告会统计待标注数、冲突数、并列数、共识覆盖率和原始一致率，不引入 Kappa。
+
+下一步评估会读取填写后的 CSV 和已有两个 health 文件，比较 baseline-v1 与 calibrated-v1 的准确率、宏平均 F1、各等级 precision/recall/F1 和混淆矩阵。部分标注生成 `draft` 报告；60 条样本全部有非 `unknown` 共识且至少覆盖 3 个等级后，才标记为可用于正式模型比较。当前仍不自动拟合权重，`provisional: true` 仍然有效。
 
 ## 本地验证记录
 

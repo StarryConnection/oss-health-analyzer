@@ -73,3 +73,12 @@
 - 本次上限调整只影响实验采集的安全容量，不改变仓库集合、每页 100 条、2025 年窗口、时间过滤或指标定义。
 - Issues API 的 `since` 表示最后更新时间，现作为服务端候选范围下限；本地继续用 `created_at` 做最终窗口过滤，既减少历史分页，又不会把旧 Issue 因近期更新计入实验。
 - 实验审计读取 JSONL 时必须使用文件迭代而不是 `str.splitlines()`；GitHub raw 文本可能包含 `U+2028`，后者会把一条合法 JSON 记录误拆成多行。
+
+## Plan 10 Annotation Notes
+
+- 人工标注单位固定为 repository-month，首轮使用计划 9 的 5 个仓库和 2025 年 12 个月，共 60 条样本。
+- 标注模板只预填仓库和月份；等级、置信度、理由和标注者留空表示待完成，不能把空值当成 `unknown`。
+- 标注文件采用标准库 CSV 解析。重复键、非法等级、非法置信度、未知样本和列结构错误整批拒绝，避免静默改变样本分布。
+- 多标注者对同一 repository-month 使用多数投票；最高票并列时共识为 `unknown`。置信度只记录，不改变票数。
+- 当前先做标注覆盖、共识和 baseline-v1/calibrated-v1 评估，不自动搜索权重或修改 `config/health_models.json`。
+- 人工标注数据和评估报告放在被忽略的 `data/annotations/`、`data/reports/annotations/`，报告不复制标注理由和标注者姓名。

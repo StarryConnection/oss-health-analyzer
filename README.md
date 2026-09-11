@@ -237,6 +237,23 @@ python -m project_health.analytics.experiment_cli `
 
 当前固定实验批次 `20260911T010314970330Z` 已完成 5/5 仓库采集、批量分析和双模型评估；实验报告状态为 `success`，但仍保留 `provisional: true`，因为尚未加入专家人工标注。
 
+## 计划 10：人工健康度标注准备
+
+计划 10 使用计划 9 的 5 个真实仓库和 2025 年全年 12 个月，固定生成 60 条 repository-month 人工标注样本。标注数据不写入 Git，模板和后续报告分别放在 `data/annotations/`、`data/reports/annotations/`。
+
+生成待填写模板：
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m project_health.analytics.annotation_cli prepare `
+  --experiment-report data/reports/experiments/health-v1-2025-final.json `
+  --output-file data/annotations/health-v1-2025.csv
+```
+
+模板只预填 `repo` 和 `period`。`expert_level`、`confidence`、`reason`、`annotator` 留空表示尚未标注；只有显式填写 `unknown` 才表示人工判断为未知。允许的健康等级为 `healthy`、`stable`、`warning`、`risk`、`unknown`。后续评估支持多个标注者，对同一个仓库月份采用多数投票，最高票并列时共识为 `unknown`。
+
+当前第一步只完成模板、CSV 校验和共识准备；下一步再读取填写后的 CSV，比较 baseline-v1 与 calibrated-v1 的准确率、宏平均 F1、各等级指标和混淆矩阵。部分标注会生成 `draft` 报告，只有 60 条样本全部有非 `unknown` 共识且至少覆盖 3 个等级时才可用于正式模型比较。整个计划仍保持 `provisional: true`，不会自动修改健康度配置或声称得到最终论文模型。
+
 ## 本地数据标准化
 
 处理 CLI 读取一次采集成功的原始运行，将五个 JSONL 文件转换为带统一字段和完整 `raw` 对象的标准化数据。处理层只使用本地 Python，不访问 GitHub。
@@ -321,8 +338,8 @@ GET /api/v1/projects/{owner}/{repo}/runs/{run_id}/health
 
 ## 后续开发计划
 
-1. 审核计划 9 的真实样本实验报告，补充专家/人工健康度标注并制定标注一致性规则。
-2. 基于人工标注、多个时间窗口和更多真实仓库，独立评估 baseline-v1 与 calibrated-v1，必要时再校准模型参数。
+1. 完成计划 10 的人工健康度标注，比较 baseline-v1 与 calibrated-v1，并整理专家标注一致性结果。
+2. 基于人工标注、多个时间窗口和更多真实仓库，独立评估候选模型，必要时再制定有依据的参数校准方案。
 3. 扩展可靠性能力：断点续采、任务记录和 GH Archive 历史事件处理。
 4. 将稳定的结果写入 MySQL/Hive，并保留 FastAPI 的查询契约。
 5. 开发 Vue + ECharts 可视化页面，接入运行列表、指标、健康度和跨仓库比较报告。
@@ -416,7 +433,9 @@ PYTHONPATH=src python -m pytest
 │       ├── calibration.py        # 模型对比、场景检查和敏感性分析
 │       ├── calibration_cli.py    # 本地模型评估命令行入口
 │       ├── experiment.py         # 真实样本窗口审计和候选模型比较
-│       └── experiment_cli.py     # 真实样本实验评估命令行入口
+│       ├── experiment_cli.py     # 真实样本实验评估命令行入口
+│       ├── annotations.py         # 人工标注校验、共识和评估准备
+│       └── annotation_cli.py      # 人工标注模板和评估命令行入口
 │   ├── pipeline.py              # 批量本地分析流水线和跨仓库报告
 │   └── pipeline_cli.py          # 批量分析流水线命令行入口
 ├── tests/                       # 自动化测试
