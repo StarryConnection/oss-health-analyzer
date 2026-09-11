@@ -140,4 +140,17 @@ python -m project_health.analytics.annotation_cli prepare `
 
 CSV 表头为 `repo,period,expert_level,confidence,reason,annotator`。模板只填 `repo` 和 `period`，其余空字段表示待标注，不等于 `unknown`。完成标注时，等级必须是 `healthy`、`stable`、`warning`、`risk` 或 `unknown`，`confidence` 使用 0 到 1 的小数，`annotator` 必须非空；同一个 `repo + period + annotator` 不得重复。CSV 结构错误会整批拒绝。
 
-同一个 repository-month 有多个标注者时采用多数投票，最高票并列时共识为 `unknown`；`confidence` 只用于记录和后续统计，不参与投票。第一功能只负责模板、输入校验和共识准备，下一功能会用共识标签比较 baseline-v1 与 calibrated-v1。标注数据和生成报告放在 `data/` 下并被 Git 忽略。
+同一个 repository-month 有多个标注者时采用多数投票，最高票并列时共识为 `unknown`；`confidence` 只用于记录和后续统计，不参与投票。标注数据和生成报告放在 `data/` 下并被 Git 忽略。
+
+填写 CSV 后运行标签评估：
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m project_health.analytics.annotation_cli evaluate `
+  --experiment-report data/reports/experiments/health-v1-2025-final.json `
+  --annotations data/annotations/health-v1-2025.csv `
+  --curated-root data/curated `
+  --output-file data/reports/annotations/health-v1-2025.json
+```
+
+评估器只读取已有实验报告和两个 health 文件，不重新采集、不重新评分，也不修改 `config/health_models.json`。报告使用共识等级比较 baseline-v1 和 calibrated-v1 的 accuracy、宏平均 F1、各等级 precision/recall/F1 和混淆矩阵。空值表示待标注，显式 `unknown` 不参与模型指标。输入结构正确但标注未完成时报告状态为 `draft`，CLI 返回 0；60 条样本全部有非 `unknown` 共识且至少覆盖 3 个等级后才标记为可用于正式模型比较。没有人工标注时，结果仍不能作为最终论文模型结论。

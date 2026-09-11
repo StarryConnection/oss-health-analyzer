@@ -252,7 +252,18 @@ python -m project_health.analytics.annotation_cli prepare `
 
 模板只预填 `repo` 和 `period`。`expert_level`、`confidence`、`reason`、`annotator` 留空表示尚未标注；只有显式填写 `unknown` 才表示人工判断为未知。允许的健康等级为 `healthy`、`stable`、`warning`、`risk`、`unknown`。后续评估支持多个标注者，对同一个仓库月份采用多数投票，最高票并列时共识为 `unknown`。
 
-当前第一步只完成模板、CSV 校验和共识准备；下一步再读取填写后的 CSV，比较 baseline-v1 与 calibrated-v1 的准确率、宏平均 F1、各等级指标和混淆矩阵。部分标注会生成 `draft` 报告，只有 60 条样本全部有非 `unknown` 共识且至少覆盖 3 个等级时才可用于正式模型比较。整个计划仍保持 `provisional: true`，不会自动修改健康度配置或声称得到最终论文模型。
+模板填写后可以离线比较两个候选模型：
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m project_health.analytics.annotation_cli evaluate `
+  --experiment-report data/reports/experiments/health-v1-2025-final.json `
+  --annotations data/annotations/health-v1-2025.csv `
+  --curated-root data/curated `
+  --output-file data/reports/annotations/health-v1-2025.json
+```
+
+评估报告包含标注覆盖率、基础一致性、共识标签、accuracy、宏平均 F1、各等级 precision/recall/F1 和混淆矩阵。部分标注会生成 `draft` 报告并返回 0；只有 60 条样本全部有非 `unknown` 共识且至少覆盖 3 个等级时，才标记为可用于正式模型比较。整个计划仍保持 `provisional: true`，不会自动修改健康度配置或声称得到最终论文模型。
 
 ## 本地数据标准化
 

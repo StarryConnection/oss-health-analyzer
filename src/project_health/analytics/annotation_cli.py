@@ -6,7 +6,11 @@ import argparse
 from pathlib import Path
 import sys
 
-from .annotations import AnnotationError, prepare_annotation_template
+from .annotations import (
+    AnnotationError,
+    evaluate_annotations,
+    prepare_annotation_template,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -32,21 +36,60 @@ def build_parser() -> argparse.ArgumentParser:
         help="annotation CSV output path",
     )
 
+    evaluate = subparsers.add_parser(
+        "evaluate",
+        help="compare health models with completed annotation consensus",
+    )
+    evaluate.add_argument(
+        "--experiment-report",
+        required=True,
+        type=Path,
+        help="successful Plan 9 experiment report JSON path",
+    )
+    evaluate.add_argument(
+        "--annotations",
+        required=True,
+        type=Path,
+        help="completed annotation CSV path",
+    )
+    evaluate.add_argument(
+        "--curated-root",
+        default=Path("data/curated"),
+        type=Path,
+        help="root of curated health results (default: data/curated)",
+    )
+    evaluate.add_argument(
+        "--output-file",
+        required=True,
+        type=Path,
+        help="annotation evaluation report JSON output path",
+    )
+
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        output_file = prepare_annotation_template(
-            args.experiment_report,
-            args.output_file,
-        )
+        if args.command == "prepare":
+            output_file = prepare_annotation_template(
+                args.experiment_report,
+                args.output_file,
+            )
+            message = "Annotation template completed"
+        else:
+            output_file = evaluate_annotations(
+                args.experiment_report,
+                args.annotations,
+                args.output_file,
+                args.curated_root,
+            )
+            message = "Annotation evaluation completed"
     except (AnnotationError, OSError, ValueError) as exc:
         print(f"Annotation workflow failed: {exc}", file=sys.stderr)
         return 1
 
-    print(f"Annotation template completed: {output_file.name}")
+    print(f"{message}: {output_file.name}")
     return 0
 
 

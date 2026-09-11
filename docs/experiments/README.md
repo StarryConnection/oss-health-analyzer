@@ -51,7 +51,18 @@ python -m project_health.analytics.annotation_cli prepare `
 
 流程兼容多个标注者。同一 repository-month 采用多数投票，最高票并列时共识为 `unknown`；置信度只记录，不参与加权。基础报告会统计待标注数、冲突数、并列数、共识覆盖率和原始一致率，不引入 Kappa。
 
-下一步评估会读取填写后的 CSV 和已有两个 health 文件，比较 baseline-v1 与 calibrated-v1 的准确率、宏平均 F1、各等级 precision/recall/F1 和混淆矩阵。部分标注生成 `draft` 报告；60 条样本全部有非 `unknown` 共识且至少覆盖 3 个等级后，才标记为可用于正式模型比较。当前仍不自动拟合权重，`provisional: true` 仍然有效。
+填写 CSV 后运行离线评估：
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m project_health.analytics.annotation_cli evaluate `
+  --experiment-report data/reports/experiments/health-v1-2025-final.json `
+  --annotations data/annotations/health-v1-2025.csv `
+  --curated-root data/curated `
+  --output-file data/reports/annotations/health-v1-2025.json
+```
+
+评估器只读取已有实验报告和两个 health 文件，比较 baseline-v1 与 calibrated-v1 的准确率、宏平均 F1、各等级 precision/recall/F1 和混淆矩阵。部分标注生成 `draft` 报告并返回 0；60 条样本全部有非 `unknown` 共识且至少覆盖 3 个等级后，才标记为可用于正式模型比较。当前仍不自动拟合权重，`provisional: true` 仍然有效。
 
 ## 本地验证记录
 

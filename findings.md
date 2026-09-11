@@ -82,3 +82,6 @@
 - 多标注者对同一 repository-month 使用多数投票；最高票并列时共识为 `unknown`。置信度只记录，不改变票数。
 - 当前先做标注覆盖、共识和 baseline-v1/calibrated-v1 评估，不自动搜索权重或修改 `config/health_models.json`。
 - 人工标注数据和评估报告放在被忽略的 `data/annotations/`、`data/reports/annotations/`，报告不复制标注理由和标注者姓名。
+- 标签评估只读取计划 9 实验报告和 curated 下的 `health.json`、`health-calibrated.json`，不重新计算健康度，保证人工评估不会产生隐式数据变化。
+- 分类标签固定按 `healthy`、`stable`、`warning`、`risk` 排列；混淆矩阵行是人工共识、列是模型预测，未观测类别的指标使用 `null`。
+- 结构正确但未完成的标注报告状态为 `draft` 并返回 0；60 个非 `unknown` 共识且至少三类等级才标记为 `usable_for_calibration`，但仍不自动改权重。

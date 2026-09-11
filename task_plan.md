@@ -121,9 +121,9 @@ Phase 15: 人工健康度标注工作流与候选模型验证（进行中）
 
 - [x] 增加基于计划 9 实验报告的 60 条人工标注模板生成
 - [x] 增加标注 CSV 严格校验、待标注识别和多标注者多数共识
-- [ ] 增加 baseline-v1 与 calibrated-v1 的人工标签评估报告
-- [ ] 完成专项测试、真实空模板验证和两个独立功能 Commit
-- **Status:** in_progress
+- [x] 增加 baseline-v1 与 calibrated-v1 的人工标签评估报告
+- [x] 完成专项测试、真实空模板验证和两个独立功能 Commit
+- **Status:** complete（人工标注未填写前报告保持 draft）
 
 ## Decisions Made
 

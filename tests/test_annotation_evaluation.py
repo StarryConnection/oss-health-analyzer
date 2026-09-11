@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 from typing import Any
 
 import pytest
@@ -14,6 +17,7 @@ from project_health.analytics.annotations import (
     load_annotation_context,
     load_annotation_records,
     prepare_annotation_template,
+    evaluate_annotations,
 )
 
 
@@ -67,6 +71,55 @@ def _write_csv(path: Path, rows: list[dict[str, str]]) -> None:
         writer = csv.DictWriter(handle, fieldnames=ANNOTATION_FIELDS)
         writer.writeheader()
         writer.writerows(rows)
+
+
+def _health_levels() -> list[str]:
+    return ["healthy"] * 4 + ["stable"] * 4 + ["warning"] * 4
+
+
+def _write_health_results(root: Path, *, calibrated_shift: bool = False) -> None:
+    for index, repo in enumerate(REPOSITORIES, start=1):
+        run_id = f"run-{index:03d}"
+        run_dir = root / repo.replace("/", "__", 1) / run_id
+        levels = _health_levels()
+        calibrated_levels = list(levels)
+        if calibrated_shift and index == 1:
+            calibrated_levels[0] = "stable"
+        for model_name, filename, model_levels in (
+            ("baseline-v1", "health.json", levels),
+            ("calibrated-v1", "health-calibrated.json", calibrated_levels),
+        ):
+            _write_json(
+                run_dir / filename,
+                {
+                    "schema_version": 1,
+                    "repo": repo,
+                    "source_run_id": run_id,
+                    "model": {"name": model_name},
+                    "period_count": 12,
+                    "periods": [
+                        {
+                            "period": f"2025-{month:02d}",
+                            "level": level,
+                        }
+                        for month, level in enumerate(model_levels, start=1)
+                    ],
+                },
+            )
+
+
+def _complete_annotation_rows() -> list[dict[str, str]]:
+    rows = []
+    for repo in REPOSITORIES:
+        for month, level in enumerate(_health_levels(), start=1):
+            rows.append(
+                _row(
+                    repo=repo,
+                    period=f"2025-{month:02d}",
+                    expert_level=level,
+                )
+            )
+    return rows
 
 
 def _row(
@@ -205,3 +258,166 @@ def test_load_annotation_context_rejects_wrong_cohort(tmp_path: Path) -> None:
 
     with pytest.raises(AnnotationError, match="five repositories"):
         load_annotation_context(report_file)
+
+
+def test_evaluate_annotations_generates_draft_without_copying_annotation_details(
+    tmp_path: Path,
+) -> None:
+    report_file = tmp_path / "experiment.json"
+    annotations_file = tmp_path / "annotations.csv"
+    curated_root = tmp_path / "curated"
+    output_file = tmp_path / "reports" / "annotation.json"
+    _write_json(report_file, _experiment_report())
+    _write_csv(annotations_file, [])
+    _write_health_results(curated_root)
+    source_bytes = {
+        path: path.read_bytes()
+        for path in (report_file, annotations_file)
+    }
+
+    result = evaluate_annotations(
+        report_file,
+        annotations_file,
+        output_file,
+        curated_root,
+    )
+    report = json.loads(result.read_text(encoding="utf-8"))
+
+    assert report["status"] == "draft"
+    assert report["usable_for_calibration"] is False
+    assert report["coverage"]["pending_sample_count"] == 60
+    assert report["models"]["baseline-v1"]["sample_count"] == 0
+    assert report["models"]["baseline-v1"]["accuracy"] is None
+    report_text = result.read_text(encoding="utf-8")
+    assert '"reason":' not in report_text
+    assert '"annotator":' not in report_text
+    assert all(path.read_bytes() == content for path, content in source_bytes.items())
+
+
+def test_evaluate_annotations_computes_model_metrics_and_prediction_changes(
+    tmp_path: Path,
+) -> None:
+    report_file = tmp_path / "experiment.json"
+    annotations_file = tmp_path / "annotations.csv"
+    curated_root = tmp_path / "curated"
+    output_file = tmp_path / "reports" / "annotation.json"
+    _write_json(report_file, _experiment_report())
+    _write_csv(annotations_file, _complete_annotation_rows())
+    _write_health_results(curated_root, calibrated_shift=True)
+
+    report = json.loads(
+        evaluate_annotations(
+            report_file,
+            annotations_file,
+            output_file,
+            curated_root,
+        ).read_text(encoding="utf-8")
+    )
+
+    assert report["status"] == "success"
+    assert report["usable_for_calibration"] is True
+    assert report["readiness"]["distinct_levels"] == [
+        "healthy",
+        "stable",
+        "warning",
+    ]
+    assert report["models"]["baseline-v1"]["sample_count"] == 60
+    assert report["models"]["baseline-v1"]["accuracy"] == 1.0
+    assert report["models"]["baseline-v1"]["macro_f1"] == 1.0
+    assert report["models"]["baseline-v1"]["confusion_matrix"]["labels"] == [
+        "healthy",
+        "stable",
+        "warning",
+        "risk",
+    ]
+    assert report["models"]["calibrated-v1"]["sample_count"] == 60
+    assert report["comparison"]["prediction_change_count"] == 1
+    assert report["comparison"]["baseline_better_count"] == 1
+    assert report["comparison"]["calibrated_better_count"] == 0
+
+
+def test_evaluate_annotations_rejects_missing_health_or_existing_report(
+    tmp_path: Path,
+) -> None:
+    report_file = tmp_path / "experiment.json"
+    annotations_file = tmp_path / "annotations.csv"
+    curated_root = tmp_path / "curated"
+    output_file = tmp_path / "reports" / "annotation.json"
+    _write_json(report_file, _experiment_report())
+    _write_csv(annotations_file, _complete_annotation_rows())
+    _write_health_results(curated_root)
+
+    output_file.parent.mkdir(parents=True)
+    output_file.write_text("keep", encoding="utf-8")
+    with pytest.raises(AnnotationError, match="already exists"):
+        evaluate_annotations(report_file, annotations_file, output_file, curated_root)
+
+    output_file.unlink()
+    (curated_root / "pallets__flask" / "run-001" / "health-calibrated.json").unlink()
+    with pytest.raises(AnnotationError, match="health result"):
+        evaluate_annotations(report_file, annotations_file, output_file, curated_root)
+
+
+def test_annotation_cli_help_prepare_and_draft_evaluate(tmp_path: Path) -> None:
+    report_file = tmp_path / "experiment.json"
+    annotations_file = tmp_path / "annotations.csv"
+    curated_root = tmp_path / "curated"
+    template_file = tmp_path / "template.csv"
+    output_file = tmp_path / "report.json"
+    _write_json(report_file, _experiment_report())
+    _write_health_results(curated_root)
+
+    environment = os.environ.copy()
+    environment["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+    help_result = subprocess.run(
+        [sys.executable, "-m", "project_health.analytics.annotation_cli", "--help"],
+        capture_output=True,
+        text=True,
+        env=environment,
+        check=False,
+    )
+    assert help_result.returncode == 0
+    assert "prepare" in help_result.stdout
+    assert "evaluate" in help_result.stdout
+
+    prepare_result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "project_health.analytics.annotation_cli",
+            "prepare",
+            "--experiment-report",
+            str(report_file),
+            "--output-file",
+            str(template_file),
+        ],
+        capture_output=True,
+        text=True,
+        env=environment,
+        check=False,
+    )
+    assert prepare_result.returncode == 0
+    annotations_file.write_text(template_file.read_text(encoding="utf-8"), encoding="utf-8")
+
+    evaluate_result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "project_health.analytics.annotation_cli",
+            "evaluate",
+            "--experiment-report",
+            str(report_file),
+            "--annotations",
+            str(annotations_file),
+            "--curated-root",
+            str(curated_root),
+            "--output-file",
+            str(output_file),
+        ],
+        capture_output=True,
+        text=True,
+        env=environment,
+        check=False,
+    )
+    assert evaluate_result.returncode == 0
+    assert json.loads(output_file.read_text(encoding="utf-8"))["status"] == "draft"
