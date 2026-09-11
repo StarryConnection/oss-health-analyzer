@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from http.client import IncompleteRead
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlencode
@@ -147,10 +148,42 @@ class GitHubClient:
                 if attempt >= self.max_retries:
                     raise GitHubApiError(message, url=url) from exc
                 self._sleep(2**attempt)
+            except TimeoutError as exc:
+                self._retry_transport_error(
+                    url,
+                    attempt,
+                    "GitHub request timed out",
+                    exc,
+                )
+            except IncompleteRead as exc:
+                self._retry_transport_error(
+                    url,
+                    attempt,
+                    "GitHub returned an incomplete response",
+                    exc,
+                )
+            except OSError as exc:
+                self._retry_transport_error(
+                    url,
+                    attempt,
+                    "GitHub network I/O failed",
+                    exc,
+                )
             except GitHubApiError:
                 raise
 
         raise AssertionError("retry loop must return or raise")
+
+    def _retry_transport_error(
+        self,
+        url: str,
+        attempt: int,
+        message: str,
+        error: Exception,
+    ) -> None:
+        if attempt >= self.max_retries:
+            raise GitHubApiError(message, url=url) from error
+        self._sleep(float(min(60, 2**attempt)))
 
     def _headers(self) -> dict[str, str]:
         headers = {

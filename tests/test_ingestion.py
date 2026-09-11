@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 from email.message import Message
+from http.client import IncompleteRead
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -124,6 +125,23 @@ def test_non_retryable_http_error_fails_immediately() -> None:
 
     assert error.value.status == 404
     assert delays == []
+
+
+def test_transient_transport_errors_are_retried() -> None:
+    responses = iter([TimeoutError(), IncompleteRead(b"partial", 1), FakeResponse([])])
+    delays: list[float] = []
+
+    def fake_urlopen(_: Any, timeout: float) -> FakeResponse:
+        action = next(responses)
+        if isinstance(action, BaseException):
+            raise action
+        return action
+
+    client = GitHubClient(max_retries=2, sleep=delays.append)
+    with patch("project_health.ingestion.github_client.urlopen", fake_urlopen):
+        assert list(client.paginate("/test", params={}, max_pages=1)) == []
+
+    assert delays == [1.0, 2.0]
 
 
 def test_max_pages_does_not_silently_truncate() -> None:
