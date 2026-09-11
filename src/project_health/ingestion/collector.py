@@ -173,6 +173,7 @@ class RepositoryCollector:
         elif resource == "issues":
             params = {
                 **common_params,
+                "since": _format_timestamp(request.window_start),
                 "state": "all",
                 "sort": "created",
                 "direction": "asc",

@@ -195,6 +195,7 @@ class FakeClient:
 
     def __init__(self, payloads: dict[str, list[dict[str, Any]]]) -> None:
         self.payloads = payloads
+        self.calls: list[tuple[str, dict[str, str | int]]] = []
 
     def paginate(
         self,
@@ -205,6 +206,7 @@ class FakeClient:
         on_page: Any,
     ) -> Any:
         resource = path.rsplit("/", maxsplit=1)[-1]
+        self.calls.append((path, params))
         on_page(1)
         yield from self.payloads[resource]
 
@@ -243,7 +245,8 @@ def test_collector_filters_resources_and_writes_manifest(tmp_path: Path) -> None
         output_dir=tmp_path,
     )
 
-    run_dir = RepositoryCollector(FakeClient(payloads)).collect(request)
+    client = FakeClient(payloads)
+    run_dir = RepositoryCollector(client).collect(request)
     manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
 
     assert manifest["status"] == "success"
@@ -252,6 +255,8 @@ def test_collector_filters_resources_and_writes_manifest(tmp_path: Path) -> None
     assert manifest["resources"]["pull_requests"]["written"] == 1
     assert manifest["resources"]["contributors"]["written"] == 1
     assert manifest["resources"]["releases"]["written"] == 2
+    issue_params = next(params for path, params in client.calls if path.endswith("/issues"))
+    assert issue_params["since"] == "2026-01-01T00:00:00Z"
     issue_records = [
         json.loads(line)
         for line in (run_dir / "issues.jsonl").read_text(encoding="utf-8").splitlines()

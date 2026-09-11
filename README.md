@@ -138,6 +138,8 @@ Vue + ECharts 可视化
 
 采集 CLI 覆盖 Commit、Issue、Pull Request、Contributor 和 Release 五类资源。Issue 接口返回的 Pull Request 会被排除；Issue 和 PR 使用 `created_at`，Release 优先使用 `published_at`，Contributor 保存为采集时快照。
 
+为避免高活跃仓库从最早历史页逐页翻到实验窗口，Issues API 会使用窗口起点作为 `since` 下限；本地仍以 `created_at` 作为最终窗口判断，保证 Issue 的时间口径不变。
+
 时间窗口按 UTC 左闭右开区间处理：`since` 当天 00:00:00 起，到 `until` 次日 00:00:00 前。每次运行会在 `data/raw/<owner>__<repo>/<UTC-run-id>/` 下写入五个 JSONL 文件和一个 `manifest.json`。
 
 在仓库根目录创建本地配置后运行：

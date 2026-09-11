@@ -16,6 +16,8 @@ python -m project_health.ingestion.cli `
 
 Token 只从 `GITHUB_TOKEN` 环境变量读取。CLI 会加载仓库根目录的 `.env`，不支持命令行 Token 参数。
 
+Issues 请求会把窗口起点作为 GitHub API 的 `since`（最后更新时间下限）发送，同时仍在本地按 `created_at` 严格过滤采集窗口。这样可以跳过与当前窗口无关的历史分页，而不会把旧 Issue 因为近期更新误计入窗口。
+
 批量采集使用仓库根目录的 JSON 配置，配置中的仓库按声明顺序串行执行：
 
 ```powershell
