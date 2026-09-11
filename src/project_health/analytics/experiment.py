@@ -446,26 +446,26 @@ def _audit_window_events(
     ):
         path = processed_dir / filename
         try:
-            lines = path.read_text(encoding="utf-8").splitlines()
+            with path.open(encoding="utf-8") as handle:
+                for line in handle:
+                    try:
+                        record = json.loads(line)
+                    except (json.JSONDecodeError, TypeError) as exc:
+                        raise ExperimentError("processed_record_invalid") from exc
+                    if not isinstance(record, Mapping):
+                        raise ExperimentError("processed_record_invalid")
+                    for field in fields:
+                        value = record.get(field)
+                        if value is None:
+                            continue
+                        timestamp = _parse_timestamp(value)
+                        if not start <= timestamp < end:
+                            if field == "merged_at":
+                                merge_events += 1
+                            else:
+                                close_events += 1
         except (OSError, UnicodeDecodeError) as exc:
             raise ExperimentError("processed_resource_unreadable") from exc
-        for line in lines:
-            try:
-                record = json.loads(line)
-            except (json.JSONDecodeError, TypeError) as exc:
-                raise ExperimentError("processed_record_invalid") from exc
-            if not isinstance(record, Mapping):
-                raise ExperimentError("processed_record_invalid")
-            for field in fields:
-                value = record.get(field)
-                if value is None:
-                    continue
-                timestamp = _parse_timestamp(value)
-                if not start <= timestamp < end:
-                    if field == "merged_at":
-                        merge_events += 1
-                    else:
-                        close_events += 1
     return {
         "out_of_window_close_events": close_events,
         "out_of_window_merge_events": merge_events,

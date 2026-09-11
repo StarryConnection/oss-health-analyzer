@@ -299,6 +299,37 @@ def test_experiment_report_successfully_audits_and_compares_models(
     assert str(tmp_path) not in serialized
 
 
+def test_experiment_audit_handles_unicode_line_separator_in_jsonl(
+    tmp_path: Path,
+) -> None:
+    fixture = _make_fixture(tmp_path)
+    path = fixture["processed"] / "pallets__flask" / "run-001" / "pull_requests.jsonl"
+    path.write_text(
+        json.dumps(
+            {
+                "closed_at": "2025-01-15T00:00:00Z",
+                "merged_at": None,
+                "raw": {"body": "first" + chr(0x2028) + "second"},
+            },
+            ensure_ascii=False,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    output = evaluate_experiment(
+        fixture["pipeline"],
+        tmp_path / "reports" / "unicode.json",
+        fixture["raw"],
+        fixture["processed"],
+        fixture["curated"],
+    )
+    report = json.loads(output.read_text(encoding="utf-8"))
+
+    flask = next(item for item in report["items"] if item["repo"] == "pallets/flask")
+    assert flask["eligible"] is True
+
+
 def test_experiment_excludes_legacy_and_short_runs(tmp_path: Path) -> None:
     fixture = _make_fixture(
         tmp_path,
