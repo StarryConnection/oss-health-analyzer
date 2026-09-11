@@ -251,7 +251,7 @@
 
 - **Status:** in_progress
 - Actions taken:
-  - 增加 `config/repositories.experiment.json`，固定 5 个公开仓库、2025 年全年窗口、每页 100 条和最多 100 页。
+  - 增加 `config/repositories.experiment.json`，固定 5 个公开仓库、2025 年全年窗口、每页 100 条和最多 500 页；实际高活跃仓库数据量促使实验配置提高安全上限。
   - 增加只读实验评估器和 CLI，读取 batch manifest、pipeline report、raw/processed manifest、summary、metrics 和双模型 health 文件。
   - 增加窗口一致性、处理异常、窗口外关闭/合并动作、至少 6 个月、模型身份和指标结构质量门槛。
   - 增加 baseline-v1/calibrated-v1 稳定排名、分数差统计、等级/趋势变化和数据覆盖摘要。

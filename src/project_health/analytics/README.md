@@ -110,7 +110,7 @@ python -m project_health.analytics.calibration_cli `
 
 ## 真实样本实验评估
 
-计划 9 使用 `config/repositories.experiment.json` 固定的 5 个公开仓库和 2025 年全年窗口。批量采集、批量分析完成后，实验评估器只读取已有结果，不重新访问 GitHub 或执行评分：
+计划 9 使用 `config/repositories.experiment.json` 固定的 5 个公开仓库和 2025 年全年窗口。实验配置每页请求 100 条、最多 500 页；页数上限是针对高活跃仓库的完整性保护，不改变时间窗口或指标定义。批量采集、批量分析完成后，实验评估器只读取已有结果，不重新访问 GitHub 或执行评分：
 
 ```powershell
 $env:PYTHONPATH = "src"

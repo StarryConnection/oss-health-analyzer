@@ -242,7 +242,7 @@ def _make_fixture(
                 "since": "2025-01-01",
                 "until": "2025-12-31",
                 "per_page": 100,
-                "max_pages": 100,
+                "max_pages": 500,
             },
             "items": batch_items,
         },

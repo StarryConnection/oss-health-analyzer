@@ -203,7 +203,7 @@ python -m project_health.pipeline_cli `
 
 ## 计划 9：真实多仓库实验
 
-论文主实验配置位于 `config/repositories.experiment.json`，固定使用 `pallets/flask`、`fastapi/fastapi`、`psf/requests`、`django/django` 和 `pandas-dev/pandas`，采集窗口为 2025 年全年，即 UTC 左闭右开区间 `[2025-01-01T00:00:00Z, 2026-01-01T00:00:00Z)`。`config/repositories.example.json` 仍只用于小规模冒烟测试。
+论文主实验配置位于 `config/repositories.experiment.json`，固定使用 `pallets/flask`、`fastapi/fastapi`、`psf/requests`、`django/django` 和 `pandas-dev/pandas`，采集窗口为 2025 年全年，即 UTC 左闭右开区间 `[2025-01-01T00:00:00Z, 2026-01-01T00:00:00Z)`。实验配置仍按每页 100 条请求，但考虑到高活跃仓库实际分页量，页数上限设为 500；这只扩大完整采集的安全边界，不改变数据字段或时间过滤语义。`config/repositories.example.json` 仍只用于小规模冒烟测试。
 
 执行真实实验时按以下顺序运行：
 
