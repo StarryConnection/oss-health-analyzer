@@ -35,6 +35,10 @@ _NUMBER_FIELDS = (
     "issue_closed_median_days",
     "pr_merged_median_days",
 )
+_HEALTH_FILES = {
+    "baseline-v1": "health.json",
+    "calibrated-v1": "health-calibrated.json",
+}
 
 
 class CuratedDataError(RuntimeError):
@@ -125,13 +129,17 @@ def get_health(
     run_id: str,
     start_period: str | None = None,
     end_period: str | None = None,
+    model_name: str = "baseline-v1",
 ) -> dict[str, Any]:
     """Return health data, rebuilding summary fields for a filtered range."""
 
+    health_file = _HEALTH_FILES.get(model_name)
+    if health_file is None:
+        raise CuratedDataError(400, "invalid health model")
     run_dir = _run_directory(owner, repo, run_id)
     summary, rows = _load_run(run_dir, owner, repo, run_id)
-    health = _read_json(run_dir / "health.json", "health.json", 404)
-    _validate_health(health, summary, rows)
+    health = _read_json(run_dir / health_file, health_file, 404)
+    _validate_health(health, summary, rows, model_name)
     _validate_period_filter(start_period, end_period)
     return select_health_periods(health, start_period, end_period)
 
@@ -325,11 +333,15 @@ def _validate_health(
     health: Mapping[str, Any],
     summary: Mapping[str, Any],
     rows: list[dict[str, Any]],
+    expected_model: str = "baseline-v1",
 ) -> None:
     if health.get("schema_version") != 1:
         raise CuratedDataError(500, "health.json has an unsupported schema")
     if health.get("repo") != summary["repo"] or health.get("source_run_id") != summary["source_run_id"]:
         raise CuratedDataError(500, "health.json identity is invalid")
+    model = health.get("model")
+    if not isinstance(model, Mapping) or model.get("name") != expected_model:
+        raise CuratedDataError(500, "health model identity is invalid")
     if health.get("period_count") != len(rows):
         raise CuratedDataError(500, "health.json count does not match metrics")
     periods = health.get("periods")
