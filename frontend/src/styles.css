@@ -334,115 +334,359 @@ h2 {
   box-shadow: var(--focus-ring);
 }
 
-.period-slider {
+.period-field {
   position: relative;
-  min-height: 54px;
-  padding: 16px 9px 0;
+  z-index: 4;
 }
 
-.period-slider-track {
-  position: absolute;
-  top: 26px;
-  right: 9px;
-  left: 9px;
-  height: 5px;
-  border-radius: 999px;
-  background: var(--line);
-}
-
-.period-slider-fill {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  border-radius: inherit;
-  background: linear-gradient(90deg, var(--blue), #5bc8d0);
-  box-shadow: 0 0 14px rgba(0, 120, 212, 0.22);
-}
-
-.period-range-input {
-  position: absolute;
-  top: 10px;
-  left: 0;
-  width: 100%;
-  height: 32px;
-  margin: 0;
-  padding: 0;
-  border: 0 !important;
-  outline: 0;
-  background: transparent !important;
-  appearance: none;
-  pointer-events: none;
-}
-
-.period-range-input::-webkit-slider-runnable-track {
-  height: 5px;
-  background: transparent;
-}
-
-.period-range-input::-moz-range-track {
-  height: 5px;
-  background: transparent;
-}
-
-.period-range-input::-webkit-slider-thumb {
-  width: 18px;
-  height: 18px;
-  margin-top: -7px;
-  border: 3px solid var(--surface-strong);
-  border-radius: 50%;
-  background: var(--blue);
-  box-shadow: 0 2px 8px rgba(0, 54, 105, 0.24), 0 0 0 1px rgba(0, 120, 212, 0.26);
-  appearance: none;
-  cursor: grab;
-  pointer-events: auto;
-}
-
-.period-range-input::-moz-range-thumb {
-  width: 13px;
-  height: 13px;
-  border: 3px solid var(--surface-strong);
-  border-radius: 50%;
-  background: var(--blue);
-  box-shadow: 0 2px 8px rgba(0, 54, 105, 0.24), 0 0 0 1px rgba(0, 120, 212, 0.26);
-  cursor: grab;
-  pointer-events: auto;
-}
-
-.period-range-input:active::-webkit-slider-thumb,
-.period-range-input:focus-visible::-webkit-slider-thumb,
-.period-range-input:active::-moz-range-thumb,
-.period-range-input:focus-visible::-moz-range-thumb {
-  cursor: grabbing;
-  box-shadow: var(--focus-ring), 0 2px 8px rgba(0, 54, 105, 0.24);
-}
-
-.period-range-start {
-  z-index: 3;
-}
-
-.period-range-end {
-  z-index: 2;
-}
-
-.period-slider.disabled {
-  opacity: 0.58;
-}
-
-.period-slider-scale {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: 15px;
+.period-granularity {
   color: var(--soft-muted);
   font-size: 10px;
   font-weight: 600;
 }
 
-.period-slider-scale span:nth-child(2) {
-  color: var(--muted);
+.period-picker-trigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  outline: none;
+  background: var(--field-bg);
+  color: var(--ink);
+  text-align: left;
+  transition: border-color 160ms ease, background 160ms ease, box-shadow 160ms ease, transform 160ms ease;
 }
 
-.period-slider-placeholder {
+.period-picker-trigger:hover:not(:disabled),
+.period-picker-trigger.open {
+  border-color: rgba(0, 120, 212, 0.58);
+  background: rgba(0, 120, 212, 0.1);
+}
+
+.period-picker-trigger:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.period-trigger-icon {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  place-items: center;
+  border-radius: 7px;
+  background: rgba(0, 120, 212, 0.13);
+  color: var(--blue);
+  font-size: 12px;
+}
+
+.period-trigger-value {
+  flex: 1;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.period-trigger-chevron {
+  color: var(--muted);
+  font-size: 19px;
+  line-height: 1;
+  transform: translateY(-2px);
+  transition: transform 160ms ease;
+}
+
+.period-trigger-chevron.rotated {
+  transform: translateY(2px) rotate(180deg);
+}
+
+.period-picker-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 30;
+  display: grid;
+  grid-template-columns: 174px minmax(0, 1fr);
+  width: min(760px, calc(100vw - 48px));
+  overflow: hidden;
+  border: 1px solid var(--glass-line);
+  border-radius: 16px;
+  background: var(--surface-strong);
+  box-shadow: 0 24px 60px rgba(10, 35, 62, 0.2), 0 3px 12px rgba(10, 35, 62, 0.08);
+  backdrop-filter: blur(26px) saturate(125%);
+  animation: picker-enter 140ms ease-out;
+}
+
+@keyframes picker-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.period-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 13px 9px;
+  border-right: 1px solid var(--line);
+  background: rgba(0, 120, 212, 0.045);
+}
+
+.period-presets-title {
+  margin: 0 8px 7px;
+  color: var(--soft-muted);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.period-presets button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+  transition: background 150ms ease, color 150ms ease, transform 150ms ease;
+}
+
+.period-presets button:hover {
+  background: rgba(0, 120, 212, 0.09);
+  color: var(--ink);
+}
+
+.period-presets button:active {
+  transform: scale(0.98);
+}
+
+.period-presets button.active {
+  background: rgba(0, 120, 212, 0.14);
+  color: var(--blue);
+  font-weight: 800;
+}
+
+.preset-check {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.period-calendar-panel {
+  min-width: 0;
+  padding: 18px 19px 15px;
+}
+
+.period-calendar-toolbar {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 32px;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 13px;
+}
+
+.period-calendar-title {
+  display: flex;
+  justify-content: space-around;
+  gap: 22px;
+  color: var(--ink);
+  font-size: 15px;
+  letter-spacing: -0.02em;
+}
+
+.calendar-nav-button {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 25px;
+  line-height: 1;
+  transition: background 150ms ease, color 150ms ease, transform 150ms ease;
+}
+
+.calendar-nav-button:hover:not(:disabled) {
+  background: rgba(0, 120, 212, 0.1);
+  color: var(--blue);
+}
+
+.calendar-nav-button:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.period-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+}
+
+.month-calendar {
+  min-width: 0;
+}
+
+.month-calendar-label {
+  display: none;
+}
+
+.weekday-row,
+.day-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.weekday-row {
+  margin-bottom: 6px;
+  color: var(--soft-muted);
+  font-size: 10px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.day-slot {
+  display: grid;
+  min-height: 31px;
+  place-items: center;
+}
+
+.day-button {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+  transition: background 130ms ease, border-color 130ms ease, color 130ms ease, transform 130ms ease;
+}
+
+.day-button:hover {
+  border-color: rgba(0, 120, 212, 0.32);
+  background: rgba(0, 120, 212, 0.1);
+  color: var(--blue);
+}
+
+.day-button:active {
+  transform: scale(0.92);
+}
+
+.day-button.in-range {
+  border-radius: 7px;
+  background: rgba(0, 120, 212, 0.12);
+  color: var(--blue);
+}
+
+.day-button.range-start,
+.day-button.range-end {
+  border-color: var(--blue);
+  border-radius: 50%;
+  background: var(--blue);
+  color: #fff;
+  font-weight: 800;
+  box-shadow: 0 4px 12px rgba(0, 120, 212, 0.24);
+}
+
+.day-button.range-start.range-end {
+  background: var(--blue);
+}
+
+.period-picker-hint {
+  margin: 15px 0 0;
+  color: var(--soft-muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.period-picker-footer {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 13px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.period-picker-selection {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.period-picker-selection span {
+  color: var(--soft-muted);
+  font-size: 10px;
+}
+
+.period-picker-selection strong {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.period-picker-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 0 auto;
+}
+
+.period-picker-actions .secondary-button,
+.period-picker-actions .primary-button {
+  min-height: 33px;
+  padding: 7px 11px;
+  font-size: 11px;
+}
+
+.primary-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 8px 14px;
+  border: 1px solid var(--blue);
+  border-radius: 9px;
+  background: var(--blue);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  transition: background 150ms ease, border-color 150ms ease, transform 150ms ease;
+}
+
+.primary-button:hover:not(:disabled) {
+  border-color: #005a9e;
+  background: #005a9e;
+}
+
+.primary-button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.period-picker-placeholder {
   min-height: 54px;
   padding: 18px 9px 0;
   color: var(--soft-muted);
@@ -1716,4 +1960,59 @@ tbody tr:hover {
 
 :root[data-theme="dark"] .footer {
   color: var(--soft-muted);
+}
+
+@media (max-width: 900px) {
+  .period-picker-popover {
+    width: min(760px, calc(100vw - 40px));
+  }
+}
+
+@media (max-width: 620px) {
+  .period-picker-popover {
+    position: fixed;
+    top: 12px;
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
+    display: flex;
+    flex-direction: column;
+    width: auto;
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+  }
+
+  .period-presets {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 3px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .period-presets-title {
+    grid-column: 1 / -1;
+  }
+
+  .period-calendar-panel {
+    padding: 16px 13px 14px;
+  }
+
+  .period-calendar-grid {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+
+  .period-calendar-title {
+    font-size: 13px;
+  }
+
+  .period-picker-footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .period-picker-actions {
+    justify-content: flex-end;
+  }
 }
