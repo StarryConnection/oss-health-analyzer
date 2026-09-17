@@ -2,7 +2,7 @@
 
 《基于大数据的开源软件项目活跃度分析与健康度趋势评估系统设计与实现》是一个面向 GitHub 开源项目的软件工程数据分析系统。项目计划采集 Commit、Issue、Pull Request、Contributor、Release 以及 Star、Fork 等公开数据，经过清洗、聚合和指标计算，形成项目健康度评分、趋势变化和风险原因分析，并通过 Web 页面进行可视化展示。
 
-当前仓库已经完成基础初始化，并具备本地 Python 开发所需的最小骨架、FastAPI 健康检查和本地结果查询接口、GitHub REST 数据采集 CLI、本地数据标准化 CLI、月度活跃度指标 CLI、可配置健康度评分 CLI、批量本地分析流水线和真实样本实验评估器；GH Archive、Spark/HDFS 处理、数据库和前端功能将在后续阶段逐步实现。
+当前仓库已经完成基础初始化，并具备本地 Python 开发所需的最小骨架、FastAPI 健康检查和本地结果查询接口、GitHub REST 数据采集 CLI、本地数据标准化 CLI、月度活跃度指标 CLI、可配置健康度评分 CLI、批量本地分析流水线和真实样本实验评估器；GH Archive、Spark/HDFS 处理和数据库仍待接入；Vue + ECharts 本地健康度分析看板已完成，支持通过 FastAPI 只读接口查看运行结果、月度指标和 baseline-v1 健康度趋势。
 
 ## 项目背景
 
@@ -64,7 +64,7 @@ Star 和 Fork 等静态指标能够反映项目的关注度，但不能单独说
 | 业务分析 | Python 标准库 | 已实现月度活跃度指标和 baseline-v1 健康度评分 |
 | 大数据存储 | Hadoop、HDFS、Hive | 后续接入 |
 | 结果存储 | MySQL、Hive | 后续接入 |
-| 前端 | Vue、ECharts | 已预留目录，尚未实现 |
+| 前端 | Vue、ECharts、Vite | 已实现本地只读分析看板 |
 | 测试 | Pytest、FastAPI TestClient | 已建立最小健康检查测试 |
 
 初始化阶段不强制依赖 Hadoop、HDFS、Spark 集群或 MySQL 服务，以便在普通本地 Python 环境中先完成数据模型和处理逻辑验证。
@@ -107,7 +107,7 @@ Vue + ECharts 可视化
 
 ## 当前开发阶段
 
-当前为“GitHub REST 数据采集、本地标准化、活跃度指标、健康度模型与本地查询阶段”，已完成：
+当前为“本地数据链路与可视化看板阶段”，已完成：
 
 - Git 仓库基础结构。
 - 本地 Python 依赖清单。
@@ -130,7 +130,7 @@ Vue + ECharts 可视化
 - GH Archive 下载与解析。
 - HDFS、Spark、Hive 和 MySQL 接入。
 - 基于论文依据、专家标注和完整历史样本完成最终健康度模型校准。
-- Vue 页面与 ECharts 图表。
+- 公网部署、登录鉴权和移动端专用适配。
 
 已实现的采集、标准化、指标、健康度、批量采集、批量分析和查询接口当前仍属于本地第一版，主要用于有限时间窗口和小规模样例验证；`calibrated-v1` 只是没有人工标注数据时的候选模型，系统尚未接入定时任务和大规模存储。
 
@@ -347,15 +347,41 @@ GET /api/v1/projects/{owner}/{repo}/runs/{run_id}/health
 
 `metrics` 和 `health` 支持 `start_period=YYYY-MM`、`end_period=YYYY-MM` 闭区间筛选。健康度筛选会重新计算当前范围的整体评分和趋势；没有 `health.json` 时返回 404。API 不执行采集、标准化或评分，也不会修改结果文件。启动后可访问 <http://127.0.0.1:8000/docs> 查看 OpenAPI 文档。
 
+## 计划 11：Vue + ECharts 本地健康度分析看板
+
+计划 11 已完成一个面向本地演示的单页看板。页面通过 FastAPI 的只读接口读取运行列表、summary、metrics 和 baseline-v1 health 数据，不直接读取 `data/` 文件，也不访问 GitHub。
+
+启动方式：
+
+```powershell
+cd D:\作业\毕设\项目
+$env:PYTHONPATH = "src"
+python -m uvicorn project_health.api.main:app --host 127.0.0.1 --port 8000
+
+cd frontend
+npm install
+npm run dev -- --host 127.0.0.1
+```
+
+浏览器访问 <http://127.0.0.1:5173>。看板提供运行选择、月份闭区间筛选、健康度趋势、活跃度、协作度、响应度图表和月度明细表。健康度结果缺失时，指标和摘要仍可查看，页面会显示可重试的提示；没有可用运行时显示空状态。Vite 只在本地开发时将 `/api` 代理到 FastAPI，不新增后端 CORS 或写接口。
+
+前端构建检查：
+
+```powershell
+cd D:\作业\毕设\项目\frontend
+npm run build
+```
+
+`node_modules`、`frontend/dist`、前端本地环境文件以及真实数据均被 Git 忽略。
+
 ## 后续开发计划
 
-1. 完成计划 10 的人工健康度标注，比较 baseline-v1 与 calibrated-v1，并整理专家标注一致性结果。
-2. 基于人工标注、多个时间窗口和更多真实仓库，独立评估候选模型，必要时再制定有依据的参数校准方案。
-3. 扩展可靠性能力：断点续采、任务记录和 GH Archive 历史事件处理。
-4. 将稳定的结果写入 MySQL/Hive，并保留 FastAPI 的查询契约。
-5. 开发 Vue + ECharts 可视化页面，接入运行列表、指标、健康度和跨仓库比较报告。
-6. 根据数据规模和实验需要迁移 PySpark、HDFS 和 Hive。
-
+1. 补充更多真实仓库、更多时间窗口和专家标注，复核候选模型的泛化性。
+2. 在人工标注与论文依据充分后，单独制定模型参数校准和统计验证方案。
+3. 扩展 GH Archive 历史事件处理，并评估 PySpark、HDFS、Hive 的接入边界。
+4. 将稳定结果写入 MySQL/Hive，继续保持 FastAPI 查询契约。
+5. 在看板基础上增加 calibrated-v1 对比、跨仓库排名和实验报告展示。
+6. 补充定时采集、断点续采、权限与本地部署能力。
 ## 基本运行方式
 
 ### Windows PowerShell
@@ -421,7 +447,10 @@ PYTHONPATH=src python -m pytest
 │   ├── processed/               # 清洗和标准化数据
 │   ├── curated/                 # 面向分析和展示的结果数据
 │   └── reports/                 # 批量对比和实验报告，不提交生成结果
-├── frontend/                    # Vue + ECharts 前端预留目录
+├── frontend/                    # Vue + ECharts 本地只读分析看板
+│   ├── package.json             # 前端依赖和 npm 脚本
+│   ├── vite.config.js           # Vite 配置和 FastAPI 代理
+│   └── src/                     # 页面、API 封装、图表组件和样式
 ├── src/project_health/
 │   ├── api/                     # FastAPI 应用入口和接口路由
 │   │   ├── main.py              # FastAPI 应用和版本化查询路由

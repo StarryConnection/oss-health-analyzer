@@ -85,3 +85,11 @@
 - 标签评估只读取计划 9 实验报告和 curated 下的 `health.json`、`health-calibrated.json`，不重新计算健康度，保证人工评估不会产生隐式数据变化。
 - 分类标签固定按 `healthy`、`stable`、`warning`、`risk` 排列；混淆矩阵行是人工共识、列是模型预测，未观测类别的指标使用 `null`。
 - 结构正确但未完成的标注报告状态为 `draft` 并返回 0；60 个非 `unknown` 共识且至少三类等级才标记为 `usable_for_calibration`，但仍不自动改权重。
+## 计划 11：Vue + ECharts 本地健康度分析看板
+
+- 采用 Vite 开发代理将前端 `/api` 转发到 `127.0.0.1:8000`，保持 FastAPI 现有接口契约，不在初始化阶段增加 CORS、鉴权或新的后端写接口。
+- 前端只通过 API 获取数据，不读取 `data/raw`、`data/processed`、`data/curated`，因此页面不会绕过后端校验或修改结果文件。
+- 运行列表由 API 返回，仓库和运行 ID 不硬编码；月份筛选使用 API 的闭区间语义。
+- 健康度请求独立于摘要和指标请求。缺少 `health.json` 时保留指标展示并显示重试提示，避免健康度缺失阻断看板基本功能。
+- ECharts 的 null 数据保持为断点，不把缺失的响应度样本错误显示为零。
+- 第一版默认展示 baseline-v1，calibrated-v1 和跨仓库比较留在后续独立功能，控制前端复杂度。

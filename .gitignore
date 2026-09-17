@@ -64,3 +64,10 @@ temp/
 # Build and distribution output
 build/
 dist/
+
+# Frontend local dependencies and environment
+node_modules/
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+frontend/dist/

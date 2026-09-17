@@ -1,0 +1,90 @@
+const API_BASE_URL = String(import.meta.env.VITE_API_BASE_URL || "/api/v1").replace(/\/$/, "");
+
+export class ApiError extends Error {
+  constructor(message, status = 0) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+async function requestJson(path) {
+  let response;
+  try {
+    response = await fetch(API_BASE_URL + path, {
+      headers: {
+        Accept: "application/json"
+      }
+    });
+  } catch (error) {
+    throw new ApiError("无法连接本地 API，请确认 FastAPI 已启动。", 0);
+  }
+
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch (error) {
+    if (!response.ok) {
+      throw new ApiError("本地 API 返回了无法解析的错误。", response.status);
+    }
+  }
+
+  if (!response.ok) {
+    const detail =
+      payload && typeof payload.detail === "string"
+        ? payload.detail
+        : "本地 API 请求失败（HTTP " + response.status + "）。";
+    throw new ApiError(detail, response.status);
+  }
+
+  return payload;
+}
+
+function projectPath(repo, runId, resource) {
+  const parts = String(repo).split("/");
+  if (parts.length !== 2) {
+    throw new ApiError("运行结果中的仓库标识无效。", 0);
+  }
+  return (
+    "/projects/" +
+    encodeURIComponent(parts[0]) +
+    "/" +
+    encodeURIComponent(parts[1]) +
+    "/runs/" +
+    encodeURIComponent(runId) +
+    "/" +
+    resource
+  );
+}
+
+function withPeriodQuery(path, startPeriod, endPeriod) {
+  const params = new URLSearchParams();
+  if (startPeriod) {
+    params.set("start_period", startPeriod);
+  }
+  if (endPeriod) {
+    params.set("end_period", endPeriod);
+  }
+  const query = params.toString();
+  return query ? path + "?" + query : path;
+}
+
+export function fetchRuns() {
+  return requestJson("/runs");
+}
+
+export function fetchSummary(repo, runId) {
+  return requestJson(projectPath(repo, runId, "summary"));
+}
+
+export function fetchMetrics(repo, runId, { startPeriod = "", endPeriod = "" } = {}) {
+  return requestJson(
+    withPeriodQuery(projectPath(repo, runId, "metrics"), startPeriod, endPeriod)
+  );
+}
+
+export function fetchHealth(repo, runId, { startPeriod = "", endPeriod = "" } = {}) {
+  return requestJson(
+    withPeriodQuery(projectPath(repo, runId, "health"), startPeriod, endPeriod)
+  );
+}

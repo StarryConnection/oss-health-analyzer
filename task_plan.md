@@ -189,3 +189,14 @@ Phase 15: 人工健康度标注工作流与候选模型验证（进行中）
 | 真实采集在超时、不完整响应和 100 页上限处失败 | 1 | 为传输层异常增加有限重试，并将计划 9 实验配置页数上限提高到 500；不复用已中断运行目录 |
 | Pandas Issues API 从最早历史页开始分页，500 页仍未到达 2025 年窗口 | 1 | 增加 API `since` 下限，并保留本地 `created_at` 窗口过滤；后续新批次不再扫描无关历史页 |
 | 实验审计使用 `splitlines()` 遇到 GitHub raw 文本中的 Unicode 行分隔符 | 1 | 改用文件流逐行读取 JSONL，避免把记录内部的 `U+2028` 拆成伪行 |
+## 计划 11：Vue + ECharts 本地健康度分析看板
+
+- [x] 创建最小 Vue 3 + Vite + ECharts 工程，使用 JavaScript，不引入路由、状态管理或 UI 框架。
+- [x] 通过 FastAPI `/api/v1` 只读接口加载运行列表、summary、metrics 和 baseline-v1 health。
+- [x] 完成运行选择、月份闭区间筛选、空状态、加载状态、错误重试和健康度缺失降级展示。
+- [x] 完成健康度、活跃度、协作度、响应度图表和月度明细表。
+- [x] 更新前端 README、根 README 和 Git 忽略规则。
+- [x] 通过 `npm install`、`npm run build`、本地 HTTP 联调检查和安全检查。浏览器自动化在当前环境初始化失败，未将其结果冒充为已验证。
+- 状态：complete，待提交独立 Commit：`feat(frontend): add Vue activity dashboard`
+
+技术决策：前端只消费 FastAPI，不直接读取 `data/` 文件；采用 Vite `/api` 代理避免本阶段新增 CORS；第一版只展示 baseline-v1，calibrated-v1 留待独立前端功能。

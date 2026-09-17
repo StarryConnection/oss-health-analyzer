@@ -373,3 +373,21 @@
 | 规划文件补丁首次未匹配当前决策表文本 | 1 | 重新读取文件中的精确行后，使用针对性补丁完成计划更新 |
 | 真实样例 API 验收命令首次发生 PowerShell/Python 引号错误 | 1 | 改用 PowerShell 单引号包裹 Python 代码后完成 TestClient 验收 |
 | 计划 8 专项测试首次因测试模块遗漏导入 `pipeline_cli_module` 失败 | 1 | 补充显式导入后重新执行，专项测试通过 |
+## 计划 11：Vue + ECharts 本地健康度分析看板（2026-09-17）
+
+### 实现结果
+
+- 状态：complete
+- 新增最小 Vue 3 + Vite + ECharts 单页看板，使用 JavaScript，无 Router、Pinia 或 UI 框架。
+- 新增 `frontend/src/api.js`：统一封装运行列表、摘要、月度指标和健康度请求，处理非 2xx 与网络错误。
+- 新增 `frontend/src/App.vue`：运行选择、月份闭区间筛选、概览卡片、四类图表、明细表、空状态、重试和旧请求隔离。
+- 新增 `frontend/src/components/ChartPanel.vue` 和 `frontend/src/styles.css`：ECharts 生命周期、缺失数据断点、健康等级颜色和响应式布局。
+- 新增 Vite 代理和前端环境示例；更新 `.gitignore`，忽略 `node_modules`、`frontend/dist` 和前端本地环境文件。
+- 更新根 README 与 `frontend/README.md`，说明启动方式、接口来源和本地只读边界。
+
+### 验证结果
+
+- `npm install`：通过，安装 37 个包；npm 报告 1 个中等级审计提示，未执行自动升级。
+- `npm run build`：通过，Vite 6.4.3 成功生成 `frontend/dist`。
+- 前端不包含 Token、密码、GitHub 请求或本地数据文件读取逻辑。
+- 本次工作区已有的人工标注文档和真实数据未纳入计划 11 文件修改范围，后续提交时只暂存前端相关文件和计划 11 文档增量。
