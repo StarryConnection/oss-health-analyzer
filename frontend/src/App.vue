@@ -1,5 +1,5 @@
 <template>
-  <div class="app-shell">
+  <div class="app-shell" :data-theme="activeTheme">
     <header class="topbar">
       <div class="brand-block">
         <p class="eyebrow">OPEN SOURCE PROJECT INTELLIGENCE</p>
@@ -8,12 +8,22 @@
           基于月度开发行为数据的本地分析看板，帮助快速理解项目活跃度、协作度与响应度变化。
         </p>
       </div>
-      <div class="read-only-badge">
-        <span class="lock-mark">▣</span>
-        <div>
-          <strong>本地只读数据</strong>
-          <small>数据来自本地文件 · 不写入源数据</small>
+      <div class="topbar-actions">
+        <div class="read-only-badge">
+          <span class="lock-mark">▣</span>
+          <div>
+            <strong>本地只读数据</strong>
+            <small>数据来自本地文件 · 不写入源数据</small>
+          </div>
         </div>
+        <label class="theme-control">
+          <span>界面主题</span>
+          <select v-model="themePreference" aria-label="界面主题">
+            <option value="system">跟随系统</option>
+            <option value="light">浅色模式</option>
+            <option value="dark">黑夜模式</option>
+          </select>
+        </label>
       </div>
     </header>
 
@@ -42,14 +52,52 @@
               </option>
             </select>
           </label>
-          <label class="field">
-            <span>开始月份</span>
-            <input v-model="startPeriod" type="month" :disabled="!selectedRun" @change="handleFilterChange" />
-          </label>
-          <label class="field">
-            <span>结束月份</span>
-            <input v-model="endPeriod" type="month" :disabled="!selectedRun" @change="handleFilterChange" />
-          </label>
+          <div class="field field-wide period-field">
+            <div class="field-label-row">
+              <span>时间范围</span>
+              <output>{{ periodRangeLabel }}</output>
+            </div>
+            <div v-if="availablePeriods.length" class="period-slider" :class="{ disabled: periodSliderDisabled }">
+              <div class="period-slider-track" aria-hidden="true">
+                <span
+                  class="period-slider-fill"
+                  :style="{ left: sliderStartPercent + '%', right: 100 - sliderEndPercent + '%' }"
+                ></span>
+              </div>
+              <input
+                class="period-range-input period-range-start"
+                type="range"
+                min="0"
+                :max="sliderMax"
+                :value="selectedStartIndex"
+                :disabled="periodSliderDisabled"
+                :aria-valuetext="sliderStartLabel"
+                aria-label="开始月份"
+                @input="updateStartSlider($event, false)"
+                @change="updateStartSlider($event, true)"
+              />
+              <input
+                class="period-range-input period-range-end"
+                type="range"
+                min="0"
+                :max="sliderMax"
+                :value="selectedEndIndex"
+                :disabled="periodSliderDisabled"
+                :aria-valuetext="sliderEndLabel"
+                aria-label="结束月份"
+                @input="updateEndSlider($event, false)"
+                @change="updateEndSlider($event, true)"
+              />
+              <div class="period-slider-scale" aria-hidden="true">
+                <span>{{ availablePeriods[0] }}</span>
+                <span v-if="availablePeriods.length > 2">{{ availablePeriods[Math.floor(availablePeriods.length / 2)] }}</span>
+                <span>{{ availablePeriods[availablePeriods.length - 1] }}</span>
+              </div>
+            </div>
+            <div v-else class="period-slider-placeholder">
+              {{ selectedRun ? "正在准备月份范围…" : "暂无可选月份" }}
+            </div>
+          </div>
         </div>
 
         <div v-if="selectedRun" class="run-meta">
@@ -332,7 +380,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import ChartPanel from "./components/ChartPanel.vue";
 import ExperimentPanel from "./components/ExperimentPanel.vue";
 import {
@@ -352,6 +400,8 @@ const selectedKey = ref("");
 const startPeriod = ref("");
 const endPeriod = ref("");
 const availablePeriods = ref([]);
+const themePreference = ref("system");
+const systemPrefersDark = ref(false);
 const summary = ref(null);
 const metrics = ref(null);
 const health = ref(null);
@@ -376,8 +426,95 @@ let detailRequestSerial = 0;
 let runRequestSerial = 0;
 let reportListRequestSerial = 0;
 let reportDetailRequestSerial = 0;
+let systemMediaQuery = null;
 
 const selectedRun = computed(() => runs.value.find((run) => runKey(run) === selectedKey.value) || null);
+const activeTheme = computed(() => {
+  if (themePreference.value === "dark") {
+    return "dark";
+  }
+  if (themePreference.value === "light") {
+    return "light";
+  }
+  return systemPrefersDark.value ? "dark" : "light";
+});
+
+const sliderMax = computed(() => Math.max(availablePeriods.value.length - 1, 0));
+const periodSliderDisabled = computed(
+  () => loadingRuns.value || loading.value || !selectedRun.value || !availablePeriods.value.length
+);
+const selectedStartIndex = computed(() => periodIndex(startPeriod.value, 0));
+const selectedEndIndex = computed(() => periodIndex(endPeriod.value, sliderMax.value));
+const sliderStartPercent = computed(() => sliderPercent(selectedStartIndex.value));
+const sliderEndPercent = computed(() => sliderPercent(selectedEndIndex.value));
+const sliderStartLabel = computed(() => availablePeriods.value[selectedStartIndex.value] || "开始月份");
+const sliderEndLabel = computed(() => availablePeriods.value[selectedEndIndex.value] || "结束月份");
+const periodRangeLabel = computed(() => {
+  if (!availablePeriods.value.length) {
+    return selectedRun.value ? "正在准备月份范围…" : "暂无可选月份";
+  }
+  const start = sliderStartLabel.value;
+  const end = sliderEndLabel.value;
+  return !startPeriod.value && !endPeriod.value ? `全部 ${start} — ${end}` : `${start} — ${end}`;
+});
+
+const chartPalette = computed(() => {
+  if (activeTheme.value === "dark") {
+    return {
+      primary: "#4aa7ff",
+      navy: "#82c7ff",
+      teal: "#5bd2c9",
+      blue: "#74b9ff",
+      slate: "#91a9c5",
+      amber: "#f6c453",
+      violet: "#b39bff",
+      axis: "#9fb1c8",
+      line: "#3b506a",
+      split: "#2a3b52",
+      tooltip: "#0d1d32",
+      legend: "#b4c3d5",
+      colors: ["#4aa7ff", "#5bd2c9", "#91a9c5", "#f6c453"]
+    };
+  }
+  return {
+    primary: "#176fc1",
+    navy: "#163d73",
+    teal: "#159b9b",
+    blue: "#45a8dc",
+    slate: "#8aa6d8",
+    amber: "#e5a52b",
+    violet: "#7965c5",
+    axis: "#738198",
+    line: "#dbe3ed",
+    split: "#edf1f5",
+    tooltip: "#102744",
+    legend: "#68758b",
+    colors: ["#176fc1", "#54b9b3", "#8aa6d8", "#e5a52b"]
+  };
+});
+
+const THEME_STORAGE_KEY = "project-health-dashboard-theme";
+
+watch(
+  activeTheme,
+  (theme) => {
+    if (typeof document !== "undefined") {
+      document.documentElement.dataset.theme = theme;
+    }
+  },
+  { immediate: true }
+);
+
+watch(themePreference, (preference) => {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    window.localStorage.setItem(THEME_STORAGE_KEY, preference);
+  } catch {
+    // Local storage may be unavailable in private browsing; the theme still works for this session.
+  }
+});
 
 const currentHealth = computed(() => (filterError.value ? null : health.value));
 const currentCalibratedHealth = computed(() => (filterError.value ? null : calibratedHealth.value));
@@ -461,17 +598,18 @@ const chartPeriods = computed(() => periodRows.value.map((row) => row.period));
 
 const healthChartOption = computed(() => {
   const rows = periodRows.value;
+  const palette = chartPalette.value;
   const series = [
-    lineSeries("baseline-v1 总分", rows.map((row) => row.health?.score ?? null), "#163d73", 3),
-    lineSeries("活跃度", rows.map((row) => row.health?.components?.activity ?? null), "#159b9b"),
-    lineSeries("协作度", rows.map((row) => row.health?.components?.collaboration ?? null), "#45a8dc"),
-    lineSeries("响应度", rows.map((row) => row.health?.components?.responsiveness ?? null), "#e5a52b")
+    lineSeries("baseline-v1 总分", rows.map((row) => row.health?.score ?? null), palette.navy, 3),
+    lineSeries("活跃度", rows.map((row) => row.health?.components?.activity ?? null), palette.teal),
+    lineSeries("协作度", rows.map((row) => row.health?.components?.collaboration ?? null), palette.blue),
+    lineSeries("响应度", rows.map((row) => row.health?.components?.responsiveness ?? null), palette.amber)
   ];
   if (currentCalibratedHealth.value) {
     series.splice(
       1,
       0,
-      lineSeries("calibrated-v1 总分", rows.map((row) => row.calibratedHealth?.score ?? null), "#7965c5", 2)
+      lineSeries("calibrated-v1 总分", rows.map((row) => row.calibratedHealth?.score ?? null), palette.violet, 2)
     );
   }
   return baseChartOption({
@@ -479,7 +617,7 @@ const healthChartOption = computed(() => {
       min: 0,
       max: 100,
       interval: 20,
-      axisLabel: { color: "#738198" }
+      axisLabel: { color: palette.axis }
     },
     series
   });
@@ -487,40 +625,42 @@ const healthChartOption = computed(() => {
 
 const activityChartOption = computed(() => {
   const rows = periodRows.value;
+  const palette = chartPalette.value;
   return baseChartOption({
     series: [
-      barSeries("Commit", rows.map((row) => row.commit_count), "#176fc1"),
-      barSeries("新建 Issue", rows.map((row) => row.issue_opened_count), "#54b9b3"),
-      barSeries("新建 PR", rows.map((row) => row.pr_opened_count), "#8aa6d8"),
-      barSeries("Release", rows.map((row) => row.release_count), "#e5a52b")
+      barSeries("Commit", rows.map((row) => row.commit_count), palette.primary),
+      barSeries("新建 Issue", rows.map((row) => row.issue_opened_count), palette.teal),
+      barSeries("新建 PR", rows.map((row) => row.pr_opened_count), palette.slate),
+      barSeries("Release", rows.map((row) => row.release_count), palette.amber)
     ]
   });
 });
 
 const collaborationChartOption = computed(() => {
   const rows = periodRows.value;
+  const palette = chartPalette.value;
   return baseChartOption({
     yAxis: [
       {
         type: "value",
         name: "数量",
-        nameTextStyle: { color: "#8490a5" },
-        axisLabel: { color: "#738198" },
-        splitLine: { lineStyle: { color: "#edf1f5" } }
+        nameTextStyle: { color: palette.axis },
+        axisLabel: { color: palette.axis },
+        splitLine: { lineStyle: { color: palette.split } }
       },
       {
         type: "value",
         name: "合并率",
         min: 0,
         max: 100,
-        axisLabel: { color: "#738198", formatter: "{value}%" },
+        axisLabel: { color: palette.axis, formatter: "{value}%" },
         splitLine: { show: false }
       }
     ],
     series: [
-      barSeries("活跃贡献者", rows.map((row) => row.active_contributor_count), "#176fc1"),
-      barSeries("PR 关闭数", rows.map((row) => row.pr_closed_count), "#8aa6d8"),
-      barSeries("PR 合并数", rows.map((row) => row.pr_merged_count), "#54b9b3"),
+      barSeries("活跃贡献者", rows.map((row) => row.active_contributor_count), palette.primary),
+      barSeries("PR 关闭数", rows.map((row) => row.pr_closed_count), palette.slate),
+      barSeries("PR 合并数", rows.map((row) => row.pr_merged_count), palette.teal),
       {
         name: "PR 合并率",
         type: "line",
@@ -529,8 +669,8 @@ const collaborationChartOption = computed(() => {
         connectNulls: false,
         symbol: "circle",
         symbolSize: 7,
-        itemStyle: { color: "#e5a52b" },
-        lineStyle: { width: 2, color: "#e5a52b" },
+        itemStyle: { color: palette.amber },
+        lineStyle: { width: 2, color: palette.amber },
         data: rows.map((row) => (row.pr_merge_rate === null || row.pr_merge_rate === undefined ? null : row.pr_merge_rate * 100))
       }
     ]
@@ -539,14 +679,15 @@ const collaborationChartOption = computed(() => {
 
 const responsivenessChartOption = computed(() => {
   const rows = periodRows.value;
+  const palette = chartPalette.value;
   return baseChartOption({
     yAxis: {
       min: 0,
-      axisLabel: { color: "#738198", formatter: "{value}" }
+      axisLabel: { color: palette.axis, formatter: "{value}" }
     },
     series: [
-      lineSeries("Issue 关闭中位数（天）", rows.map((row) => row.issue_closed_median_days ?? null), "#176fc1"),
-      lineSeries("PR 合并中位数（天）", rows.map((row) => row.pr_merged_median_days ?? null), "#e5a52b")
+      lineSeries("Issue 关闭中位数（天）", rows.map((row) => row.issue_closed_median_days ?? null), palette.primary),
+      lineSeries("PR 合并中位数（天）", rows.map((row) => row.pr_merged_median_days ?? null), palette.amber)
     ]
   });
 });
@@ -555,18 +696,79 @@ function runKey(run) {
   return run.repo + "::" + run.source_run_id;
 }
 
+function periodIndex(period, fallback) {
+  const index = availablePeriods.value.indexOf(period);
+  return index >= 0 ? index : fallback;
+}
+
+function sliderPercent(index) {
+  if (sliderMax.value <= 0) {
+    return 0;
+  }
+  return (index / sliderMax.value) * 100;
+}
+
+function sliderValue(rawValue) {
+  const value = Number.parseInt(rawValue, 10);
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.min(Math.max(value, 0), sliderMax.value);
+}
+
+function updateStartSlider(event, apply) {
+  if (!availablePeriods.value.length) {
+    return;
+  }
+  const index = Math.min(sliderValue(event.target.value), selectedEndIndex.value);
+  startPeriod.value = availablePeriods.value[index] || "";
+  filterError.value = "";
+  if (apply) {
+    void loadDetails();
+  }
+}
+
+function updateEndSlider(event, apply) {
+  if (!availablePeriods.value.length) {
+    return;
+  }
+  const index = Math.max(sliderValue(event.target.value), selectedStartIndex.value);
+  endPeriod.value = availablePeriods.value[index] || "";
+  filterError.value = "";
+  if (apply) {
+    void loadDetails();
+  }
+}
+
+function readThemePreference() {
+  if (typeof window === "undefined") {
+    return "system";
+  }
+  try {
+    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+    return ["system", "light", "dark"].includes(stored) ? stored : "system";
+  } catch {
+    return "system";
+  }
+}
+
+function updateSystemTheme(event) {
+  systemPrefersDark.value = Boolean(event.matches);
+}
+
 function sumField(rows, field) {
   return rows.reduce((total, row) => total + (Number(row[field]) || 0), 0);
 }
 
 function baseChartOption({ yAxis = {}, series = [] }) {
+  const palette = chartPalette.value;
   return {
     animation: false,
-    color: ["#176fc1", "#54b9b3", "#8aa6d8", "#e5a52b"],
+    color: palette.colors,
     grid: { left: 45, right: 24, top: 36, bottom: 42, containLabel: true },
     tooltip: {
       trigger: "axis",
-      backgroundColor: "#102744",
+      backgroundColor: palette.tooltip,
       borderWidth: 0,
       textStyle: { color: "#fff" },
       valueFormatter: (value) => (value === null || value === undefined ? "暂无数据" : value)
@@ -576,15 +778,15 @@ function baseChartOption({ yAxis = {}, series = [] }) {
       icon: "roundRect",
       itemWidth: 12,
       itemHeight: 8,
-      textStyle: { color: "#68758b", fontSize: 12 }
+      textStyle: { color: palette.legend, fontSize: 12 }
     },
     xAxis: {
       type: "category",
       boundaryGap: Array.isArray(series) && series.some((item) => item.type === "bar"),
       data: chartPeriods.value,
-      axisLine: { lineStyle: { color: "#dbe3ed" } },
+      axisLine: { lineStyle: { color: palette.line } },
       axisTick: { show: false },
-      axisLabel: { color: "#738198", interval: "auto" }
+      axisLabel: { color: palette.axis, interval: "auto" }
     },
     yAxis,
     series
@@ -926,7 +1128,28 @@ function retryReports() {
 }
 
 onMounted(() => {
+  themePreference.value = readThemePreference();
+  if (typeof window !== "undefined" && window.matchMedia) {
+    systemMediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    systemPrefersDark.value = systemMediaQuery.matches;
+    if (systemMediaQuery.addEventListener) {
+      systemMediaQuery.addEventListener("change", updateSystemTheme);
+    } else if (systemMediaQuery.addListener) {
+      systemMediaQuery.addListener(updateSystemTheme);
+    }
+  }
   loadRuns();
   loadReports();
+});
+
+onBeforeUnmount(() => {
+  if (!systemMediaQuery) {
+    return;
+  }
+  if (systemMediaQuery.removeEventListener) {
+    systemMediaQuery.removeEventListener("change", updateSystemTheme);
+  } else if (systemMediaQuery.removeListener) {
+    systemMediaQuery.removeListener(updateSystemTheme);
+  }
 });
 </script>
