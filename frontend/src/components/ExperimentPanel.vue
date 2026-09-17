@@ -13,6 +13,7 @@
         <label class="field field-wide">
           <span>实验报告</span>
           <select
+            class="fluent-select"
             :value="selectedExperimentReportId"
             :disabled="loading || !experimentReports.length"
             @change="emit('select-experiment', $event.target.value)"
@@ -32,6 +33,7 @@
         <label class="field field-wide">
           <span>标注评估报告</span>
           <select
+            class="fluent-select"
             :value="selectedAnnotationReportId"
             :disabled="loading || !annotationReports.length"
             @change="emit('select-annotation', $event.target.value)"

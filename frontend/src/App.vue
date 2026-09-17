@@ -18,7 +18,7 @@
         </div>
         <label class="theme-control">
           <span>界面主题</span>
-          <select v-model="themePreference" aria-label="界面主题">
+          <select class="fluent-select" v-model="themePreference" aria-label="界面主题">
             <option value="system">跟随系统</option>
             <option value="light">浅色模式</option>
             <option value="dark">黑夜模式</option>
@@ -43,7 +43,7 @@
         <div class="controls-grid">
           <label class="field field-wide">
             <span>运行结果</span>
-            <select v-model="selectedKey" :disabled="loadingRuns || !runs.length" @change="handleRunChange">
+            <select class="fluent-select" v-model="selectedKey" :disabled="loadingRuns || !runs.length" @change="handleRunChange">
               <option value="" disabled>
                 {{ loadingRuns ? "正在读取运行列表…" : "请选择运行结果" }}
               </option>
@@ -115,7 +115,7 @@
                     @click="moveCalendar(-1)"
                   >‹</button>
                   <div class="period-calendar-title">
-                    <strong v-for="calendar in calendarMonths" :key="calendar.period">{{ calendar.label }}</strong>
+                    <strong>{{ periodMonthPageLabel }}</strong>
                   </div>
                   <button
                     class="calendar-nav-button"
@@ -125,31 +125,31 @@
                     @click="moveCalendar(1)"
                   >›</button>
                 </div>
-                <div v-if="calendarMonths.length" class="period-calendar-grid">
-                  <div v-for="calendar in calendarMonths" :key="calendar.period" class="month-calendar">
-                    <div class="month-calendar-label">{{ calendar.label }}</div>
-                    <div class="weekday-row">
-                      <span v-for="weekday in weekdayLabels" :key="weekday">{{ weekday }}</span>
-                    </div>
-                    <div class="day-grid">
-                      <span v-for="(day, index) in calendar.cells" :key="calendar.period + '-' + index" class="day-slot">
-                        <button
-                          v-if="day"
-                          class="day-button"
-                          :class="{
-                            'in-range': isPeriodInPickerRange(day.period),
-                            'range-start': isPickerRangeStart(day.period),
-                            'range-end': isPickerRangeEnd(day.period)
-                          }"
-                          type="button"
-                          :aria-label="calendar.label + ' ' + day.day + ' 日，按 ' + day.period + ' 月统计'"
-                          @click="selectCalendarDay(day.period)"
-                        >{{ day.day }}</button>
-                      </span>
-                    </div>
+                <div v-if="calendarMonths.length" class="period-month-view">
+                  <div class="period-month-view-header">
+                    <span>选择月份</span>
+                    <small>当前数据 {{ availablePeriods.length }} 个月</small>
+                  </div>
+                  <div class="month-chip-grid">
+                    <button
+                      v-for="month in calendarMonths"
+                      :key="month.period"
+                      class="month-chip"
+                      :class="{
+                        'in-range': isPeriodInPickerRange(month.period),
+                        'range-start': isPickerRangeStart(month.period),
+                        'range-end': isPickerRangeEnd(month.period)
+                      }"
+                      type="button"
+                      :aria-label="month.label + '，按月统计'"
+                      @click="selectMonth(month.period)"
+                    >
+                      <span class="month-chip-name">{{ month.shortLabel }}</span>
+                      <small>{{ month.yearLabel }}</small>
+                    </button>
                   </div>
                 </div>
-                <p class="period-picker-hint">选择日期后，系统会按该日期所属月份筛选数据。</p>
+                <p class="period-picker-hint">选择月份后，系统会按月筛选数据。</p>
                 <div class="period-picker-footer">
                   <div class="period-picker-selection">
                     <span>已选范围</span>
@@ -513,6 +513,7 @@ const activeTheme = computed(() => {
   return systemPrefersDark.value ? "dark" : "light";
 });
 
+const PERIOD_MONTH_PAGE_SIZE = 12;
 const periodPickerDisabled = computed(
   () => loadingRuns.value || loading.value || !selectedRun.value || !availablePeriods.value.length
 );
@@ -549,14 +550,21 @@ const calendarMonths = computed(() => {
   if (!periods.length) {
     return [];
   }
-  const maxStart = Math.max(periods.length - 2, 0);
+  const maxStart = Math.max(periods.length - PERIOD_MONTH_PAGE_SIZE, 0);
   const start = Math.min(Math.max(calendarStartIndex.value, 0), maxStart);
-  return periods.slice(start, start + 2).map(buildCalendarMonth);
+  return periods.slice(start, start + PERIOD_MONTH_PAGE_SIZE).map(toMonthOption);
 });
 const canPreviousCalendar = computed(() => calendarStartIndex.value > 0);
 const canNextCalendar = computed(
-  () => calendarStartIndex.value < Math.max(availablePeriods.value.length - 2, 0)
+  () => calendarStartIndex.value < Math.max(availablePeriods.value.length - PERIOD_MONTH_PAGE_SIZE, 0)
 );
+const periodMonthPageLabel = computed(() => {
+  const years = [...new Set(calendarMonths.value.map((month) => month.yearLabel))];
+  if (!years.length) {
+    return "选择月份";
+  }
+  return years.length === 1 ? years[0] : years[0] + " — " + years[years.length - 1];
+});
 const periodRangeLabel = computed(() => {
   if (!availablePeriods.value.length) {
     return selectedRun.value ? "正在准备月份范围…" : "暂无可选月份";
@@ -565,7 +573,6 @@ const periodRangeLabel = computed(() => {
   const end = endPeriod.value || availablePeriods.value[availablePeriods.value.length - 1];
   return !startPeriod.value && !endPeriod.value ? `全部 ${start} — ${end}` : `${start} — ${end}`;
 });
-const weekdayLabels = ["日", "一", "二", "三", "四", "五", "六"];
 
 const chartPalette = computed(() => {
   if (activeTheme.value === "dark") {
@@ -810,21 +817,13 @@ function periodIndex(period, fallback) {
   return index >= 0 ? index : fallback;
 }
 
-function buildCalendarMonth(period) {
+function toMonthOption(period) {
   const [year, month] = period.split("-").map(Number);
-  const firstWeekday = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
-  const dayCount = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const cells = Array.from({ length: firstWeekday }, () => null);
-  for (let day = 1; day <= dayCount; day += 1) {
-    cells.push({ day, period });
-  }
-  while (cells.length % 7) {
-    cells.push(null);
-  }
   return {
     period,
     label: `${year}年${month}月`,
-    cells
+    shortLabel: `${month}月`,
+    yearLabel: `${year}年`
   };
 }
 
@@ -846,7 +845,7 @@ function isPickerRangeEnd(period) {
   return Boolean(pickerEndPeriod.value) && period === pickerEndPeriod.value;
 }
 
-function selectCalendarDay(period) {
+function selectMonth(period) {
   pickerPreset.value = "custom";
   if (!pickerStartPeriod.value || pickerEndPeriod.value) {
     pickerStartPeriod.value = period;
@@ -875,12 +874,15 @@ function togglePeriodPicker() {
 function openPeriodPicker() {
   const firstPeriod = availablePeriods.value[0];
   const currentStart = startPeriod.value || firstPeriod;
-  const maxStart = Math.max(availablePeriods.value.length - 2, 0);
+  const maxStart = Math.max(availablePeriods.value.length - PERIOD_MONTH_PAGE_SIZE, 0);
   pickerStartPeriod.value = startPeriod.value;
   pickerEndPeriod.value = endPeriod.value;
   pickerPreset.value = activePeriodPreset.value;
-  const defaultCalendarStart = startPeriod.value ? periodIndex(currentStart, maxStart) : maxStart;
-  calendarStartIndex.value = Math.min(Math.max(defaultCalendarStart, 0), maxStart);
+  const defaultCalendarIndex = startPeriod.value ? periodIndex(currentStart, maxStart) : maxStart;
+  const pageStart = startPeriod.value
+    ? Math.floor(defaultCalendarIndex / PERIOD_MONTH_PAGE_SIZE) * PERIOD_MONTH_PAGE_SIZE
+    : maxStart;
+  calendarStartIndex.value = Math.min(Math.max(pageStart, 0), maxStart);
   periodPickerOpen.value = true;
 }
 
@@ -937,8 +939,11 @@ function applyPickerRange() {
 }
 
 function moveCalendar(offset) {
-  const maxStart = Math.max(availablePeriods.value.length - 2, 0);
-  calendarStartIndex.value = Math.min(Math.max(calendarStartIndex.value + offset, 0), maxStart);
+  const maxStart = Math.max(availablePeriods.value.length - PERIOD_MONTH_PAGE_SIZE, 0);
+  calendarStartIndex.value = Math.min(
+    Math.max(calendarStartIndex.value + offset * PERIOD_MONTH_PAGE_SIZE, 0),
+    maxStart
+  );
 }
 
 function handleDocumentClick(event) {
@@ -979,7 +984,11 @@ function sumField(rows, field) {
 function baseChartOption({ yAxis = {}, series = [] }) {
   const palette = chartPalette.value;
   return {
-    animation: false,
+    animation: true,
+    animationDuration: 420,
+    animationDurationUpdate: 360,
+    animationEasing: "cubicOut",
+    animationEasingUpdate: "cubicOut",
     color: palette.colors,
     grid: { left: 45, right: 24, top: 36, bottom: 42, containLabel: true },
     tooltip: {

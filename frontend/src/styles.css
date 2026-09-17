@@ -25,6 +25,11 @@
   --shadow: 0 18px 44px rgba(15, 48, 83, 0.08), 0 2px 8px rgba(15, 48, 83, 0.04);
   --shadow-hover: 0 22px 50px rgba(15, 48, 83, 0.12), 0 3px 10px rgba(15, 48, 83, 0.06);
   --focus-ring: 0 0 0 2px var(--surface-strong), 0 0 0 4px rgba(0, 120, 212, 0.38);
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-fast: 160ms;
+  --motion-base: 220ms;
+  --motion-slow: 320ms;
 }
 
 :root[data-theme="dark"] {
@@ -137,20 +142,9 @@ select:disabled {
   font-weight: 700;
 }
 
-.theme-control select {
-  min-height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  outline: none;
-  background: var(--field-bg);
-  color: var(--ink);
+.theme-control .fluent-select {
+  min-height: 42px;
   font-size: 11px;
-}
-
-.theme-control select:focus {
-  border-color: var(--blue);
-  box-shadow: var(--focus-ring);
 }
 
 .eyebrow,
@@ -239,7 +233,9 @@ h2 {
   background: var(--panel);
   box-shadow: var(--shadow);
   backdrop-filter: blur(20px) saturate(118%);
-  transition: border-color 180ms ease, box-shadow 180ms ease;
+  transition:
+    border-color var(--motion-base) var(--ease-standard),
+    box-shadow var(--motion-base) var(--ease-standard);
 }
 
 .panel:hover {
@@ -274,7 +270,10 @@ h2 {
   background: rgba(0, 120, 212, 0.08);
   color: var(--blue);
   font-size: 12px;
-  transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
+  transition:
+    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-emphasized);
 }
 
 .secondary-button:hover:not(:disabled) {
@@ -314,7 +313,7 @@ h2 {
   letter-spacing: 0.01em;
 }
 
-.field select,
+.field select:not(.fluent-select),
 .field input {
   width: 100%;
   min-height: 42px;
@@ -325,11 +324,52 @@ h2 {
   background: var(--field-bg);
   color: var(--ink);
   font-size: 13px;
-  transition: border-color 160ms ease, box-shadow 160ms ease;
+  transition:
+    border-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
 }
 
-.field select:focus,
+.field select:not(.fluent-select):focus,
 .field input:focus {
+  border-color: var(--blue);
+  box-shadow: var(--focus-ring);
+}
+
+.fluent-select {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 38px 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  outline: none;
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: var(--field-bg);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - 17px) 50%,
+    calc(100% - 12px) 50%;
+  background-repeat: no-repeat;
+  background-size: 5px 5px, 5px 5px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-emphasized);
+}
+
+.fluent-select:hover:not(:disabled) {
+  border-color: rgba(0, 120, 212, 0.58);
+  background-color: rgba(0, 120, 212, 0.1);
+}
+
+.fluent-select:focus-visible {
   border-color: var(--blue);
   box-shadow: var(--focus-ring);
 }
@@ -358,7 +398,11 @@ h2 {
   background: var(--field-bg);
   color: var(--ink);
   text-align: left;
-  transition: border-color 160ms ease, background 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+  transition:
+    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-emphasized);
 }
 
 .period-picker-trigger:hover:not(:disabled),
@@ -398,7 +442,7 @@ h2 {
   font-size: 19px;
   line-height: 1;
   transform: translateY(-2px);
-  transition: transform 160ms ease;
+  transition: transform var(--motion-base) var(--ease-emphasized);
 }
 
 .period-trigger-chevron.rotated {
@@ -419,18 +463,18 @@ h2 {
   background: var(--surface-strong);
   box-shadow: 0 24px 60px rgba(10, 35, 62, 0.2), 0 3px 12px rgba(10, 35, 62, 0.08);
   backdrop-filter: blur(26px) saturate(125%);
-  animation: picker-enter 140ms ease-out;
+  animation: picker-enter var(--motion-slow) var(--ease-emphasized) both;
 }
 
 @keyframes picker-enter {
   from {
     opacity: 0;
-    transform: translateY(-5px);
+    transform: translateY(-8px) scale(0.985);
   }
 
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
 }
 
@@ -465,7 +509,10 @@ h2 {
   color: var(--muted);
   font-size: 12px;
   text-align: left;
-  transition: background 150ms ease, color 150ms ease, transform 150ms ease;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-emphasized);
 }
 
 .period-presets button:hover {
@@ -503,7 +550,7 @@ h2 {
 
 .period-calendar-title {
   display: flex;
-  justify-content: space-around;
+  justify-content: center;
   gap: 22px;
   color: var(--ink);
   font-size: 15px;
@@ -521,7 +568,10 @@ h2 {
   color: var(--muted);
   font-size: 25px;
   line-height: 1;
-  transition: background 150ms ease, color 150ms ease, transform 150ms ease;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-emphasized);
 }
 
 .calendar-nav-button:hover:not(:disabled) {
@@ -533,82 +583,91 @@ h2 {
   transform: scale(0.94);
 }
 
-.period-calendar-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 22px;
+.period-month-view {
+  min-height: 164px;
 }
 
-.month-calendar {
-  min-width: 0;
+.period-month-view-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
 }
 
-.month-calendar-label {
-  display: none;
-}
-
-.weekday-row,
-.day-grid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 3px;
-}
-
-.weekday-row {
-  margin-bottom: 6px;
+.period-month-view-header small {
   color: var(--soft-muted);
   font-size: 10px;
-  font-weight: 800;
-  text-align: center;
+  font-weight: 600;
 }
 
-.day-slot {
+.month-chip-grid {
   display: grid;
-  min-height: 31px;
-  place-items: center;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
 }
 
-.day-button {
+.month-chip {
   display: grid;
-  width: 30px;
-  height: 30px;
+  min-height: 54px;
   place-items: center;
-  border: 1px solid transparent;
-  border-radius: 50%;
+  gap: 2px;
+  padding: 7px 5px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
   background: transparent;
   color: var(--ink);
-  font-size: 11px;
-  font-weight: 600;
-  transition: background 130ms ease, border-color 130ms ease, color 130ms ease, transform 130ms ease;
+  font-size: 13px;
+  font-weight: 800;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-emphasized);
 }
 
-.day-button:hover {
-  border-color: rgba(0, 120, 212, 0.32);
+.month-chip:hover {
+  border-color: rgba(0, 120, 212, 0.52);
   background: rgba(0, 120, 212, 0.1);
   color: var(--blue);
+  transform: translateY(-1px);
 }
 
-.day-button:active {
-  transform: scale(0.92);
+.month-chip:active {
+  transform: scale(0.97);
 }
 
-.day-button.in-range {
-  border-radius: 7px;
+.month-chip small {
+  color: var(--soft-muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.month-chip.in-range {
+  border-color: rgba(0, 120, 212, 0.3);
   background: rgba(0, 120, 212, 0.12);
   color: var(--blue);
 }
 
-.day-button.range-start,
-.day-button.range-end {
+.month-chip.range-start,
+.month-chip.range-end {
   border-color: var(--blue);
-  border-radius: 50%;
   background: var(--blue);
   color: #fff;
   font-weight: 800;
   box-shadow: 0 4px 12px rgba(0, 120, 212, 0.24);
 }
 
-.day-button.range-start.range-end {
+.month-chip.range-start small,
+.month-chip.range-end small {
+  color: rgba(255, 255, 255, 0.76);
+}
+
+.month-chip.range-start.range-end {
   background: var(--blue);
 }
 
@@ -674,7 +733,10 @@ h2 {
   color: #fff;
   font-size: 12px;
   font-weight: 800;
-  transition: background 150ms ease, border-color 150ms ease, transform 150ms ease;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-emphasized);
 }
 
 .primary-button:hover:not(:disabled) {
@@ -785,6 +847,27 @@ h2 {
   border: 1px solid var(--line);
   border-radius: 13px;
   background: var(--surface-strong);
+}
+
+.summary-card,
+.model-card,
+.model-delta-card,
+.evidence-card,
+.ranking-panel {
+  transition:
+    border-color var(--motion-base) var(--ease-standard),
+    box-shadow var(--motion-base) var(--ease-standard),
+    transform var(--motion-base) var(--ease-emphasized);
+}
+
+.summary-card:hover,
+.model-card:hover,
+.model-delta-card:hover,
+.evidence-card:hover,
+.ranking-panel:hover {
+  transform: translateY(-2px);
+  border-color: rgba(0, 120, 212, 0.36);
+  box-shadow: var(--shadow-hover);
 }
 
 .primary-card {
@@ -946,6 +1029,17 @@ h2 {
   color: #9b671f;
   font-size: 12px;
   font-weight: 700;
+  transition:
+    color var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-emphasized);
+}
+
+.text-button:hover:not(:disabled) {
+  color: var(--blue);
+}
+
+.text-button:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .charts-grid {
@@ -1060,6 +1154,10 @@ tbody tr:hover {
   background: rgba(0, 120, 212, 0.06);
 }
 
+tbody tr {
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
 .period-cell,
 .score-cell {
   color: var(--navy);
@@ -1128,7 +1226,7 @@ tbody tr:hover {
   border: 2px solid #dce7f1;
   border-top-color: var(--blue);
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  animation: spin 1s linear infinite;
 }
 
 .spinner.small {
@@ -1998,9 +2096,9 @@ tbody tr:hover {
     padding: 16px 13px 14px;
   }
 
-  .period-calendar-grid {
-    grid-template-columns: 1fr;
-    gap: 18px;
+  .month-chip-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
   }
 
   .period-calendar-title {
@@ -2014,5 +2112,16 @@ tbody tr:hover {
 
   .period-picker-actions {
     justify-content: flex-end;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
   }
 }
