@@ -1,4 +1,5 @@
 const API_BASE_URL = String(import.meta.env.VITE_API_BASE_URL || "/api/v1").replace(/\/$/, "");
+const REQUEST_TIMEOUT_MS = 10000;
 
 export class ApiError extends Error {
   constructor(message, status = 0) {
@@ -9,35 +10,50 @@ export class ApiError extends Error {
 }
 
 async function requestJson(path) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   let response;
   try {
     response = await fetch(API_BASE_URL + path, {
       headers: {
         Accept: "application/json"
-      }
+      },
+      signal: controller.signal
     });
-  } catch (error) {
-    throw new ApiError("无法连接本地 API，请确认 FastAPI 已启动。", 0);
-  }
 
-  let payload = null;
-  try {
-    payload = await response.json();
-  } catch (error) {
-    if (!response.ok) {
-      throw new ApiError("本地 API 返回了无法解析的错误。", response.status);
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch (error) {
+      if (error?.name === "AbortError") {
+        throw error;
+      }
+      if (!response.ok) {
+        throw new ApiError("本地 API 返回了无法解析的错误。", response.status);
+      }
+      throw new ApiError("本地 API 返回了无法解析的数据。", response.status);
     }
-  }
 
-  if (!response.ok) {
-    const detail =
-      payload && typeof payload.detail === "string"
-        ? payload.detail
-        : "本地 API 请求失败（HTTP " + response.status + "）。";
-    throw new ApiError(detail, response.status);
-  }
+    if (!response.ok) {
+      const detail =
+        payload && typeof payload.detail === "string"
+          ? payload.detail
+          : "本地 API 请求失败（HTTP " + response.status + "）。";
+      throw new ApiError(detail, response.status);
+    }
 
-  return payload;
+    return payload;
+  } catch (error) {
+    if (error instanceof ApiError) {
+      throw error;
+    }
+    if (error?.name === "AbortError") {
+      throw new ApiError("本地 API 请求超时，请确认 FastAPI 已启动（默认端口 8000）。", 0);
+    }
+    throw new ApiError("无法连接本地 API，请确认 FastAPI 已启动。", 0);
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
 function projectPath(repo, runId, resource) {

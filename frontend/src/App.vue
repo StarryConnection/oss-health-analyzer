@@ -364,7 +364,9 @@ const experimentReport = ref(null);
 const annotationReport = ref(null);
 const loadingRuns = ref(false);
 const loading = ref(false);
-const reportsLoading = ref(false);
+const reportsListLoading = ref(false);
+const reportsDetailLoading = ref(false);
+const reportsLoading = computed(() => reportsListLoading.value || reportsDetailLoading.value);
 const globalError = ref("");
 const healthError = ref("");
 const calibratedHealthError = ref("");
@@ -701,7 +703,7 @@ async function loadRuns() {
     runs.value = response.items;
     if (runs.value.length) {
       selectedKey.value = runKey(runs.value[0]);
-      await loadDetails();
+      void loadDetails();
     } else {
       selectedKey.value = "";
     }
@@ -819,7 +821,7 @@ function retryHealth() {
 
 async function loadReports() {
   const requestId = ++reportListRequestSerial;
-  reportsLoading.value = true;
+  reportsListLoading.value = true;
   reportsError.value = "";
   experimentReport.value = null;
   annotationReport.value = null;
@@ -850,12 +852,12 @@ async function loadReports() {
     errors.push("标注评估报告列表读取失败。");
   }
 
-  reportsLoading.value = false;
+  reportsListLoading.value = false;
   if (errors.length === 2) {
     reportsError.value = errors.join("；");
     return;
   }
-  await loadReportDetails();
+  void loadReportDetails();
 }
 
 function defaultReportId(reports) {
@@ -864,7 +866,7 @@ function defaultReportId(reports) {
 
 async function loadReportDetails() {
   const requestId = ++reportDetailRequestSerial;
-  reportsLoading.value = true;
+  reportsDetailLoading.value = true;
   experimentReport.value = null;
   annotationReport.value = null;
   const requests = [
@@ -891,7 +893,7 @@ async function loadReportDetails() {
     errors.push("标注评估报告读取失败。");
   }
   reportsError.value = errors.length === 2 ? errors.join("；") : "";
-  reportsLoading.value = false;
+  reportsDetailLoading.value = false;
 }
 
 function handleExperimentReportChange(reportId) {
