@@ -653,6 +653,14 @@ function deltaClass(value) {
   return Number(value) > 0 ? "delta-positive" : Number(value) < 0 ? "delta-negative" : "delta-neutral";
 }
 
+function signedScore(value) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) {
+    return "暂无";
+  }
+  const number = Number(value);
+  return (number > 0 ? "+" : "") + number.toFixed(2);
+}
+
 function healthLevel(value) {
   return ["healthy", "stable", "warning", "risk", "unknown"].includes(value) ? value : "unknown";
 }
