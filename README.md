@@ -491,3 +491,13 @@ PYTHONPATH=src python -m pytest
 - 配置和敏感信息通过环境变量提供，代码中只保留默认的非敏感行为。
 - 每次只完成一个小功能，并在本地测试通过后提交。
 - 不为了预留而创建没有实际用途的抽象；当需求真实出现时再扩展对应模块。
+
+## 计划 12：实验报告整合与看板增强
+
+计划 12 在现有 Vue 看板和 FastAPI 只读接口上增加了实验结果浏览能力。页面可以明确选择计划 9 实验报告和计划 10 标注评估报告，展示报告状态、生成时间、时间窗口、跨仓库排名、数据覆盖、模型分数差异以及人工标注评估摘要。
+
+当前运行看板同时支持 baseline-v1 和 calibrated-v1 健康度查询。月份筛选仍使用闭区间语义，并同时作用于两个模型；缺少候选模型时保留 baseline-v1 展示。报告内容只通过 API 读取聚合 JSON，不展示标注理由、标注者姓名、原始数据或敏感配置。
+
+新增 API 路径包括 /api/v1/reports/experiments、/api/v1/reports/experiments/{report_id}、/api/v1/reports/annotations 和 /api/v1/reports/annotations/{report_id}。报告根目录由 REPORTS_ROOT 配置，默认值为 data/reports。所有报告和实验数据仍由 Git 忽略。
+
+计划 12 已完成 API 报告查询和前端实验对比看板两个独立功能。报告中的 provisional: true 仍然有效，当前结果用于本地候选模型比较和毕业设计展示，不等同于最终论文结论。

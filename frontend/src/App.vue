@@ -158,6 +158,63 @@
           <button type="button" class="text-button" @click="retryHealth">重试</button>
         </div>
 
+        <section class="model-comparison-panel panel">
+          <div class="model-comparison-heading">
+            <div>
+              <p class="section-kicker">MODEL COMPARISON</p>
+              <h2>健康度模型对比</h2>
+            </div>
+            <span class="range-caption">同一运行 · 当前筛选范围</span>
+          </div>
+          <div class="model-comparison-grid">
+            <article class="model-card model-card-baseline">
+              <div class="model-card-heading">
+                <span class="model-dot model-baseline"></span>
+                <strong>baseline-v1</strong>
+                <span class="model-role">默认模型</span>
+              </div>
+              <div class="model-card-score">{{ formatScore(currentHealth?.overall_score) }}</div>
+              <div class="model-card-meta">
+                <span>{{ levelLabel(currentHealth?.overall_level) }}</span>
+                <span>最新 {{ formatScore(currentHealth?.latest_score) }}</span>
+                <span>{{ trendLabel(currentHealth) }}</span>
+              </div>
+            </article>
+            <article class="model-card model-card-candidate">
+              <div class="model-card-heading">
+                <span class="model-dot model-candidate"></span>
+                <strong>calibrated-v1</strong>
+                <span class="model-role">候选模型</span>
+              </div>
+              <div class="model-card-score">{{ formatScore(currentCalibratedHealth?.overall_score) }}</div>
+              <div class="model-card-meta">
+                <span>{{ levelLabel(currentCalibratedHealth?.overall_level) }}</span>
+                <span>最新 {{ formatScore(currentCalibratedHealth?.latest_score) }}</span>
+                <span>{{ trendLabel(currentCalibratedHealth) }}</span>
+              </div>
+            </article>
+            <div class="model-delta-card">
+              <span>整体分数差</span>
+              <strong :class="deltaClass(modelScoreDelta)">{{ signedScore(modelScoreDelta) }}</strong>
+              <small>calibrated-v1 − baseline-v1</small>
+              <span v-if="calibratedHealthError" class="model-error">{{ calibratedHealthError }}</span>
+            </div>
+          </div>
+          <div class="component-comparison">
+            <div class="component-comparison-heading">
+              <span>最新月份组件分数</span>
+              <span>baseline-v1</span>
+              <span>calibrated-v1</span>
+            </div>
+            <div v-for="row in modelComponentRows" :key="row.key" class="component-comparison-row">
+              <span>{{ row.label }}</span>
+              <strong>{{ formatScore(row.baseline) }}</strong>
+              <strong class="candidate-score">{{ formatScore(row.calibrated) }}</strong>
+            </div>
+            <small>按各模型结果中的最新月份展示；暂无模型或组件数据时保留缺失状态。</small>
+          </div>
+        </section>
+
         <section class="charts-grid health-chart-grid">
           <ChartPanel
             title="健康度趋势"
@@ -206,7 +263,9 @@
                 <tr>
                   <th>月份</th>
                   <th>健康度</th>
+                  <th>候选分数</th>
                   <th>等级</th>
+                  <th>候选等级</th>
                   <th>Commit</th>
                   <th>Issue</th>
                   <th>PR</th>
@@ -221,9 +280,15 @@
                 <tr v-for="row in periodRows" :key="row.period">
                   <td class="period-cell">{{ row.period }}</td>
                   <td class="score-cell">{{ formatScore(row.health?.score) }}</td>
+                  <td class="score-cell candidate-score">{{ formatScore(row.calibratedHealth?.score) }}</td>
                   <td>
                     <span class="level-badge compact" :class="'level-' + healthLevel(row.health?.level)">
                       {{ levelLabel(row.health?.level) }}
+                    </span>
+                  </td>
+                  <td>
+                    <span class="level-badge compact" :class="'level-' + healthLevel(row.calibratedHealth?.level)">
+                      {{ levelLabel(row.calibratedHealth?.level) }}
                     </span>
                   </td>
                   <td>{{ formatCount(row.commit_count) }}</td>
@@ -236,13 +301,27 @@
                   <td>{{ formatCount(row.release_count) }}</td>
                 </tr>
                 <tr v-if="!periodRows.length">
-                  <td colspan="11" class="table-empty">当前筛选范围没有月度记录。</td>
+                  <td colspan="13" class="table-empty">当前筛选范围没有月度记录。</td>
                 </tr>
               </tbody>
             </table>
           </div>
         </section>
       </template>
+
+      <ExperimentPanel
+        :experiment-reports="experimentReports"
+        :annotation-reports="annotationReports"
+        :selected-experiment-report-id="selectedExperimentReportId"
+        :selected-annotation-report-id="selectedAnnotationReportId"
+        :experiment-report="experimentReport"
+        :annotation-report="annotationReport"
+        :loading="reportsLoading"
+        :error="reportsError"
+        @select-experiment="handleExperimentReportChange"
+        @select-annotation="handleAnnotationReportChange"
+        @retry="retryReports"
+      />
     </main>
 
     <footer class="footer">
@@ -255,7 +334,18 @@
 <script setup>
 import { computed, onMounted, ref } from "vue";
 import ChartPanel from "./components/ChartPanel.vue";
-import { ApiError, fetchHealth, fetchMetrics, fetchRuns, fetchSummary } from "./api.js";
+import ExperimentPanel from "./components/ExperimentPanel.vue";
+import {
+  ApiError,
+  fetchAnnotationReport,
+  fetchAnnotationReports,
+  fetchExperimentReport,
+  fetchExperimentReports,
+  fetchHealth,
+  fetchMetrics,
+  fetchRuns,
+  fetchSummary
+} from "./api.js";
 
 const runs = ref([]);
 const selectedKey = ref("");
@@ -265,17 +355,30 @@ const availablePeriods = ref([]);
 const summary = ref(null);
 const metrics = ref(null);
 const health = ref(null);
+const calibratedHealth = ref(null);
+const experimentReports = ref([]);
+const annotationReports = ref([]);
+const selectedExperimentReportId = ref("");
+const selectedAnnotationReportId = ref("");
+const experimentReport = ref(null);
+const annotationReport = ref(null);
 const loadingRuns = ref(false);
 const loading = ref(false);
+const reportsLoading = ref(false);
 const globalError = ref("");
 const healthError = ref("");
+const calibratedHealthError = ref("");
+const reportsError = ref("");
 const filterError = ref("");
 let detailRequestSerial = 0;
 let runRequestSerial = 0;
+let reportListRequestSerial = 0;
+let reportDetailRequestSerial = 0;
 
 const selectedRun = computed(() => runs.value.find((run) => runKey(run) === selectedKey.value) || null);
 
 const currentHealth = computed(() => (filterError.value ? null : health.value));
+const currentCalibratedHealth = computed(() => (filterError.value ? null : calibratedHealth.value));
 const displayedMetrics = computed(() => {
   if (filterError.value) {
     return { items: [] };
@@ -286,8 +389,45 @@ const displayedMetrics = computed(() => {
 const periodRows = computed(() => {
   const items = displayedMetrics.value?.items || [];
   const healthByPeriod = new Map((currentHealth.value?.periods || []).map((item) => [item.period, item]));
-  return items.map((item) => ({ ...item, health: healthByPeriod.get(item.period) || null }));
+  const calibratedHealthByPeriod = new Map(
+    (currentCalibratedHealth.value?.periods || []).map((item) => [item.period, item])
+  );
+  return items.map((item) => ({
+    ...item,
+    health: healthByPeriod.get(item.period) || null,
+    calibratedHealth: calibratedHealthByPeriod.get(item.period) || null
+  }));
 });
+
+const modelScoreDelta = computed(() => {
+  const baseline = currentHealth.value?.overall_score;
+  const candidate = currentCalibratedHealth.value?.overall_score;
+  if (baseline === null || baseline === undefined || candidate === null || candidate === undefined) {
+    return null;
+  }
+  return Number((Number(candidate) - Number(baseline)).toFixed(2));
+});
+
+const modelComponentRows = computed(() => [
+  {
+    key: "activity",
+    label: "活跃度",
+    baseline: latestComponentScore(currentHealth.value, "activity"),
+    calibrated: latestComponentScore(currentCalibratedHealth.value, "activity")
+  },
+  {
+    key: "collaboration",
+    label: "协作度",
+    baseline: latestComponentScore(currentHealth.value, "collaboration"),
+    calibrated: latestComponentScore(currentCalibratedHealth.value, "collaboration")
+  },
+  {
+    key: "responsiveness",
+    label: "响应度",
+    baseline: latestComponentScore(currentHealth.value, "responsiveness"),
+    calibrated: latestComponentScore(currentCalibratedHealth.value, "responsiveness")
+  }
+]);
 
 const rangeTotals = computed(() => {
   const rows = displayedMetrics.value?.items || [];
@@ -319,6 +459,19 @@ const chartPeriods = computed(() => periodRows.value.map((row) => row.period));
 
 const healthChartOption = computed(() => {
   const rows = periodRows.value;
+  const series = [
+    lineSeries("baseline-v1 总分", rows.map((row) => row.health?.score ?? null), "#163d73", 3),
+    lineSeries("活跃度", rows.map((row) => row.health?.components?.activity ?? null), "#159b9b"),
+    lineSeries("协作度", rows.map((row) => row.health?.components?.collaboration ?? null), "#45a8dc"),
+    lineSeries("响应度", rows.map((row) => row.health?.components?.responsiveness ?? null), "#e5a52b")
+  ];
+  if (currentCalibratedHealth.value) {
+    series.splice(
+      1,
+      0,
+      lineSeries("calibrated-v1 总分", rows.map((row) => row.calibratedHealth?.score ?? null), "#7965c5", 2)
+    );
+  }
   return baseChartOption({
     yAxis: {
       min: 0,
@@ -326,12 +479,7 @@ const healthChartOption = computed(() => {
       interval: 20,
       axisLabel: { color: "#738198" }
     },
-    series: [
-      lineSeries("健康度总分", rows.map((row) => row.health?.score ?? null), "#163d73", 3),
-      lineSeries("活跃度", rows.map((row) => row.health?.components?.activity ?? null), "#159b9b"),
-      lineSeries("协作度", rows.map((row) => row.health?.components?.collaboration ?? null), "#45a8dc"),
-      lineSeries("响应度", rows.map((row) => row.health?.components?.responsiveness ?? null), "#e5a52b")
-    ]
+    series
   });
 });
 
@@ -476,6 +624,14 @@ function formatScore(value) {
   return value === null || value === undefined || Number.isNaN(Number(value)) ? "暂无数据" : Number(value).toFixed(1);
 }
 
+function latestComponentScore(result, component) {
+  const periods = result?.periods || [];
+  const latest =
+    periods.find((period) => period.period === result?.latest_period) ||
+    periods[periods.length - 1];
+  return latest?.components?.[component] ?? null;
+}
+
 function formatCount(value) {
   return value === null || value === undefined ? "暂无数据" : Number(value).toLocaleString("zh-CN");
 }
@@ -523,6 +679,13 @@ function healthErrorMessage(error) {
   return error?.message || "健康度文件读取失败，指标和明细仍可正常查看。";
 }
 
+function calibratedHealthErrorMessage(error) {
+  if (error instanceof ApiError && error.status === 404) {
+    return "当前运行没有 health-calibrated.json。";
+  }
+  return error?.message || "候选模型结果读取失败。";
+}
+
 async function loadRuns() {
   const requestId = ++runRequestSerial;
   loadingRuns.value = true;
@@ -564,9 +727,11 @@ async function loadDetails() {
   loading.value = true;
   globalError.value = "";
   healthError.value = "";
+  calibratedHealthError.value = "";
   summary.value = null;
   metrics.value = null;
   health.value = null;
+  calibratedHealth.value = null;
   if (!startPeriod.value && !endPeriod.value) {
     availablePeriods.value = [];
   }
@@ -578,14 +743,15 @@ async function loadDetails() {
   const results = await Promise.allSettled([
     fetchSummary(run.repo, run.source_run_id),
     fetchMetrics(run.repo, run.source_run_id, query),
-    fetchHealth(run.repo, run.source_run_id, query)
+    fetchHealth(run.repo, run.source_run_id, { ...query, model: "baseline-v1" }),
+    fetchHealth(run.repo, run.source_run_id, { ...query, model: "calibrated-v1" })
   ]);
 
   if (requestId !== detailRequestSerial) {
     return;
   }
 
-  const [summaryResult, metricsResult, healthResult] = results;
+  const [summaryResult, metricsResult, healthResult, calibratedHealthResult] = results;
   const fatalErrors = [];
   if (summaryResult.status === "fulfilled") {
     summary.value = summaryResult.value;
@@ -604,6 +770,11 @@ async function loadDetails() {
     health.value = healthResult.value;
   } else {
     healthError.value = healthErrorMessage(healthResult.reason);
+  }
+  if (calibratedHealthResult.status === "fulfilled") {
+    calibratedHealth.value = calibratedHealthResult.value;
+  } else {
+    calibratedHealthError.value = calibratedHealthErrorMessage(calibratedHealthResult.reason);
   }
 
   if (fatalErrors.length) {
@@ -646,5 +817,99 @@ function retryHealth() {
   loadDetails();
 }
 
-onMounted(loadRuns);
+async function loadReports() {
+  const requestId = ++reportListRequestSerial;
+  reportsLoading.value = true;
+  reportsError.value = "";
+  experimentReport.value = null;
+  annotationReport.value = null;
+  const results = await Promise.allSettled([
+    fetchExperimentReports(),
+    fetchAnnotationReports()
+  ]);
+  if (requestId !== reportListRequestSerial) {
+    return;
+  }
+
+  const [experimentResult, annotationResult] = results;
+  const errors = [];
+  if (experimentResult.status === "fulfilled" && Array.isArray(experimentResult.value?.items)) {
+    experimentReports.value = experimentResult.value.items;
+    selectedExperimentReportId.value = defaultReportId(experimentReports.value);
+  } else {
+    experimentReports.value = [];
+    selectedExperimentReportId.value = "";
+    errors.push("实验报告列表读取失败。");
+  }
+  if (annotationResult.status === "fulfilled" && Array.isArray(annotationResult.value?.items)) {
+    annotationReports.value = annotationResult.value.items;
+    selectedAnnotationReportId.value = defaultReportId(annotationReports.value);
+  } else {
+    annotationReports.value = [];
+    selectedAnnotationReportId.value = "";
+    errors.push("标注评估报告列表读取失败。");
+  }
+
+  reportsLoading.value = false;
+  if (errors.length === 2) {
+    reportsError.value = errors.join("；");
+    return;
+  }
+  await loadReportDetails();
+}
+
+function defaultReportId(reports) {
+  return reports.find((report) => report.status === "success")?.report_id || reports[0]?.report_id || "";
+}
+
+async function loadReportDetails() {
+  const requestId = ++reportDetailRequestSerial;
+  reportsLoading.value = true;
+  experimentReport.value = null;
+  annotationReport.value = null;
+  const requests = [
+    selectedExperimentReportId.value
+      ? fetchExperimentReport(selectedExperimentReportId.value)
+      : Promise.resolve(null),
+    selectedAnnotationReportId.value
+      ? fetchAnnotationReport(selectedAnnotationReportId.value)
+      : Promise.resolve(null)
+  ];
+  const results = await Promise.allSettled(requests);
+  if (requestId !== reportDetailRequestSerial) {
+    return;
+  }
+  const errors = [];
+  if (results[0].status === "fulfilled") {
+    experimentReport.value = results[0].value;
+  } else if (selectedExperimentReportId.value) {
+    errors.push("实验报告读取失败。");
+  }
+  if (results[1].status === "fulfilled") {
+    annotationReport.value = results[1].value;
+  } else if (selectedAnnotationReportId.value) {
+    errors.push("标注评估报告读取失败。");
+  }
+  reportsError.value = errors.length === 2 ? errors.join("；") : "";
+  reportsLoading.value = false;
+}
+
+function handleExperimentReportChange(reportId) {
+  selectedExperimentReportId.value = reportId;
+  loadReportDetails();
+}
+
+function handleAnnotationReportChange(reportId) {
+  selectedAnnotationReportId.value = reportId;
+  loadReportDetails();
+}
+
+function retryReports() {
+  loadReports();
+}
+
+onMounted(() => {
+  loadRuns();
+  loadReports();
+});
 </script>

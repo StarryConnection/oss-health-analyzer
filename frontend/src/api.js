@@ -83,8 +83,40 @@ export function fetchMetrics(repo, runId, { startPeriod = "", endPeriod = "" } =
   );
 }
 
-export function fetchHealth(repo, runId, { startPeriod = "", endPeriod = "" } = {}) {
+export function fetchHealth(
+  repo,
+  runId,
+  { startPeriod = "", endPeriod = "", model = "baseline-v1" } = {}
+) {
+  const path = projectPath(repo, runId, "health");
+  const params = new URLSearchParams();
+  if (startPeriod) {
+    params.set("start_period", startPeriod);
+  }
+  if (endPeriod) {
+    params.set("end_period", endPeriod);
+  }
+  if (model && model !== "baseline-v1") {
+    params.set("model", model);
+  }
+  const query = params.toString();
   return requestJson(
-    withPeriodQuery(projectPath(repo, runId, "health"), startPeriod, endPeriod)
+    query ? path + "?" + query : path
   );
+}
+
+export function fetchExperimentReports() {
+  return requestJson("/reports/experiments");
+}
+
+export function fetchExperimentReport(reportId) {
+  return requestJson("/reports/experiments/" + encodeURIComponent(reportId));
+}
+
+export function fetchAnnotationReports() {
+  return requestJson("/reports/annotations");
+}
+
+export function fetchAnnotationReport(reportId) {
+  return requestJson("/reports/annotations/" + encodeURIComponent(reportId));
 }

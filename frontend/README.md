@@ -53,6 +53,19 @@ GET /api/v1/projects/{owner}/{repo}/runs/{run_id}/health
 
 月份筛选参数为 `start_period=YYYY-MM` 和 `end_period=YYYY-MM`，两端均包含。页面不保存 Token、密码或其他敏感配置；`frontend/.env.example` 仅包含非敏感的 API 基础地址。
 
+## 计划 12：实验报告整合
+
+当前看板继续保持本地只读模式，并新增以下能力：
+
+- 从 FastAPI 报告接口选择实验报告和人工标注评估报告；
+- 在当前运行中同时查看 baseline-v1 与 calibrated-v1 的分数、等级、趋势和组件差异；
+- 展示跨仓库实验排名、分数差异、数据覆盖和标注评估聚合摘要；
+- 对 success、draft、failed 和暂无报告状态进行明确提示。
+
+新增报告接口为 /api/v1/reports/experiments、/api/v1/reports/annotations 及其详情接口。报告面板只展示聚合字段，不展示标注理由、标注者姓名或原始数据。健康度接口可以通过 model=baseline-v1 或 model=calibrated-v1 选择模型；不传参数时仍使用 baseline-v1。
+
+报告结果中的 provisional: true 表示它们是候选模型和初步实验材料，不能直接作为论文最终结论。前端不会自动计算、修改或生成任何报告文件。
+
 ## 目录职责
 
 ```text
