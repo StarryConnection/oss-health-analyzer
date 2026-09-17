@@ -646,6 +646,13 @@ function formatDays(value) {
   return value === null || value === undefined ? "暂无数据" : Number(value).toFixed(2) + " 天";
 }
 
+function deltaClass(value) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) {
+    return "delta-neutral";
+  }
+  return Number(value) > 0 ? "delta-positive" : Number(value) < 0 ? "delta-negative" : "delta-neutral";
+}
+
 function healthLevel(value) {
   return ["healthy", "stable", "warning", "risk", "unknown"].includes(value) ? value : "unknown";
 }
