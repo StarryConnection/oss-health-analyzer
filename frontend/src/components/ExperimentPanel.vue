@@ -12,43 +12,25 @@
       <div class="report-selector-grid">
         <label class="field field-wide">
           <span>实验报告</span>
-          <select
-            class="fluent-select"
-            :value="selectedExperimentReportId"
+          <FluentSelect
+            :model-value="selectedExperimentReportId"
+            :options="experimentReportOptions"
             :disabled="loading || !experimentReports.length"
-            @change="emit('select-experiment', $event.target.value)"
-          >
-            <option value="">
-              {{ loading ? "正在读取实验报告…" : "暂无实验报告" }}
-            </option>
-            <option
-              v-for="report in experimentReports"
-              :key="report.report_id"
-              :value="report.report_id"
-            >
-              {{ report.report_id }} · {{ statusLabel(report.status) }}
-            </option>
-          </select>
+            :placeholder="loading ? '正在读取实验报告…' : '暂无实验报告'"
+            aria-label="实验报告"
+            @update:model-value="emit('select-experiment', $event)"
+          />
         </label>
         <label class="field field-wide">
           <span>标注评估报告</span>
-          <select
-            class="fluent-select"
-            :value="selectedAnnotationReportId"
+          <FluentSelect
+            :model-value="selectedAnnotationReportId"
+            :options="annotationReportOptions"
             :disabled="loading || !annotationReports.length"
-            @change="emit('select-annotation', $event.target.value)"
-          >
-            <option value="">
-              {{ loading ? "正在读取标注报告…" : "暂无标注评估报告" }}
-            </option>
-            <option
-              v-for="report in annotationReports"
-              :key="report.report_id"
-              :value="report.report_id"
-            >
-              {{ report.report_id }} · {{ statusLabel(report.status) }}
-            </option>
-          </select>
+            :placeholder="loading ? '正在读取标注报告…' : '暂无标注评估报告'"
+            aria-label="标注评估报告"
+            @update:model-value="emit('select-annotation', $event)"
+          />
         </label>
         <button class="secondary-button report-retry-button" type="button" :disabled="loading" @click="emit('retry')">
           <span>↻</span>
@@ -297,6 +279,7 @@
 
 <script setup>
 import { computed } from "vue";
+import FluentSelect from "./FluentSelect.vue";
 
 const props = defineProps({
   experimentReports: {
@@ -339,6 +322,18 @@ const emit = defineEmits([
   "retry"
 ]);
 
+const experimentReportOptions = computed(() =>
+  props.experimentReports.map((report) => ({
+    value: report.report_id,
+    label: report.report_id + " · " + statusLabel(report.status)
+  }))
+);
+const annotationReportOptions = computed(() =>
+  props.annotationReports.map((report) => ({
+    value: report.report_id,
+    label: report.report_id + " · " + statusLabel(report.status)
+  }))
+);
 const experimentComparison = computed(() => props.experimentReport?.comparison || {});
 const rankingModels = computed(() => experimentComparison.value.models || []);
 const scoreDeltas = computed(() => experimentComparison.value.score_deltas || []);

@@ -18,11 +18,11 @@
         </div>
         <label class="theme-control">
           <span>界面主题</span>
-          <select class="fluent-select" v-model="themePreference" aria-label="界面主题">
-            <option value="system">跟随系统</option>
-            <option value="light">浅色模式</option>
-            <option value="dark">黑夜模式</option>
-          </select>
+          <FluentSelect
+            v-model="themePreference"
+            :options="themeOptions"
+            aria-label="界面主题"
+          />
         </label>
       </div>
     </header>
@@ -43,14 +43,14 @@
         <div class="controls-grid">
           <label class="field field-wide">
             <span>运行结果</span>
-            <select class="fluent-select" v-model="selectedKey" :disabled="loadingRuns || !runs.length" @change="handleRunChange">
-              <option value="" disabled>
-                {{ loadingRuns ? "正在读取运行列表…" : "请选择运行结果" }}
-              </option>
-              <option v-for="run in runs" :key="runKey(run)" :value="runKey(run)">
-                {{ run.repo }} · {{ run.source_run_id }}
-              </option>
-            </select>
+            <FluentSelect
+              v-model="selectedKey"
+              :options="runOptions"
+              :disabled="loadingRuns || !runs.length"
+              :placeholder="loadingRuns ? '正在读取运行列表…' : '请选择运行结果'"
+              aria-label="运行结果"
+              @change="handleRunChange"
+            />
           </label>
           <div class="field field-wide period-field">
             <div class="field-label-row">
@@ -149,7 +149,7 @@
                     </button>
                   </div>
                 </div>
-                <p class="period-picker-hint">选择月份后，系统会按月筛选数据。</p>
+                <p class="period-picker-hint">选择两个月份后会自动应用筛选，也可以使用下方按钮操作。</p>
                 <div class="period-picker-footer">
                   <div class="period-picker-selection">
                     <span>已选范围</span>
@@ -452,6 +452,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import ChartPanel from "./components/ChartPanel.vue";
 import ExperimentPanel from "./components/ExperimentPanel.vue";
+import FluentSelect from "./components/FluentSelect.vue";
 import {
   ApiError,
   fetchAnnotationReport,
@@ -503,6 +504,17 @@ let reportDetailRequestSerial = 0;
 let systemMediaQuery = null;
 
 const selectedRun = computed(() => runs.value.find((run) => runKey(run) === selectedKey.value) || null);
+const themeOptions = [
+  { value: "system", label: "跟随系统" },
+  { value: "light", label: "浅色模式" },
+  { value: "dark", label: "黑夜模式" }
+];
+const runOptions = computed(() =>
+  runs.value.map((run) => ({
+    value: runKey(run),
+    label: run.repo + " · " + run.source_run_id
+  }))
+);
 const activeTheme = computed(() => {
   if (themePreference.value === "dark") {
     return "dark";
@@ -857,6 +869,9 @@ function selectMonth(period) {
     pickerStartPeriod.value = period;
   } else {
     pickerEndPeriod.value = period;
+  }
+  if (pickerStartPeriod.value && pickerEndPeriod.value) {
+    applyPickerRange();
   }
 }
 
