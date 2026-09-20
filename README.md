@@ -374,6 +374,22 @@ npm run build
 
 `node_modules`、`frontend/dist`、前端本地环境文件以及真实数据均被 Git 忽略。
 
+## 计划 14：多年度真实实验与跨年度健康度比较
+
+计划 14 在保留 2025 年真实实验结果的基础上，使用同一批 5 个公开仓库补充 2024 年完整年度实验。两个年度均使用 UTC 左闭右开窗口，比较月度指标、baseline-v1 与 calibrated-v1 的分数、等级、趋势和数据质量。2024 年暂不迁移 2025 年人工标注，因此跨年度报告只用于候选模型的纵向比较，始终保留 provisional=true。
+
+2024 年实验配置位于 config/repositories.experiment.2024.json，仓库集合和分页参数与 2025 年配置保持一致。真实数据、批量流水线结果和报告均写入被 Git 忽略的 data 目录，不覆盖已有 2025 年结果。
+
+执行 2024 年采集和跨年度比较：
+
+    $env:PYTHONPATH = "src"
+    python -m project_health.ingestion.batch_cli --config config/repositories.experiment.2024.json --output-dir data/raw
+    python -m project_health.pipeline_cli --input-manifest data/raw/batches/<2024-batch-id>/manifest.json --raw-root data/raw --processed-root data/processed --curated-root data/curated --report-file data/reports/batch_pipeline/<2024-batch-id>.json
+    python -m project_health.analytics.experiment_cli --pipeline-report data/reports/batch_pipeline/<2024-batch-id>.json --experiment-id health-v1-2024 --experiment-config config/repositories.experiment.2024.json --raw-root data/raw --processed-root data/processed --curated-root data/curated --output-file data/reports/experiments/health-v1-2024.json
+    python -m project_health.analytics.longitudinal_cli --reports data/reports/experiments/health-v1-2024.json data/reports/experiments/health-v1-2025-final.json --output-file data/reports/experiments/health-v1-2024-2025.json
+
+跨年度比较器只读取已经生成的实验报告，不重新采集、不重新评分，也不生成 2024 年 accuracy、F1 或混淆矩阵。任一年度实验失败或样本不完整时，报告不得被解释为完整论文结论。
+
 ## 后续开发计划
 
 1. 补充更多真实仓库、更多时间窗口和专家标注，复核候选模型的泛化性。
@@ -437,7 +453,8 @@ PYTHONPATH=src python -m pytest
 ├── config/
 │   ├── health_models.json        # baseline-v1 和 calibrated-v1 模型参数
 │   ├── repositories.example.json # 多仓库采集配置示例
-│   └── repositories.experiment.json # 计划 9 固定真实实验配置
+│   ├── repositories.experiment.json # 计划 9 固定 2025 年真实实验配置
+│   └── repositories.experiment.2024.json # 计划 14 2024 年真实实验配置
 ├── docs/                        # 需求、设计、数据字典和实验记录
 │   ├── DEVELOPMENT.md           # 本地开发和 Git 提交流程
 │   ├── README.md                # 文档目录说明

@@ -242,3 +242,14 @@
 - 独立功能 Commit：`29f1762 feat(experiment): export reproducible thesis materials`。
 - 真实材料包已验证：5 个仓库、60 条月度记录、5 条数据质量记录，`status=success`、`provisional=true`，输出被 Git 忽略。
 - 当前仍保留工作区原有的计划 10/12 文档与 `data/annotations/`，没有混入本次功能 Commit。
+
+## 计划 14：多年度实验功能实现
+
+- 新增 config/repositories.experiment.2024.json，固定 2024 年窗口、5 个仓库、每页 100 条和最多 500 页。
+- 扩展 experiment.py 和 experiment_cli.py，支持可选 experiment-config；不传配置时保持 2025 年行为。
+- 新增 longitudinal.py、longitudinal_cli.py 和 tests/test_longitudinal.py，支持 2024/2025 报告校验、年度排名、分数差、等级/趋势变化和数据质量摘要。
+- 2024 年暂不进行人工标注，不生成虚假的 accuracy、F1 或混淆矩阵。
+
+验证结果：计划 14 第一部分专项测试 10 passed；跨年度与实验配置专项测试合计 14 passed；compileall 和两个 CLI help 检查通过。可配置窗口功能已提交为 d4a6d01 feat(experiment): support configurable experiment windows。
+
+待执行：使用 GitHub API 采集 2024 年真实数据，运行批量流水线、实验评估和跨年度比较，并记录真实报告状态。真实数据和报告继续由 Git 忽略。

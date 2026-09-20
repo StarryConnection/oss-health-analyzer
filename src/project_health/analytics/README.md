@@ -171,3 +171,16 @@ python -m project_health.analytics.annotation_cli evaluate `
 由于计划 9 实验报告只保存仓库级指标汇总，monthly_metrics.csv 使用对应 curated 运行目录中的已生成结果补齐。curated 只读且不会被修改。输出目录已存在时拒绝覆盖，所有生成结果继续由 data/reports/ 的忽略规则排除。
 
 材料包始终保留 provisional=true。它表示有限仓库、单年度窗口和现有人工标注下的候选模型实验材料，不代表最终论文模型结论，也不会自动修改 config/health_models.json。
+
+## 计划 14：多年度真实实验与跨年度比较
+
+实验评估器现在支持通过 experiment-config 传入年度配置。未传配置时保持 2025 年配置兼容；2024 年实验使用独立的 config/repositories.experiment.2024.json，并校验窗口、仓库集合、分页参数和批量 manifest 一致。
+
+    $env:PYTHONPATH = "src"
+    python -m project_health.analytics.experiment_cli --pipeline-report data/reports/batch_pipeline/<2024-batch-id>.json --experiment-id health-v1-2024 --experiment-config config/repositories.experiment.2024.json --raw-root data/raw --processed-root data/processed --curated-root data/curated --output-file data/reports/experiments/health-v1-2024.json
+
+跨年度比较使用 longitudinal_cli，将 2024 和 2025 两份成功实验报告按固定仓库配对，输出年度分数、等级、趋势、排名变化、分数差和数据质量摘要：
+
+    python -m project_health.analytics.longitudinal_cli --reports data/reports/experiments/health-v1-2024.json data/reports/experiments/health-v1-2025-final.json --output-file data/reports/experiments/health-v1-2024-2025.json
+
+比较器只读取报告中的聚合结果，不访问 raw、processed、GitHub 或 .env，也不把 2025 年人工标签迁移到 2024 年。2024 年没有 accuracy、F1 或混淆矩阵，所有跨年度结果保持 provisional=true。
