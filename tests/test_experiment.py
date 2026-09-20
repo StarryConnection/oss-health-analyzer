@@ -9,6 +9,7 @@ import pytest
 
 from project_health.analytics.experiment import ExperimentError, evaluate_experiment
 from project_health.analytics.health import calculate_health
+from project_health.ingestion.batch import load_batch_config
 
 
 REPOSITORIES = (
@@ -420,6 +421,7 @@ def test_experiment_cli_help_and_success_exit_code(tmp_path: Path) -> None:
     )
     assert help_result.returncode == 0
     assert "--pipeline-report" in help_result.stdout
+    assert "--experiment-config" in help_result.stdout
 
     success_result = subprocess.run(
         [
@@ -443,6 +445,85 @@ def test_experiment_cli_help_and_success_exit_code(tmp_path: Path) -> None:
         check=False,
     )
     assert success_result.returncode == 0
+
+
+def test_experiment_accepts_explicit_config_and_2024_config_is_valid(
+    tmp_path: Path,
+) -> None:
+    repository_root = Path(__file__).resolve().parents[1]
+    config_2024 = load_batch_config(
+        repository_root / "config" / "repositories.experiment.2024.json"
+    )
+    assert config_2024.since.isoformat() == "2024-01-01"
+    assert config_2024.until.isoformat() == "2024-12-31"
+    assert config_2024.per_page == 100
+    assert config_2024.max_pages == 500
+    assert config_2024.repositories == REPOSITORIES
+
+    fixture = _make_fixture(tmp_path)
+    explicit_config = tmp_path / "repositories.experiment.json"
+    explicit_config.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "since": "2025-01-01",
+                "until": "2025-12-31",
+                "per_page": 100,
+                "max_pages": 500,
+                "repositories": list(REPOSITORIES),
+            }
+        ),
+        encoding="utf-8",
+    )
+    report = json.loads(
+        evaluate_experiment(
+            fixture["pipeline"],
+            tmp_path / "explicit-config.json",
+            fixture["raw"],
+            fixture["processed"],
+            fixture["curated"],
+            config_file=explicit_config,
+        ).read_text(encoding="utf-8")
+    )
+
+    assert report["status"] == "success"
+    assert report["window"]["since"] == "2025-01-01"
+
+
+def test_experiment_configuration_mismatch_is_reported_as_failed(
+    tmp_path: Path,
+) -> None:
+    fixture = _make_fixture(tmp_path)
+    mismatched_config = tmp_path / "repositories.experiment.2024.json"
+    mismatched_config.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "since": "2024-01-01",
+                "until": "2024-12-31",
+                "per_page": 100,
+                "max_pages": 500,
+                "repositories": list(REPOSITORIES),
+            }
+        ),
+        encoding="utf-8",
+    )
+    report = json.loads(
+        evaluate_experiment(
+            fixture["pipeline"],
+            tmp_path / "mismatched-config.json",
+            fixture["raw"],
+            fixture["processed"],
+            fixture["curated"],
+            config_file=mismatched_config,
+        ).read_text(encoding="utf-8")
+    )
+
+    assert report["status"] == "failed"
+    assert any(
+        "experiment_configuration_mismatch" in item["exclusion_reasons"]
+        for item in report["items"]
+    )
 
 
 def test_experiment_cli_returns_nonzero_for_excluded_run(tmp_path: Path) -> None:

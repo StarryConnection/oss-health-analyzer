@@ -47,6 +47,7 @@ def evaluate_experiment(
     processed_root: Path = Path("data/processed"),
     curated_root: Path = Path("data/curated"),
     experiment_id: str = "health-v1-2025",
+    config_file: Path | None = None,
 ) -> Path:
     """Read existing batch outputs and atomically write an experiment report."""
 
@@ -59,7 +60,7 @@ def evaluate_experiment(
 
     pipeline = _read_json_object(Path(pipeline_report), "pipeline report")
     batch_id, pipeline_items, pipeline_status = _validate_pipeline_report(pipeline)
-    expected_config = _load_experiment_config()
+    expected_config = _load_experiment_config(config_file)
     batch_directory = _safe_child(Path(raw_root) / "batches", batch_id)
     batch_manifest = _read_json_object(
         batch_directory / "manifest.json",
@@ -115,9 +116,10 @@ def evaluate_experiment(
     return target
 
 
-def _load_experiment_config() -> BatchConfig:
+def _load_experiment_config(config_file: Path | None = None) -> BatchConfig:
+    config_path = Path(config_file) if config_file is not None else _DEFAULT_EXPERIMENT_CONFIG
     try:
-        return load_batch_config(_DEFAULT_EXPERIMENT_CONFIG)
+        return load_batch_config(config_path)
     except (BatchConfigError, OSError, ValueError) as exc:
         raise ExperimentError("experiment configuration is invalid") from exc
 

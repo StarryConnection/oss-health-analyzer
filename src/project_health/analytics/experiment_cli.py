@@ -26,6 +26,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="safe experiment identifier (default: health-v1-2025)",
     )
     parser.add_argument(
+        "--experiment-config",
+        default=None,
+        type=Path,
+        help="validated batch configuration for the experiment (default: 2025 configuration)",
+    )
+    parser.add_argument(
         "--raw-root",
         default=Path("data/raw"),
         type=Path,
@@ -62,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
             args.processed_root,
             args.curated_root,
             args.experiment_id,
+            args.experiment_config,
         )
         report = json.loads(report_file.read_text(encoding="utf-8"))
     except (ExperimentError, OSError, ValueError, json.JSONDecodeError) as exc:
