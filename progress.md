@@ -252,4 +252,8 @@
 
 验证结果：计划 14 第一部分专项测试 10 passed；跨年度与实验配置专项测试合计 14 passed；compileall 和两个 CLI help 检查通过。可配置窗口功能已提交为 d4a6d01 feat(experiment): support configurable experiment windows。
 
-待执行：使用 GitHub API 采集 2024 年真实数据，运行批量流水线、实验评估和跨年度比较，并记录真实报告状态。真实数据和报告继续由 Git 忽略。
+真实执行已完成：批次 20260920T132121422761Z 的 5/5 仓库采集成功；5/5 仓库的 processing、metrics、baseline-v1、calibrated-v1 阶段成功；2024 实验报告为 success，5 个仓库均 eligible、各有 12 个月；跨年度报告为 success，输出 data/reports/experiments/health-v1-2024-2025.json。
+
+跨年度摘要：baseline-v1 2024/2025 仓库平均分为 79.00/73.43，calibrated-v1 为 80.30/74.73；baseline-v1 的趋势变化 3 个仓库，calibrated-v1 的趋势变化 4 个仓库，年度整体等级均未变化。2024 年质量汇总包含 21,154 个事件，窗口外关闭 722 个、合并 122 个动作；报告保持 provisional=true。
+
+最终验证：101 个离线测试通过；compileall、experiment_cli --help、longitudinal_cli --help、git diff --check 和敏感信息检查通过。真实数据和报告均被 Git 忽略，未提交到仓库。

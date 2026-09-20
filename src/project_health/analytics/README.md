@@ -184,3 +184,5 @@ python -m project_health.analytics.annotation_cli evaluate `
     python -m project_health.analytics.longitudinal_cli --reports data/reports/experiments/health-v1-2024.json data/reports/experiments/health-v1-2025-final.json --output-file data/reports/experiments/health-v1-2024-2025.json
 
 比较器只读取报告中的聚合结果，不访问 raw、processed、GitHub 或 .env，也不把 2025 年人工标签迁移到 2024 年。2024 年没有 accuracy、F1 或混淆矩阵，所有跨年度结果保持 provisional=true。
+
+真实验证批次为 20260920T132121422761Z：5 个仓库均完成处理、指标和双模型评分，实验评估报告状态为 success，跨年度报告输出到 data/reports/experiments/health-v1-2024-2025.json。2024 年不进行人工标注。
