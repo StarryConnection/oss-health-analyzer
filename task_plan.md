@@ -197,6 +197,30 @@ Phase 15: 人工健康度标注工作流与候选模型验证（进行中）
 - [x] 完成健康度、活跃度、协作度、响应度图表和月度明细表。
 - [x] 更新前端 README、根 README 和 Git 忽略规则。
 - [x] 通过 `npm install`、`npm run build`、本地 HTTP 联调检查和安全检查。浏览器自动化在当前环境初始化失败，未将其结果冒充为已验证。
-- 状态：complete，待提交独立 Commit：`feat(frontend): add Vue activity dashboard`
+- 状态：complete，基础看板及后续交互修复均已进入 Git 历史。
 
 技术决策：前端只消费 FastAPI，不直接读取 `data/` 文件；采用 Vite `/api` 代理避免本阶段新增 CORS；第一版只展示 baseline-v1，calibrated-v1 留待独立前端功能。
+
+## 计划 12 文档收口
+
+- [x] 核对 API 和前端功能已经进入 Git 历史。
+- [x] 修正计划 12 和计划 11 中过时的待提交描述。
+- [x] 记录后续筛选、下拉菜单和层级修复提交。
+- 状态：complete。
+
+## 计划 13：论文实验材料导出
+
+- [x] 核对计划 9 实验报告、计划 10 四位标注者评估报告和 curated 月度结果的实际字段。
+- [x] 新增 thesis_export.py 和 thesis_export_cli.py。
+- [x] 新增离线测试，覆盖完整导出、排序、隐私裁剪、失败输入、原子写入和 CLI。
+- [x] 生成 data/reports/thesis/health-v1-2025 本地论文材料包。
+- [x] 同步 README 和 analytics 文档，记录 curated 只读补充来源及 provisional 限制。
+- 状态：complete。全量回归 95 passed；`compileall`、CLI --help、`git diff --check` 和敏感信息扫描通过；功能 Commit 为 `29f1762 feat(experiment): export reproducible thesis materials`。
+
+### 计划 13 技术决策
+
+- 计划 9 和计划 10 报告不包含完整月度数值，因此 monthly_metrics.csv 从已有 curated metrics.jsonl 和两个 health 文件读取。
+- 只读取本地报告和 curated 结果，不访问网络、不读取 .env、Token、raw 或 processed。
+- 输出只保留论文所需聚合字段，不复制标注理由、标注者姓名、完整 CSV 或 raw 数据。
+- 输出目录不覆盖已有结果，使用临时目录整体原子改名。
+- 所有导出材料保留 provisional=true，不自动修改健康度模型配置。

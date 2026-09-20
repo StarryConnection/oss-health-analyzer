@@ -391,3 +391,31 @@
 - `npm run build`：通过，Vite 6.4.3 成功生成 `frontend/dist`。
 - 前端不包含 Token、密码、GitHub 请求或本地数据文件读取逻辑。
 - 本次工作区已有的人工标注文档和真实数据未纳入计划 11 文件修改范围，后续提交时只暂存前端相关文件和计划 11 文档增量。
+
+## 计划 12 文档收口与计划 13（2026-09-17）
+
+### 计划 12 收口
+
+- 核对 Git 历史：API 报告查询已提交 7cd3d0b，前端实验对比看板已提交 e8425f4，后续前端筛选、下拉菜单和层级修复也已分别提交。
+- 修正 task_plan.md 中过时的前端待提交描述。
+- 根 README 和分析文档已补充计划 13 入口；真实标注资料和报告仍保持未提交、被 Git 忽略。
+
+### 计划 13 实现
+
+- 新增 src/project_health/analytics/thesis_export.py：校验计划 9/10 报告、读取 curated 月度结果、生成脱敏论文材料。
+- 新增 src/project_health/analytics/thesis_export_cli.py：提供离线导出命令。
+- 新增 tests/test_thesis_export.py：覆盖完整导出、稳定排序、隐私裁剪、失败输入、已有目录拒绝、原子写入和 CLI。
+- 输出材料包：data/reports/thesis/health-v1-2025/。
+- 输出文件：manifest.json、report.md、repository_comparison.csv、monthly_metrics.csv、data_quality.csv、model_evaluation.json。
+- 由于实验报告仅保存仓库级指标汇总，monthly_metrics.csv 从对应 curated metrics.jsonl 和两个 health 文件补齐；没有读取 raw、processed、.env 或网络。
+- 输出验证：5 个仓库、60 条月度记录、5 条质量记录，status=success，provisional=true；输出不包含 reason、annotator 或绝对项目路径。
+
+### 计划 13 测试
+
+- 专项测试：6 passed。
+- 首次测试被系统临时目录权限阻断，改用仓库内专用 basetemp 后通过，临时目录已清理。
+- CLI --help、py_compile 和真实本地导出通过。
+- 全量回归：95 passed，另有 2 个已有依赖弃用警告；`compileall`、CLI --help、`git diff --check` 和敏感信息扫描通过。
+- 独立功能 Commit：`29f1762 feat(experiment): export reproducible thesis materials`。
+- 真实材料包已验证：5 个仓库、60 条月度记录、5 条数据质量记录，`status=success`、`provisional=true`，输出被 Git 忽略。
+- 当前仍保留工作区原有的计划 10/12 文档与 `data/annotations/`，没有混入本次功能 Commit。

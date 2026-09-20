@@ -2,7 +2,7 @@
 
 《基于大数据的开源软件项目活跃度分析与健康度趋势评估系统设计与实现》是一个面向 GitHub 开源项目的软件工程数据分析系统。项目计划采集 Commit、Issue、Pull Request、Contributor、Release 以及 Star、Fork 等公开数据，经过清洗、聚合和指标计算，形成项目健康度评分、趋势变化和风险原因分析，并通过 Web 页面进行可视化展示。
 
-当前仓库已经完成基础初始化，并具备本地 Python 开发所需的最小骨架、FastAPI 健康检查和本地结果查询接口、GitHub REST 数据采集 CLI、本地数据标准化 CLI、月度活跃度指标 CLI、可配置健康度评分 CLI、批量本地分析流水线和真实样本实验评估器；GH Archive、Spark/HDFS 处理和数据库仍待接入；Vue + ECharts 本地健康度分析看板已完成，支持通过 FastAPI 只读接口查看运行结果、月度指标和 baseline-v1 健康度趋势。
+当前仓库已经完成基础初始化，并具备本地 Python 开发所需的最小骨架、FastAPI 健康检查和本地结果查询接口、GitHub REST 数据采集 CLI、本地数据标准化 CLI、月度活跃度指标 CLI、可配置健康度评分 CLI、批量本地分析流水线、真实样本实验评估器和论文实验材料导出 CLI；GH Archive、Spark/HDFS 处理和数据库仍待接入；Vue + ECharts 本地健康度分析看板已完成，支持通过 FastAPI 只读接口查看运行结果、月度指标和两个候选模型。
 
 ## 项目背景
 
@@ -380,7 +380,7 @@ npm run build
 2. 在人工标注与论文依据充分后，单独制定模型参数校准和统计验证方案。
 3. 扩展 GH Archive 历史事件处理，并评估 PySpark、HDFS、Hive 的接入边界。
 4. 将稳定结果写入 MySQL/Hive，继续保持 FastAPI 查询契约。
-5. 在看板基础上增加 calibrated-v1 对比、跨仓库排名和实验报告展示。
+5. 整理计划 13 生成的论文实验材料包，并据此撰写实验章节和结果分析。
 6. 补充定时采集、断点续采、权限与本地部署能力。
 ## 基本运行方式
 
@@ -475,7 +475,9 @@ PYTHONPATH=src python -m pytest
 │       ├── experiment.py         # 真实样本窗口审计和候选模型比较
 │       ├── experiment_cli.py     # 真实样本实验评估命令行入口
 │       ├── annotations.py         # 人工标注校验、共识和评估准备
-│       └── annotation_cli.py      # 人工标注模板和评估命令行入口
+│       ├── annotation_cli.py      # 人工标注模板和评估命令行入口
+│       ├── thesis_export.py       # 论文实验材料导出和隐私字段裁剪
+│       └── thesis_export_cli.py   # 论文实验材料导出命令行入口
 │   ├── pipeline.py              # 批量本地分析流水线和跨仓库报告
 │   └── pipeline_cli.py          # 批量分析流水线命令行入口
 ├── tests/                       # 自动化测试
@@ -501,3 +503,16 @@ PYTHONPATH=src python -m pytest
 新增 API 路径包括 /api/v1/reports/experiments、/api/v1/reports/experiments/{report_id}、/api/v1/reports/annotations 和 /api/v1/reports/annotations/{report_id}。报告根目录由 REPORTS_ROOT 配置，默认值为 data/reports。所有报告和实验数据仍由 Git 忽略。
 
 计划 12 已完成 API 报告查询和前端实验对比看板两个独立功能。报告中的 provisional: true 仍然有效，当前结果用于本地候选模型比较和毕业设计展示，不等同于最终论文结论。
+
+## 计划 13：论文实验材料导出
+
+计划 13 将计划 9 的真实样本实验报告、计划 10 的四位标注者评估报告和已有 curated 月度结果整理为可复现的论文材料包。导出过程只在本地读取 JSON/JSONL，不访问 GitHub，不读取 Token，不修改原始、标准化、指标、健康度或标注输入文件。
+
+使用四位标注者评估报告导出：
+
+    $env:PYTHONPATH = "src"
+    python -m project_health.analytics.thesis_export_cli --experiment-report data/reports/experiments/health-v1-2025-final.json --annotation-report data/reports/annotations/health-v1-2025-4-annotators.json --curated-root data/curated --output-dir data/reports/thesis/health-v1-2025
+
+输出目录包含 manifest.json、report.md、repository_comparison.csv、monthly_metrics.csv、data_quality.csv 和 model_evaluation.json，分别用于实验说明、仓库排名、60 条 repository-month 指标、数据质量和候选模型标注评估。输出目录已存在时命令拒绝覆盖，生成结果继续由 Git 忽略。
+
+材料包始终标记 provisional: true。当前 baseline-v1 与 calibrated-v1 的比较属于有限仓库、单年度窗口和现有人工标注下的候选模型验证，不能直接表述为论文最终模型结论；后续仍需更多仓库、时间窗口和专家标注。

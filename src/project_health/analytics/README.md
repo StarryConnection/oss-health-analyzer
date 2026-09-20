@@ -154,3 +154,20 @@ python -m project_health.analytics.annotation_cli evaluate `
 ```
 
 评估器只读取已有实验报告和两个 health 文件，不重新采集、不重新评分，也不修改 `config/health_models.json`。报告使用共识等级比较 baseline-v1 和 calibrated-v1 的 accuracy、宏平均 F1、各等级 precision/recall/F1 和混淆矩阵。空值表示待标注，显式 `unknown` 不参与模型指标。输入结构正确但标注未完成时报告状态为 `draft`，CLI 返回 0；60 条样本全部有非 `unknown` 共识且至少覆盖 3 个等级后才标记为可用于正式模型比较。没有人工标注时，结果仍不能作为最终论文模型结论。
+
+## 论文实验材料导出
+
+计划 13 的导出器将计划 9 实验报告、计划 10 标注评估报告和已有 curated 月度结果整理为论文材料包。它只在本地读取 JSON/JSONL，不访问 GitHub、不读取 .env 或 Token，也不重新采集、标准化、计算指标或评分。
+
+执行命令：
+
+    $env:PYTHONPATH = "src"
+    python -m project_health.analytics.thesis_export_cli --experiment-report data/reports/experiments/health-v1-2025-final.json --annotation-report data/reports/annotations/health-v1-2025-4-annotators.json --curated-root data/curated --output-dir data/reports/thesis/health-v1-2025
+
+导出器要求实验报告和标注评估报告均为 schema_version 1、status success，标注报告 usable_for_calibration 为 true，并覆盖 5 个仓库和 60 条非 unknown repository-month 样本。还会校验 curated 的 summary、metrics.jsonl、health.json 和 health-calibrated.json 身份与月份。
+
+输出包括 manifest.json、repository_comparison.csv、monthly_metrics.csv、data_quality.csv、model_evaluation.json 和 report.md。前两类 CSV 分别提供仓库排名与 60 条月度指标；数据质量表提供处理异常、窗口外动作和资源覆盖；模型评估 JSON 只保留标注覆盖、一致性、accuracy、宏平均 F1、各等级指标和混淆矩阵等聚合字段。
+
+由于计划 9 实验报告只保存仓库级指标汇总，monthly_metrics.csv 使用对应 curated 运行目录中的已生成结果补齐。curated 只读且不会被修改。输出目录已存在时拒绝覆盖，所有生成结果继续由 data/reports/ 的忽略规则排除。
+
+材料包始终保留 provisional=true。它表示有限仓库、单年度窗口和现有人工标注下的候选模型实验材料，不代表最终论文模型结论，也不会自动修改 config/health_models.json。

@@ -93,3 +93,16 @@
 - 健康度请求独立于摘要和指标请求。缺少 `health.json` 时保留指标展示并显示重试提示，避免健康度缺失阻断看板基本功能。
 - ECharts 的 null 数据保持为断点，不把缺失的响应度样本错误显示为零。
 - 第一版默认展示 baseline-v1，calibrated-v1 和跨仓库比较留在后续独立功能，控制前端复杂度。
+
+## 计划 13：论文实验材料导出发现
+
+- 计划 9 实验报告保存仓库级指标汇总、数据质量、健康度模型摘要和跨仓库比较，不包含每个 repository-month 的完整数值指标。
+- 计划 10 标注评估报告保存 60 个 repository-month 的共识等级和模型预测等级，不保存 Commit、Issue、PR 等月度数值。
+- 为生成计划要求的 monthly_metrics.csv，导出器需要读取已有 data/curated/<repo-slug>/<run-id>/metrics.jsonl 和两个健康度文件；仍不读取 data/raw、data/processed、.env 或网络。
+- 导出器只复制必要的聚合字段，不复制 raw 数据、标注理由、标注者姓名或完整 CSV；data/curated 仅作为已经完成的本地结果输入，不会被修改。
+- 论文材料包必须保持 provisional=true，表示可复现的候选模型实验材料，不代表最终论文模型结论。
+- 真实实验报告的 metrics 结构只有仓库级 totals 和 snapshot；月度数值必须从对应 curated 运行目录的 metrics.jsonl 读取，月度健康度分数和组件来自两个 health 文件。
+- 真实四位标注评估报告的 items 仅保存 repository-month 的共识等级和模型等级，导出时可直接保留这些聚合等级，但不复制标注理由、标注者或完整输入 CSV。
+- 计划 13 的真实导出已生成 5 个文件类别和 60 条月度记录；导出目录位于 data/reports/thesis/health-v1-2025，且被 data/reports/ 忽略。
+- 仓库比较表按整体分数降序计算排名，CSV 行本身按 repo、source_run_id 稳定排序，避免历史报告顺序影响材料复现。
+- 导出失败时在临时目录中止并清理，不覆盖已有输出目录；输入报告和 curated 文件保持只读。
