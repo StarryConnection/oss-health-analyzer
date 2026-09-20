@@ -44,7 +44,7 @@ Issue 或 Pull Request 可以在实验窗口内创建，却在实验窗口结束
 $env:PYTHONPATH = "src"
 python -m project_health.analytics.annotation_cli prepare `
   --experiment-report data/reports/experiments/health-v1-2025-final.json `
-  --output-file data/annotations/health-v1-2025.csv
+  --output-file data/annotations/模板/health-v1-2025.csv
 ```
 
 模板表头为 `repo,period,expert_level,confidence,reason,annotator`，只预填仓库和月份；其他字段为空表示待标注。只有显式填写 `unknown` 才表示人工判断为未知。已完成标注的等级必须为 `healthy`、`stable`、`warning`、`risk` 或 `unknown`，置信度为 0 到 1，且必须填写标注者。重复键、非法值、未知仓库或未知月份会导致整批拒绝。
@@ -57,7 +57,7 @@ python -m project_health.analytics.annotation_cli prepare `
 $env:PYTHONPATH = "src"
 python -m project_health.analytics.annotation_cli evaluate `
   --experiment-report data/reports/experiments/health-v1-2025-final.json `
-  --annotations data/annotations/health-v1-2025.csv `
+  --annotations data/annotations/人工标注/health-v1-2025.csv `
   --curated-root data/curated `
   --output-file data/reports/annotations/health-v1-2025.json
 ```

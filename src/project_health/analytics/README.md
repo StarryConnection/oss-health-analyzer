@@ -135,7 +135,7 @@ python -m project_health.analytics.experiment_cli `
 $env:PYTHONPATH = "src"
 python -m project_health.analytics.annotation_cli prepare `
   --experiment-report data/reports/experiments/health-v1-2025-final.json `
-  --output-file data/annotations/health-v1-2025.csv
+  --output-file data/annotations/模板/health-v1-2025.csv
 ```
 
 CSV 表头为 `repo,period,expert_level,confidence,reason,annotator`。模板只填 `repo` 和 `period`，其余空字段表示待标注，不等于 `unknown`。完成标注时，等级必须是 `healthy`、`stable`、`warning`、`risk` 或 `unknown`，`confidence` 使用 0 到 1 的小数，`annotator` 必须非空；同一个 `repo + period + annotator` 不得重复。CSV 结构错误会整批拒绝。
@@ -148,7 +148,7 @@ CSV 表头为 `repo,period,expert_level,confidence,reason,annotator`。模板只
 $env:PYTHONPATH = "src"
 python -m project_health.analytics.annotation_cli evaluate `
   --experiment-report data/reports/experiments/health-v1-2025-final.json `
-  --annotations data/annotations/health-v1-2025.csv `
+  --annotations data/annotations/人工标注/health-v1-2025.csv `
   --curated-root data/curated `
   --output-file data/reports/annotations/health-v1-2025.json
 ```

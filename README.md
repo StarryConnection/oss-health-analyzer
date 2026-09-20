@@ -247,7 +247,7 @@ python -m project_health.analytics.experiment_cli `
 $env:PYTHONPATH = "src"
 python -m project_health.analytics.annotation_cli prepare `
   --experiment-report data/reports/experiments/health-v1-2025-final.json `
-  --output-file data/annotations/health-v1-2025.csv
+  --output-file data/annotations/模板/health-v1-2025.csv
 ```
 
 模板只预填 `repo` 和 `period`。`expert_level`、`confidence`、`reason`、`annotator` 留空表示尚未标注；只有显式填写 `unknown` 才表示人工判断为未知。允许的健康等级为 `healthy`、`stable`、`warning`、`risk`、`unknown`。后续评估支持多个标注者，对同一个仓库月份采用多数投票，最高票并列时共识为 `unknown`。
@@ -258,7 +258,7 @@ python -m project_health.analytics.annotation_cli prepare `
 $env:PYTHONPATH = "src"
 python -m project_health.analytics.annotation_cli evaluate `
   --experiment-report data/reports/experiments/health-v1-2025-final.json `
-  --annotations data/annotations/health-v1-2025.csv `
+  --annotations data/annotations/人工标注/health-v1-2025.csv `
   --curated-root data/curated `
   --output-file data/reports/annotations/health-v1-2025.json
 ```

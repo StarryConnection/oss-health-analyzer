@@ -1,378 +1,201 @@
-# Progress Log
+# 进度日志
 
-## Session: 2026-09-10
+## 会话：2026-09-15
 
-### Phase 1: 需求与现状确认
-
-- **Status:** complete
-- Actions taken:
-  - 检查 Git 根目录、分支和工作区状态。
-  - 确认当前仓库为空仓库，仅存在 `.git`。
-  - 阅读并理解上级目录中的项目选题总结和参考资料定位。
-- Files created/modified:
+### 阶段 1：读取规则与数据
+- **状态：** complete
+- **开始时间：** 2026-09-15
+- 执行的操作：
+  - 已确认源 CSV 与 README 存在。
+  - 已读取适用的电子表格、文件化计划与编码规范。
+  - 已完整读取 README，确认 60 条记录、6 列约束、允许标签及综合判定原则。
+  - 已读取并检查源 CSV，确认所有标签为空且结构正确。
+  - 已读取实验报告、5 个 source_run_id、60 个月度指标和基线/候选模型旁证。
+- 创建/修改的文件：
   - `task_plan.md`
   - `findings.md`
   - `progress.md`
 
-### Phase 2: 结构与基础配置设计
+### 阶段 2：逐条标注
+- **状态：** complete
+- 执行的操作：
+  - 已逐条填写 60 行 `expert_level`、`confidence`、`reason` 和 `annotator`。
+  - 已将结果写入 `data/annotations/人工标注/health-v1-2025.csv`。
 
-- **Status:** complete
-- Actions taken:
-  - 确定本地 Python 优先、数据处理与 Web 服务解耦的结构。
-  - 确定不在初始化阶段强制引入 Hadoop、Spark 集群和数据库运行环境。
-- Files created/modified:
-  - `task_plan.md`
-  - `findings.md`
+### 阶段 3：一致性与完整性校验
+- **状态：** complete
+- 执行的操作：
+  - 输出与源文件均为 60 行，6 列表头完全正确。
+  - `repo + period` 的顺序与源模板完全一致，无重复键，无空白或非法值。
+  - 标签分布为 healthy 25、stable 19、warning 14、risk 2；置信度范围 0.78–0.96。
+  - 电子表格引擎成功解析为 61 行（含表头）× 6 列。
+  - 项目自带 annotation evaluator 返回 `status: success`、`usable_for_calibration: true`、`unknown_consensus_count: 0`。
+  - 已复核 Django 11 月、FastAPI 3 月、Flask 11 月、pandas 8 月、Requests 11–12 月等边界样本，标签与理由均与原始指标一致。
 
-### Phase 3: 项目骨架实现
+### 阶段 4：交付
+- **状态：** complete
+- 执行的操作：
+  - 再次核对源 CSV SHA256 未变化。
+  - 确认“人工标注”文件夹中仅包含最终 CSV。
 
-- **Status:** complete
-- Actions taken:
-  - 创建项目说明、依赖、环境变量模板和 Git 忽略规则。
-  - 创建 FastAPI 健康检查入口和最小测试。
-  - 创建数据采集、处理、分析、数据分层、文档和前端预留目录说明。
-- Files created/modified:
-  - `README.md`
-  - `.gitignore`
-  - `.env.example`
-  - `requirements.txt`
-  - `src/project_health/`
-  - `data/`
-  - `docs/`
-  - `frontend/`
-  - `tests/`
+## 测试结果
+| 测试 | 输入 | 预期结果 | 实际结果 | 状态 |
+|------|------|---------|---------|------|
+| 结构完整性 | 源 CSV 与标注 CSV | 60 行、6 列、键顺序一致 | 全部一致 | 通过 |
+| 标签合法性 | 60 条标注 | 无空值、非法标签或重复键 | 0 项异常 | 通过 |
+| 电子表格解析 | 最终 CSV | 61×6（含表头） | 61×6 | 通过 |
+| 项目评估器 | 最终 CSV | status=success | status=success | 通过 |
+| 原文件保护 | 源 CSV | SHA256 不变 | `AD958B...C995` | 通过 |
 
-### Phase 4: 验证与交付
+## 错误日志
+| 时间戳 | 错误 | 尝试次数 | 解决方案 |
+|--------|------|---------|---------|
+| 2026-09-15 | PowerShell 循环后直接接管道产生空管道解析错误 | 1 | 改为先赋值 `$out`，再格式化输出 |
 
-- **Status:** complete
-- Actions taken:
-  - 使用仓库根目录运行 Pytest，健康检查测试通过。
-  - 使用 Python compileall 检查源码和测试文件语法。
-  - 检查 README 必需章节和目录路径均存在。
-  - 扫描敏感值并验证环境变量、数据、IDE、日志和 Spark/Hadoop 临时文件忽略规则。
-  - 确认 `.env.example` 和目录说明文件没有被误忽略。
-- Files created/modified:
-  - `task_plan.md`
-  - `progress.md`
+## 五问重启检查
+| 问题 | 答案 |
+|------|------|
+| 我在哪里？ | 阶段 4：交付完成 |
+| 我要去哪里？ | 所有阶段已完成 |
+| 目标是什么？ | 完成 health-v1-2025 全部人工标注并输出到指定文件夹 |
+| 我学到了什么？ | 见 findings.md |
+| 我做了什么？ | 已完成 60 条标注、结构校验、边界复核和官方评估 |
 
-### Phase 5: GitHub REST 采集功能
+## 计划 10：候选模型评估（2026-09-15）
 
-- **Status:** complete
-- Actions taken:
-  - 创建 `GitHubClient`，支持请求头、分页、有限重试和限流等待。
-  - 创建五类资源采集器和 UTC 日期窗口过滤。
-  - 创建 JSONL、运行目录和 manifest 存储。
-  - 创建 `python -m project_health.ingestion.cli` 命令行入口。
-  - 补充模拟 HTTP、分页、失败、时间过滤和文件输出测试。
-- Files created/modified:
-  - `requirements.txt`
-  - `README.md`
-  - `src/project_health/ingestion/`
-  - `tests/test_ingestion.py`
+### 阶段 5：使用最终人工标注生成评估报告
 
-### Phase 6: GitHub 采集功能验证
+- 状态：complete
+- 使用只读源文件：data/annotations/人工标注/health-v1-2025.csv
+- 未复制、移动或修改源文件。
+- 已读取成功的计划 9 实验报告：data/reports/experiments/health-v1-2025-final.json
+- 实验报告包含 5 个 eligible 仓库，每个仓库 12 个月。
+- 已生成：data/reports/annotations/health-v1-2025-final.json
 
-- **Status:** complete
-- Actions taken:
-  - 完整 Pytest 通过。
-  - `compileall` 通过。
-  - CLI 参数错误返回非零退出码。
-  - README、目录、敏感信息和忽略规则检查通过。
-  - 暂存区检查通过，准备提交功能 Commit。
-- Files created/modified:
-  - `task_plan.md`
-  - `progress.md`
+### 评估结果
 
-### Phase 7: 本地数据标准化与清洗
+- 报告 status：success
+- usable_for_calibration：true
+- provisional：true
+- 预期样本数：60
+- 实际评估样本数：60
+- pending：0
+- unknown 共识：0
+- consensus coverage：1.0
+- 健康等级覆盖：healthy、stable、warning、risk
+- 当前标注者数量：1
+- multi_annotated_sample_count：0
+- raw_agreement_rate：null
+- baseline-v1 accuracy：0.6833
+- baseline-v1 macro-F1：0.6738
+- calibrated-v1 accuracy：0.6500
+- calibrated-v1 macro-F1：0.6214
+- calibrated-v1 相对 baseline-v1 的 accuracy 变化：-0.0333
+- calibrated-v1 相对 baseline-v1 的 macro-F1 变化：-0.0524
 
-- **Status:** complete
-- Actions taken:
-  - 增加成功采集运行的源 manifest 和五个资源文件校验。
-  - 增加 Commit、Issue、Pull Request、Contributor 和 Release 的标准化记录。
-  - 统一 UTC 时间、保留完整 `raw`、单次运行去重并统计异常原因。
-  - 增加本地处理 CLI、处理 manifest 和原子 JSONL 输出。
-  - 使用内联样例测试成功处理、时间回退、去重、异常跳过、失败输入和 CLI。
-  - 使用真实采集样例完成本地处理验证，未修改原始数据。
-- Files created/modified:
-  - `src/project_health/processing/normalizer.py`
-  - `src/project_health/processing/cli.py`
-  - `tests/test_processing.py`
-  - `src/project_health/processing/README.md`
-  - `data/processed/README.md`
-  - `README.md`
-  - `task_plan.md`
-  - `progress.md`
+### 保护和安全检查
 
-### Phase 8: 本地活跃度指标计算
+- 源文件执行前后 SHA-256 一致：54C693B072B56C4B5F59622D42592CB59251059E935E373060D0ABD17DEC2263
+- 评估报告被 data/reports/* 忽略。
+- 源 CSV 被 data/**/*.csv 忽略。
+- 评估报告不包含 reason、annotator、Token、密码或绝对本地路径字段。
+- 未读取 .env，未访问网络，未读取 data/raw 或 data/processed。
+- summary.json、metrics.jsonl、health.json、health-calibrated.json 未作为输出目标。
 
-- **Status:** complete
-- Actions taken:
-  - 增加标准化运行校验和五类 JSONL 读取。
-  - 按月计算 Commit、Issue、Pull Request、Contributor 和 Release 指标。
-  - 按动作时间统计 Issue/PR 关闭和合并数量。
-  - 增加 PR 合并率、Issue/PR 生命周期中位数和月度活跃贡献者统计。
-  - 生成 `summary.json` 和 `metrics.jsonl`，不计算健康度评分或 Issue 积压量。
-  - 增加指标 CLI、输入校验、测试和分析文档。
-  - 使用真实标准化样例完成本地指标计算验证。
-- Files created/modified:
-  - `src/project_health/analytics/metrics.py`
-  - `src/project_health/analytics/cli.py`
-  - `tests/test_metrics.py`
-  - `src/project_health/analytics/README.md`
-  - `README.md`
-  - `task_plan.md`
-  - `progress.md`
+### 验证命令
 
-### Phase 9: 健康度评分与趋势分析
+- python -m pytest -q：84 passed，2 个依赖弃用警告
+- python -m compileall -q src tests：通过
+- python -m project_health.analytics.annotation_cli --help：通过
+- git diff --check：通过
 
-- **Status:** complete
-- Actions taken:
-  - 使用 `data/curated` 的月度指标作为唯一输入。
-  - 实现活动度、协作度、响应度三项透明基线评分。
-  - 输出月度 0–100 分、等级、相邻月份趋势和组件变化驱动因素。
-  - 增加输入 schema 校验、已有输出保护和原子 JSON 写入。
-  - 保持 Python 标准库实现，不接入网络、数据库、Spark 或 HDFS。
-  - 使用真实标准化样例生成 79 个月的 `health.json`。
-- Files created/modified:
-  - `src/project_health/analytics/health.py`
-  - `src/project_health/analytics/health_cli.py`
-  - `tests/test_health_scoring.py`
-  - `src/project_health/analytics/README.md`
-  - `README.md`
-  - `task_plan.md`
-  - `progress.md`
+### 结果解释
 
-### Phase 10: FastAPI 本地只读查询接口
+- 当前报告满足本项目设定的正式模型比较输入门槛。
+- provisional 仍为 true；单标注者结果不能提供标注者间一致性证据。
+- 本次没有修改 baseline-v1、calibrated-v1 或 config/health_models.json。
 
-- **Status:** complete
-- Actions taken:
-  - 使用 `CURATED_DATA_ROOT` 或默认 `data/curated` 读取已有指标和健康度 JSON 文件。
-  - 增加运行列表、摘要、月度指标和健康度分资源 GET 接口。
-  - 支持月份闭区间筛选，健康度结果按筛选范围重算摘要和趋势。
-  - 保留 `/health`，不触发计算、不写文件、不接入数据库或外部网络。
-  - 增加安全路径校验、结果结构校验、404/400/500 错误映射和 Pydantic 响应外壳。
-  - 使用真实指标样例完成运行列表、摘要、指标筛选和健康度筛选验证。
-- Files created/modified:
-  - `src/project_health/api/curated.py`
-  - `src/project_health/api/main.py`
-  - `src/project_health/api/README.md`
-  - `src/project_health/analytics/health.py`
-  - `tests/test_api.py`
-  - `.env.example`
-  - `data/curated/README.md`
-  - `README.md`
-  - `task_plan.md`
-  - `progress.md`
-  - `findings.md`
+## 计划 10：三位标注者共识评估（2026-09-15）
 
-### Phase 11: 健康度模型配置化与初步校准评估
+### 阶段 6：合并和评估
 
-- **Status:** complete
-- Actions taken:
-  - 将 baseline-v1 和 calibrated-v1 参数集中到版本化 JSON 配置文件。
-  - 使用不可变 `HealthModelConfig` 读取、校验并嵌入实际模型参数。
-  - 扩展健康度 CLI，保留默认 baseline-v1，并为 calibrated-v1 提供独立输出文件。
-  - 增加本地模型对比、固定场景约束检查和单因素敏感性评估 CLI。
-  - 使用本地测试样例和真实 79 个月指标样例完成验证，没有访问外部网络。
-- Files created/modified:
-  - `config/health_models.json`
-  - `src/project_health/analytics/health.py`
-  - `src/project_health/analytics/health_cli.py`
-  - `src/project_health/analytics/calibration.py`
-  - `src/project_health/analytics/calibration_cli.py`
-  - `tests/test_health_calibration.py`
-  - `.gitignore`
-  - `README.md`
-  - `src/project_health/analytics/README.md`
-  - `task_plan.md`
-  - `progress.md`
-  - `findings.md`
+- 状态：complete
+- 第三份标注文件通过结构校验，包含 60 条完整记录。
+- 三份源文件按第一份、第二份、第三份顺序合并为 data/annotations/工作文件/health-v1-2025-3-annotators.csv。
+- 合并工作文件共 180 条记录，未修改、移动或覆盖三份源文件。
+- 已生成 data/reports/annotations/health-v1-2025-3-annotators.json。
 
-### Phase 12: 多仓库实验配置与批量采集（计划 7）
+### 三方共识结果
 
-- **Status:** complete
-- Actions taken:
-  - 增加 `config/repositories.example.json`，统一声明时间窗口、分页参数和仓库顺序。
-  - 增加批量配置校验、串行采集编排和 `data/raw/batches/<batch-id>/manifest.json`。
-  - 复用现有单仓库采集器；单仓库失败时记录脱敏错误并继续后续仓库，整批最终保持 `failed` 状态。
-  - 增加 `--dry-run`，配置校验阶段不读取 Token、不访问网络、不创建数据文件。
-  - 增加 16 个离线批量采集测试，并更新采集、项目计划、进度和发现文档。
-- Files created/modified:
-  - `config/repositories.example.json`
-  - `src/project_health/ingestion/batch.py`
-  - `src/project_health/ingestion/batch_cli.py`
-  - `tests/test_batch_ingestion.py`
-  - `src/project_health/ingestion/README.md`
-  - `README.md`
-  - `task_plan.md`
-  - `progress.md`
-  - `findings.md`
+- 预期样本：60
+- 明确多数共识：54
+- unknown 平票：6
+- 共识覆盖率：0.9
+- 冲突样本：50
+- 三方全一致样本：10
+- raw_agreement_rate：0.1667
+- 报告 status：draft
+- usable_for_calibration：false
+- provisional：true
+- 三方共识分布：healthy 27、stable 17、warning 9、risk 1、unknown 6
 
-### Phase 13: 批量本地流水线与跨仓库健康度评估（计划 8）
+### 模型比较结果
 
-- **Status:** complete
-- Actions taken:
-  - 新增 `project_health.pipeline`，以计划 7 批量 manifest 为唯一输入，按 manifest 顺序串行处理成功仓库。
-  - 复用标准化、月度指标和健康度计算函数，依次生成 processed、curated、baseline-v1 和 calibrated-v1 结果。
-  - 对单仓库的处理、指标和模型阶段进行失败隔离；不覆盖已有输出，并继续处理后续仓库。
-  - 生成只包含相对目录和必要摘要的跨仓库 JSON 报告，包含模型排名和 calibrated-baseline 分数差值。
-  - 增加批量流水线测试、CLI 入口和本阶段文档更新；未访问网络、未读取 Token、未修改原始数据。
-- Files created/modified:
-  - `src/project_health/pipeline.py`
-  - `src/project_health/pipeline_cli.py`
-  - `tests/test_pipeline.py`
-  - `README.md`
-  - `task_plan.md`
-  - `progress.md`
-  - `findings.md`
+- baseline-v1 使用 54 条非 unknown 共识样本，accuracy 0.7037，macro-F1 0.7764。
+- calibrated-v1 使用 54 条非 unknown 共识样本，accuracy 0.6296，macro-F1 0.6947。
+- calibrated-v1 相对 baseline-v1 的 accuracy 差值：-0.0741。
+- calibrated-v1 相对 baseline-v1 的 macro-F1 差值：-0.0817。
+- 预测变化 4 条，baseline-v1 更好 4 条，calibrated-v1 更好 0 条，平局 50 条。
 
-### Phase 14: 计划 9 时间边界修复（进行中）
+### 输入保护和验证
 
-- **Status:** in_progress
-- Actions taken:
-  - 发现旧样例中窗口内创建、窗口外关闭或合并的 Issue/PR 会把指标月份延伸到采集窗口之外。
-  - 在 processed manifest 中保存源采集窗口，指标层对 Issue 关闭和 PR 关闭/合并动作使用左闭右开窗口过滤。
-  - 保留标准化记录中的原始动作时间，不修改 `raw` 或标准化 JSONL。
-  - 对没有窗口字段的旧 processed manifest 保留兼容行为，并将其留给计划 9 实验评估器标记为不可用。
-  - 增加窗口边界、窗口内动作和原始输入不变测试。
-- Files created/modified:
-  - `src/project_health/processing/normalizer.py`
-  - `src/project_health/analytics/metrics.py`
-  - `tests/test_processing.py`
-  - `tests/test_metrics.py`
-  - `src/project_health/processing/README.md`
-  - `src/project_health/analytics/README.md`
-  - `task_plan.md`
-  - `progress.md`
-- Next:
-  - 运行边界专项测试和完整回归，创建 `fix(analytics): enforce collection window boundaries`。
+- 三份源文件 SHA-256 已记录且本次执行前后未变化。
+- 合并 CSV 和评估报告均被 .gitignore 忽略。
+- 评估报告不含 reason、annotator、绝对路径、Token 或密码。
+- python -m pytest -q：84 passed，2 个依赖弃用警告。
+- python -m compileall -q src tests：通过。
+- git diff --check：通过。
 
-### Phase 14: 计划 9 真实样本实验评估功能（代码完成，真实采集待执行）
+### 结论
 
-- **Status:** in_progress
-- Actions taken:
-  - 增加 `config/repositories.experiment.json`，固定 5 个公开仓库、2025 年全年窗口、每页 100 条和最多 500 页；实际高活跃仓库数据量促使实验配置提高安全上限。
-  - 增加只读实验评估器和 CLI，读取 batch manifest、pipeline report、raw/processed manifest、summary、metrics 和双模型 health 文件。
-  - 增加窗口一致性、处理异常、窗口外关闭/合并动作、至少 6 个月、模型身份和指标结构质量门槛。
-  - 增加 baseline-v1/calibrated-v1 稳定排名、分数差统计、等级/趋势变化和数据覆盖摘要。
-  - 增加实验说明、人工标注 CSV 模板，并明确 `provisional: true` 不代表最终论文模型。
-  - 增加 6 个离线实验评估测试，覆盖成功、窗口缺失、月份不足、阶段失败、报告保护、路径穿越和 CLI。
-- Files created/modified:
-  - `config/repositories.experiment.json`
-  - `src/project_health/analytics/experiment.py`
-  - `src/project_health/analytics/experiment_cli.py`
-  - `tests/test_experiment.py`
-  - `docs/experiments/README.md`
-  - `docs/experiments/health_annotations.example.csv`
-  - `README.md`
-  - `src/project_health/analytics/README.md`
-  - `docs/README.md`
-  - `task_plan.md`
-  - `progress.md`
-- Next:
-  - 完成全量测试和安全扫描后提交 `feat(experiment): add real sample evaluation report`，再运行固定 5 仓库真实实验。
+- 三位标注者结果足够开展初步模型比较，但不满足当前正式门槛。
+- 仍有 6 条样本没有明确共识，不能将报告称为正式可用于模型校准的结果。
+- 未修改模型配置、健康度输入文件或三份标注源文件。
 
-## Test Results
+### 阶段 6：四位标注者复核与评估（2026-09-17）
 
-| Test | Expected | Actual | Status |
-|------|----------|--------|--------|
-| Git root | `D:\作业\毕设\项目` | 已确认 | PASS |
-| Initial worktree | 无业务文件、无待提交文件 | 已确认 | PASS |
-| FastAPI health test | 返回 200 和 `{"status": "ok"}` | 1 passed | PASS |
-| Python compileall | `src` 和 `tests` 无语法错误 | 无输出且退出码为 0 | PASS |
-| README and structure | 必需路径和章节全部存在 | 检查通过 | PASS |
-| Sensitive-value scan | 无真实 Token、密码或密钥 | 无匹配 | PASS |
-| Ignore rules | 敏感、临时和大文件路径被忽略；`.env.example` 可提交 | 检查通过 | PASS |
-| Ingestion test suite | 模拟 HTTP 场景全部通过 | 9 passed | PASS |
-| Processing test suite | 标准化、去重、异常和 CLI 场景全部通过 | 6 passed | PASS |
-| Metrics test suite | 月度聚合、比率、时长、快照和 CLI 场景全部通过 | 5 passed | PASS |
-| Health scoring test suite | 组件评分、缺失响应度、趋势、输入校验和 CLI 全部通过 | 4 passed | PASS |
-| Full regression suite | 采集、标准化、指标和健康度测试全部通过 | 24 passed, 2 dependency warnings | PASS |
-| Real metrics sample | 生成健康度结果并保持输出被忽略 | 79 periods, `health.json` generated | PASS |
-| API test suite | 路由、运行发现、筛选、错误和只读性场景全部通过 | 7 passed | PASS |
-| API real sample | Uvicorn 进程级查询成功 | `/health=ok`, metrics/health each 2 periods | PASS |
-| Health calibration test suite | 配置、双模型输出、场景检查、敏感性和 CLI 全部通过 | 4 passed | PASS |
-| Health calibration real sample | 生成 calibrated-v1 和双模型评估报告 | 79 periods, 2 models, 10 sensitivity records, checks passed | PASS |
-| Batch ingestion test suite | 配置校验、顺序、失败隔离、脱敏、dry-run 和 CLI 退出码 | 16 passed | PASS |
-| Batch syntax and whitespace checks | 新增批量模块无语法和空白错误 | `compileall`、`git diff --check` 通过 | PASS |
-| CLI validation | 非法仓库和反向日期均非零退出 | 退出码 2 | PASS |
-| Full regression suite after Plan 6 | 采集、标准化、指标、健康度和 API 测试全部通过 | 35 passed, 2 dependency warnings | PASS |
-| Python compileall after Plan 6 | `src` 和 `tests` 无语法错误 | 无输出且退出码为 0 | PASS |
-| Sensitive and ignore scan | 实验输出不进入 Git，未发现敏感信息 | `data/reports/*` ignored, no secret match | PASS |
-| `git diff --check` | 无空白错误 | 通过 | PASS |
-| Pipeline test suite | manifest 校验、顺序执行、阶段失败隔离、双模型报告和 CLI 退出码 | 14 passed | PASS |
-| Pipeline compile/help | 批量模块语法正确且 CLI 帮助可显示 | `compileall` 通过，`--help` 正常显示 | PASS |
-| Full regression suite after Plan 8 | 全部项目测试通过 | 65 passed, 2 dependency warnings | PASS |
-| Plan 8 sensitive scan | 未发现真实 Token、密钥或私密路径 | 扫描无匹配；测试仅使用占位值并验证脱敏 | PASS |
-| Plan 8 `git diff --check` | 无空白错误 | 通过 | PASS |
-| Plan 9 real batch collection | 固定 5 个仓库、2025 全年窗口和完整资源采集 | batch `20260911T010314970330Z`，5/5 成功；Issues API 使用窗口 `since`，实验配置最多 500 页 | PASS |
-| Plan 9 local batch pipeline | 五个仓库完成 processing、metrics、baseline-v1、calibrated-v1 | 5/5 仓库四阶段全部成功，均生成 12 个月结果 | PASS |
-| Plan 9 experiment evaluation | 所有仓库通过窗口、身份、结构和月份质量门槛 | `health-v1-2025-final.json`：success，5 eligible，0 excluded，provisional=true | PASS |
-| Plan 9 full regression | 全部测试、编译、CLI 帮助和 diff 检查通过 | 75 passed，2 个既有依赖弃用警告；`compileall`、`git diff --check` 通过 | PASS |
+- 先整理 `data/annotations`：空白模板移入 `模板`，历史合并文件移入 `工作文件`，第四位标注者说明移入 `说明`，四份源标注仍保留在 `人工标注`。
+- 第四份标注文件包含 6 条用于解决三位标注者平票的样本，已完成填写并通过 CSV 结构校验。
+- 生成四位标注者合并工作文件：`data/annotations/工作文件/health-v1-2025-4-annotators.csv`，共 186 条记录且无重复组合键。
+- 使用现有计划 9 实验报告和 curated 健康度结果生成：`data/reports/annotations/health-v1-2025-4-annotators.json`。
+- 评估结果：60/60 样本获得非 `unknown` 共识，覆盖 4 个等级；`status=success`、`usable_for_calibration=true`、`provisional=true`。
+- baseline-v1：accuracy 0.6833，macro-F1 0.6816；calibrated-v1：accuracy 0.6000，macro-F1 0.5950；预测变化 5 条，baseline-v1 优于 calibrated-v1 的变化为 5 条。
+- 保护检查通过：四份源 CSV SHA-256 前后一致，评估报告未包含 `reason`、`annotator`、Token、密码或绝对路径；报告和合并文件均被 Git 忽略。
+- 验证：首次 pytest 受系统临时目录权限影响失败，改用工作区专用临时目录并关闭缓存后 `84 passed`；`compileall` 和 CLI `--help` 通过。测试临时目录已清理。
 
-### Phase 14: 计划 9 真实样本执行
+当前工作区仍有本轮之前的文档修改和 `data/annotations/README.md` 未提交；本次未创建新的代码 Commit，也未提交真实标注或评估报告。
 
-- **Status:** complete
-- Actions taken:
-  - 修复 GitHub 传输层超时、不完整响应和网络 I/O 异常的有限重试，提交 `b65e542`。
-  - 发现高活跃仓库会超过 100 页，并将论文实验配置上限调整为 500；提交 `6ffe58e`。
-  - 发现 Issues API 从最早历史页分页，增加 `since` 服务端下限并保留本地 `created_at` 过滤；提交 `b831ccd`。
-  - 发现 GitHub raw 文本中的 `U+2028` 会被 `splitlines()` 误拆，改为 JSONL 文件流逐行审计；提交 `e180068`。
-  - 完成第三个全新真实批次、批量本地流水线和实验评估报告；保留此前失败报告和失败运行目录作为被忽略的审计材料，不覆盖或删除。
-- Results:
-  - 五个仓库均完成采集、标准化、指标计算和双模型评分；每个仓库均有 12 个月数据。
-  - 实验报告总事件数为 16,466，资源记录数为 commits 3,310、issues 1,090、pull requests 4,674、contributors 2,062、releases 61。
-  - baseline-v1 与 calibrated-v1 的健康等级均未变化；趋势方向变化 1 家，平均分差为 1.30。
-  - 报告路径：`data/reports/experiments/health-v1-2025-final.json`；所有真实数据和报告均被 `.gitignore` 排除。
+## 计划 12：实验报告整合与 Vue 看板增强（2026-09-17）
 
-### Phase 15: 计划 10 人工标注模板与共识工作流
+### 实现结果
 
-- **Status:** complete
-- Actions taken:
-  - 新增人工标注上下文校验，固定要求计划 9 的 5 个仓库和 60 个月份样本。
-  - 新增 CSV 模板生成，按仓库和月份稳定排序，只预填 `repo`、`period`，不生成伪造标签。
-  - 新增 CSV 严格校验，支持空行待标注、`unknown`、0–1 置信度和标注者唯一键。
-  - 新增多标注者多数投票、并列处理、冲突数和基础一致性统计。
-  - 新增 `annotation_cli prepare` 和 `evaluate` 命令。
-  - 新增 baseline-v1/calibrated-v1 等级评估、accuracy、宏平均 F1、各等级指标和混淆矩阵。
-  - 部分标注输出 `draft`，全量 60 条非 `unknown` 共识且至少三类等级时标记为可用于正式比较；不自动修改模型配置。
-- Files created/modified:
-  - `src/project_health/analytics/annotations.py`
-  - `src/project_health/analytics/annotation_cli.py`
-  - `tests/test_annotation_evaluation.py`
-  - `README.md`
-  - `src/project_health/analytics/README.md`
-  - `docs/experiments/README.md`
-  - `task_plan.md`
-  - `progress.md`
-  - `findings.md`
-- Test results:
-  - `python -m pytest -q tests/test_annotation_evaluation.py`: 9 passed
-  - `python -m compileall -q src tests`: passed
-  - `python -m project_health.analytics.annotation_cli --help`: passed
-  - `git diff --check`: passed
-- Next:
-  - 使用人工填写的 CSV 运行正式标签比较；在获得足够专家标注前保持 `provisional: true`。
+- 新增 API 报告读取层，提供实验报告和人工标注评估报告的列表、详情接口。
+- 健康度查询支持通过 model 参数选择 baseline-v1 或 calibrated-v1，未传参数时保持原有 baseline-v1 行为。
+- 前端新增实验报告选择、标注报告选择、双模型单项目对比、跨仓库排名和人工标注聚合摘要。
+- 前端继续只通过 FastAPI 读取数据，不读取 data 目录，不执行评分或生成报告。
+- 已补充报告状态、空结果、候选模型缺失、接口错误和异步旧请求隔离处理。
 
-## 5-Question Reboot Check
+### 验证结果
 
-| Question | Answer |
-|----------|--------|
-| Where am I? | GitHub 采集、标准化、活跃度指标、健康度模型、初步校准、FastAPI 查询和批量本地流水线均已完成 |
-| Where am I going? | 下一阶段使用批量结果开展真实样本实验，再扩展 GH Archive、数据存储和 Vue 可视化 |
-| What's the goal? | 将月度 GitHub 活动指标转换为可解释、可配置和可验证的健康度评分与趋势 |
-| What have I learned? | 缺少响应度样本不应等同于低分；初版权重必须保留为可校准假设 |
-| What have I done? | 已完成采集 CLI、标准化 CLI、指标 CLI、健康度 CLI、模型评估 CLI、批量流水线、跨仓库报告、测试和文档 |
+- tests/test_api.py：12 passed。
+- 全量 Python 测试：89 passed，compileall 通过。
+- npm ci 和 npm run build 通过；Vite 6.4.3 成功生成构建产物。
+- 本地 HTTP 联调通过：运行列表 10 条，实验报告列表 2 条，标注报告列表 5 条，baseline-v1 和 calibrated-v1 查询均返回正确模型名，前端入口返回 200，Vite 代理可用。
+- 浏览器自动化在当前环境初始化失败，且没有可用的 Chrome、Edge 或项目内 Playwright，因此未将视觉和控制台检查描述为已完成。
+- git diff --check、敏感信息静态检查和 Git 忽略规则检查待第二条 Commit 前再次执行。
 
-## Error Log
+提交计划：API 已提交 7cd3d0b feat(api): add experiment report query endpoints；前端代码和计划 12 文档增量完成验证后提交 feat(frontend): add experiment comparison dashboard。计划 10 既有文档、标注资料和真实报告保持未提交。
 
-| Error | Attempt | Resolution |
-|-------|---------|------------|
-| 测试从仓库上级目录执行，导致 `project_health` 无法导入 | 1 | 已确认原因，改为从仓库根目录执行测试 |
-| JSONL 测试断言把单行记录当作 JSON 数组 | 1 | 改为逐行解析 JSONL 后再断言记录列表 |
-| 规划文件补丁首次未匹配当前决策表文本 | 1 | 重新读取文件中的精确行后，使用针对性补丁完成计划更新 |
-| 真实样例 API 验收命令首次发生 PowerShell/Python 引号错误 | 1 | 改用 PowerShell 单引号包裹 Python 代码后完成 TestClient 验收 |
-| 计划 8 专项测试首次因测试模块遗漏导入 `pipeline_cli_module` 失败 | 1 | 补充显式导入后重新执行，专项测试通过 |
 ## 计划 11：Vue + ECharts 本地健康度分析看板（2026-09-17）
 
 ### 实现结果
