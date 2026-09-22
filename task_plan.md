@@ -93,6 +93,32 @@
 
 feat(bigdata): add optional Spark parity adapter
 
+## 计划 18：论文写作前材料与复现收口
+
+### 目标
+
+在不运行真实 Spark/HDFS 环境、不修改历史原始数据和健康度结果的前提下，完成论文写作前的材料收口：统一实际状态表述，固定唯一跨年度材料来源，记录关键依赖版本，并从材料包生成确定性的论文表格和 SVG 图表。
+
+### 实施范围
+
+- [x] 修正文档中“尚未人工标注”和“Spark 尚未接入”等过时表述。
+- [x] 将论文材料命令统一到 identities-verified 标注评估报告和 reproducible 材料包。
+- [x] 在 provenance 中记录 Python、操作系统和关键依赖版本。
+- [x] 新增无第三方绘图库的论文表格/SVG 导出脚本。
+- [ ] 用 reproducible 材料包生成表格和图表衍生包。
+- [ ] 对衍生包执行结构、隐私和来源哈希检查。
+- [ ] 完成全量测试、编译、Git 检查并创建独立 Commit。
+
+### 口径
+
+图表只展示描述性统计；不添加显著性检验、趋势斜率、因果推断或新模型。Spark/HDFS 集群实跑继续列为后续环境工作，不在本计划中伪造结果。
+
+### Commit
+
+docs: close thesis preparation findings
+
+feat(experiment): export thesis figures and environment metadata
+
 ## 计划 10 执行结果
 
 - 标注源：data/annotations/人工标注/health-v1-2025.csv
@@ -239,7 +265,7 @@ feat(bigdata): add optional Spark parity adapter
 
 审计只读取：
 
-- data/reports/thesis/health-v1-2024-2025/；
+- data/reports/thesis/health-v1-2024-2025-reproducible/；
 - 材料包内的 manifest.json、CSV、JSON 和 report.md。
 
 审计不读取 raw、processed、curated、.env、Token，不访问网络，不重新计算指标或健康度，不修改材料包。
@@ -267,8 +293,8 @@ CLI：
 $env:PYTHONPATH = "src"
 
 python -m project_health.analytics.thesis_audit_cli \`
-  --package-dir data/reports/thesis/health-v1-2024-2025 \`
-  --output-file data/reports/thesis/health-v1-2024-2025-audit.json
+  --package-dir data/reports/thesis/health-v1-2024-2025-reproducible \`
+  --output-file data/reports/thesis/health-v1-2024-2025-reproducible-audit.json
 \`\`\`
 
 审计规则：

@@ -320,7 +320,7 @@
 - 修复 Markdown 一致率取值字段：读取 coverage.raw_agreement_rate，而非不存在的 agreement 同名字段。
 - 新增论文实验章节草稿与图表编排，明确创建队列限制、快照限制、争议复核角色及评分饱和风险。
 - 全量测试 113 passed，2 个已有依赖警告；compileall 与 git diff --check 通过。缺失来源文件异常已统一为脱敏导出错误。
-- 真实材料使用新目录 health-v1-2024-2025-traceable；旧材料与模型配置保持只读，生成结果不提交。
+- 真实材料使用唯一权威目录 health-v1-2024-2025-reproducible；旧材料与模型配置保持只读，生成结果不提交。
 
 ## 计划 17：Spark/HDFS 最小工程链路
 
@@ -329,3 +329,9 @@
 - 新增 spark_cli.py、requirements-spark.txt、bigdata README 和 4 项离线测试；默认 requirements 不增加 PySpark。
 - 支持本地 processed 目录和 hdfs:// 输入 URI；报告只写本地聚合对照结果，不复制原始数据。
 - 计划 5 的来源追踪和计划 6 的论文章节/图表字段已保留；计划 7 目前完成可选适配和契约测试，集群实跑仍待准备 Spark/Hadoop 环境。
+
+## 计划 18：论文写作前收口启动
+
+- 发现 README、论文草稿和改进计划仍有少量旧表述，需要统一为“人工标注已完成、Spark/HDFS 适配已加入但集群未实跑”。
+- 现有跨年度材料包已有输入文件哈希，但 provenance 尚未记录关键 Python 依赖和操作系统版本。
+- 现有材料包已具备论文 CSV 数据源，本计划补充无第三方绘图库的表格和 SVG 衍生输出；不改变原始材料包和评分结果。

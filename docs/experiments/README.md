@@ -81,17 +81,22 @@ python -m project_health.analytics.annotation_cli evaluate `
 计划 15 将 2024/2025 两年度的真实样本结果整理为论文使用的可复现材料，不重新采集或重算：
 
     $env:PYTHONPATH = "src"
-    python -m project_health.analytics.longitudinal_export_cli --longitudinal-report data/reports/experiments/health-v1-2024-2025.json --annual-reports data/reports/experiments/health-v1-2024.json data/reports/experiments/health-v1-2025-final.json --annotation-report data/reports/annotations/health-v1-2025-4-annotators.json --curated-root data/curated --output-dir data/reports/thesis/health-v1-2024-2025
+    python -m project_health.analytics.longitudinal_export_cli --longitudinal-report data/reports/experiments/health-v1-2024-2025.json --annual-reports data/reports/experiments/health-v1-2025-final.json data/reports/experiments/health-v1-2024.json --annotation-report data/reports/annotations/health-v1-2025-identities-verified.json --curated-root data/curated --output-dir data/reports/thesis/health-v1-2024-2025-reproducible
 
 材料包包含 repository_comparison.csv、monthly_metrics.csv、data_quality.csv、model_evaluation.json、manifest.json 和 report.md。monthly_metrics.csv 包含 120 条仓库年度月份记录，作为图表数据；data_quality.csv 包含 10 条仓库年度质量和窗口审计记录。
 
-2024 年没有人工标签，不能使用 2025 年标签推断 2024 年模型 accuracy 或 F1。当前输出始终为 provisional=true，不构成最终论文模型或因果结论。
+2024 年没有人工标签，不能使用 2025 年标签推断 2024 年模型 accuracy 或 F1。当前输出始终为 provisional=true，不构成最终论文模型或因果结论。图表衍生文件应继续只读取该材料包中的 CSV/JSON。
 
 ## 计划 16：论文材料包审计
 
 计划 15 的材料包生成后，可使用以下命令做交付前复现验收：
 
     $env:PYTHONPATH = "src"
-    python -m project_health.analytics.thesis_audit_cli --package-dir data/reports/thesis/health-v1-2024-2025 --output-file data/reports/thesis/health-v1-2024-2025-audit.json
+    python -m project_health.analytics.thesis_audit_cli --package-dir data/reports/thesis/health-v1-2024-2025-reproducible --output-file data/reports/thesis/health-v1-2024-2025-reproducible-audit.json
+
+论文图表衍生文件只读取上述材料包中的 CSV/JSON：
+
+    $env:PYTHONPATH = "src"
+    python -m project_health.analytics.thesis_artifacts_cli --package-dir data/reports/thesis/health-v1-2024-2025-reproducible --output-dir data/reports/thesis/health-v1-2024-2025-reproducible/paper-assets
 
 审计只读材料包中的 manifest、CSV、JSON 和 Markdown。它检查 5 个仓库、2024/2025 年度覆盖、120 条月度数据、10 条质量记录、候选模型范围、2024 年未进行人工标注以及隐私边界。报告状态为 success 才表示材料包通过当前结构验收；provisional=true 始终保留。

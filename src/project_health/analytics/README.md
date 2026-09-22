@@ -106,7 +106,7 @@ python -m project_health.analytics.calibration_cli `
   --output-file data/reports/health_calibration.json
 ```
 
-评估使用本地固定场景验证指标变化方向、分数范围、等级边界、趋势阈值和缺少响应度数据时的处理方式。报告的 `provisional` 为 `true`；没有专家标注、多个真实仓库和论文实验数据前，`calibrated-v1` 不能作为最终论文模型。
+评估使用本地固定场景验证指标变化方向、分数范围、等级边界、趋势阈值和缺少响应度数据时的处理方式。报告的 `provisional` 为 `true`；当前有限专家参考标签、真实仓库数量和实验窗口仍不足以把 `calibrated-v1` 作为最终论文模型。
 
 ## 真实样本实验评估
 
@@ -162,7 +162,7 @@ python -m project_health.analytics.annotation_cli evaluate `
 执行命令：
 
     $env:PYTHONPATH = "src"
-    python -m project_health.analytics.thesis_export_cli --experiment-report data/reports/experiments/health-v1-2025-final.json --annotation-report data/reports/annotations/health-v1-2025-4-annotators.json --curated-root data/curated --output-dir data/reports/thesis/health-v1-2025
+    python -m project_health.analytics.thesis_export_cli --experiment-report data/reports/experiments/health-v1-2025-final.json --annotation-report data/reports/annotations/health-v1-2025-identities-verified.json --curated-root data/curated --output-dir data/reports/thesis/health-v1-2025-reproducible
 
 导出器要求实验报告和标注评估报告均为 schema_version 1、status success，标注报告 usable_for_calibration 为 true，并覆盖 5 个仓库和 60 条非 unknown repository-month 样本。还会校验 curated 的 summary、metrics.jsonl、health.json 和 health-calibrated.json 身份与月份。
 
@@ -192,7 +192,7 @@ python -m project_health.analytics.annotation_cli evaluate `
 计划 15 使用现有的 2024/2025 年度实验报告、跨年度比较报告、2025 四位标注者评估报告和 curated 月度结果生成论文材料包：
 
     $env:PYTHONPATH = "src"
-    python -m project_health.analytics.longitudinal_export_cli --longitudinal-report data/reports/experiments/health-v1-2024-2025.json --annual-reports data/reports/experiments/health-v1-2024.json data/reports/experiments/health-v1-2025-final.json --annotation-report data/reports/annotations/health-v1-2025-4-annotators.json --curated-root data/curated --output-dir data/reports/thesis/health-v1-2024-2025
+    python -m project_health.analytics.longitudinal_export_cli --longitudinal-report data/reports/experiments/health-v1-2024-2025.json --annual-reports data/reports/experiments/health-v1-2024.json data/reports/experiments/health-v1-2025-final.json --annotation-report data/reports/annotations/health-v1-2025-identities-verified.json --curated-root data/curated --output-dir data/reports/thesis/health-v1-2024-2025-reproducible
 
 导出器只读取本地结果，不访问 GitHub、不读取 .env、Token、raw 或 processed，也不重新计算指标和健康度。输出目录包含仓库比较、120 条月度指标、10 条质量摘要、模型评估 JSON 和 Markdown 总结。
 
@@ -211,6 +211,13 @@ thesis_audit.py 和 thesis_audit_cli.py 对计划 15 生成的跨年度材料包
 运行命令：
 
     $env:PYTHONPATH = "src"
-    python -m project_health.analytics.thesis_audit_cli --package-dir data/reports/thesis/health-v1-2024-2025 --output-file data/reports/thesis/health-v1-2024-2025-audit.json
+    python -m project_health.analytics.thesis_audit_cli --package-dir data/reports/thesis/health-v1-2024-2025-reproducible --output-file data/reports/thesis/health-v1-2024-2025-reproducible-audit.json
+
+生成论文表格和 SVG 图表衍生包：
+
+    $env:PYTHONPATH = "src"
+    python -m project_health.analytics.thesis_artifacts_cli --package-dir data/reports/thesis/health-v1-2024-2025-reproducible --output-dir data/reports/thesis/health-v1-2024-2025-reproducible/paper-assets
+
+衍生包只消费材料包中的 CSV/JSON，包含可重建的 Markdown 表格和 SVG 图表；它不读取 raw、processed、curated 或人工标注 CSV。材料包和衍生包均保留 provisional=true。
 
 审计内容包括六个必需文件、manifest 状态、仓库和年度覆盖、120 条月度记录、10 条质量记录、排名和分数差、双模型摘要、2024 年无人工标注以及敏感字段检查。内容错误会写入 status=failed 的脱敏审计报告并返回 1；缺少目录、输出已存在或无法写入时直接失败。审计结果保持 provisional=true，不代表最终论文模型结论。

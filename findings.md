@@ -166,3 +166,9 @@
 - 输入采用已标准化的 processed JSONL，Spark 可以读取本地 URI 或 HDFS URI；Python metrics.jsonl 作为当前对照契约。
 - 结果报告只保存聚合值、匹配状态和逻辑身份，不写入绝对路径、Token 或原始 JSON。
 - 在没有 Spark/HDFS 运行环境前，不能声称完成分布式实跑；下一步应记录同一批次的耗时、数据量、Spark master 和 mismatch_count。
+
+## 计划 18：论文写作前收口发现
+
+- README、论文草稿和早期改进计划存在历史状态文字，容易把已完成的人工标注或可选 Spark 适配描述成尚未开始。
+- 既有跨年度材料包的 provenance 已记录 44 个输入和代码哈希；本次继续补充 Python 运行平台和关键依赖版本，缺失的可选 PySpark 明确记录为 null，而不是伪造版本。
+- 论文图表不应再次读取 raw 或重新计算健康度；应只消费材料包中的 CSV/JSON，并把图表作为可删除、可重建的衍生文件。

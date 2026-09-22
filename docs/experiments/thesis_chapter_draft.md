@@ -6,7 +6,7 @@
 
 采用 pallets/flask、fastapi/fastapi、psf/requests、django/django、pandas-dev/pandas 五个 Python 生态项目，比较 2024 与 2025 两个完整 UTC 自然年度，共 120 个 repository-month。样本集中于同一生态，不能推断所有语言或项目规模下的表现。
 
-系统通过 GitHub REST 采集、本地 Python 标准化、月度聚合、双模型评分和 FastAPI/Vue 展示形成处理链。当前 Hadoop/HDFS/Spark 尚未接入，论文实现章节须按实际状态描述。
+系统通过 GitHub REST 采集、本地 Python 标准化、月度聚合、双模型评分和 FastAPI/Vue 展示形成处理链，并提供可选 PySpark/HDFS parity 适配。当前机器未进行 Spark/HDFS 集群实跑，论文实现章节须将适配代码与集群验证明确区分。
 
 Issue/PR 使用窗口内创建队列，仅统计其中在窗口内关闭或合并的记录。该口径遗漏窗口前创建的历史记录，并且生命周期仅基于已经完成的样本；应避免称作完整年度关闭统计。Contributor 是采集时快照。
 

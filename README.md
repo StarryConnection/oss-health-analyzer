@@ -132,7 +132,7 @@ Vue + ECharts 可视化
 - 基于论文依据、专家标注和完整历史样本完成最终健康度模型校准。
 - 公网部署、登录鉴权和移动端专用适配。
 
-已实现的采集、标准化、指标、健康度、批量采集、批量分析和查询接口当前仍属于本地第一版，主要用于有限时间窗口和小规模样例验证；`calibrated-v1` 只是没有人工标注数据时的候选模型，系统尚未接入定时任务和大规模存储。
+已实现的采集、标准化、指标、健康度、批量采集、批量分析和查询接口当前仍属于本地第一版，主要用于有限时间窗口和小规模样例验证；`calibrated-v1` 是有限人工参考标签下的候选权重模型，不能表述为最终校准模型，系统尚未接入定时任务和大规模存储。
 
 ## GitHub 数据采集
 
@@ -231,11 +231,11 @@ python -m project_health.analytics.experiment_cli `
   --output-file data/reports/experiments/health-v1-2025.json
 ```
 
-实验评估器只读取已有 manifest、summary、metrics 和两种 health 文件，不重新采集或评分。它会检查窗口是否一致、处理异常数量、窗口外关闭/合并动作、至少 6 个月指标、模型身份和跨仓库排名，并输出 baseline-v1 与 calibrated-v1 的分数差异、等级/趋势变化和覆盖情况。实验报告固定标记 `provisional: true`：没有人工标注数据时，它只能作为真实样本验证和候选模型筛选依据，不能直接作为最终论文模型结论。
+实验评估器只读取已有 manifest、summary、metrics 和两种 health 文件，不重新采集或评分。它会检查窗口是否一致、处理异常数量、窗口外关闭/合并动作、至少 6 个月指标、模型身份和跨仓库排名，并输出 baseline-v1 与 calibrated-v1 的分数差异、等级/趋势变化和覆盖情况。实验报告固定标记 `provisional: true`：即使已有人工参考标签，也只能作为有限真实样本验证和候选模型比较依据，不能直接作为最终论文模型结论。
 
 窗口内创建但窗口外关闭或合并的 Issue/PR 会保留在 raw 和 processed 记录中，但不计入当前实验窗口的关闭、合并和生命周期指标。真实实验记录和报告继续由 `.gitignore` 排除。
 
-当前固定实验批次 `20260911T010314970330Z` 已完成 5/5 仓库采集、批量分析和双模型评估；实验报告状态为 `success`，但仍保留 `provisional: true`，因为尚未加入专家人工标注。
+当前固定实验批次 `20260911T010314970330Z` 已完成 5/5 仓库采集、批量分析和双模型评估；2025 年人工参考标签评估也已生成成功报告，但仍保留 `provisional: true`，因为样本规模、标注一致性和模型独立验证仍有限。
 
 ## 计划 10：人工健康度标注准备
 
@@ -250,7 +250,7 @@ python -m project_health.analytics.annotation_cli prepare `
   --output-file data/annotations/模板/health-v1-2025.csv
 ```
 
-模板只预填 `repo` 和 `period`。`expert_level`、`confidence`、`reason`、`annotator` 留空表示尚未标注；只有显式填写 `unknown` 才表示人工判断为未知。允许的健康等级为 `healthy`、`stable`、`warning`、`risk`、`unknown`。后续评估支持多个标注者，对同一个仓库月份采用多数投票，最高票并列时共识为 `unknown`。
+模板只预填 `repo` 和 `period`。`expert_level`、`confidence`、`reason`、`annotator` 留空表示尚未标注；只有显式填写 `unknown` 才表示人工判断为未知。允许的健康等级为 `healthy`、`stable`、`warning`、`risk`、`unknown`。评估支持多个标注者，对同一个仓库月份采用多数投票，最高票并列时共识为 `unknown`。
 
 模板填写后可以离线比较两个候选模型：
 
@@ -399,7 +399,7 @@ npm run build
 运行命令：
 
     $env:PYTHONPATH = "src"
-    python -m project_health.analytics.longitudinal_export_cli --longitudinal-report data/reports/experiments/health-v1-2024-2025.json --annual-reports data/reports/experiments/health-v1-2024.json data/reports/experiments/health-v1-2025-final.json --annotation-report data/reports/annotations/health-v1-2025-4-annotators.json --curated-root data/curated --output-dir data/reports/thesis/health-v1-2024-2025
+    python -m project_health.analytics.longitudinal_export_cli --longitudinal-report data/reports/experiments/health-v1-2024-2025.json --annual-reports data/reports/experiments/health-v1-2024.json data/reports/experiments/health-v1-2025-final.json --annotation-report data/reports/annotations/health-v1-2025-identities-verified.json --curated-root data/curated --output-dir data/reports/thesis/health-v1-2024-2025-reproducible
 
 输出包含 repository_comparison.csv、monthly_metrics.csv、data_quality.csv、model_evaluation.json、manifest.json 和 report.md。其中 monthly_metrics.csv 包含 5 个仓库 × 2 个年度 × 12 个月，共 120 条图表数据。
 
@@ -417,23 +417,28 @@ Spark 或 Hadoop 命令，因此不能把 Spark parity 结果表述为已完成�
 
 ## 计划 16：论文材料包质量审计与复现验收
 
-计划 16 对计划 15 的跨年度论文材料包执行离线一致性和隐私边界审计。审计只读取 data/reports/thesis/health-v1-2024-2025 内的六个交付文件，不访问 raw、processed、curated、.env、Token 或网络，也不修改材料包。
+计划 16 对计划 15 的跨年度论文材料包执行离线一致性和隐私边界审计。审计只读取 data/reports/thesis/health-v1-2024-2025-reproducible 内的六个交付文件，不访问 raw、processed、curated、.env、Token 或网络，也不修改材料包。
 
 运行命令：
 
     $env:PYTHONPATH = "src"
-    python -m project_health.analytics.thesis_audit_cli --package-dir data/reports/thesis/health-v1-2024-2025 --output-file data/reports/thesis/health-v1-2024-2025-audit.json
+    python -m project_health.analytics.thesis_audit_cli --package-dir data/reports/thesis/health-v1-2024-2025-reproducible --output-file data/reports/thesis/health-v1-2024-2025-reproducible-audit.json
 
 审计会检查 manifest、5 个仓库、2024/2025 各 12 个月、120 条月度记录、10 条年度质量记录、排名和分数差、双模型摘要、2024 年无人工评估以及敏感字段边界。审计报告失败时会记录失败检查并返回非零退出码，但不会覆盖材料包。
 
 真实材料包审计已通过 46 项检查，结果为 success、provisional=true。审计报告继续位于被 Git 忽略的 data/reports，只用于论文材料交付前的可复现验收。
+
+计划 18 生成论文表格和 SVG 图表衍生包：
+
+    $env:PYTHONPATH = "src"
+    python -m project_health.analytics.thesis_artifacts_cli --package-dir data/reports/thesis/health-v1-2024-2025-reproducible --output-dir data/reports/thesis/health-v1-2024-2025-reproducible/paper-assets
 ## 后续开发计划
 
 1. 补充更多真实仓库、更多时间窗口和专家标注，复核候选模型的泛化性。
 2. 在人工标注与论文依据充分后，单独制定模型参数校准和统计验证方案。
 3. 扩展 GH Archive 历史事件处理，并评估 PySpark、HDFS、Hive 的接入边界。
 4. 将稳定结果写入 MySQL/Hive，继续保持 FastAPI 查询契约。
-5. 使用计划 16 审计通过的跨年度论文材料包撰写实验章节、结果分析和论文图表。
+5. 使用计划 18 生成并审计的 reproducible 跨年度论文材料包及其 paper-assets 衍生文件撰写实验章节、结果分析和论文图表。
 6. 补充定时采集、断点续采、权限与本地部署能力。
 ## 基本运行方式
 
