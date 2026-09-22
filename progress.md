@@ -372,3 +372,22 @@
 - 论文表格行数核对：repository_comparison 5 行、monthly_metrics 120 行、data_quality 10 行；model_evaluation schema_version=1 且 provisional=true。
 - 关键事实和隐私边界核对通过；没有把 raw、processed、完整标注 CSV、标注理由、标注者姓名、Token 或密码写入论文工作副本。
 - 没有启动 FastAPI、Vue、Spark、HDFS 或网络采集环境；项目仓库工作区只包含本计划的 3 个管理记录文件。
+
+## 计划 21：论文前 3 章初稿与章节结构校正（2026-09-22）
+
+- 根据已确认的论文结构，将现有实验章节从第 4 章调整为第 5 章，保留第 4 章作为后续系统设计与实现章节。
+- 将 4 个图表文件重命名为图 5-1 至图 5-4，并同步更新图表清单、论文 README 和章节交叉引用。
+- 新增第 1 章绪论、第 2 章相关技术与理论基础、第 3 章需求分析与总体设计三个 Markdown 初稿。
+- 正文严格区分已实现的本地 Python/FastAPI/Vue 功能、可选 Spark/HDFS 适配和未完成的集群实跑、GH Archive、Hive、MySQL。
+- 章节内容覆盖研究背景、技术路线、功能需求、非功能需求、总体架构、数据分层、异常处理和当前实现边界。
+- 已完成旧编号扫描、正向完成句式扫描、表格/SVG SHA-256 对照和 SVG 合法性检查。
+- 已完成：全量 Python 测试、compileall、git diff --check 和管理记录 Commit。
+
+### 计划 21 验证结果
+
+- 全量 Python 测试：119 passed，2 个既有 FastAPI/Starlette 依赖弃用警告。
+- compileall 和 git diff --check 通过，测试临时目录已清理。
+- 论文目录共 18 个文件；第 1–3 章、第 5 章和图 5-1 至图 5-4 均存在，旧第 4 章实验文件名已移除。
+- 正文关键事实、已实现/未实跑边界和 provisional=true 检查通过。
+- 4 个表格/JSON 文件和 4 个 SVG 与权威材料包内容 SHA-256 一致；SVG 合法性检查通过。
+- 论文目录没有 raw、processed、完整人工标注 CSV、Token、密码或 API Key；项目仓库只包含本计划的 3 个管理记录文件。
