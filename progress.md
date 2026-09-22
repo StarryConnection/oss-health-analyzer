@@ -410,6 +410,23 @@
 - 项目全量 Python 测试、compileall、git diff --check 和管理记录 Commit 已完成。
 - 未启动网络采集、FastAPI、Vue、Spark/HDFS、MySQL 或 Hive 实际运行环境。
 
+## 计划 24：论文第 1–6 章整体事实与结构审校（2026-09-22）
+
+- 对论文第 1–6 章、README、图表清单、来源说明和表格工作副本完成整体审校。
+- 新增 D:/作业/毕设/文档/论文相关/论文整体审校清单.md，记录结构、事实、模型、标注、技术边界、隐私边界和提交前待办。
+- 与权威材料包核对通过：5 个仓库、2024/2025 两年度、120 个 repository-month、60 个 2025 非 unknown 共识样本、186 条标注记录、原始完全一致率 0.1667。
+- 与权威 CSV/JSON 核对通过：年度资源数量、窗口外关闭/合并动作、年度平均分、accuracy 和 macro-F1。
+- 确认第四位标注者只复核争议样本；2024 年不生成人工 accuracy、F1 或混淆矩阵；模型结果保持 provisional=true。
+- 提交前剩余事项已明确列为真实参考文献、学校模板排版、视觉版式检查和指导教师审阅，不把它们误写成工程实现缺陷。
+
+### 计划 24 验证结果
+
+- 六章结构和章节编号检查通过。
+- 权威材料包事实审计通过：quality_rows=10、monthly_rows=120、repository_rows=5。
+- 论文工作副本没有 raw、processed、curated、完整人工标注 CSV、reason、annotator、Token 或密码。
+- 项目全量 Python 测试、compileall、git diff --check 和管理记录 Commit 已完成。
+- 未启动网络采集、FastAPI、Vue、Spark/HDFS、MySQL 或 Hive 实际运行环境。
+
 ## 计划 23：论文第 6 章总结与展望初稿及结构收口（2026-09-22）
 
 - 在 D:/作业/毕设/文档/论文相关/第6章_总结与展望.md 完成第 6 章 Markdown 初稿。
