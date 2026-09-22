@@ -335,9 +335,27 @@ def _audit_repository_rows(
             ranks = [_parse_int(row.get(f"{model}_rank_{year}")) for row in rows]
             if sorted(rank for rank in ranks if rank is not None) != list(range(1, len(EXPECTED_REPOSITORIES) + 1)):
                 rank_valid = False
-    _check(checks, "repository.identity_fields", identity_valid, "safe repo and run identifiers", "invalid")
-    _check(checks, "repository.ranks", rank_valid, "1..5 per model and year", "invalid")
-    _check(checks, "repository.score_deltas", delta_valid, "2025 score - 2024 score", "invalid")
+    _check(
+        checks,
+        "repository.identity_fields",
+        identity_valid,
+        "safe repo and run identifiers",
+        "valid" if identity_valid else "invalid",
+    )
+    _check(
+        checks,
+        "repository.ranks",
+        rank_valid,
+        "1..5 per model and year",
+        "valid" if rank_valid else "invalid",
+    )
+    _check(
+        checks,
+        "repository.score_deltas",
+        delta_valid,
+        "2025 score - 2024 score",
+        "valid" if delta_valid else "invalid",
+    )
     return {"repos": repos, "rows_by_repo": {row.get("repo", ""): row for row in rows}}
 
 
@@ -366,8 +384,20 @@ def _audit_monthly_rows(
     duplicate_count = len(keys) - len(set(keys))
     _check(checks, "monthly.row_count", len(rows) == EXPECTED_MONTHLY_RECORDS, EXPECTED_MONTHLY_RECORDS, len(rows))
     _check(checks, "monthly.unique_keys", duplicate_count == 0, 0, duplicate_count)
-    _check(checks, "monthly.period_values", period_valid, "2024/2025 YYYY-MM", "invalid")
-    _check(checks, "monthly.run_id_alignment", run_ids_valid, "matches repository comparison", "invalid")
+    _check(
+        checks,
+        "monthly.period_values",
+        period_valid,
+        "2024/2025 YYYY-MM",
+        "valid" if period_valid else "invalid",
+    )
+    _check(
+        checks,
+        "monthly.run_id_alignment",
+        run_ids_valid,
+        "matches repository comparison",
+        "valid" if run_ids_valid else "invalid",
+    )
     annual_valid = (
         set(year for _, year, _ in keys) == set(EXPECTED_YEARS)
         and all(counts[(repo, year)] == EXPECTED_PERIODS_PER_YEAR for repo in EXPECTED_REPOSITORIES for year in EXPECTED_YEARS)
@@ -401,7 +431,13 @@ def _audit_quality_rows(
     counts = Counter(year for _, year in keys)
     _check(checks, "quality.row_count", len(rows) == EXPECTED_QUALITY_RECORDS, EXPECTED_QUALITY_RECORDS, len(rows))
     _check(checks, "quality.unique_keys", len(keys) == len(set(keys)), "unique repo/year", len(keys) - len(set(keys)))
-    _check(checks, "quality.values", values_valid, "success status and 12 periods", "invalid")
+    _check(
+        checks,
+        "quality.values",
+        values_valid,
+        "success status and 12 periods",
+        "valid" if values_valid else "invalid",
+    )
     _check(checks, "quality.annual_coverage", counts == Counter({2024: 5, 2025: 5}), {str(year): 5 for year in EXPECTED_YEARS}, dict(sorted(counts.items())))
     return {"annual_counts": {str(year): count for year, count in sorted(counts.items())}}
 
@@ -431,10 +467,29 @@ def _audit_model_evaluation(
         and all(model in annual[str(year)] for model in ("baseline-v1", "calibrated-v1"))
         for year in EXPECTED_YEARS
     )
-    _check(checks, "model.annual_models", models_valid, "2024/2025 baseline-v1 and calibrated-v1", "invalid")
-    _check(checks, "model.annotation_2025", isinstance(payload.get("annotation_2025"), dict), "aggregate 2025 annotation summary", "missing")
+    _check(
+        checks,
+        "model.annual_models",
+        models_valid,
+        "2024/2025 baseline-v1 and calibrated-v1",
+        "valid" if models_valid else "invalid",
+    )
+    annotation_present = isinstance(payload.get("annotation_2025"), dict)
+    _check(
+        checks,
+        "model.annotation_2025",
+        annotation_present,
+        "aggregate 2025 annotation summary",
+        "present" if annotation_present else "missing",
+    )
     forbidden_2024 = any(_contains_key(payload, key) for key in ("annotation_2024", "accuracy_2024", "macro_f1_2024", "confusion_matrix_2024"))
-    _check(checks, "model.no_2024_annotation_metrics", not forbidden_2024, "no 2024 annotation metrics", "present")
+    _check(
+        checks,
+        "model.no_2024_annotation_metrics",
+        not forbidden_2024,
+        "no 2024 annotation metrics",
+        "present" if forbidden_2024 else "none",
+    )
 
 
 def _load_json(

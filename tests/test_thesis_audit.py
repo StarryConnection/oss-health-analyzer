@@ -289,6 +289,16 @@ def test_audit_success_and_preserves_package(tmp_path: Path) -> None:
     assert payload["package"]["quality_record_count"] == 10
     assert {item["name"] for item in payload["package"]["file_inventory"]} == set(REQUIRED_FILES)
     assert {path.name: path.read_bytes() for path in package.iterdir() if path.is_file()} == before
+    checks = {item["name"]: item for item in payload["checks"]}
+    assert checks["repository.identity_fields"]["actual"] == "valid"
+    assert checks["repository.ranks"]["actual"] == "valid"
+    assert checks["repository.score_deltas"]["actual"] == "valid"
+    assert checks["monthly.period_values"]["actual"] == "valid"
+    assert checks["monthly.run_id_alignment"]["actual"] == "valid"
+    assert checks["quality.values"]["actual"] == "valid"
+    assert checks["model.annual_models"]["actual"] == "valid"
+    assert checks["model.annotation_2025"]["actual"] == "present"
+    assert checks["model.no_2024_annotation_metrics"]["actual"] == "none"
 
 
 @pytest.mark.parametrize(
