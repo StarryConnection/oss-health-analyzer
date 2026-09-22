@@ -409,3 +409,19 @@
 - 论文目录文件数量和章节顺序检查通过。
 - 项目全量 Python 测试、compileall、git diff --check 和管理记录 Commit 已完成。
 - 未启动网络采集、FastAPI、Vue、Spark/HDFS、MySQL 或 Hive 实际运行环境。
+
+## 计划 23：论文第 6 章总结与展望初稿及结构收口（2026-09-22）
+
+- 在 D:/作业/毕设/文档/论文相关/第6章_总结与展望.md 完成第 6 章 Markdown 初稿。
+- 总结了数据采集、标准化、月度指标、双模型、批量流水线、FastAPI、Vue 看板和实验材料导出。
+- 明确当前实验范围为 5 个 Python 开源项目、2024/2025 两个年度、120 个 repository-month、2025 年 60 个非 unknown 共识样本和 186 条标注记录。
+- 明确第四位标注者仅复核争议样本，2024 年没有人工 accuracy、F1 或混淆矩阵，候选模型结果保持 provisional=true。
+- 修正第 1 章、第 3 章和论文 README 中第 4 章仍处于“后续补充”状态的过时表述。
+- 展望部分保留 GH Archive、更多样本、专家标注、Spark/HDFS 实跑、数据库和模型验证等后续边界，没有把计划内容写成当前成果。
+
+### 计划 23 验证结果
+
+- 论文目录现包含第 1–6 章，阅读顺序与整体结构一致。
+- 全论文关键事实、敏感信息和未实跑边界检查通过。
+- 项目全量 Python 测试、compileall、git diff --check 和管理记录 Commit 已完成。
+- 未启动网络采集、FastAPI、Vue、Spark/HDFS、MySQL 或 Hive 实际运行环境。
