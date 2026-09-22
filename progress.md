@@ -345,3 +345,11 @@
 - thesis_audit 修复了合法检查 actual 字段显示 invalid/missing 的问题，重新审计 46/46 通过。
 - 全量验证 119 passed；compileall、四个 CLI help、git diff --check 和 Git 忽略检查通过。
 - 未启动 Spark/HDFS 实际运行环境，未修改 raw、processed、curated、模型配置、标注源文件和报告输入。
+
+## 计划 19：论文实验章节定稿材料
+
+- 新增 docs/experiments/thesis_experiment_materials.md，整理实验对象、时间窗口、年度分数、2025 标注评估、表格/图表映射、推荐正文表述和写作核对清单。
+- 核对最终材料包：5 个仓库、2024/2025 各 12 个月、2025 年 60 个共识样本，baseline-v1 accuracy=0.6833、macro-F1=0.6816。
+- 明确第四位标注者仅复核争议样本，2024 年没有人工 accuracy/F1，Issue/PR 和 Contributor 的统计边界保持不变。
+- 更新 thesis_chapter_draft.md，使图表统一指向 health-v1-2024-2025-reproducible/paper-assets。
+- 本计划只做论文材料整理，不启动实际运行环境。

@@ -29,7 +29,7 @@ Issue/PR 使用窗口内创建队列，仅统计其中在窗口内关闭或合�
 |图：2025 accuracy 与 macro-F1|model_evaluation.json 的 annotation_2025|纵轴0–1；只比较2025，不能画出2024人工指标。|
 |表：混淆矩阵|同上 models 中 confusion_matrix|行=参考标签，列=模型预测；保持报告等级顺序。|
 
-正式制图使用带来源哈希的新材料包；每张图附材料包版本和字段口径，不手工填造缺失数值。
+正式制图统一使用 data/reports/thesis/health-v1-2024-2025-reproducible 及其 paper-assets；每张图附材料包版本和字段口径，不手工填造缺失数值。具体图名和推荐正文表述见 thesis_experiment_materials.md。
 
 ## 有效性限制与后续工作
 

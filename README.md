@@ -440,7 +440,7 @@ Spark 或 Hadoop 命令，因此不能把 Spark parity 结果表述为已完成�
 2. 在人工标注与论文依据充分后，单独制定模型参数校准和统计验证方案。
 3. 扩展 GH Archive 历史事件处理，并评估 PySpark、HDFS、Hive 的接入边界。
 4. 将稳定结果写入 MySQL/Hive，继续保持 FastAPI 查询契约。
-5. 使用计划 18 生成并审计的 reproducible 跨年度论文材料包及其 paper-assets 衍生文件撰写实验章节、结果分析和论文图表。
+5. 使用计划 18 生成并审计的 reproducible 跨年度论文材料包及其 paper-assets 衍生文件撰写实验章节、结果分析和论文图表；计划 19 的事实核对清单见 docs/experiments/thesis_experiment_materials.md。
 6. 补充定时采集、断点续采、权限与本地部署能力。
 ## 基本运行方式
 
