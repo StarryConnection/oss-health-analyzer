@@ -335,3 +335,13 @@
 - 发现 README、论文草稿和改进计划仍有少量旧表述，需要统一为“人工标注已完成、Spark/HDFS 适配已加入但集群未实跑”。
 - 现有跨年度材料包已有输入文件哈希，但 provenance 尚未记录关键 Python 依赖和操作系统版本。
 - 现有材料包已具备论文 CSV 数据源，本计划补充无第三方绘图库的表格和 SVG 衍生输出；不改变原始材料包和评分结果。
+
+## 计划 18：论文写作前材料与复现收口结果
+
+- 文档口径已统一：人工标注状态为已完成但样本有限；Spark/HDFS 适配已存在，集群实跑仍未执行。
+- 唯一权威跨年度材料包为 data/reports/thesis/health-v1-2024-2025-reproducible；没有覆盖旧材料目录。
+- provenance 已记录 44 个输入哈希、生成提交 a33a141、Python 3.12.10、Windows 11、关键依赖版本和 PySpark=null。
+- 从材料包生成 paper-assets：3 个 Markdown 表格和 4 个 SVG 图表，衍生包仅读取材料包 CSV/JSON。
+- thesis_audit 修复了合法检查 actual 字段显示 invalid/missing 的问题，重新审计 46/46 通过。
+- 全量验证 119 passed；compileall、四个 CLI help、git diff --check 和 Git 忽略检查通过。
+- 未启动 Spark/HDFS 实际运行环境，未修改 raw、processed、curated、模型配置、标注源文件和报告输入。

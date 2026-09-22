@@ -432,6 +432,8 @@ Spark 或 Hadoop 命令，因此不能把 Spark parity 结果表述为已完成�
 
     $env:PYTHONPATH = "src"
     python -m project_health.analytics.thesis_artifacts_cli --package-dir data/reports/thesis/health-v1-2024-2025-reproducible --output-dir data/reports/thesis/health-v1-2024-2025-reproducible/paper-assets
+
+计划 18 已完成：唯一权威材料包为 data/reports/thesis/health-v1-2024-2025-reproducible，审计 46/46 通过，paper-assets 包含 3 个 Markdown 表格和 4 个 SVG 图表。材料 provenance 记录 44 个输入文件的 SHA-256、生成代码版本、Python 3.12.10、Windows 11 和关键依赖版本；PySpark 未安装，记录为 null。以上结果仍为 provisional=true，不代表 Spark/HDFS 集群实跑或最终论文模型结论。
 ## 后续开发计划
 
 1. 补充更多真实仓库、更多时间窗口和专家标注，复核候选模型的泛化性。

@@ -172,3 +172,11 @@
 - README、论文草稿和早期改进计划存在历史状态文字，容易把已完成的人工标注或可选 Spark 适配描述成尚未开始。
 - 既有跨年度材料包的 provenance 已记录 44 个输入和代码哈希；本次继续补充 Python 运行平台和关键依赖版本，缺失的可选 PySpark 明确记录为 null，而不是伪造版本。
 - 论文图表不应再次读取 raw 或重新计算健康度；应只消费材料包中的 CSV/JSON，并把图表作为可删除、可重建的衍生文件。
+
+## 计划 18：最终收口发现
+
+- 旧文档中的 traceable 路径已统一为唯一权威目录 health-v1-2024-2025-reproducible；旧的被忽略材料目录保留为历史结果，不再作为论文材料入口。
+- 论文表格和图表由 thesis_artifacts 导出器从材料包 CSV/JSON 派生，避免重复读取 raw、重新评分或引入 Pandas/Matplotlib。
+- 材料 provenance 现在同时记录输入哈希、Python/平台/依赖版本、提交号和代码文件哈希；可选 PySpark 缺失写为 null。
+- 审计报告原先把部分合法检查的 actual 固定写成 invalid/missing，已修复为 valid/present/none，并补充回归测试。
+- 当前材料仍是 5 个仓库、2 个自然年度和有限人工参考标签的描述性结果；不能据此声称因果关系、最终模型或 Spark/HDFS 集群验证。

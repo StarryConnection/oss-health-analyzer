@@ -105,9 +105,9 @@ feat(bigdata): add optional Spark parity adapter
 - [x] 将论文材料命令统一到 identities-verified 标注评估报告和 reproducible 材料包。
 - [x] 在 provenance 中记录 Python、操作系统和关键依赖版本。
 - [x] 新增无第三方绘图库的论文表格/SVG 导出脚本。
-- [ ] 用 reproducible 材料包生成表格和图表衍生包。
-- [ ] 对衍生包执行结构、隐私和来源哈希检查。
-- [ ] 完成全量测试、编译、Git 检查并创建独立 Commit。
+- [x] 用 reproducible 材料包生成表格和图表衍生包。
+- [x] 对衍生包执行结构、隐私和来源哈希检查。
+- [x] 完成全量测试、编译、Git 检查并创建独立 Commit。
 
 ### 口径
 
@@ -118,6 +118,16 @@ feat(bigdata): add optional Spark parity adapter
 docs: close thesis preparation findings
 
 feat(experiment): export thesis figures and environment metadata
+
+### 验收结果
+
+- 唯一权威材料包：data/reports/thesis/health-v1-2024-2025-reproducible。
+- thesis_audit：46/46 checks passed，状态 success，provisional=true。
+- paper-assets：3 个 Markdown 表格、4 个 SVG 图表，生成器代码哈希长度为 64。
+- 全量测试：119 passed，保留 2 个既有 FastAPI/Starlette 弃用警告；compileall、CLI --help 和 git diff --check 通过。
+- 未运行真实 Spark/HDFS 集群；PySpark 缺失明确记录为 null。
+
+状态：complete。论文材料、环境版本、派生表格和图表已完成收口。
 
 ## 计划 10 执行结果
 
