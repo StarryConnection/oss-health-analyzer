@@ -281,3 +281,26 @@
 - 补丁助手出现沙箱锁错误，测试文件的一处缺失导入使用精确单点修复完成，未改变业务逻辑。
 - 最终全量回归（仓库内隔离 basetemp）：105 passed，2 个已有依赖弃用警告；compileall、两个 CLI --help、git diff --check 和敏感字段扫描通过。
 - 计划 15 变更范围已核对；真实材料包仍位于被 Git 忽略的 data/reports/ 下，未加入 Git；本次按规则创建唯一功能 Commit。
+## 计划 16：论文材料包质量审计与复现验收（2026-09-22）
+
+### 计划启动
+
+- 已确认计划 15 真实材料包包含六个必需文件：manifest、Markdown 总结、仓库比较表、月度指标表、数据质量表和模型评估摘要。
+- 已确认真实基线为 5 个仓库、2024/2025 两个年度、120 条月度记录和 10 条质量记录。
+- 已将计划 16 写入 task_plan.md，并确定审计只读取材料包自身，不访问 raw、processed、curated、.env 或网络。
+- 下一步：实现审计模块、离线测试、文档更新和真实材料包验收。
+### 计划 16 实现进展
+
+- 新增 src/project_health/analytics/thesis_audit.py：只读审计计划 15 材料包的文件清单、manifest、CSV、模型摘要、跨文件数量和隐私边界。
+- 新增 src/project_health/analytics/thesis_audit_cli.py：提供材料包审计命令，内容问题输出脱敏失败报告并返回非零退出码，输出已存在时拒绝覆盖。
+- 新增 tests/test_thesis_audit.py：覆盖成功审计、缺文件、manifest 数量错误、敏感字段、输入不变、输出不覆盖和 CLI 退出码。
+- 专项测试首次发现 CLI 测试的输出路径预期错误，已改为复用同一输出路径验证拒绝覆盖；修正后专项测试 6 passed。
+- 真实材料包审计已通过 46 项检查：status=success、provisional=true、5 个仓库、120 条月度记录、10 条质量记录。
+- 已更新根 README、分析文档、实验文档和目录树；下一步执行全量回归、compileall、CLI help、diff 和敏感信息检查。
+### 计划 16 最终验证
+
+- 全量 Python 测试：111 passed，2 个已有 FastAPI/Starlette 依赖弃用警告。
+- compileall、thesis_audit_cli --help、git diff --check 和敏感信息扫描通过。
+- 三个仓库内 pytest 临时目录已清理。
+- 计划 16 只包含审计模块、测试和必要文档；真实材料包和审计结果仍位于被 Git 忽略的 data/reports/ 下。
+- 已准备创建唯一功能 Commit：feat(experiment): add thesis package audit。

@@ -193,3 +193,110 @@
 - monthly_metrics.csv 作为后续论文图表的月度数据源，不额外生成重复的静态图表文件。
 - 2025 年人工评估摘要只保留 accuracy、F1、混淆矩阵和一致性等聚合字段，不导出 reason、annotator 或逐条标注详情。
 - 输出目录采用临时目录整体原子改名，已存在目录拒绝覆盖。
+## 计划 16：论文材料包质量审计与复现验收（2026-09-22）
+
+### 目标
+
+计划 15 已生成跨年度论文材料包。计划 16 增加一个离线审计入口，在论文写作和提交材料前自动检查材料包的完整性、数量、年度覆盖、排名字段、模型摘要和敏感信息边界。
+
+审计只读取：
+
+- data/reports/thesis/health-v1-2024-2025/；
+- 材料包内的 manifest.json、CSV、JSON 和 report.md。
+
+审计不读取 raw、processed、curated、.env、Token，不访问网络，不重新计算指标或健康度，不修改材料包。
+
+### 实施变更
+
+新增：
+
+- src/project_health/analytics/thesis_audit.py
+- src/project_health/analytics/thesis_audit_cli.py
+- tests/test_thesis_audit.py
+
+公共接口：
+
+\`\`\`python
+audit_thesis_package(
+    package_dir: Path,
+    output_file: Path,
+) -> Path
+\`\`\`
+
+CLI：
+
+\`\`\`powershell
+$env:PYTHONPATH = "src"
+
+python -m project_health.analytics.thesis_audit_cli \`
+  --package-dir data/reports/thesis/health-v1-2024-2025 \`
+  --output-file data/reports/thesis/health-v1-2024-2025-audit.json
+\`\`\`
+
+审计规则：
+
+- 材料包必须包含六个必需文件，manifest 的文件清单、schema_version、status、provisional 和 package_id 必须正确；
+- repository_comparison.csv 必须包含 5 个仓库，排名字段完整，分数差与 2024/2025 分数一致；
+- monthly_metrics.csv 必须包含 2024/2025 两年、每个仓库每年 12 个月，共 120 条唯一记录；
+- data_quality.csv 必须包含 10 条仓库年度记录，身份、窗口和月份数量一致；
+- model_evaluation.json 必须同时包含两年度和两个候选模型，明确 2024 年无人工标注，且 provisional=true；
+- report.md 必须存在且包含实验窗口、限制和 provisional 说明；
+- 全部材料禁止出现绝对本地路径、Token、密码、reason、annotator 等敏感字段；
+- 审计结果使用临时文件原子写入，目标报告已存在时拒绝覆盖；
+- 内容问题生成 status=failed 的审计报告并返回非零退出码，缺少审计目录或输出无法写入时直接失败。
+
+审计报告至少包含：
+
+- schema_version、audit_id、generated_at、package_id、status、provisional；
+- summary 中的检查总数、通过数、失败数和警告数；
+- 不含绝对路径的 checks 数组；
+- 读取到的仓库数、月度记录数、质量记录数和年度范围摘要。
+
+### 文档更新
+
+同步更新：
+
+- README.md；
+- src/project_health/analytics/README.md；
+- docs/experiments/README.md；
+- task_plan.md；
+- progress.md；
+- findings.md。
+
+文档说明审计命令、检查边界、失败报告语义和 provisional 限制。
+
+### 测试计划
+
+新增离线测试覆盖：
+
+1. 合法计划 15 材料包审计成功；
+2. 六个文件缺失、损坏 JSON 或错误 CSV 表头被识别；
+3. manifest 数量与实际行数不一致时失败；
+4. 月份、仓库或年度记录缺失时失败；
+5. 排名和分数差字段错误时失败；
+6. 2024 年误加入人工 accuracy/F1 字段时失败；
+7. 敏感字段或绝对路径出现时失败；
+8. 已存在审计报告时拒绝覆盖；
+9. 审计输入保持不变；
+10. 审计失败报告仍不包含绝对路径和敏感值；
+11. CLI help、成功退出码和失败退出码；
+12. 现有全量 Python 测试、compileall 和 git diff --check 继续通过。
+
+### Commit 规则
+
+实现、测试、文档和最终验证完成后创建一个独立 Commit：
+
+\`\`\`text
+feat(experiment): add thesis package audit
+\`\`\`
+
+真实材料包和审计报告继续被 .gitignore 忽略，不提交到 Git。
+
+### 当前状态
+
+- [x] 新增审计模块和 CLI
+- [x] 新增离线测试
+- [x] 更新文档和进度记录
+- [x] 完成真实材料包审计
+- [x] 完成全量验证并提交独立 Commit
+- 状态：complete

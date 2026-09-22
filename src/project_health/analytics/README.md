@@ -199,3 +199,14 @@ python -m project_health.analytics.annotation_cli evaluate `
 月度 CSV 同时包含 Commit、Issue、PR、Contributor、Release、生命周期、PR 合并率，以及两个模型的月度总分、等级和 activity/collaboration/responsiveness 组件分数，可直接用于后续论文图表制作。排名使用非空分数优先、分数降序、仓库升序和运行 ID 升序；rank_change 为 2025 排名减去 2024 排名。
 
 2024 年不进行人工标注，2025 年只保留人工评估聚合字段；因此导出结果不包含 2024 年 accuracy、F1 或混淆矩阵，也不复制标注理由、标注者姓名和完整 CSV。所有材料保持 provisional=true，只能作为当前实验整理和候选模型比较依据。
+
+## 计划 16：论文材料包质量审计
+
+thesis_audit.py 和 thesis_audit_cli.py 对计划 15 生成的跨年度材料包做离线验收。审计消费材料包自身，不重新读取原始数据、标准化数据或 curated 运行目录。
+
+运行命令：
+
+    $env:PYTHONPATH = "src"
+    python -m project_health.analytics.thesis_audit_cli --package-dir data/reports/thesis/health-v1-2024-2025 --output-file data/reports/thesis/health-v1-2024-2025-audit.json
+
+审计内容包括六个必需文件、manifest 状态、仓库和年度覆盖、120 条月度记录、10 条质量记录、排名和分数差、双模型摘要、2024 年无人工标注以及敏感字段检查。内容错误会写入 status=failed 的脱敏审计报告并返回 1；缺少目录、输出已存在或无法写入时直接失败。审计结果保持 provisional=true，不代表最终论文模型结论。

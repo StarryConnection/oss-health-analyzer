@@ -405,15 +405,28 @@ npm run build
 
 2024 年不进行人工标注，不能借用 2025 年标签生成 2024 年 accuracy、F1 或混淆矩阵。材料包始终标记 provisional=true，表示可用于当前毕业设计实验整理和候选模型比较，不代表最终论文模型或因果结论。输出目录已存在时拒绝覆盖，生成结果继续被 data/reports/ 忽略。
 
-计划 15 已完成实现和真实临时目录验证，后续执行全量测试、敏感信息扫描、Git 检查后提交独立功能 Commit。
+计划 15 已完成实现、真实材料包验证、全量测试、敏感信息扫描、Git 检查和独立 Commit：6399254 feat(experiment): export reproducible thesis materials。
 
+
+## 计划 16：论文材料包质量审计与复现验收
+
+计划 16 对计划 15 的跨年度论文材料包执行离线一致性和隐私边界审计。审计只读取 data/reports/thesis/health-v1-2024-2025 内的六个交付文件，不访问 raw、processed、curated、.env、Token 或网络，也不修改材料包。
+
+运行命令：
+
+    $env:PYTHONPATH = "src"
+    python -m project_health.analytics.thesis_audit_cli --package-dir data/reports/thesis/health-v1-2024-2025 --output-file data/reports/thesis/health-v1-2024-2025-audit.json
+
+审计会检查 manifest、5 个仓库、2024/2025 各 12 个月、120 条月度记录、10 条年度质量记录、排名和分数差、双模型摘要、2024 年无人工评估以及敏感字段边界。审计报告失败时会记录失败检查并返回非零退出码，但不会覆盖材料包。
+
+真实材料包审计已通过 46 项检查，结果为 success、provisional=true。审计报告继续位于被 Git 忽略的 data/reports，只用于论文材料交付前的可复现验收。
 ## 后续开发计划
 
 1. 补充更多真实仓库、更多时间窗口和专家标注，复核候选模型的泛化性。
 2. 在人工标注与论文依据充分后，单独制定模型参数校准和统计验证方案。
 3. 扩展 GH Archive 历史事件处理，并评估 PySpark、HDFS、Hive 的接入边界。
 4. 将稳定结果写入 MySQL/Hive，继续保持 FastAPI 查询契约。
-5. 使用计划 15 的跨年度论文材料包撰写实验章节、结果分析和论文图表。
+5. 使用计划 16 审计通过的跨年度论文材料包撰写实验章节、结果分析和论文图表。
 6. 补充定时采集、断点续采、权限与本地部署能力。
 ## 基本运行方式
 
@@ -513,7 +526,9 @@ PYTHONPATH=src python -m pytest
 │       ├── thesis_export.py       # 论文实验材料导出和隐私字段裁剪
 │       ├── thesis_export_cli.py   # 论文实验材料导出命令行入口
 │       ├── longitudinal_export.py # 跨年度论文材料导出
-│       └── longitudinal_export_cli.py # 跨年度材料导出命令行入口
+│       ├── longitudinal_export_cli.py # 跨年度材料导出命令行入口
+│       ├── thesis_audit.py        # 论文材料包质量审计
+│       └── thesis_audit_cli.py    # 论文材料包审计命令行入口
 │   ├── pipeline.py              # 批量本地分析流水线和跨仓库报告
 │   └── pipeline_cli.py          # 批量分析流水线命令行入口
 ├── tests/                       # 自动化测试

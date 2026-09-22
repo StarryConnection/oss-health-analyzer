@@ -86,3 +86,12 @@ python -m project_health.analytics.annotation_cli evaluate `
 材料包包含 repository_comparison.csv、monthly_metrics.csv、data_quality.csv、model_evaluation.json、manifest.json 和 report.md。monthly_metrics.csv 包含 120 条仓库年度月份记录，作为图表数据；data_quality.csv 包含 10 条仓库年度质量和窗口审计记录。
 
 2024 年没有人工标签，不能使用 2025 年标签推断 2024 年模型 accuracy 或 F1。当前输出始终为 provisional=true，不构成最终论文模型或因果结论。
+
+## 计划 16：论文材料包审计
+
+计划 15 的材料包生成后，可使用以下命令做交付前复现验收：
+
+    $env:PYTHONPATH = "src"
+    python -m project_health.analytics.thesis_audit_cli --package-dir data/reports/thesis/health-v1-2024-2025 --output-file data/reports/thesis/health-v1-2024-2025-audit.json
+
+审计只读材料包中的 manifest、CSV、JSON 和 Markdown。它检查 5 个仓库、2024/2025 年度覆盖、120 条月度数据、10 条质量记录、候选模型范围、2024 年未进行人工标注以及隐私边界。报告状态为 success 才表示材料包通过当前结构验收；provisional=true 始终保留。
