@@ -202,6 +202,10 @@ python -m project_health.analytics.annotation_cli evaluate `
 
 ## 计划 16：论文材料包质量审计
 
+跨年度导出的 manifest 现附 provenance：44 个输入文件的 SHA-256、生成代码版本、Python 版本和代码文件哈希。导出前后校验输入哈希，变化则中止。参考配置哈希只代表导出时文件；实际评分参数以 health 输入内嵌模型为准。历史材料包保持不变，新导出须选新目录。
+
+统计语义见 docs/experiments/data_dictionary.md；实验写作及图表字段说明见 docs/experiments/thesis_chapter_draft.md。
+
 thesis_audit.py 和 thesis_audit_cli.py 对计划 15 生成的跨年度材料包做离线验收。审计消费材料包自身，不重新读取原始数据、标准化数据或 curated 运行目录。
 
 运行命令：

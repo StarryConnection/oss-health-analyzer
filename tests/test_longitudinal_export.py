@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -525,3 +526,35 @@ def test_cli_help_and_success(fixture: dict[str, Any], tmp_path: Path) -> None:
     )
     assert result.returncode == 0, result.stderr
     assert output.is_dir()
+
+
+def test_provenance_fingerprints_and_agreement(fixture, tmp_path):
+    labels = json.loads(fixture['annotation'].read_text(encoding='utf-8'))
+    labels['coverage']['raw_agreement_rate'] = 0.1667
+    _write_json(fixture['annotation'], labels)
+    output = export_longitudinal_thesis_package(
+        fixture['longitudinal'], [fixture['annual_2024'], fixture['annual_2025']],
+        fixture['annotation'], tmp_path / 'with-provenance', fixture['curated'])
+    manifest = json.loads((output / 'manifest.json').read_text(encoding='utf-8'))
+    provenance = manifest['provenance']
+    assert len(provenance['inputs']) == 44
+    entry = next(x for x in provenance['inputs'] if x['role'] == 'report/labels')
+    assert entry['sha256'] == hashlib.sha256(fixture['annotation'].read_bytes()).hexdigest()
+    assert provenance['python_version']
+    assert '0.1667' in (output / 'report.md').read_text(encoding='utf-8')
+    assert str(tmp_path) not in json.dumps(provenance)
+
+
+def test_changed_source_aborts_export(fixture, tmp_path, monkeypatch):
+    from project_health.analytics import longitudinal_export as module
+    original = module._build_markdown
+    def change_after_read(*args, **kwargs):
+        fixture['annotation'].write_bytes(fixture['annotation'].read_bytes() + b' ')
+        return original(*args, **kwargs)
+    monkeypatch.setattr(module, '_build_markdown', change_after_read)
+    output = tmp_path / 'changed-input'
+    with pytest.raises(LongitudinalExportError, match='changed'):
+        export_longitudinal_thesis_package(
+            fixture['longitudinal'], [fixture['annual_2024'], fixture['annual_2025']],
+            fixture['annotation'], output, fixture['curated'])
+    assert not output.exists()

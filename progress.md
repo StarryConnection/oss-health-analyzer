@@ -312,3 +312,12 @@
 - normalize_annotation_identity.py 生成 identities-verified 工作副本：186 条记录，统一 3 条别名；四份源文件 SHA-256 不变。
 - 新评估报告 status=success；coverage、models、items、comparison 与旧报告完全一致。
 - 全量回归 111 passed（2 个既有依赖警告）。默认模型和历史报告未修改。
+
+## 材料来源追踪与论文表述完善
+
+- 跨年度导出记录 44 个输入文件的 SHA-256、大小和逻辑标识，以及 Python、Git 版本、代码文件哈希；不保存绝对路径。
+- 对导出前后输入进行一致性检查；当前模型配置仅标记为导出时参考，历史评分以输入健康度文件内嵌参数为准。
+- 修复 Markdown 一致率取值字段：读取 coverage.raw_agreement_rate，而非不存在的 agreement 同名字段。
+- 新增论文实验章节草稿与图表编排，明确创建队列限制、快照限制、争议复核角色及评分饱和风险。
+- 全量测试 113 passed，2 个已有依赖警告；compileall 与 git diff --check 通过。缺失来源文件异常已统一为脱敏导出错误。
+- 真实材料使用新目录 health-v1-2024-2025-traceable；旧材料与模型配置保持只读，生成结果不提交。

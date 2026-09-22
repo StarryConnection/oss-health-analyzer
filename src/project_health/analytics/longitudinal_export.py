@@ -11,6 +11,8 @@ import re
 from statistics import mean, median
 from typing import Any
 
+from .provenance import fingerprints, runtime_context
+
 from .longitudinal import (
     EXPECTED_REPOSITORIES,
     LongitudinalError,
@@ -146,6 +148,12 @@ def export_longitudinal_thesis_package(
     if target.exists():
         raise LongitudinalExportError("output directory already exists")
 
+    source_paths = {'report/comparison': Path(longitudinal_report),
+                    'report/labels': Path(annotation_report)}
+    source_paths.update({f'report/annual-{index}': Path(path)
+                         for index, path in enumerate(sorted(annual_reports))})
+    report_hashes = fingerprints(source_paths)
+
     comparison = _validate_longitudinal_report(
         _read_json_object(Path(longitudinal_report), "longitudinal report")
     )
@@ -157,6 +165,15 @@ def export_longitudinal_thesis_package(
     )
     annotation_experiment = _validate_experiment(annual[2025]["payload"])
     _validate_annotation(annotation_payload, annotation_experiment)
+
+    for year in EXPECTED_YEARS:
+        for repo, item in annual[year]['items'].items():
+            for filename in ('summary.json', 'metrics.jsonl', 'health.json', 'health-calibrated.json'):
+                role = f'curated/{year}/{repo}/{item["source_run_id"]}/{filename}'
+                source_paths[role] = Path(curated_root) / _repository_slug(repo) / item['source_run_id'] / filename
+    source_hashes = fingerprints(source_paths)
+    if report_hashes != [entry for entry in source_hashes if entry['role'].startswith('report/')]:
+        raise LongitudinalExportError('input reports changed during export')
 
     curated = _read_curated_results(
         annual,
@@ -188,6 +205,7 @@ def export_longitudinal_thesis_package(
             "model_evaluation.json",
         ),
     )
+    manifest['provenance'] = {'schema_version': 1, 'inputs': source_hashes, **runtime_context()}
     documents: dict[str, Any] = {
         "manifest.json": ("json", manifest),
         "report.md": (
@@ -205,6 +223,8 @@ def export_longitudinal_thesis_package(
         "data_quality.csv": ("csv", (_QUALITY_FIELDS, quality_rows)),
         "model_evaluation.json": ("json", model_evaluation),
     }
+    if fingerprints(source_paths) != source_hashes:
+        raise LongitudinalExportError('source inputs changed during export')
     _write_package_atomic(target, documents)
     return target
 
@@ -846,10 +866,14 @@ def _build_markdown(
             f"- baseline-v1 macro-F1：{_display(annotation['models']['baseline-v1'].get('macro_f1'))}",
             f"- calibrated-v1 accuracy：{_display(annotation['models']['calibrated-v1'].get('accuracy'))}",
             f"- calibrated-v1 macro-F1：{_display(annotation['models']['calibrated-v1'].get('macro_f1'))}",
-            f"- 多标注一致性摘要：{_display(annotation['agreement'].get('raw_agreement_rate'))}",
+            f"- 多标注一致性摘要：{_display(annotation['coverage'].get('raw_agreement_rate'))}",
             "",
             "## 限制",
             "",
+            "Issue/PR 指标基于窗口内创建队列，未覆盖窗口前创建、窗口内关闭的全部历史记录。",
+            "Contributor 是采集时快照，不是年度末历史人数。",
+            "标注采用三位完整标注加第四位对六条争议样本复核；不等同于四位完整独立标注。",
+            "默认 baseline-v1 保持不变；数量上限可能导致活动分数饱和，排名不能解释为绝对健康程度。",
             "当前比较只覆盖 5 个仓库和两个自然年度，使用本地已生成数据，不代表因果关系或最终健康度模型。",
             "2024 年没有人工标签，不能将 2025 年标签、accuracy 或 F1 迁移到 2024 年。",
             "后续需要更多仓库、时间窗口和专家标注后，再进行模型参数优化和论文最终结论判断。",
