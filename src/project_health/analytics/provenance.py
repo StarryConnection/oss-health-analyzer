@@ -1,6 +1,7 @@
 """Local content fingerprints for reproducible exports (no data copies)."""
 
 import hashlib
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 import platform
 import subprocess
@@ -39,8 +40,23 @@ def runtime_context() -> dict:
     config = root / 'config/health_models.json'
     return {
         'python_version': platform.python_version(),
+        'python_implementation': platform.python_implementation(),
+        'platform': platform.platform(aliased=True),
         'git_commit': revision, 'tracked_worktree_dirty': dirty,
+        'dependencies': {
+            name: _distribution_version(name)
+            for name in (
+                'fastapi', 'uvicorn', 'httpx', 'pytest', 'python-dotenv', 'pyspark'
+            )
+        },
         'code_files': fingerprints(sources),
         'export_time_reference_config': fingerprints({'health-model-config': config}) if config.is_file() else [],
         'scoring_parameter_authority': 'embedded model parameters in hashed health inputs',
     }
+
+
+def _distribution_version(name: str) -> str | None:
+    try:
+        return version(name)
+    except PackageNotFoundError:
+        return None

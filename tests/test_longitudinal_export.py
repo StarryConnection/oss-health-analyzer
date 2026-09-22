@@ -541,6 +541,10 @@ def test_provenance_fingerprints_and_agreement(fixture, tmp_path):
     entry = next(x for x in provenance['inputs'] if x['role'] == 'report/labels')
     assert entry['sha256'] == hashlib.sha256(fixture['annotation'].read_bytes()).hexdigest()
     assert provenance['python_version']
+    assert provenance['python_implementation']
+    assert provenance['platform']
+    assert 'fastapi' in provenance['dependencies']
+    assert 'pyspark' in provenance['dependencies']
     assert '0.1667' in (output / 'report.md').read_text(encoding='utf-8')
     assert str(tmp_path) not in json.dumps(provenance)
 
