@@ -405,7 +405,9 @@ npm run build
 
 2024 年不进行人工标注，不能借用 2025 年标签生成 2024 年 accuracy、F1 或混淆矩阵。材料包始终标记 provisional=true，表示可用于当前毕业设计实验整理和候选模型比较，不代表最终论文模型或因果结论。输出目录已存在时拒绝覆盖，生成结果继续被 data/reports/ 忽略。
 
-计划 15 已完成实现、真实材料包验证、全量测试、敏感信息扫描、Git 检查和独立 Commit：6399254 feat(experiment): export reproducible thesis materials。
+计划 15 已完成实现、真实材料包验证、全量测试、敏感信息扫描、Git 检查和独立 Commit：6399254 feat(experiment): export longitudinal thesis materials。
+
+实验解释以 [数据字典](docs/experiments/data_dictionary.md) 为准：Issue/PR 属于窗口内创建队列；Contributor 为采集时快照。标注流程是三位完整标注加第四位争议样本复核。baseline-v1 继续默认；Spark/HDFS 尚未实现，仍属题目技术目标中的后续工程任务。
 
 
 ## 计划 16：论文材料包质量审计与复现验收

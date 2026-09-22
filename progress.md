@@ -304,3 +304,11 @@
 - 三个仓库内 pytest 临时目录已清理。
 - 计划 16 只包含审计模块、测试和必要文档；真实材料包和审计结果仍位于被 Git 忽略的 data/reports/ 下。
 - 已准备创建唯一功能 Commit：feat(experiment): add thesis package audit。
+
+## 实验口径与标注身份完善
+
+- 用户确认第二份标注源中的 A 与 标注者2 为同一人。
+- 新增数据字典和完善计划，明确创建队列、Contributor 快照和三位完整标注加第四位争议复核的语义。
+- normalize_annotation_identity.py 生成 identities-verified 工作副本：186 条记录，统一 3 条别名；四份源文件 SHA-256 不变。
+- 新评估报告 status=success；coverage、models、items、comparison 与旧报告完全一致。
+- 全量回归 111 passed（2 个既有依赖警告）。默认模型和历史报告未修改。
