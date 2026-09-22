@@ -1,0 +1,2 @@
+# Optional only; the default local Python environment does not install PySpark.
+pyspark>=3.5,<4

@@ -2,7 +2,7 @@
 
 《基于大数据的开源软件项目活跃度分析与健康度趋势评估系统设计与实现》是一个面向 GitHub 开源项目的软件工程数据分析系统。项目计划采集 Commit、Issue、Pull Request、Contributor、Release 以及 Star、Fork 等公开数据，经过清洗、聚合和指标计算，形成项目健康度评分、趋势变化和风险原因分析，并通过 Web 页面进行可视化展示。
 
-当前仓库已经完成基础初始化，并具备本地 Python 开发所需的最小骨架、FastAPI 健康检查和本地结果查询接口、GitHub REST 数据采集 CLI、本地数据标准化 CLI、月度活跃度指标 CLI、可配置健康度评分 CLI、批量本地分析流水线、真实样本实验评估器和论文实验材料导出 CLI；GH Archive、Spark/HDFS 处理和数据库仍待接入；Vue + ECharts 本地健康度分析看板已完成，支持通过 FastAPI 只读接口查看运行结果、月度指标和两个候选模型。
+当前仓库已经完成基础初始化，并具备本地 Python 开发所需的最小骨架、FastAPI 健康检查和本地结果查询接口、GitHub REST 数据采集 CLI、本地数据标准化 CLI、月度活跃度指标 CLI、可配置健康度评分 CLI、批量本地分析流水线、真实样本实验评估器和论文实验材料导出 CLI；已增加可选的 PySpark/HDFS 输入适配与基础指标一致性校验，但当前环境尚未安装或运行 Spark/Hadoop；Vue + ECharts 本地健康度分析看板已完成，支持通过 FastAPI 只读接口查看运行结果、月度指标和两个候选模型。
 
 ## 项目背景
 
@@ -60,7 +60,7 @@ Star 和 Fork 等静态指标能够反映项目的关注度，但不能单独说
 | 本地开发 | Python 3.10+、虚拟环境、python-dotenv | 当前可用 |
 | 后端 | FastAPI、Uvicorn | 已建立最小入口 |
 | 数据采集 | Python 标准库 HTTP、GitHub REST API | 已实现第一版本地 CLI |
-| 数据处理 | Python、PySpark、Spark SQL | 已实现本地 Python 标准化，后续接入 |
+| 数据处理 | Python、PySpark、Spark SQL | 本地 Python 已实现；可选 Spark parity 适配已加入，集群实跑待环境准备 |
 | 业务分析 | Python 标准库 | 已实现月度活跃度指标和 baseline-v1 健康度评分 |
 | 大数据存储 | Hadoop、HDFS、Hive | 后续接入 |
 | 结果存储 | MySQL、Hive | 后续接入 |
@@ -128,7 +128,7 @@ Vue + ECharts 可视化
 当前未实现：
 
 - GH Archive 下载与解析。
-- HDFS、Spark、Hive 和 MySQL 接入。
+- Spark/HDFS 最小链路的环境部署、实跑和规模化验证。
 - 基于论文依据、专家标注和完整历史样本完成最终健康度模型校准。
 - 公网部署、登录鉴权和移动端专用适配。
 
@@ -407,7 +407,12 @@ npm run build
 
 计划 15 已完成实现、真实材料包验证、全量测试、敏感信息扫描、Git 检查和独立 Commit：6399254 feat(experiment): export longitudinal thesis materials。
 
-实验解释以 [数据字典](docs/experiments/data_dictionary.md) 为准：Issue/PR 属于窗口内创建队列；Contributor 为采集时快照。标注流程是三位完整标注加第四位争议样本复核。baseline-v1 继续默认；Spark/HDFS 尚未实现，仍属题目技术目标中的后续工程任务。
+实验解释以 [数据字典](docs/experiments/data_dictionary.md) 为准：Issue/PR 属于窗口内创建队列；Contributor 为采集时快照。标注流程是三位完整标注加第四位争议样本复核。baseline-v1 继续默认；Spark/HDFS 最小适配已加入，但集群实跑仍属后续工程任务。
+
+可选的 Spark/HDFS 最小适配说明见
+[src/project_health/bigdata/README.md](src/project_health/bigdata/README.md)。它只对照
+月度基础事件数和活跃贡献者数，不替换 Python 健康度评分；当前机器没有 PySpark、
+Spark 或 Hadoop 命令，因此不能把 Spark parity 结果表述为已完成的集群验证。
 
 
 ## 计划 16：论文材料包质量审计与复现验收

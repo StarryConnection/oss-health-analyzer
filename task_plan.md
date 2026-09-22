@@ -62,7 +62,36 @@
 - [x] 区分前三位完整标注者与第四位争议复核者，默认仍使用 baseline-v1。
 - [x] 跨年度导出增加输入 SHA-256、代码版本与运行环境记录，以及输入变动检测。
 - [x] 补充论文实验章节草稿和图表字段编排；不生成因果或最终模型结论。
-- [ ] 下一独立阶段：制定 Spark/HDFS 最小工程链路及与 Python 结果一致性验收，不在本轮接入。
+- [x] 已制定并实现可选 Spark/HDFS 最小工程链路；集群实跑仍需准备独立环境。
+
+## 计划 17：Spark/HDFS 最小工程链路
+
+### 目标
+
+完成题目中“大数据处理”部分的最小可验证工程边界：保留 Python 为默认运行时，
+增加可选 PySpark 适配，支持本地 processed 目录或 HDFS URI 输入，并将基础月度
+事件数、活跃贡献者数与 Python metrics.jsonl 对照。健康度评分不复制到第二套
+实现，避免产生未经验证的模型差异。
+
+### 当前实现范围
+
+- [x] 新增 src/project_health/bigdata/spark_parity.py 和 spark_cli.py。
+- [x] 支持本地目录和 hdfs:// 输入 URI。
+- [x] 对照 Commit、Issue、PR、Release 月度数量和活跃贡献者数。
+- [x] 增加可选 requirements-spark.txt，不污染默认 requirements.txt。
+- [x] 增加无 Spark 环境也可运行的纯 Python 测试。
+- [x] 更新 README、处理文档、发现记录和进度记录。
+- [ ] 在安装 Spark/Hadoop 的环境中执行真实 parity，记录耗时、规模和资源配置。
+
+### 验收边界
+
+没有 PySpark、Spark-submit 和 Hadoop CLI 的机器只能验收代码契约和离线测试，
+不能宣称完成 Spark/HDFS 集群验证。真实环境准备后，必须先用同一 processed run
+运行 parity；只有 mismatch_count 为 0 才能继续考虑将更多指标迁移到 Spark。
+
+### Commit
+
+feat(bigdata): add optional Spark parity adapter
 
 ## 计划 10 执行结果
 

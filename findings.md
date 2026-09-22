@@ -158,3 +158,11 @@
 - Issue/PR 统计对象是窗口内创建的队列；窗口内关闭量不包含窗口前创建的记录，不能解释为仓库全历史关闭率或积压量。
 - 来源哈希证明输入字节可核对，不证明科研结论成立；材料结构审计通过也不等于外部有效性验证。
 - Spark/HDFS 尚未接入，与题目大数据工程定位之间仍有差距，后续应独立实现最小链路并与本地 Python 结果对照。
+
+## 计划 17：Spark/HDFS 最小链路发现
+
+- 本机没有 PySpark、Spark-submit 或 Hadoop CLI；安装 PySpark 需要单独的可选依赖，不应加入普通本地环境。
+- 最小闭环只对照五个基础字段：Commit、Issue、PR、Release 月度计数和活跃贡献者数；健康度模型继续由 Python 负责。
+- 输入采用已标准化的 processed JSONL，Spark 可以读取本地 URI 或 HDFS URI；Python metrics.jsonl 作为当前对照契约。
+- 结果报告只保存聚合值、匹配状态和逻辑身份，不写入绝对路径、Token 或原始 JSON。
+- 在没有 Spark/HDFS 运行环境前，不能声称完成分布式实跑；下一步应记录同一批次的耗时、数据量、Spark master 和 mismatch_count。

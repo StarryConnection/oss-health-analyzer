@@ -321,3 +321,11 @@
 - 新增论文实验章节草稿与图表编排，明确创建队列限制、快照限制、争议复核角色及评分饱和风险。
 - 全量测试 113 passed，2 个已有依赖警告；compileall 与 git diff --check 通过。缺失来源文件异常已统一为脱敏导出错误。
 - 真实材料使用新目录 health-v1-2024-2025-traceable；旧材料与模型配置保持只读，生成结果不提交。
+
+## 计划 17：Spark/HDFS 最小工程链路
+
+- 当前环境检查：未发现 pyspark、spark-submit、hadoop 或 hdfs，因此没有执行虚假的集群结果。
+- 新增可选 project_health.bigdata.spark_parity：从 processed JSONL 按月统计 Commit、Issue、PR、Release 和活跃贡献者，并与 curated metrics.jsonl 对照。
+- 新增 spark_cli.py、requirements-spark.txt、bigdata README 和 4 项离线测试；默认 requirements 不增加 PySpark。
+- 支持本地 processed 目录和 hdfs:// 输入 URI；报告只写本地聚合对照结果，不复制原始数据。
+- 计划 5 的来源追踪和计划 6 的论文章节/图表字段已保留；计划 7 目前完成可选适配和契约测试，集群实跑仍待准备 Spark/Hadoop 环境。

@@ -46,4 +46,6 @@ Commit、Issue、Pull Request、Contributor 和 Release 在公共字段之外保
 
 真实处理结果默认被 Git 忽略；源 `data/raw` 文件不会被修改。
 
-当数据量和实验结果证明有必要时，再在此边界内增加 PySpark 实现，不让 Web 层直接依赖 Spark 细节。
+需要进行分布式链路验证时，使用
+[bigdata/README.md](../bigdata/README.md) 中的可选 Spark parity 命令。该适配层只读取
+标准化 JSONL 并与现有 metrics.jsonl 对照，不让 Web 层直接依赖 Spark 细节。
