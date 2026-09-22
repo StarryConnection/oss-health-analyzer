@@ -391,3 +391,21 @@
 - 正文关键事实、已实现/未实跑边界和 provisional=true 检查通过。
 - 4 个表格/JSON 文件和 4 个 SVG 与权威材料包内容 SHA-256 一致；SVG 合法性检查通过。
 - 论文目录没有 raw、processed、完整人工标注 CSV、Token、密码或 API Key；项目仓库只包含本计划的 3 个管理记录文件。
+
+## 计划 22：论文第 4 章系统设计与实现初稿（2026-09-22）
+
+- 在 D:/作业/毕设/文档/论文相关/第4章_系统设计与实现.md 完成论文第 4 章 Markdown 初稿。
+- 章节依据当前实际代码撰写，覆盖 ingestion、processing、analytics、pipeline、api、frontend 和 bigdata 可选适配。
+- 记录了 raw、processed、curated、health 四层数据流，以及 manifest、JSONL、summary、metrics、health 和报告接口契约。
+- 说明了 GitHub REST 分页/限流、时间窗口、标准化去重、窗口外 Issue/PR 动作、月度指标、双模型评分、批量失败隔离和 API 路径安全。
+- 明确 Vue 看板通过 FastAPI 读取聚合数据；不直接访问 raw、processed、curated，也不请求 GitHub。
+- 明确 Spark/HDFS 只有可选 parity 适配和契约测试，GH Archive、Hive、MySQL 和 Spark/HDFS 集群实跑仍未完成。
+- 更新论文目录 README，使阅读顺序为第 1–5 章，并将第 4 章纳入目录树。
+
+### 计划 22 验证结果
+
+- 第 4 章目标文件存在，原有第 1–3 章和第 5 章未被覆盖。
+- 章节中已核对采集、标准化、指标、健康度、批量、API、前端和 Spark 边界；未写入 Token、密码、原始 JSON 或绝对本地数据路径。
+- 论文目录文件数量和章节顺序检查通过。
+- 项目全量 Python 测试、compileall、git diff --check 和管理记录 Commit 已完成。
+- 未启动网络采集、FastAPI、Vue、Spark/HDFS、MySQL 或 Hive 实际运行环境。

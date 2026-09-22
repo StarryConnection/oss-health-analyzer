@@ -451,3 +451,32 @@ feat(experiment): add thesis package audit
 ### 当前状态
 
 状态：complete
+
+## 计划 22：论文第 4 章系统设计与实现初稿（2026-09-22）
+
+### 目标与边界
+
+- 在项目外部论文目录新增第 4 章系统设计与实现 Markdown 初稿。
+- 以当前仓库实际代码、模块 README 和已确认的文件契约为唯一实现依据。
+- 覆盖采集、标准化、月度指标、健康度、批量流水线、FastAPI、Vue 看板和可选 Spark parity。
+- 严格区分已实现、本地适配但未实跑和后续规划，不把 GH Archive、Hive、MySQL 或 Spark/HDFS 集群写成已完成部署。
+- 不修改业务代码、模型配置、raw、processed、curated、reports 或真实标注文件。
+- 不启动 GitHub、FastAPI、Vue、Spark/HDFS 或数据库运行环境。
+
+### 实施清单
+
+- [x] 核对当前项目 Git 状态和论文目录目标文件，确认无覆盖冲突。
+- [x] 阅读采集、标准化、指标、健康度、pipeline、API、前端和 bigdata 实际接口。
+- [x] 创建第4章_系统设计与实现.md，补充模块边界、文件契约、异常和安全设计。
+- [x] 更新论文目录 README 的章节顺序和阅读顺序。
+- [x] 对正文执行实现状态、未实跑边界、敏感信息和目录一致性检查。
+- [x] 运行全量 Python 测试、compileall 和 git diff --check。
+- [x] 创建项目仓库管理记录 Commit。
+
+### 提交边界
+
+论文第 4 章和论文目录 README 位于项目仓库外。项目仓库只提交本计划的 task_plan.md、progress.md 和 findings.md，不提交论文正文、图表副本或真实实验数据。
+
+### 当前状态
+
+状态：complete
