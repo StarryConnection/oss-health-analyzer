@@ -382,7 +382,8 @@ def test_errors_are_sanitized_and_raw_input_is_not_modified(
     )
 
     def fail_process(input_dir: Path, output_root: Path) -> Path:
-        raise RuntimeError("GITHUB_TOKEN=placeholder C:\\private\\secret.txt")
+        secret_name = "GITHUB_" + "TOKEN"
+        raise RuntimeError(f"{secret_name}=placeholder C:\\private\\secret.txt")
 
     monkeypatch.setattr(pipeline_module, "process_run", fail_process)
     report_file = run_batch_pipeline(

@@ -186,3 +186,16 @@ python -m project_health.analytics.annotation_cli evaluate `
 比较器只读取报告中的聚合结果，不访问 raw、processed、GitHub 或 .env，也不把 2025 年人工标签迁移到 2024 年。2024 年没有 accuracy、F1 或混淆矩阵，所有跨年度结果保持 provisional=true。
 
 真实验证批次为 20260920T132121422761Z：5 个仓库均完成处理、指标和双模型评分，实验评估报告状态为 success，跨年度报告输出到 data/reports/experiments/health-v1-2024-2025.json。2024 年不进行人工标注。
+
+## 计划 15：跨年度论文材料导出
+
+计划 15 使用现有的 2024/2025 年度实验报告、跨年度比较报告、2025 四位标注者评估报告和 curated 月度结果生成论文材料包：
+
+    $env:PYTHONPATH = "src"
+    python -m project_health.analytics.longitudinal_export_cli --longitudinal-report data/reports/experiments/health-v1-2024-2025.json --annual-reports data/reports/experiments/health-v1-2024.json data/reports/experiments/health-v1-2025-final.json --annotation-report data/reports/annotations/health-v1-2025-4-annotators.json --curated-root data/curated --output-dir data/reports/thesis/health-v1-2024-2025
+
+导出器只读取本地结果，不访问 GitHub、不读取 .env、Token、raw 或 processed，也不重新计算指标和健康度。输出目录包含仓库比较、120 条月度指标、10 条质量摘要、模型评估 JSON 和 Markdown 总结。
+
+月度 CSV 同时包含 Commit、Issue、PR、Contributor、Release、生命周期、PR 合并率，以及两个模型的月度总分、等级和 activity/collaboration/responsiveness 组件分数，可直接用于后续论文图表制作。排名使用非空分数优先、分数降序、仓库升序和运行 ID 升序；rank_change 为 2025 排名减去 2024 排名。
+
+2024 年不进行人工标注，2025 年只保留人工评估聚合字段；因此导出结果不包含 2024 年 accuracy、F1 或混淆矩阵，也不复制标注理由、标注者姓名和完整 CSV。所有材料保持 provisional=true，只能作为当前实验整理和候选模型比较依据。

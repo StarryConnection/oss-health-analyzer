@@ -392,13 +392,28 @@ npm run build
 
 真实验证已完成：2024 批次 20260920T132121422761Z 的 5 个仓库全部采集成功，流水线四个阶段全部成功，2024 实验报告和 2024/2025 跨年度报告均为 success，结果仍标记 provisional=true。2024 年没有迁移 2025 年人工标签。
 
+## 计划 15：跨年度论文实验材料与结果可复现包
+
+计划 15 将计划 14 的 2024/2025 跨年度实验报告、2025 年四位标注者评估报告和 10 个 curated 运行结果整理为可复现的论文材料包。导出只读取本地 JSON/JSONL，不访问 GitHub、不读取 .env、Token、data/raw 或 data/processed，也不重新计算指标或健康度。
+
+运行命令：
+
+    $env:PYTHONPATH = "src"
+    python -m project_health.analytics.longitudinal_export_cli --longitudinal-report data/reports/experiments/health-v1-2024-2025.json --annual-reports data/reports/experiments/health-v1-2024.json data/reports/experiments/health-v1-2025-final.json --annotation-report data/reports/annotations/health-v1-2025-4-annotators.json --curated-root data/curated --output-dir data/reports/thesis/health-v1-2024-2025
+
+输出包含 repository_comparison.csv、monthly_metrics.csv、data_quality.csv、model_evaluation.json、manifest.json 和 report.md。其中 monthly_metrics.csv 包含 5 个仓库 × 2 个年度 × 12 个月，共 120 条图表数据。
+
+2024 年不进行人工标注，不能借用 2025 年标签生成 2024 年 accuracy、F1 或混淆矩阵。材料包始终标记 provisional=true，表示可用于当前毕业设计实验整理和候选模型比较，不代表最终论文模型或因果结论。输出目录已存在时拒绝覆盖，生成结果继续被 data/reports/ 忽略。
+
+计划 15 已完成实现和真实临时目录验证，后续执行全量测试、敏感信息扫描、Git 检查后提交独立功能 Commit。
+
 ## 后续开发计划
 
 1. 补充更多真实仓库、更多时间窗口和专家标注，复核候选模型的泛化性。
 2. 在人工标注与论文依据充分后，单独制定模型参数校准和统计验证方案。
 3. 扩展 GH Archive 历史事件处理，并评估 PySpark、HDFS、Hive 的接入边界。
 4. 将稳定结果写入 MySQL/Hive，继续保持 FastAPI 查询契约。
-5. 整理计划 13 生成的论文实验材料包，并据此撰写实验章节和结果分析。
+5. 使用计划 15 的跨年度论文材料包撰写实验章节、结果分析和论文图表。
 6. 补充定时采集、断点续采、权限与本地部署能力。
 ## 基本运行方式
 
@@ -496,7 +511,9 @@ PYTHONPATH=src python -m pytest
 │       ├── annotations.py         # 人工标注校验、共识和评估准备
 │       ├── annotation_cli.py      # 人工标注模板和评估命令行入口
 │       ├── thesis_export.py       # 论文实验材料导出和隐私字段裁剪
-│       └── thesis_export_cli.py   # 论文实验材料导出命令行入口
+│       ├── thesis_export_cli.py   # 论文实验材料导出命令行入口
+│       ├── longitudinal_export.py # 跨年度论文材料导出
+│       └── longitudinal_export_cli.py # 跨年度材料导出命令行入口
 │   ├── pipeline.py              # 批量本地分析流水线和跨仓库报告
 │   └── pipeline_cli.py          # 批量分析流水线命令行入口
 ├── tests/                       # 自动化测试

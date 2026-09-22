@@ -257,3 +257,27 @@
 跨年度摘要：baseline-v1 2024/2025 仓库平均分为 79.00/73.43，calibrated-v1 为 80.30/74.73；baseline-v1 的趋势变化 3 个仓库，calibrated-v1 的趋势变化 4 个仓库，年度整体等级均未变化。2024 年质量汇总包含 21,154 个事件，窗口外关闭 722 个、合并 122 个动作；报告保持 provisional=true。
 
 最终验证：101 个离线测试通过；compileall、experiment_cli --help、longitudinal_cli --help、git diff --check 和敏感信息检查通过。真实数据和报告均被 Git 忽略，未提交到仓库。
+
+## 计划 15：跨年度论文材料导出（2026-09-22）
+
+### 实现结果
+
+- 新增 src/project_health/analytics/longitudinal_export.py。
+- 新增 src/project_health/analytics/longitudinal_export_cli.py。
+- 新增 tests/test_longitudinal_export.py。
+- 导出器读取 2024/2025 年度报告、跨年度报告、2025 四位标注者评估报告和 10 个 curated 运行目录。
+- 输出包含 manifest.json、report.md、repository_comparison.csv、monthly_metrics.csv、data_quality.csv 和 model_evaluation.json。
+- 2024 年不生成 accuracy、F1 或混淆矩阵；2025 年只保存聚合人工评估摘要。
+- 所有导出结果保持 provisional=true，不修改模型配置和任何输入文件。
+
+### 验证结果
+
+- 真实本地临时导出成功：5 个仓库、120 条年度月度记录、10 条仓库年度质量记录、5 条跨年度比较记录。
+- manifest.json 的 annotation_scope 正确为 2024=false、2025=true。
+- 输出未包含 reason、annotator、绝对路径、Token 或密码。
+- 专项测试：4 passed。
+- 新 CLI --help 和 py_compile：通过。
+- 默认 pytest 临时目录受系统权限限制，专项测试改用仓库内隔离 basetemp 后通过；测试临时目录已清理。
+- 补丁助手出现沙箱锁错误，测试文件的一处缺失导入使用精确单点修复完成，未改变业务逻辑。
+- 最终全量回归（仓库内隔离 basetemp）：105 passed，2 个已有依赖弃用警告；compileall、两个 CLI --help、git diff --check 和敏感字段扫描通过。
+- 计划 15 变更范围已核对；真实材料包仍位于被 Git 忽略的 data/reports/ 下，未加入 Git；本次按规则创建唯一功能 Commit。

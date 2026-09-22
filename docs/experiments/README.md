@@ -75,3 +75,14 @@ python -m project_health.analytics.annotation_cli evaluate `
 2024 年批量采集完成后，先运行本地流水线和 experiment_cli，再使用 longitudinal_cli 生成跨年度报告。2024 年暂不进行人工标注，也不将 2025 年标签迁移到 2024 年；跨年度报告只比较指标、健康度分数、等级、趋势和数据质量，并保持 provisional=true。
 
 本地真实验证已完成：批次 20260920T132121422761Z 的 5 个仓库全部成功，2024 年实验报告为 success，5 个仓库各有 12 个月有效数据；跨年度报告为 success。2024 年 baseline-v1 仓库平均分为 79.00，2025 年为 73.43；calibrated-v1 分别为 80.30 和 74.73。两种模型均未发生年度整体健康等级变化，趋势方向变化分别为 3 个和 4 个仓库。以上结果只用于 provisional 候选模型比较。
+
+## 计划 15：跨年度论文材料包
+
+计划 15 将 2024/2025 两年度的真实样本结果整理为论文使用的可复现材料，不重新采集或重算：
+
+    $env:PYTHONPATH = "src"
+    python -m project_health.analytics.longitudinal_export_cli --longitudinal-report data/reports/experiments/health-v1-2024-2025.json --annual-reports data/reports/experiments/health-v1-2024.json data/reports/experiments/health-v1-2025-final.json --annotation-report data/reports/annotations/health-v1-2025-4-annotators.json --curated-root data/curated --output-dir data/reports/thesis/health-v1-2024-2025
+
+材料包包含 repository_comparison.csv、monthly_metrics.csv、data_quality.csv、model_evaluation.json、manifest.json 和 report.md。monthly_metrics.csv 包含 120 条仓库年度月份记录，作为图表数据；data_quality.csv 包含 10 条仓库年度质量和窗口审计记录。
+
+2024 年没有人工标签，不能使用 2025 年标签推断 2024 年模型 accuracy 或 F1。当前输出始终为 provisional=true，不构成最终论文模型或因果结论。
