@@ -394,3 +394,32 @@ feat(experiment): add thesis package audit
 - [x] 完成真实材料包审计
 - [x] 完成全量验证并提交独立 Commit
 - 状态：complete
+
+## 计划 20：论文实验章节正式初稿与图表资料整理（2026-09-22）
+
+### 目标与边界
+
+- 在项目仓库外的 D:/作业/毕设/文档/论文相关 建立论文实验章节工作目录。
+- 以 data/reports/thesis/health-v1-2024-2025-reproducible 作为唯一权威材料包。
+- 生成 Markdown 章节初稿、图表清单、来源复现说明、4 个 SVG 图表副本和 7 个结构化表格副本。
+- 不修改 raw、processed、curated、reports、模型配置、标注源文件或项目业务代码。
+- 不启动 GitHub 采集、FastAPI、Vue、Spark 或 HDFS 实际运行环境。
+
+### 实施清单
+
+- [x] 创建论文目录 README、实验章节、图表清单和来源复现说明。
+- [x] 复制 3 个 CSV、1 个 JSON、3 个 Markdown 表格和 4 个 SVG 图表。
+- [x] 在正文中写明 5 个仓库、2 个年度、120 个 repository-month、60 个 2025 年共识样本、186 条标注记录、0.1667 原始完全一致率和第四位争议复核者。
+- [x] 保留 2024 年没有人工 accuracy、F1 或混淆矩阵的限制。
+- [x] 保留 Issue/PR 创建队列、窗口外动作和 Contributor 快照的统计边界。
+- [x] 保留 GitHub REST、Spark/HDFS 和健康度模型的引用占位，不编造参考文献。
+- [x] 完成全量测试、compileall、diff 和论文材料最终检查。
+- [x] 创建项目仓库管理记录 Commit。
+
+### 提交边界
+
+论文目录位于项目 Git 仓库之外，不提交论文正文、图表副本或真实数据。项目仓库只提交 task_plan.md、progress.md 和 findings.md，提交信息为 docs: add thesis experiment chapter plan。
+
+### 当前状态
+
+状态：complete

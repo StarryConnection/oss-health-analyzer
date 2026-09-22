@@ -353,3 +353,22 @@
 - 明确第四位标注者仅复核争议样本，2024 年没有人工 accuracy/F1，Issue/PR 和 Contributor 的统计边界保持不变。
 - 更新 thesis_chapter_draft.md，使图表统一指向 health-v1-2024-2025-reproducible/paper-assets。
 - 本计划只做论文材料整理，不启动实际运行环境。
+
+## 计划 20：论文实验章节正式初稿与图表资料整理（2026-09-22）
+
+- 确认 D:/作业/毕设/文档/论文相关 为空后创建论文工作目录及 figures、tables 子目录，没有覆盖用户文件。
+- 新增 README.md、 第4章_实验与结果分析.md、图表清单.md 和 来源与复现说明.md。
+- 从唯一权威材料包复制 3 个 CSV、1 个 JSON、3 个 Markdown 表格和 4 个 SVG 图表，共 15 个论文工作文件。
+- 11 个复制文件逐一完成 SHA-256 对照，全部 match；4 个 SVG 均包含合法 svg 根元素。
+- 核对论文正文关键事实：5 个仓库、2024/2025 两年度、120 个 repository-month、60 个 2025 年非 unknown 共识样本、186 条标注记录、原始完全一致率 0.1667、2024 年没有人工 accuracy/F1/混淆矩阵、第四位标注者仅复核争议样本。
+- 论文材料只引用已审计材料包，未复制 raw、processed、完整标注 CSV、reason、annotator、Token 或密码；没有启动实际运行环境。
+- 已完成：项目全量 Python 测试、compileall、git diff --check、隐私扫描和管理记录 Commit。
+
+### 计划 20 验证结果
+
+- 全量 Python 测试：119 passed，2 个既有 FastAPI/Starlette 依赖弃用警告。
+- compileall、thesis_audit_cli --help、thesis_artifacts_cli --help 和 git diff --check 通过。
+- 论文目录 15 个预期文件全部存在；11 个复制文件 SHA-256 全部匹配权威材料包；4 个 SVG 均通过根元素检查。
+- 论文表格行数核对：repository_comparison 5 行、monthly_metrics 120 行、data_quality 10 行；model_evaluation schema_version=1 且 provisional=true。
+- 关键事实和隐私边界核对通过；没有把 raw、processed、完整标注 CSV、标注理由、标注者姓名、Token 或密码写入论文工作副本。
+- 没有启动 FastAPI、Vue、Spark、HDFS 或网络采集环境；项目仓库工作区只包含本计划的 3 个管理记录文件。
