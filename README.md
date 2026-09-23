@@ -465,7 +465,8 @@ python -m uvicorn project_health.api.main:app --reload
 
 ```powershell
 $env:PYTHONPATH = "src"
-python -m pytest
+python -m pytest -q --basetemp ..\_pytest-temp -p no:cacheprovider
+python -m compileall -q src tests
 ```
 
 ### macOS 或 Linux

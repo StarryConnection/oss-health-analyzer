@@ -71,6 +71,13 @@ python -m pytest -q
 python -m compileall -q src tests
 ```
 
+在 Windows 如果默认 pytest 临时目录出现权限错误，使用项目外的临时目录并禁用缓存插件：
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m pytest -q --basetemp ..\_pytest-temp -p no:cacheprovider
+```
+
 如果功能涉及外部 API，还必须使用模拟响应覆盖成功、分页、鉴权失败、限流和网络错误场景。测试默认不得依赖真实 Token 或外部网络。
 
 ## 当前开发顺序

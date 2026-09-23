@@ -464,3 +464,12 @@
 - 工作副本只保留安全说明和待填写占位，没有真实 Token、密码、学号或个人标注信息；没有修改 Markdown 源稿、权威材料包或原始格式文件。
 - 图像查看辅助工具仍因沙箱锁失败，尚未将逐页视觉检查写成已通过；后续需检查表格跨页、页眉页脚、图题位置和文字裁切。
 - 最终工程回归：使用项目外明确 basetemp 并禁用 pytest 缓存插件后，119 passed, 2 warnings；compileall 和 git diff --check 通过。此前默认 pytest 临时目录权限错误不属于项目代码失败。
+## 计划 26 执行记录（2026-09-23）
+
+- 按计划使用 `D:\作业\毕设\_pytest-plan26-20260923` 作为项目外 basetemp，并禁用 pytest 缓存插件；全量结果为 `119 passed, 2 warnings`。
+- `python -m compileall -q src tests` 通过；采集、处理、指标、健康度、实验、论文材料、pipeline 和 Spark parity 共 13 个 CLI 的 `--help` 检查通过。
+- `frontend/npm ci` 安装 37 个包，`npm run build` 使用 Vite 6.4.3 构建成功；仅出现产物大于 500 kB 的提示，本阶段不做无关拆包重构。
+- 敏感信息扫描没有命中高风险密钥模式；`.env` 未被跟踪；raw、processed、curated、reports、node_modules 和 frontend/dist 均保持忽略。
+- 更新根 README、`docs/DEVELOPMENT.md` 和 `frontend/README.md`：记录 Windows pytest 权限绕过命令，前端安装改为 `npm ci`。
+- 当前 Docker Desktop 为停止状态，Docker daemon 不可连接，PySpark 未安装；没有自动启动、安装或修改 WSL/Docker。
+- 未修改论文目录、Word 初稿、真实标注文件、实验报告、模型配置和业务数据。

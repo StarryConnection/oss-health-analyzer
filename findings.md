@@ -256,3 +256,11 @@
 - 图像查看工具即使在工作区允许目录仍返回沙箱锁错误；因此只能确认渲染文件已生成，不能声称已经人工目视检查每一页。
 - 论文正文仍以 Markdown 为源稿，Word 只作为排版工作副本；后续内容变化必须重新生成或同步，而不是手工改写实验数字。
 - 工程回归测试使用独立 basetemp 后通过 119 passed, 2 warnings；默认 pytest 的 107 个临时目录权限错误已确认是 Windows 环境问题，不是代码回归。
+## 计划 26 工程交付发现（2026-09-23）
+
+- 当前本地工程已经具备可复现验收条件：Python 测试、compileall、CLI help、前端锁文件安装和 Vite 构建均通过。
+- Windows 默认 pytest 临时目录存在权限风险，开发手册现推荐使用项目外 basetemp 并禁用 cacheprovider；这属于环境运行约束，不是业务代码缺陷。
+- Vite 构建有 bundle 大于 500 kB 的性能提示，但当前本地演示功能正常；计划 26 不引入拆包或架构重构。
+- 当前 PySpark 未安装，Docker Desktop 已安装但 daemon 未运行；不在本计划中自动启动容器或安装大数据依赖。
+- 真实 Spark/HDFS parity 仍需独立计划：必须在明确可用的 WSL 或 Docker 环境中，用同一 processed run 与 Python metrics.jsonl 对照，并以 mismatch_count=0 为验收条件。
+- 计划 26 不新增业务接口，不修改论文资料、实验数据、健康度模型和前端功能逻辑。

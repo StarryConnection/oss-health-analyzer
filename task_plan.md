@@ -571,3 +571,34 @@ feat(experiment): add thesis package audit
 ### 当前状态
 
 状态：阶段性完成。格式规则已提取并形成排版契约；已生成可继续修改的 Word 工作副本并完成结构化渲染验收。个人信息、学校页眉版本、真实参考文献、致谢和逐页视觉检查仍待完成。
+## 计划 26：本地工程交付收口与可复现验收（2026-09-23）
+
+### 目标与边界
+
+- 完成本地 Python、FastAPI、Vue 工程的交付验收，不新增业务功能。
+- 修正 Windows pytest 临时目录权限问题的可复现运行说明。
+- 不修改论文目录、真实数据、模型配置和历史实验报告。
+- 不启动或安装真实 Spark/HDFS；真实 parity 另列后续计划。
+
+### 实施清单
+
+- [x] 使用项目外明确 basetemp 运行 Python 全量测试。
+- [x] 运行 compileall 和 13 个核心 CLI 的 --help 检查。
+- [x] 使用 package-lock 执行 npm ci 和 Vite 生产构建。
+- [x] 检查 .env、Token、密码、数据目录和前端构建目录的 Git 边界。
+- [x] 更新 README、开发手册和前端 README 的可复现命令。
+- [x] 记录 Docker Desktop、WSL 和 PySpark 当前不可用状态。
+- [x] 保持项目工作区不混入论文、真实标注和实验结果。
+- [ ] 真实 Spark/HDFS parity：转入后续独立计划。
+
+### 验收结果
+
+- Python：119 passed，2 个既有依赖弃用警告。
+- compileall：通过。
+- CLI help：13 个入口全部通过。
+- 前端：npm ci 安装 37 个包，npm run build 通过；仅有 bundle 体积提示。
+- 安全与 Git：无高风险密钥模式，6 类数据/构建路径均被忽略，工作区干净。
+
+### 当前状态
+
+状态：complete（本地工程交付范围）。真实 Spark/HDFS 环境验证保持未完成，等待后续独立计划和可用运行环境。

@@ -16,7 +16,7 @@ python -m uvicorn project_health.api.main:app --host 127.0.0.1 --port 8000
 
 ```powershell
 cd D:\作业\毕设\项目\frontend
-npm install
+npm ci
 npm run dev -- --host 127.0.0.1
 ```
 
