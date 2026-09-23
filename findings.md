@@ -299,3 +299,11 @@
 - 两次失败运行分别留下 safemode 未就绪（未创建目录）和 UDF 首次执行失败（已上传输入）的独立 attempt；为遵守保留数据策略均未删除。成功运行使用第三个全新 attempt。
 - 本地 Python parity 不依赖 PySpark，manifest 身份/窗口和 HDFS URI 路径穿越在触发 Spark import 前校验；类型测试覆盖计数、浮点、null 与统计样本数一致性。
 - 最终实现收敛为在实际聚合函数内部按需导入 Spark SQL 类型；该代码版本也在第四个全新 HDFS attempt 上重新实跑通过，避免只验证到早期实现。
+
+## 计划 29：Spark 跨样例一致性发现
+
+- `analytics.metrics._Accumulator.add()` 在 Commit、Issue、Pull Request、Release 记录上都会先把非空 `actor_login` 加入事件月的活跃贡献者集合；Contributor 快照因没有 `event_time` 不进入月度人数。Spark parity 必须计入 Release 作者才能严格复现当前 Python 输出。
+- `compare_aggregates()` 只允许对一侧完全缺失的月份构造零值行；已存在月份若缺任何一个 parity 字段，应作为无效输入拒绝，不能以零值掩盖结构损坏。
+- 合成数据覆盖 UTC 左闭右开边界、跨月动作、零时长、负时长、窗口外动作、空资源、空月份、PR 零关闭分母、Release-only 作者和 Contributor-only 快照。
+- 实际验证入口用 Docker Spark 镜像在 `local[1]` 执行微型场景，HDFS 路径由十个真实年度运行批量验证负责；两种证据分别记录。
+- 当前验证初步确认活跃贡献者 Spark 侧需要包含 Release `actor_login`。不得据此改变 `analytics.metrics` 的权威结果或重算历史实验。

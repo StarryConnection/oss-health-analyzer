@@ -2,6 +2,7 @@ import importlib.util
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import sys
 
 import pytest
 
@@ -17,6 +18,13 @@ from project_health.bigdata.spark_parity import (
     run_spark_parity,
     validate_input_uri,
 )
+
+_SCENARIO_SCRIPT = Path(__file__).parents[1] / "scripts" / "create_spark_parity_scenarios.py"
+_SCENARIO_SPEC = importlib.util.spec_from_file_location("spark_parity_scenarios", _SCENARIO_SCRIPT)
+assert _SCENARIO_SPEC is not None and _SCENARIO_SPEC.loader is not None
+_SCENARIO_MODULE = importlib.util.module_from_spec(_SCENARIO_SPEC)
+sys.modules[_SCENARIO_SPEC.name] = _SCENARIO_MODULE
+_SCENARIO_SPEC.loader.exec_module(_SCENARIO_MODULE)
 
 
 REPO = "owner/name"
@@ -91,6 +99,47 @@ def test_parity_fields_cover_all_thirteen_monthly_metrics() -> None:
     assert set(PARITY_FIELDS) == set(_expected()["2024-01"])
 
 
+def test_synthetic_scenarios_encode_python_window_and_contributor_semantics(
+    tmp_path: Path,
+) -> None:
+    scenarios = _SCENARIO_MODULE.create_scenarios(tmp_path / "scenarios")
+    temporal = scenarios["cases"]["temporal"]
+    metrics_path = tmp_path / "scenarios" / temporal["metrics_file"]
+    rows = {
+        row["period"]: row
+        for row in map(json.loads, metrics_path.read_text(encoding="utf-8").splitlines())
+    }
+
+    assert list(rows) == ["2024-01", "2024-02", "2024-03", "2024-04"]
+    assert rows["2024-01"]["issue_closed_count"] == 1
+    assert rows["2024-01"]["issue_closed_median_days"] == 0.0
+    assert rows["2024-02"]["issue_closed_median_days"] == 1.0
+    assert rows["2024-02"]["pr_closed_count"] == 1
+    assert rows["2024-02"]["pr_merged_count"] == 1
+    assert rows["2024-03"]["issue_closed_count"] == 1
+    assert rows["2024-03"]["issue_closed_duration_sample_count"] == 0
+    assert rows["2024-03"]["pr_merged_duration_sample_count"] == 0
+    assert rows["2024-04"]["issue_closed_count"] == 0
+    assert rows["2024-04"]["pr_closed_count"] == 0
+    assert rows["2024-04"]["pr_merged_count"] == 1
+    assert rows["2024-04"]["pr_merge_rate"] is None
+    assert rows["2024-04"]["pr_merged_duration_sample_count"] == 1
+    assert rows["2024-04"]["active_contributor_count"] == 4
+
+    sparse = scenarios["cases"]["sparse"]
+    sparse_metrics = tmp_path / "scenarios" / sparse["metrics_file"]
+    sparse_rows = list(map(json.loads, sparse_metrics.read_text(encoding="utf-8").splitlines()))
+    assert [row["period"] for row in sparse_rows] == ["2024-01", "2024-02", "2024-03"]
+    assert sparse_rows[1]["commit_count"] == 0
+    assert sparse_rows[1]["issue_opened_count"] == 0
+    assert sparse_rows[1]["pr_merge_rate"] is None
+    assert sparse_rows[1]["issue_closed_median_days"] is None
+
+    malformed = scenarios["cases"]["malformed"]
+    malformed_input = tmp_path / "scenarios" / malformed["processed_directory"]
+    assert (malformed_input / "commits.jsonl").read_text(encoding="utf-8") == "{invalid json\n"
+
+
 def test_compare_aggregates_reports_field_level_mismatches_including_float() -> None:
     actual = _expected()
     actual["2024-01"]["pr_merge_rate"] = 0.75
@@ -123,6 +172,12 @@ def test_compare_aggregates_preserves_null_and_zero_defaults() -> None:
     assert row["commit_count"] == 0
     assert row["pr_merge_rate"] is None
     assert row["issue_closed_median_days"] is None
+
+
+def test_compare_aggregates_rejects_a_partially_missing_metric_row() -> None:
+    incomplete = {"2024-01": {"commit_count": 1}}
+    with pytest.raises(SparkParityError, match="missing required fields"):
+        compare_aggregates(incomplete, incomplete)
 
 
 def test_compare_aggregates_handles_gaps_and_zero_denominator() -> None:

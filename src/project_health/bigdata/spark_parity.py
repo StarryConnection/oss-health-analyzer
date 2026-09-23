@@ -110,8 +110,12 @@ def compare_aggregates(
     rows: list[dict[str, Any]] = []
     mismatch_count = 0
     for period in periods:
-        expected_row = _comparison_row(expected.get(period, {}))
-        actual_row = _comparison_row(actual.get(period, {}))
+        expected_row = _comparison_row(
+            expected.get(period, {}), allow_empty=period not in expected
+        )
+        actual_row = _comparison_row(
+            actual.get(period, {}), allow_empty=period not in actual
+        )
         mismatches = [
             field
             for field in PARITY_FIELDS
@@ -136,11 +140,21 @@ def compare_aggregates(
     }
 
 
-def _comparison_row(source: Mapping[str, Any]) -> dict[str, Any]:
+def _comparison_row(
+    source: Mapping[str, Any], *, allow_empty: bool = False
+) -> dict[str, Any]:
+    if not source and allow_empty:
+        return {
+            **{field: 0 for field in _COUNT_FIELDS},
+            **{field: None for field in _FLOAT_FIELDS},
+        }
+    missing = [field for field in PARITY_FIELDS if field not in source]
+    if missing:
+        raise SparkParityError("monthly comparison row is missing required fields")
     row: dict[str, Any] = {
-        field: int(source.get(field, 0)) for field in _COUNT_FIELDS
+        field: source[field] for field in _COUNT_FIELDS
     }
-    row.update({field: source.get(field) for field in _FLOAT_FIELDS})
+    row.update({field: source[field] for field in _FLOAT_FIELDS})
     return {field: row[field] for field in PARITY_FIELDS}
 
 
@@ -502,7 +516,12 @@ def _aggregate_spark(
         frame = frames[filename]
         actor = (
             F.when(F.length(F.trim(F.col("actor_login"))) > 0, F.col("actor_login"))
-            if filename in {"commits.jsonl", "issues.jsonl", "pull_requests.jsonl"}
+            if filename in {
+                "commits.jsonl",
+                "issues.jsonl",
+                "pull_requests.jsonl",
+                "releases.jsonl",
+            }
             else F.lit(None).cast("string")
         )
         event_frames.append(
@@ -595,7 +614,7 @@ def _aggregate_spark(
     action_results = {row["period"]: row.asDict() for row in action_months.collect()}
     result: dict[str, dict[str, Any]] = {}
     for period in sorted(set(event_rows) | set(action_results)):
-        row = _comparison_row({})
+        row = _comparison_row({}, allow_empty=True)
         row.update(event_rows.get(period, {}))
         row.update(action_results.get(period, {}))
         closed = row["pr_closed_count"]

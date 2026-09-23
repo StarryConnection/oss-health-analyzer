@@ -507,3 +507,12 @@
 - 运行脚本确认 processed 六个输入文件与 curated `metrics.jsonl` 的 SHA-256 前后不变；报告在 Git ignore 范围内。Plan27 named volumes 和历史数据未删除、格式化或重建。
 - 最终代码版本使用全新 HDFS attempt `20260923T043248964Z` 复跑成功；报告 `status=success`、13 字段、12 个月、0 mismatch。
 - 最终工程回归：`127 passed, 2 warnings`（均为现有 Starlette/TestClient 依赖弃用警告）；compileall、Spark CLI help、Compose config、PowerShell AST、最终报告隐私/忽略及 `git diff --check` 均通过。
+
+## 计划 29 执行记录（2026-09-23）
+
+- 确认 2024、2025 两份实验报告对应的 10 个仓库年度运行均有完整 processed 文件及 curated `metrics.jsonl`，每项 12 个月。
+- 发现 Python 月活贡献者集合包括 Release 作者，而 Spark 原聚合未包括；已在 Spark 的活跃作者联合流中加入 Release，并增加对单月必需字段缺失的拒绝测试。
+- 新增合成场景生成器和 Docker Spark 场景运行器。合成 temporal/sparse 两种输入在 Spark `local[1]` 中以 13 字段零差异通过；malformed 输入按预期失败且不生成报告。
+- `tests/test_spark_parity.py` 定向测试：14 passed；`compileall` 和 `git diff --check` 通过。
+- 初次场景运行暴露 PowerShell JSON 属性计数访问错误，之后暴露容器路径把 `spark_hdfs` 重复拼接的问题；均已修复并重新使用新唯一场景目录执行成功。失败场景目录按保留策略留在 `data/reports/spark_hdfs/scenarios/`，未删除。
+- 计划 29 阶段一已完成，阶段二的 Compose 根目录挂载、批量调度和十组 HDFS 实跑待继续。
