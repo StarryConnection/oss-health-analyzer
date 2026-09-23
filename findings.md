@@ -282,3 +282,20 @@
 - 最终实际结果：Hadoop 3.5.0、Spark 3.5.9/Scala 2.12.18/Java 17.0.19；Django 2025 样例 12 个月、指定 5 字段一致，`mismatch_count=0`，报告为 `data/reports/spark_hdfs/django-2025-20260923T032702109Z.json`。
 - 一次唯一失败 attempt `20260923T032600310Z` 已上传六个输入文件但 Spark 命令未启动；对应 HDFS 路径保留且未复用、未删除。成功验证使用新 attempt `20260923T032702109Z`。
 - 样例 Issue 与 Release JSONL 均为空；零值比较只能验证空资源处理和 schema 读取，不能代替非空 Issue/Release 场景测试。报告只覆盖五个字段，不代表全指标或健康度评分 parity。
+
+## 计划 28：完整 Spark 月度指标一致性发现（2026-09-23）
+
+- parity 目标字段与 `analytics/metrics.py` 月度输出一致，共 13 项：7 个事件计数、PR 合并率、活跃贡献者数、2 个生命周期样本数和 2 个中位数。
+- processed manifest 已携带 `status`、`repo`、`source_run_id`、`schema_version` 和 UTC `window.start/end_exclusive`；完整 Spark parity 必须读取并校验该 manifest，不能另行假设时间窗口。
+- Python 关闭/合并动作以动作时间归月，且只纳入窗口 `[start, end_exclusive)`；生命周期样本只收集非负时长。无响应样本时 median 为 null，样本数为 0。
+- Python 使用二进制浮点 `round`，Spark `round` 为 HALF_UP、`bround` 为 HALF_EVEN，也不能保证在如 2.675 这种边界与 Python 完全相同。需要复用 Python 的逐记录时长舍入语义；Spark 精确 median 可在聚合后使用同一 Python round 完成最终两位舍入，并通过真实样例验证。
+- 计划 27 FastAPI 对照样例 `fastapi/fastapi/20260920T132244454524Z` 覆盖 1999 commits、82 issues、1195 PR、457 contributor 快照、25 releases，且 curated 有 12 个月；适合验证非空关闭、合并和生命周期字段。
+- Compose 当前已运行计划 27 环境和固定镜像。通过 Compose 的 `--pull never` 复用本地镜像，继续显式空 env 文件，避免任何隐式 `.env` 读取。
+- 计划 27 的报告和失败 attempt/HDFS 路径均为历史证据，计划 28 不复用目标目录、不覆盖报告，也不清理已有 volume。
+- 完整一致性实现的比较契约为 metrics.jsonl 的全部 13 字段；JSONL 五资源由 Spark 校验 identity/resource/timestamp，contributor snapshot 只读取验证、不按月计入活跃贡献者。
+- Spark executor 不挂载应用源代码，因此用于逐条 Python 舍入的 duration UDF 必须是自包含、可由 cloudpickle 按值序列化的函数；直接引用包内顶层函数会在 worker 端因找不到 `project_health` 模块失败。
+- 重启 NameNode 时健康检查返回 safemode 命令成功不代表已可写。脚本现要求显式看到 `Safe mode is OFF` 后才创建目标目录，避免 safemode extension 阶段的写失败。
+- 最终真实结果：FastAPI 2024 样例 12 个月全部 13 字段 parity 为 `success`、`mismatch_count=0`；资源非空，涵盖 62 个 Issue 关闭、1074 个 PR 关闭、682 个 PR 合并及生命周期样本。最终代码版本报告为 `data/reports/spark_hdfs/fastapi-20260920T132244454524Z-20260923T043248964Z.json`。
+- 两次失败运行分别留下 safemode 未就绪（未创建目录）和 UDF 首次执行失败（已上传输入）的独立 attempt；为遵守保留数据策略均未删除。成功运行使用第三个全新 attempt。
+- 本地 Python parity 不依赖 PySpark，manifest 身份/窗口和 HDFS URI 路径穿越在触发 Spark import 前校验；类型测试覆盖计数、浮点、null 与统计样本数一致性。
+- 最终实现收敛为在实际聚合函数内部按需导入 Spark SQL 类型；该代码版本也在第四个全新 HDFS attempt 上重新实跑通过，避免只验证到早期实现。

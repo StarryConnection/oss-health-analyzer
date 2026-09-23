@@ -2,7 +2,7 @@
 
 《基于大数据的开源软件项目活跃度分析与健康度趋势评估系统设计与实现》是一个面向 GitHub 开源项目的软件工程数据分析系统。项目计划采集 Commit、Issue、Pull Request、Contributor、Release 以及 Star、Fork 等公开数据，经过清洗、聚合和指标计算，形成项目健康度评分、趋势变化和风险原因分析，并通过 Web 页面进行可视化展示。
 
-当前仓库已经完成基础初始化，并具备本地 Python 开发所需的最小骨架、FastAPI 健康检查和本地结果查询接口、GitHub REST 数据采集 CLI、本地数据标准化 CLI、月度活跃度指标 CLI、可配置健康度评分 CLI、批量本地分析流水线、真实样本实验评估器和论文实验材料导出 CLI；已增加可选的 PySpark/HDFS 输入适配与基础指标一致性校验，但当前环境尚未安装或运行 Spark/Hadoop；Vue + ECharts 本地健康度分析看板已完成，支持通过 FastAPI 只读接口查看运行结果、月度指标和两个候选模型。
+当前仓库已具备本地 Python 数据链路、FastAPI 只读查询接口、Vue + ECharts 看板、跨年度实验与论文材料导出；可选 Spark/HDFS Docker Standalone 链路也已在单机环境验证。计划 27 对 Django 样例的 5 个字段完成一致性验证，计划 28 对 FastAPI 2024 样例的全部 13 项月度指标完成一致性验证。该验证不等于多机或生产集群部署，也不迁移健康度评分到 Spark。
 
 ## 项目背景
 
@@ -60,7 +60,7 @@ Star 和 Fork 等静态指标能够反映项目的关注度，但不能单独说
 | 本地开发 | Python 3.10+、虚拟环境、python-dotenv | 当前可用 |
 | 后端 | FastAPI、Uvicorn | 已建立最小入口 |
 | 数据采集 | Python 标准库 HTTP、GitHub REST API | 已实现第一版本地 CLI |
-| 数据处理 | Python、PySpark、Spark SQL | 本地 Python 已实现；可选 Spark parity 适配已加入，集群实跑待环境准备 |
+| 数据处理 | Python、PySpark、Spark SQL | 本地 Python 已实现；Docker Standalone Spark/HDFS 已完成单机样例 parity 验证 |
 | 业务分析 | Python 标准库 | 已实现月度活跃度指标和 baseline-v1 健康度评分 |
 | 大数据存储 | Hadoop、HDFS、Hive | 后续接入 |
 | 结果存储 | MySQL、Hive | 后续接入 |
@@ -128,7 +128,7 @@ Vue + ECharts 可视化
 当前未实现：
 
 - GH Archive 下载与解析。
-- Spark/HDFS 最小链路的环境部署、实跑和规模化验证。
+- 多机 Spark/HDFS 部署、性能/规模验证，以及 Hive/MySQL 等存储接入。
 - 基于论文依据、专家标注和完整历史样本完成最终健康度模型校准。
 - 公网部署、登录鉴权和移动端专用适配。
 
@@ -407,12 +407,12 @@ npm run build
 
 计划 15 已完成实现、真实材料包验证、全量测试、敏感信息扫描、Git 检查和独立 Commit：6399254 feat(experiment): export longitudinal thesis materials。
 
-实验解释以 [数据字典](docs/experiments/data_dictionary.md) 为准：Issue/PR 属于窗口内创建队列；Contributor 为采集时快照。标注流程是三位完整标注加第四位争议样本复核。baseline-v1 继续默认；Spark/HDFS 最小适配已加入，但集群实跑仍属后续工程任务。
+实验解释以 [数据字典](docs/experiments/data_dictionary.md) 为准：Issue/PR 属于窗口内创建队列；Contributor 为采集时快照。标注流程是三位完整标注加第四位争议样本复核。baseline-v1 继续默认；Spark/HDFS 单机样例验证已完成，多机、规模和生产部署仍属后续工程任务。
 
 可选的 Spark/HDFS 最小适配说明见
-[src/project_health/bigdata/README.md](src/project_health/bigdata/README.md)。它只对照
-月度基础事件数和活跃贡献者数，不替换 Python 健康度评分；当前机器没有 PySpark、
-Spark 或 Hadoop 命令，因此不能把 Spark parity 结果表述为已完成的集群验证。
+[src/project_health/bigdata/README.md](src/project_health/bigdata/README.md)。计划 28 已在 Docker
+Standalone Spark + HDFS 中对照全部 13 项月度活动指标，不替换 Python 健康度评分，也不表示
+完成了多机或生产级集群验证。
 
 
 ## 计划 16：论文材料包质量审计与复现验收
@@ -453,7 +453,17 @@ docker compose --env-file docker/spark-hdfs/compose.env --file docker-compose.sp
 
 不要使用 `down -v`、`prune` 或其他卷清理命令。此验证是单机链路与指定字段的一致性检查，不是生产集群验证或全量指标迁移证明。
 
-完整拓扑、持久化与安全边界见 Spark/HDFS 本地验证说明（src/project_health/bigdata/README.md）。Compose 使用单独的空配置文件，不读取根目录 .env；不运行 docker compose down -v 或 Docker 清理操作。计划 27 的固定镜像拉取、容器启动和 parity 实际运行均已完成。
+完整拓扑、持久化与安全边界见 Spark/HDFS 本地验证说明（src/project_health/bigdata/README.md）。Compose 使用单独的空配置文件，不读取根目录 .env；不运行 docker compose down -v 或 Docker 清理操作。计划 27 的 5 字段验证及计划 28 的 13 字段验证均已完成，报告与 HDFS 输入目录均保留在独立路径。
+
+## 计划 28：完整 Spark 月度指标一致性验证
+
+计划 28 扩展 parity 到 `metrics.jsonl` 的全部 13 项月度字段，并从 processed manifest 校验仓库、运行 ID 和 UTC 采集窗口。Docker 脚本可通过参数选择安全的仓库与运行 ID，默认值仍为计划 27 的 Django 样例；完整 2024 年样例命令为：
+
+~~~powershell
+.\scripts\run_spark_hdfs_parity.ps1 -Repository fastapi/fastapi -RunId 20260920T132244454524Z
+~~~
+
+实际结果：FastAPI 2024 年 12 个月、13 个字段全部一致，`mismatch_count=0`。样例含 Issue 关闭、PR 关闭与合并、Release 和生命周期记录；关闭/合并动作按 manifest 的 UTC 左闭右开窗口归月，生命周期按 Python 语义逐条舍入后计算中位数。最终代码版本的复跑报告为 `data/reports/spark_hdfs/fastapi-20260920T132244454524Z-20260923T043248964Z.json`，源 processed 六个文件及 curated 指标 SHA-256 前后未变化。一次 HDFS 安全模式等待失败和一次 Spark worker UDF 序列化失败的独立 attempt 均保留，未复用或删除；后续新 attempt 成功。以上只证明指定单机样例的 13 项指标 parity，不是多机性能验证或健康度模型迁移。
 ## 后续开发计划
 
 1. 补充更多真实仓库、更多时间窗口和专家标注，复核候选模型的泛化性。

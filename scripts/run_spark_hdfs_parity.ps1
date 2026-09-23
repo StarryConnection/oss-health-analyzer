@@ -1,5 +1,8 @@
 [CmdletBinding()]
-param()
+param(
+    [string]$Repository = "django/django",
+    [string]$RunId = "20260911T010926765897Z"
+)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
@@ -7,25 +10,39 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $composeFile = Join-Path $repoRoot "docker-compose.spark-hdfs.yml"
 $composeEnv = Join-Path $repoRoot "docker\spark-hdfs\compose.env"
-$processedRun = Join-Path $repoRoot "data\processed\django__django\20260911T010926765897Z"
-$expectedMetrics = Join-Path $repoRoot "data\curated\django__django\20260911T010926765897Z\metrics.jsonl"
+$repositoryParts = $Repository.Split("/")
+if ($Repository -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' -or
+    $repositoryParts.Count -ne 2 -or $repositoryParts -contains "." -or $repositoryParts -contains ".." -or
+    $RunId -notmatch '^\d{8}T\d{12}Z$') {
+    throw "Repository or RunId is not a safe identifier."
+}
+$repoSlug = $Repository.Replace("/", "__")
+$processedRun = Join-Path $repoRoot "data\processed\$repoSlug\$RunId"
+$expectedMetrics = Join-Path $repoRoot "data\curated\$repoSlug\$RunId\metrics.jsonl"
 $reportDirectory = Join-Path $repoRoot "data\reports\spark_hdfs"
-$sourceRunId = "20260911T010926765897Z"
+$sourceRunId = $RunId
 $attemptId = [DateTime]::UtcNow.ToString("yyyyMMdd'T'HHmmssfff'Z'", [Globalization.CultureInfo]::InvariantCulture)
-$reportName = "django-2025-$attemptId.json"
+$repositoryName = $repositoryParts[1]
+$reportName = "$repositoryName-$RunId-$attemptId.json"
 $reportFile = Join-Path $reportDirectory $reportName
-$hdfsPath = "/project-health/plan27/$attemptId/django__django/$sourceRunId"
+$hdfsPath = "/project-health/plan28/$attemptId/$repoSlug/$sourceRunId"
 $hdfsUri = "hdfs://namenode:8020$hdfsPath"
 $inputFiles = @("commits.jsonl", "issues.jsonl", "pull_requests.jsonl", "contributors.jsonl", "releases.jsonl", "manifest.json")
+$expectedFields = @(
+    "commit_count", "issue_opened_count", "issue_closed_count", "pr_opened_count",
+    "pr_closed_count", "pr_merged_count", "pr_merge_rate", "active_contributor_count",
+    "release_count", "issue_closed_duration_sample_count", "issue_closed_median_days",
+    "pr_merged_duration_sample_count", "pr_merged_median_days"
+)
 $sourceHashes = @{}
 
 if (-not (Test-Path -LiteralPath $composeFile -PathType Leaf) -or
     -not (Test-Path -LiteralPath $composeEnv -PathType Leaf)) {
-    throw "Plan 27 Compose files are missing."
+    throw "Spark/HDFS Compose files are missing."
 }
 if (-not (Test-Path -LiteralPath $processedRun -PathType Container) -or
     -not (Test-Path -LiteralPath $expectedMetrics -PathType Leaf)) {
-    throw "The fixed processed run or its curated metrics are missing."
+    throw "The requested processed run or its curated metrics are missing."
 }
 if (Test-Path -LiteralPath $reportFile) {
     throw "The unique parity report path already exists; refusing to overwrite it."
@@ -33,11 +50,17 @@ if (Test-Path -LiteralPath $reportFile) {
 foreach ($fileName in $inputFiles) {
     $sourceFile = Join-Path $processedRun $fileName
     if (-not (Test-Path -LiteralPath $sourceFile -PathType Leaf)) {
-        throw "The fixed processed run is missing $fileName."
+        throw "The requested processed run is missing $fileName."
     }
     $sourceHashes[$fileName] = (Get-FileHash -LiteralPath $sourceFile -Algorithm SHA256).Hash
 }
 $expectedMetricsHash = (Get-FileHash -LiteralPath $expectedMetrics -Algorithm SHA256).Hash
+$sourceManifest = Get-Content -LiteralPath (Join-Path $processedRun "manifest.json") -Raw | ConvertFrom-Json
+if ($sourceManifest.schema_version -ne 1 -or $sourceManifest.status -ne "success" -or
+    $sourceManifest.repo -ne $Repository -or $sourceManifest.source_run_id -ne $RunId -or
+    $null -eq $sourceManifest.window.start -or $null -eq $sourceManifest.window.end_exclusive) {
+    throw "Processed manifest does not match the requested successful repository run and collection window."
+}
 
 $dockerSettingsPath = Join-Path $env:APPDATA "Docker\settings-store.json"
 if (-not (Test-Path -LiteralPath $dockerSettingsPath -PathType Leaf)) {
@@ -67,6 +90,13 @@ function Invoke-Compose {
     }
 }
 
+$previousRepoSlug = [Environment]::GetEnvironmentVariable("SPARK_HDFS_REPO_SLUG", "Process")
+$previousRunId = [Environment]::GetEnvironmentVariable("SPARK_HDFS_RUN_ID", "Process")
+[Environment]::SetEnvironmentVariable("SPARK_HDFS_REPO_SLUG", $repoSlug, "Process")
+[Environment]::SetEnvironmentVariable("SPARK_HDFS_RUN_ID", $RunId, "Process")
+
+try {
+
 $null = New-Item -ItemType Directory -Path $reportDirectory -Force
 $composePrefix = @("--env-file", $composeEnv, "--file", $composeFile)
 $null = & docker compose @composePrefix config --quiet
@@ -77,13 +107,13 @@ if ($LASTEXITCODE -ne 0) {
 Write-Host "Attempt: $attemptId"
 Write-Host "HDFS destination: $hdfsPath"
 Write-Host "Report: data/reports/spark_hdfs/$reportName"
-Invoke-Compose -ComposeArguments @("up", "-d", "namenode", "datanode", "spark-master", "spark-worker", "spark-client")
+Invoke-Compose -ComposeArguments @("up", "--pull", "never", "-d", "namenode", "datanode", "spark-master", "spark-worker", "spark-client")
 
 $deadline = [DateTime]::UtcNow.AddMinutes(4)
 $nameNodeReady = $false
 while ([DateTime]::UtcNow -lt $deadline) {
-    & docker compose @composePrefix exec -T --user hadoop namenode hdfs dfsadmin -safemode get *> $null
-    if ($LASTEXITCODE -eq 0) {
+    $safeModeStatus = & docker compose @composePrefix exec -T --user hadoop namenode hdfs dfsadmin -safemode get 2>$null
+    if ($LASTEXITCODE -eq 0 -and ($safeModeStatus -join " ") -match "Safe mode is OFF") {
         $nameNodeReady = $true
         break
     }
@@ -169,6 +199,12 @@ $report = $reportText | ConvertFrom-Json
 if ($report.status -ne "success" -or $report.mismatch_count -ne 0) {
     throw "Spark parity completed but did not pass; inspect the ignored report at data/reports/spark_hdfs/$reportName."
 }
+$actualFields = @($report.compared_fields)
+if (($actualFields -join ",") -ne ($expectedFields -join ",") -or
+    $report.period_count -ne 12 -or $report.repo -ne $Repository -or
+    $report.source_run_id -ne $RunId) {
+    throw "Spark parity report does not contain the expected 13 fields, 12 months, and run identity."
+}
 foreach ($fileName in $inputFiles) {
     $sourceFile = Join-Path $processedRun $fileName
     $currentHash = (Get-FileHash -LiteralPath $sourceFile -Algorithm SHA256).Hash
@@ -191,3 +227,8 @@ Write-Host "Hadoop version: $($hadoopVersion -join '; ')"
 Write-Host "Spark version: $($sparkVersion -join '; ')"
 Write-Host "Source SHA-256 values remained unchanged."
 Write-Host "HDFS and Docker volumes were preserved. Do not use docker compose down -v or docker system prune."
+}
+finally {
+    [Environment]::SetEnvironmentVariable("SPARK_HDFS_REPO_SLUG", $previousRepoSlug, "Process")
+    [Environment]::SetEnvironmentVariable("SPARK_HDFS_RUN_ID", $previousRunId, "Process")
+}

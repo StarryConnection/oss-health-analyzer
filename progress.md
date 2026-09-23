@@ -492,3 +492,18 @@
 - 样例 `issues.jsonl` 和 `releases.jsonl` 为空；相关字段仍比较为零，但非空 Issue/Release 行为需要后续样例才能验证。
 - 排障后修正 Hadoop 3.5.0 环境变量配置转换、named volume 初始属主、HDFS superuser exec 身份和 Spark submit 绝对路径。一个失败 Spark 提交尝试的 HDFS 输入目录保留在独立 attempt 路径，未删除；HDFS volumes 与服务保持运行。
 - 最终全量回归：119 passed、2 个既有依赖弃用警告；compileall、Spark parity CLI help、Compose 配置、PowerShell AST、XML 解析和 git diff --check 均通过。计划 27 按约定以独立功能 Commit 收口；真实 parity 报告保留在被忽略的 data/reports 下。
+
+## 计划 28 执行记录（2026-09-23）
+
+- 仓库起始状态干净，最近提交为计划 27 功能提交 `7d24dce`。
+- Docker Engine 29.6.1 正常；计划 27 的 NameNode、DataNode、Spark Master、Worker、Client 均运行，两个 HDFS named volumes 保留；D 盘约 174.5 GB 可用。
+- 选用现有 `fastapi/fastapi` processed run `20260920T132244454524Z` 和对应 curated 指标；2024-01 至 2025-01 半开窗口，12 个月，Issue 82 条、PR 1195 条、Release 25 条，关闭/合并生命周期样本均非空。
+- 已核对 Python 契约：窗口外 closed/merged 不计入；关闭/合并动作归属动作月份；时长逐条先按 Python `round(total_seconds / 86400, 2)`，再取中位数并舍入两位；PR 合并率分母为该月 closed 数，为零时 null。
+- 全量 13 字段 parity、manifest 窗口校验和可参数化 Docker 脚本已实现；离线定向测试初轮 11 passed，最终全量回归待完成。
+- 首次执行发现 NameNode 重启后仍处于 safemode extension；脚本已改为等待 `Safe mode is OFF` 后才上传。该 attempt 未创建 HDFS 目标目录。
+- 第二次执行完成 HDFS 输入读取，但 Spark executor 无法反序列化依赖本地 `project_health` 包的顶层 UDF；已将 UDF 改为自包含局部函数。对应失败 attempt 的已上传 HDFS 目录予以保留。
+- 第三次执行成功：Docker Standalone Spark 3.5.9 / Hadoop 3.5.0；`fastapi/fastapi` 运行 `20260920T132244454524Z`，12 个月、13 字段 `mismatch_count=0`。
+- 简化可选 Spark 类型导入后，使用第四个全新 HDFS attempt `20260923T043248964Z` 对最终代码版本复跑成功；最终报告为 `data/reports/spark_hdfs/fastapi-20260920T132244454524Z-20260923T043248964Z.json`。非空 Issue、Release、关闭/合并和生命周期均参与验证。
+- 运行脚本确认 processed 六个输入文件与 curated `metrics.jsonl` 的 SHA-256 前后不变；报告在 Git ignore 范围内。Plan27 named volumes 和历史数据未删除、格式化或重建。
+- 最终代码版本使用全新 HDFS attempt `20260923T043248964Z` 复跑成功；报告 `status=success`、13 字段、12 个月、0 mismatch。
+- 最终工程回归：`127 passed, 2 warnings`（均为现有 Starlette/TestClient 依赖弃用警告）；compileall、Spark CLI help、Compose config、PowerShell AST、最终报告隐私/忽略及 `git diff --check` 均通过。

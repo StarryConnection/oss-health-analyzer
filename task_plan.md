@@ -628,3 +628,31 @@ feat(experiment): add thesis package audit
 ### 当前状态
 
 状态：实际验证与最终回归均通过，本计划按约定以独立 Commit 收口。Spark 3.5.9 / Hadoop 3.5.0 单机 Compose 集群运行成功；HDFS 有 1 个 DataNode，Spark Master 有 1 个 ALIVE Worker；样例 run `django/django/20260911T010926765897Z` 的 12 个月、5 个约定字段 `mismatch_count=0`。Issue/Release 输入为空，验证范围不延伸到其非空数据场景或完整指标等价性。
+
+## 计划 28：扩展 Spark 与 Python 的完整月度指标一致性验证（2026-09-23）
+
+### 目标
+
+将可选 Spark parity 从 5 项扩展到 Python 月度指标的全部 13 项，并在 Docker Standalone Spark + HDFS 中使用非空的 `fastapi/fastapi` 2024 样例进行完整运行验证。
+
+### 安全边界
+
+- 保留计划 27 的 Django 报告、HDFS 运行目录和 named volumes；不格式化、删除或重建现存状态。
+- processed 与 curated 输入只读；新 HDFS 目录和本地报告采用唯一 UTC attempt ID，不覆盖已有结果。
+- Compose 仅使用现有固定镜像；设置 `--pull never`，不访问 GitHub、不读取 `.env`、不执行卷清理。
+- 计划 27 的 5 字段报告保留为历史验证，不修改其结果或措辞记录。
+
+### 实施清单
+
+- [x] 将比较字段扩展为全部 13 项月度指标，并校验整数、浮点与 null 类型。
+- [x] 从 processed manifest 校验运行身份和必需 UTC 窗口；HDFS 与本地输入采用同一契约。
+- [x] 保持事件时间、窗口内关闭/合并动作、活跃贡献者和生命周期舍入/中位数语义与 Python 一致。
+- [x] 扩展离线测试，覆盖窗口边界、空档月份、null、零分母和生命周期舍入。
+- [x] 让 Docker 脚本支持安全指定仓库/运行 ID，默认保留计划 27 Django 样例。
+- [x] 使用 FastAPI 2024 样例运行 Spark/HDFS；12 个月全部 13 字段 `mismatch_count=0`。
+- [x] 更新当前状态文档和管理记录；全量测试、编译、Compose、敏感信息与 Git 检查通过。
+- [x] 验收通过并创建独立功能 Commit：`feat(bigdata): add full Spark metrics parity`。
+
+### 当前状态
+
+状态：实现、Docker 实跑、全量测试和独立 Commit 均已完成。最终代码版本成功报告为 `data/reports/spark_hdfs/fastapi-20260920T132244454524Z-20260923T043248964Z.json`，12 个月 13 字段零差异。两次失败尝试的隔离 HDFS 目录均保留，未复用或删除。

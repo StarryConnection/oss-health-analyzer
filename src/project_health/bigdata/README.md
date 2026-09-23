@@ -12,9 +12,9 @@ PySpark 按月聚合
 本地 parity JSON 报告
 ~~~
 
-当前对照范围是 Commit、Issue、Pull Request、Release 的月度数量和
-Commit/Issue/PR 作者去重后的活跃贡献者数量。健康度评分仍由现有 Python
-模型负责，避免在没有 Spark 运行环境和完整等价性测试时复制第二套评分逻辑。
+当前 parity 对照范围与 Python `metrics.jsonl` 一致，共 13 项：Commit、Issue、PR
+和 Release 月度计数，PR 合并率，活跃贡献者数量，Issue 关闭与 PR 合并的生命周期
+样本数和中位数。健康度评分仍由现有 Python 模型负责。
 
 ## 可选安装
 
@@ -28,7 +28,7 @@ python -m pip install -r requirements-spark.txt
 
 ~~~powershell
 $env:PYTHONPATH = "src"
-python -m project_health.bigdata.spark_cli --input-dir data/processed/django__django/20260911T010926765897Z --expected-metrics data/curated/django__django/20260911T010926765897Z/metrics.jsonl --output-file data/reports/spark/django-2025-parity.json
+python -m project_health.bigdata.spark_cli --input-dir data/processed/fastapi__fastapi/20260920T132244454524Z --expected-metrics data/curated/fastapi__fastapi/20260920T132244454524Z/metrics.jsonl --output-file data/reports/spark_hdfs/local-fastapi-parity.json
 ~~~
 
 输出报告只保存聚合结果和对照状态，不保存原始 JSON、Token 或绝对本地路径。
@@ -47,10 +47,11 @@ python -m project_health.bigdata.spark_cli --input-dir hdfs://namenode:8020/proj
 
 ## 当前环境限制
 
-Windows 主机 Python 环境没有安装 PySpark 或 Hadoop CLI；Docker 中的固定版本
-Spark/HDFS 验证环境已通过计划 27 实际运行完成。两种状态需要区分：本地 Python
-开发仍不依赖大数据运行时，而容器化单机环境已验证下文所列的 HDFS 读取和有限
-字段 parity。该验证不等于生产集群验证，也不证明全部指标或健康度评分已迁移。
+Windows 主机 Python 环境不需要安装 PySpark 或 Hadoop CLI；Docker 中固定版本的
+Spark/HDFS 环境已完成计划 27 和计划 28 的实际运行。默认 Python 开发仍不依赖大数据
+运行时。计划 27 验证了基础链路，计划 28 使用有非空 Issue、Release 和生命周期数据的
+样例验证全部 13 项月度活动指标。该结果不等于多机或生产集群验证，也不表示健康度评分
+已迁移到 Spark。
 
 ## Docker Standalone Spark + HDFS 实际验证
 
@@ -61,7 +62,7 @@ Spark/HDFS 验证环境已通过计划 27 实际运行完成。两种状态需�
 - Compose network 设置为 internal，服务没有宿主机端口映射。
 - HDFS NameNode/DataNode 使用持久 named volumes，副本数为 1。NameNode 只有在整个 /data 卷为空时才格式化；非空但缺少有效元数据时拒绝启动，不会再次格式化。
 - 容器通过显式空文件 docker/spark-hdfs/compose.env 运行 Compose，避免隐式读取仓库根目录 .env。
-- Spark parity 仍只比较 commit_count、issue_opened_count、pr_opened_count、release_count 和 active_contributor_count。它不代表全部 metrics.jsonl 字段或健康度评分一致。
+- Plan 27 的历史报告仍只比较五个字段；计划 28 已扩展 parity 实现至全部 13 个月度指标字段。两个报告分别保留，不回写历史记录。
 
 本计划实际运行确认 Docker Desktop WSL 数据在 D 盘且当时有约 174 GB 可用空间。复现前仍应检查磁盘位置和至少 8 GB 余量，手动启动 Docker Desktop，再从项目根目录执行：
 
@@ -69,7 +70,13 @@ Spark/HDFS 验证环境已通过计划 27 实际运行完成。两种状态需�
 .\scripts\run_spark_hdfs_parity.ps1
 ~~~
 
-脚本会检查 Engine、存储位置、空间和源文件；生成 UTC attempt ID；检查服务拓扑；只把固定 processed run 的五个资源 JSONL 和 manifest 上传至该 attempt 专属 HDFS 目录；再以 spark://spark-master:7077 运行现有 parity CLI。Curated metrics 只读挂载，报告写入被 Git 忽略的 data/reports/spark_hdfs/，已有 HDFS 目录和报告均拒绝覆盖。
+计划 28 的完整 13 项指标样例：
+
+~~~powershell
+.\scripts\run_spark_hdfs_parity.ps1 -Repository fastapi/fastapi -RunId 20260920T132244454524Z
+~~~
+
+脚本会检查 Engine、存储位置、空间和源 manifest；生成 UTC attempt ID；检查服务拓扑及 NameNode 已退出安全模式；将所选 processed run 的五个资源 JSONL 和 manifest 上传至该 attempt 专属 HDFS 目录；再以 `spark://spark-master:7077` 运行 parity CLI。Curated metrics 只读挂载，报告写入被 Git 忽略的 `data/reports/spark_hdfs/`，已有 HDFS 目录和报告均拒绝覆盖。默认仍为 Plan27 Django run；其他安全路径可用 `-Repository` 和 `-RunId` 指定。
 
 脚本不会自动停止 Docker 或删除数据。需要停止服务时可运行 docker compose --env-file docker/spark-hdfs/compose.env --file docker-compose.spark-hdfs.yml stop；该命令保留容器和 named volumes。不得运行 down -v、prune 或其他卷清理命令。当前 standalone 单机拓扑只用于链路和字段一致性验证，不是生产集群验证。
 
@@ -83,3 +90,13 @@ Spark/HDFS 验证环境已通过计划 27 实际运行完成。两种状态需�
 - 样例 `issues.jsonl` 和 `releases.jsonl` 为空，因此不能据此声称非空 Issue/Release 记录已通过 Spark 聚合验证。
 - 首次运行暴露 Hadoop 3.5.0 镜像环境变量转换缺陷、Docker named volume 初始属主和容器 exec 用户身份问题；当前配置改用只读 XML 挂载，仅在空卷上初始化属主并以 `hadoop` 用户运行 HDFS 命令，Spark 命令使用镜像绝对路径。
 - 本验证保留在本地 named volumes；一次已上传但未成功启动 Spark 作业的唯一尝试目录也保留，没有执行任何删除或卷清理。
+
+## 计划 28：全部 13 项月度指标验证
+
+- 样例：`fastapi/fastapi` processed run `20260920T132244454524Z`，采集窗口 `[2024-01-01T00:00:00Z, 2025-01-01T00:00:00Z)`；12 个月均有对照记录。
+- 资源覆盖：1999 commits、82 issues、1195 pull requests、457 个 contributor 快照、25 releases；窗口内有 62 个 Issue 关闭、1074 个 PR 关闭、682 个 PR 合并，Issue/PR 生命周期样本非空。
+- 最终代码版本复跑报告：`data/reports/spark_hdfs/fastapi-20260920T132244454524Z-20260923T043248964Z.json`；13 个字段全部比较，`status=success`、`mismatch_count=0`。
+- 窗口语义：创建事件按 `event_time`；关闭/合并动作按动作月份归属，并仅纳入 manifest 的 UTC 左闭右开窗口。生命周期只收集非负时长，逐条采用 Python `round(seconds / 86400, 2)` 后求中位数，再舍入两位；零 PR 关闭分母时合并率为 `null`。
+- 实现细节：Spark 时间会话固定为 UTC；生命周期 Python UDF 可独立序列化，executor 无需安装或挂载项目包。Contributor 文件被读取并校验，但快照不分配到月份。
+- 验证边界：这是单机 Docker Standalone Spark + 单节点 HDFS 的一个 2024 仓库样例，不是多机规模或生产验证，不迁移健康度评分。
+- 两个失败 attempt 因安全模式等待和首次 UDF worker 序列化问题分别终止；独立 HDFS 输入目录均予保留。成功 attempt 使用新目录；没有删除历史 HDFS 数据或 named volumes。
