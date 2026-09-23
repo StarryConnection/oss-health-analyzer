@@ -671,17 +671,17 @@ feat(experiment): add thesis package audit
 - [x] 增加可重复的 temporal、sparse、malformed 合成运行生成器。
 - [x] 在 Docker Spark 容器执行 temporal 与 sparse 场景，13 字段零差异；畸形 JSON 被拒绝且未生成成功报告。
 - [x] 14 项 parity 离线测试通过；记录脚本首次运行发现的挂载路径问题和修复。
-- [ ] 创建阶段一独立修复 Commit。
+- [x] 创建阶段一独立修复 Commit：`97cc9fd fix(bigdata): align Spark parity edge semantics`。
 
 ### 阶段二：十个年度运行批量 HDFS parity
 
-- [ ] Compose 对 processed/curated 根目录只读挂载，批次期间不因仓库路径变化而重建服务。
-- [ ] 新增批量入口，严格校验两份年度报告和 10 组输入，按年度与仓库稳定顺序串行执行。
-- [ ] 记录单运行报告、预期字段/月份差异数及成功、失败、跳过状态；整体环境不可用时停止并标记余项。
-- [ ] 对十组运行全部完成 120 月 × 13 字段 HDFS 比较；所有输入 SHA-256 前后不变。
-- [ ] 完成全量测试、Compose 与 PowerShell 语法、敏感信息和 Git 检查，更新项目说明。
-- [ ] 创建批量验证独立功能 Commit。
+- [x] Compose 对 processed/curated 根目录只读挂载，避免不同运行切换时重复替换服务配置。
+- [x] 新增批量入口，严格校验两份年度报告和 10 组输入，按年度与仓库固定顺序串行执行。
+- [x] 记录单运行报告、字段/月度差异数及成功、失败、跳过状态；增加基础设施故障后的停止与余项跳过处理。
+- [x] 十组运行均完成 12 月 × 13 字段 HDFS 比较；120 月共 1560 个指标值，零差异；源输入与年度报告 SHA-256 均未变化。
+- [x] 完成全量测试、Compose 与 PowerShell 语法、敏感信息和 Git 检查，并更新项目说明。
+- [ ] 创建批量验证独立功能 Commit：`feat(bigdata): add batch Spark parity validation`。
 
 ### 当前状态
 
-阶段一的 Spark 实际合成场景已通过，阶段二尚未实现。阶段一首次调试有两个场景运行器缺陷（严格模式属性计数读取、reports 挂载路径重复拼接）；均已修复。失败尝试数据留在 Git 忽略目录下，未删除。
+阶段一已通过 Spark Docker 实际合成场景并提交。阶段二代码和十组 HDFS 实跑已完成；首轮批量协调器暴露容器内报告输出仍指向挂载根目录的问题，十个 Spark 作业均成功，但协调器未能收集嵌套报告。修复容器/宿主机子目录映射后，基于保留的十份成功报告生成新的独立汇总，未重跑数据作业。权威汇总为 `data/reports/spark_hdfs/batches/reconciled-20260923T054452182Z/summary.json`，状态 success，10/10 runs，120 月、1560 个值，0 差异，输入哈希不变。首轮 failed 协调器报告和所有 HDFS attempt 均保留，没有清理或覆盖。

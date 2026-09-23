@@ -23,7 +23,7 @@ services:
         exec su -s /bin/bash hadoop -c '/opt/hadoop/bin/hdfs namenode'
     volumes:
       - hdfs_namenode_data:/data
-      - ./data/processed/${SPARK_HDFS_REPO_SLUG:-django__django}/${SPARK_HDFS_RUN_ID:-20260911T010926765897Z}:/sample:ro
+      - ./data/processed:/processed:ro
       - ./docker/spark-hdfs/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
       - ./docker/spark-hdfs/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
     networks:
@@ -126,7 +126,7 @@ services:
       - ./docker/spark-hdfs/hdfs-site.xml:/opt/spark/conf/hdfs-site.xml:ro
       - ./src:/workspace/src:ro
       - ./scripts/spark_hdfs_parity_entry.py:/workspace/spark_hdfs_parity_entry.py:ro
-      - ./data/curated/${SPARK_HDFS_REPO_SLUG:-django__django}/${SPARK_HDFS_RUN_ID:-20260911T010926765897Z}/metrics.jsonl:/workspace/expected/metrics.jsonl:ro
+      - ./data/curated:/workspace/expected:ro
       - ./data/reports/spark_hdfs:/workspace/reports
     depends_on:
       namenode:

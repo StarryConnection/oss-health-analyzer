@@ -307,3 +307,8 @@
 - 合成数据覆盖 UTC 左闭右开边界、跨月动作、零时长、负时长、窗口外动作、空资源、空月份、PR 零关闭分母、Release-only 作者和 Contributor-only 快照。
 - 实际验证入口用 Docker Spark 镜像在 `local[1]` 执行微型场景，HDFS 路径由十个真实年度运行批量验证负责；两种证据分别记录。
 - 当前验证初步确认活跃贡献者 Spark 侧需要包含 Release `actor_login`。不得据此改变 `analytics.metrics` 的权威结果或重算历史实验。
+- 多仓库批次期间，Compose 输入绑定应挂载 processed/curated 根目录且保持 `:ro`；逐运行切换只改变容器路径参数和 HDFS attempt 路径，不需要随运行修改 Compose 变量或重建 named volumes。
+- Docker Compose 根报告挂载 `/workspace/reports` 与宿主机报告子目录必须同步拼接：单次 parity 脚本的 Spark `--output-file` 应包含同一 `ReportSubdirectory`。首轮十个 Spark 作业成功但因为该子路径漏传而未被协调器在 `runs/` 下发现；已修复并用保留的成功结果完成后置汇总，没有重复运行作业。
+- 批次汇总同时校验单运行 report 中 `expected`/`spark` 的 13 个字段差值是否与 `mismatched_fields`、`matches` 一致；对成功输入报告和 10 组 processed/curated 文件保存并复核 SHA-256，报告清单仅存相对路径和 basename，不记录绝对路径。
+- 环境中断时的策略是保留已完成报告，把当前失败和后续 skipped 分开计数；源输入缺失或身份/窗口结构错误则在任何 Spark/HDFS 运行前拒绝。
+- 计划 29 权威汇总 `reconciled-20260923T054452182Z` 为 10/10 runs、120 月、1560 字段值、0 差异、输入哈希未变。首轮 failed coordinator summary 作为排障证据保留，不应被当作 parity 差异或最终批次报告。

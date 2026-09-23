@@ -515,4 +515,11 @@
 - 新增合成场景生成器和 Docker Spark 场景运行器。合成 temporal/sparse 两种输入在 Spark `local[1]` 中以 13 字段零差异通过；malformed 输入按预期失败且不生成报告。
 - `tests/test_spark_parity.py` 定向测试：14 passed；`compileall` 和 `git diff --check` 通过。
 - 初次场景运行暴露 PowerShell JSON 属性计数访问错误，之后暴露容器路径把 `spark_hdfs` 重复拼接的问题；均已修复并重新使用新唯一场景目录执行成功。失败场景目录按保留策略留在 `data/reports/spark_hdfs/scenarios/`，未删除。
-- 计划 29 阶段一已完成，阶段二的 Compose 根目录挂载、批量调度和十组 HDFS 实跑待继续。
+- 计划 29 阶段一已完成并提交；阶段二现已完成代码、十组实际 HDFS parity 和批次汇总。
+- Compose 将 `data/processed` 与 `data/curated` 根目录只读挂载；Docker Engine 29.6.1、D 盘数据位置和当时 174.3 GB 可用空间均通过启动前检查。NameNode 和 Spark client 因挂载配置变更重建容器，两个现有 named volumes 保留，未执行删除或格式化。
+- 新增 `batch_parity.py`/CLI 和批量 PowerShell 调度器：准备阶段校验两份年度报告、10 组运行/窗口/身份及完整 12 月指标；执行按年度、仓库顺序串行；失败状态、跳过状态和输入哈希进入汇总。
+- temporal、sparse、malformed 三个合成场景在 Spark 容器验证通过；两种有效场景均为 13 字段零差异，malformed 按预期拒绝。
+- 2024/2025 十个运行的 Spark/HDFS 作业全部成功，每个报告均为 12 月、13 字段、0 mismatch。首轮批量包装器因容器输出路径未继承报告子目录而把十个 run 误记为协调器失败；已修复路径映射，并将十份成功报告从保留的挂载根目录复制到新的独立批次目录，重新校验后得到权威汇总 `data/reports/spark_hdfs/batches/reconciled-20260923T054452182Z/summary.json`。
+- 最终汇总：`status=success`、10/10 成功、120/120 月、1560/1560 指标值、0 mismatch period/field；两份实验报告、所有 processed 六文件和 curated metrics 的 SHA-256 检查通过。修复后没有重跑 Spark 作业；首轮失败协调器报告和所有 HDFS attempts 保留。
+- 全量回归：138 passed，保留 2 个既有 Starlette/TestClient 弃用警告；`compileall`、批量 CLI help 已通过。Compose 与三份 PowerShell 脚本 AST、敏感信息扫描和 `git diff --check` 在提交前复核。
+- 阶段二功能尚待创建计划指定的独立 Commit：`feat(bigdata): add batch Spark parity validation`。

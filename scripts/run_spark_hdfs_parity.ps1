@@ -1,7 +1,10 @@
 [CmdletBinding()]
 param(
     [string]$Repository = "django/django",
-    [string]$RunId = "20260911T010926765897Z"
+    [string]$RunId = "20260911T010926765897Z",
+    [ValidateSet("plan28", "plan29")]
+    [string]$Plan = "plan28",
+    [string]$ReportSubdirectory = ""
 )
 
 Set-StrictMode -Version Latest
@@ -20,12 +23,26 @@ $repoSlug = $Repository.Replace("/", "__")
 $processedRun = Join-Path $repoRoot "data\processed\$repoSlug\$RunId"
 $expectedMetrics = Join-Path $repoRoot "data\curated\$repoSlug\$RunId\metrics.jsonl"
 $reportDirectory = Join-Path $repoRoot "data\reports\spark_hdfs"
+$containerReportDirectory = "/workspace/reports"
+$reportParts = @()
+if ($ReportSubdirectory) {
+    $reportParts = $ReportSubdirectory.Split("/")
+    if ($reportParts | Where-Object { $_ -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$' -or $_ -in @(".", "..") }) {
+        throw "ReportSubdirectory is not a safe relative path."
+    }
+    foreach ($part in $reportParts) {
+        $reportDirectory = Join-Path $reportDirectory $part
+        $containerReportDirectory = "$containerReportDirectory/$part"
+    }
+}
 $sourceRunId = $RunId
 $attemptId = [DateTime]::UtcNow.ToString("yyyyMMdd'T'HHmmssfff'Z'", [Globalization.CultureInfo]::InvariantCulture)
 $repositoryName = $repositoryParts[1]
 $reportName = "$repositoryName-$RunId-$attemptId.json"
 $reportFile = Join-Path $reportDirectory $reportName
-$hdfsPath = "/project-health/plan28/$attemptId/$repoSlug/$sourceRunId"
+$containerReportFile = "$containerReportDirectory/$reportName"
+$reportRelativeDisplay = (@($reportParts) + $reportName) -join "/"
+$hdfsPath = "/project-health/$Plan/$attemptId/$repoSlug/$sourceRunId"
 $hdfsUri = "hdfs://namenode:8020$hdfsPath"
 $inputFiles = @("commits.jsonl", "issues.jsonl", "pull_requests.jsonl", "contributors.jsonl", "releases.jsonl", "manifest.json")
 $expectedFields = @(
@@ -90,13 +107,6 @@ function Invoke-Compose {
     }
 }
 
-$previousRepoSlug = [Environment]::GetEnvironmentVariable("SPARK_HDFS_REPO_SLUG", "Process")
-$previousRunId = [Environment]::GetEnvironmentVariable("SPARK_HDFS_RUN_ID", "Process")
-[Environment]::SetEnvironmentVariable("SPARK_HDFS_REPO_SLUG", $repoSlug, "Process")
-[Environment]::SetEnvironmentVariable("SPARK_HDFS_RUN_ID", $RunId, "Process")
-
-try {
-
 $null = New-Item -ItemType Directory -Path $reportDirectory -Force
 $composePrefix = @("--env-file", $composeEnv, "--file", $composeFile)
 $null = & docker compose @composePrefix config --quiet
@@ -106,7 +116,7 @@ if ($LASTEXITCODE -ne 0) {
 
 Write-Host "Attempt: $attemptId"
 Write-Host "HDFS destination: $hdfsPath"
-Write-Host "Report: data/reports/spark_hdfs/$reportName"
+Write-Host "Report: data/reports/spark_hdfs/$reportRelativeDisplay"
 Invoke-Compose -ComposeArguments @("up", "--pull", "never", "-d", "namenode", "datanode", "spark-master", "spark-worker", "spark-client")
 
 $deadline = [DateTime]::UtcNow.AddMinutes(4)
@@ -163,7 +173,7 @@ if ($pathCheck -ne 1) {
 Invoke-Compose -ComposeArguments @("exec", "-T", "--user", "hadoop", "namenode", "hdfs", "dfs", "-mkdir", "-p", $hdfsPath)
 
 foreach ($fileName in $inputFiles) {
-    Invoke-Compose -ComposeArguments @("exec", "-T", "--user", "hadoop", "namenode", "hdfs", "dfs", "-put", "/sample/$fileName", "$hdfsPath/$fileName")
+    Invoke-Compose -ComposeArguments @("exec", "-T", "--user", "hadoop", "namenode", "hdfs", "dfs", "-put", "/processed/$repoSlug/$RunId/$fileName", "$hdfsPath/$fileName")
 }
 
 $hdfsListing = Invoke-Compose -ComposeArguments @("exec", "-T", "--user", "hadoop", "namenode", "hdfs", "dfs", "-ls", "-C", $hdfsPath)
@@ -183,8 +193,8 @@ Invoke-Compose -ComposeArguments @(
     "--conf", "spark.executor.memory=512m",
     "/workspace/spark_hdfs_parity_entry.py",
     "--input-dir", $hdfsUri,
-    "--expected-metrics", "/workspace/expected/metrics.jsonl",
-    "--output-file", "/workspace/reports/$reportName",
+    "--expected-metrics", "/workspace/expected/$repoSlug/$RunId/metrics.jsonl",
+    "--output-file", $containerReportFile,
     "--master", "spark://spark-master:7077"
 )
 
@@ -227,8 +237,3 @@ Write-Host "Hadoop version: $($hadoopVersion -join '; ')"
 Write-Host "Spark version: $($sparkVersion -join '; ')"
 Write-Host "Source SHA-256 values remained unchanged."
 Write-Host "HDFS and Docker volumes were preserved. Do not use docker compose down -v or docker system prune."
-}
-finally {
-    [Environment]::SetEnvironmentVariable("SPARK_HDFS_REPO_SLUG", $previousRepoSlug, "Process")
-    [Environment]::SetEnvironmentVariable("SPARK_HDFS_RUN_ID", $previousRunId, "Process")
-}

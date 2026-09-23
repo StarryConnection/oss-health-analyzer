@@ -2,7 +2,7 @@
 
 《基于大数据的开源软件项目活跃度分析与健康度趋势评估系统设计与实现》是一个面向 GitHub 开源项目的软件工程数据分析系统。项目计划采集 Commit、Issue、Pull Request、Contributor、Release 以及 Star、Fork 等公开数据，经过清洗、聚合和指标计算，形成项目健康度评分、趋势变化和风险原因分析，并通过 Web 页面进行可视化展示。
 
-当前仓库已具备本地 Python 数据链路、FastAPI 只读查询接口、Vue + ECharts 看板、跨年度实验与论文材料导出；可选 Spark/HDFS Docker Standalone 链路也已在单机环境验证。计划 27 对 Django 样例的 5 个字段完成一致性验证，计划 28 对 FastAPI 2024 样例的全部 13 项月度指标完成一致性验证。该验证不等于多机或生产集群部署，也不迁移健康度评分到 Spark。
+当前仓库已具备本地 Python 数据链路、FastAPI 只读查询接口、Vue + ECharts 看板、跨年度实验与论文材料导出；可选 Spark/HDFS Docker Standalone 链路也已在单机环境验证。计划 27 和 28 分别完成了 5 字段与 13 字段单样例验证；计划 29 又对 2024/2025 年固定 5 个仓库共 10 个运行完成了 120 月 × 13 字段 HDFS parity，零差异。该验证不等于多机或生产集群部署，也不迁移健康度评分到 Spark。
 
 ## 项目背景
 
@@ -464,6 +464,23 @@ docker compose --env-file docker/spark-hdfs/compose.env --file docker-compose.sp
 ~~~
 
 实际结果：FastAPI 2024 年 12 个月、13 个字段全部一致，`mismatch_count=0`。样例含 Issue 关闭、PR 关闭与合并、Release 和生命周期记录；关闭/合并动作按 manifest 的 UTC 左闭右开窗口归月，生命周期按 Python 语义逐条舍入后计算中位数。最终代码版本的复跑报告为 `data/reports/spark_hdfs/fastapi-20260920T132244454524Z-20260923T043248964Z.json`，源 processed 六个文件及 curated 指标 SHA-256 前后未变化。一次 HDFS 安全模式等待失败和一次 Spark worker UDF 序列化失败的独立 attempt 均保留，未复用或删除；后续新 attempt 成功。以上只证明指定单机样例的 13 项指标 parity，不是多机性能验证或健康度模型迁移。
+
+## 计划 29：多仓库跨年度 Spark/HDFS 批量一致性验证
+
+计划 29 固定使用 2024、2025 两份成功实验报告中的五个仓库，按年度、仓库稳定顺序串行验证共 10 个已有 processed 运行。新增的批量入口会先校验报告、窗口、运行身份、12 个月完整性及全部 13 个 parity 字段，然后逐项上传六个 processed 文件到全新的 HDFS attempt 目录，并读取 curated `metrics.jsonl` 作对照；所有 processed 与 curated 输入以只读挂载方式提供。
+
+复现命令（使用默认 2024/2025 实验报告）：
+
+~~~powershell
+.\scripts\run_spark_hdfs_batch_parity.ps1
+~~~
+
+批次报告记录每个运行的状态、报告位置、月度/字段差异数和输入 SHA-256；单仓库失败会继续其他运行，Spark/HDFS 基础设施不可用时将余项标记为 skipped。输出写入 Git 忽略目录 `data/reports/spark_hdfs/batches/<batch-id>/`。如任一源文件哈希变化、存在 parity 差异或并非 10/10 成功，批次整体为 failed。服务更新使用 `--pull never`，保留 HDFS named volumes；不执行 `down -v`、prune 或数据清理。
+
+实际批次 `reconciled-20260923T054452182Z` 状态为 success：10/10 个运行成功、120/120 月、1560 个指标值、0 个差异，实验报告与 processed/curated 输入哈希未变。合成 temporal 与 sparse 场景也均以 13 字段零差异通过，malformed 场景被按预期拒绝。首轮协调器曾因容器内输出路径未跟随子目录而把成功生成的报告留在挂载根目录；路径已修正，并将十份有效成功报告归档为独立批次汇总，没有重复运行 Spark 作业。该结果仍只代表当前单机 Docker Standalone Spark + 单节点 HDFS 的一致性检查，不代表多机、生产性能或健康度评分迁移。
+
+详细拓扑、输入契约、报告字段、错误处理和运行限制见 [Spark/HDFS 本地验证说明](src/project_health/bigdata/README.md)。
+
 ## 后续开发计划
 
 1. 补充更多真实仓库、更多时间窗口和专家标注，复核候选模型的泛化性。

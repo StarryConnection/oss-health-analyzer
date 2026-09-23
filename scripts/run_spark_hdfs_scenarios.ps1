@@ -1,5 +1,7 @@
 [CmdletBinding()]
-param()
+param(
+    [string]$ScenarioId = ""
+)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
@@ -8,7 +10,13 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $composeFile = Join-Path $repoRoot "docker-compose.spark-hdfs.yml"
 $composeEnv = Join-Path $repoRoot "docker\spark-hdfs\compose.env"
 $reportRoot = Join-Path $repoRoot "data\reports\spark_hdfs"
-$scenarioId = [DateTime]::UtcNow.ToString("yyyyMMdd'T'HHmmssfff'Z'", [Globalization.CultureInfo]::InvariantCulture)
+if (-not $ScenarioId) {
+    $ScenarioId = [DateTime]::UtcNow.ToString("yyyyMMdd'T'HHmmssfff'Z'", [Globalization.CultureInfo]::InvariantCulture)
+}
+if ($ScenarioId -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') {
+    throw "ScenarioId is not a safe identifier."
+}
+$scenarioId = $ScenarioId
 $scenarioRoot = Join-Path $reportRoot "scenarios\$scenarioId"
 $scenarioManifestPath = Join-Path $scenarioRoot "scenario_manifest.json"
 $composePrefix = @("--env-file", $composeEnv, "--file", $composeFile)

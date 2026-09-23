@@ -100,3 +100,21 @@ Spark/HDFS 环境已完成计划 27 和计划 28 的实际运行。默认 Python
 - 实现细节：Spark 时间会话固定为 UTC；生命周期 Python UDF 可独立序列化，executor 无需安装或挂载项目包。Contributor 文件被读取并校验，但快照不分配到月份。
 - 验证边界：这是单机 Docker Standalone Spark + 单节点 HDFS 的一个 2024 仓库样例，不是多机规模或生产验证，不迁移健康度评分。
 - 两个失败 attempt 因安全模式等待和首次 UDF worker 序列化问题分别终止；独立 HDFS 输入目录均予保留。成功 attempt 使用新目录；没有删除历史 HDFS 数据或 named volumes。
+
+## 计划 29：五仓库双年度批量回归
+
+计划 29 先以 Spark Docker 容器的 `local[1]` 实际执行 temporal、sparse 和 malformed 合成场景，再使用固定的 2024/2025 实验报告对五个仓库的十个已有运行依序执行 Standalone Spark + HDFS parity。批次入口：
+
+~~~powershell
+.\scripts\run_spark_hdfs_batch_parity.ps1
+~~~
+
+默认读取 `health-v1-2024.json` 与 `health-v1-2025-final.json`，在启动作业前校验实验状态、自然年度窗口、仓库集合、processed manifest、curated 月度数据和 10 组源文件。每个单运行报告存放在 `data/reports/spark_hdfs/batches/<batch-id>/runs/`，批次清单、执行状态、合成场景摘要和最终汇总保存在同目录。最终报告核对 120 个月、13 字段及 1560 个指标值，并重新计算源 SHA-256。
+
+单项数据或 parity 错误会记录为 failed 后继续其他运行；若 Docker Engine、NameNode、DataNode、Spark Master 或 Worker 不可用，则停止后续 Spark 作业并标记剩余项 skipped。输入结构无效时在启动处理前拒绝。目标目录使用唯一 batch/attempt ID，不覆盖既有输出。processed 和 curated 均为只读挂载，所有 Docker 命令使用固定镜像和 `--pull never`；脚本不会停止服务、删除 HDFS 目录或清理 named volumes。
+
+实际批次报告：`data/reports/spark_hdfs/batches/reconciled-20260923T054452182Z/summary.json`。结果为 10/10 成功、120/120 月、1560 个字段值、0 period/field mismatch；两份实验报告以及所有 processed/curated 输入 SHA-256 检查通过。temporal、sparse 合成场景全 13 字段一致，malformed 场景按预期拒绝。
+
+首轮编排中十个 Spark 作业均产生成功报告，但容器输出端仍将报告写到挂载根目录，协调器未能从批次 `runs/` 发现文件。已修复单运行脚本，使容器输出和宿主机检查使用相同子目录；将首轮产生的十份成功报告归档到新批次目录，重新核对输入哈希并生成最终汇总，没有重复执行 Spark 作业。首轮 failed 协调器报告和 HDFS attempts 继续保留，不能把那份中间 summary 当作有效最终汇总。
+
+此结果证明的是固定十个现有年度样本在单机 Docker Standalone Spark + 单节点 HDFS 上的字段一致性，不是多机扩展性、性能或生产部署验证；Python `metrics.jsonl` 仍是权威契约，健康度计算仍由 Python 执行。
