@@ -433,7 +433,27 @@ Spark 或 Hadoop 命令，因此不能把 Spark parity 结果表述为已完成�
     $env:PYTHONPATH = "src"
     python -m project_health.analytics.thesis_artifacts_cli --package-dir data/reports/thesis/health-v1-2024-2025-reproducible --output-dir data/reports/thesis/health-v1-2024-2025-reproducible/paper-assets
 
-计划 18 已完成：唯一权威材料包为 data/reports/thesis/health-v1-2024-2025-reproducible，审计 46/46 通过，paper-assets 包含 3 个 Markdown 表格和 4 个 SVG 图表。材料 provenance 记录 44 个输入文件的 SHA-256、生成代码版本、Python 3.12.10、Windows 11 和关键依赖版本；PySpark 未安装，记录为 null。以上结果仍为 provisional=true，不代表 Spark/HDFS 集群实跑或最终论文模型结论。
+计划 18 已完成：唯一权威材料包为 data/reports/thesis/health-v1-2024-2025-reproducible，审计 46/46 通过，paper-assets 包含 3 个 Markdown 表格和 4 个 SVG 图表。材料 provenance 记录生成当时的 44 个输入文件 SHA-256、代码版本、Python 3.12.10、Windows 11 和关键依赖版本；当时 PySpark 未安装，记录为 null。该材料包仍为 provisional=true；Spark/HDFS 的独立容器实跑结果见计划 27，不代表最终论文模型结论。
+
+## 计划 27：Docker Standalone Spark + HDFS parity 验证
+
+计划 27 已完成本地 Docker Standalone Spark + 单节点 HDFS 实际验证。使用固定 Spark 3.5.9、Hadoop 3.5.0 镜像，对既有 `django/django` processed run 执行 HDFS 读取和 Python 月度指标契约对照：12 个月均一致，`mismatch_count=0`。本次只覆盖 Commit、Issue、PR、Release 月度数量和活跃贡献者数，不代表全部月度字段或健康度模型已迁移到 Spark。该样例的 Issue 与 Release JSONL 为空，因此这两类非空记录的 Spark 聚合场景尚未验证。容器不发布宿主机端口，HDFS 数据保存在持久命名卷。
+
+本次运行时确认 Docker Desktop WSL 数据位于 D 盘，余量约 174 GB；NameNode、一个 DataNode、Spark Master 和一个 Worker 均就绪。报告写入被 Git 忽略的 `data/reports/spark_hdfs/django-2025-20260923T032702109Z.json`，源数据 SHA-256 前后保持一致。复现命令（每次自动分配新的 attempt ID）：
+
+~~~
+.\scripts\run_spark_hdfs_parity.ps1
+~~~
+
+Compose 服务和 named volumes 当前保留运行状态。只停止服务而保留 HDFS 数据可执行：
+
+~~~powershell
+docker compose --env-file docker/spark-hdfs/compose.env --file docker-compose.spark-hdfs.yml stop
+~~~
+
+不要使用 `down -v`、`prune` 或其他卷清理命令。此验证是单机链路与指定字段的一致性检查，不是生产集群验证或全量指标迁移证明。
+
+完整拓扑、持久化与安全边界见 Spark/HDFS 本地验证说明（src/project_health/bigdata/README.md）。Compose 使用单独的空配置文件，不读取根目录 .env；不运行 docker compose down -v 或 Docker 清理操作。计划 27 的固定镜像拉取、容器启动和 parity 实际运行均已完成。
 ## 后续开发计划
 
 1. 补充更多真实仓库、更多时间窗口和专家标注，复核候选模型的泛化性。

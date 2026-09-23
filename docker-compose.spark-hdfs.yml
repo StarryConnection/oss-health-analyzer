@@ -1,0 +1,147 @@
+name: project-health-plan27
+
+services:
+  namenode:
+    image: apache/hadoop:3.5.0
+    hostname: namenode
+    user: "0:0"
+    command:
+      - bash
+      - -lc
+      - >-
+        set -e;
+        if [ -z "$(find /data -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+          chown hadoop:users /data;
+          su -s /bin/bash hadoop -c '/opt/hadoop/bin/hdfs namenode -format -nonInteractive';
+        elif [ ! -d /data/dfs/name/current ]; then
+          echo 'Refusing to format non-empty NameNode volume without current metadata.' >&2;
+          exit 1;
+        elif ! su -s /bin/bash hadoop -c 'test -w /data/dfs/name'; then
+          echo 'NameNode volume is not writable by the hadoop user.' >&2;
+          exit 1;
+        fi;
+        exec su -s /bin/bash hadoop -c '/opt/hadoop/bin/hdfs namenode'
+    volumes:
+      - hdfs_namenode_data:/data
+      - ./data/processed/django__django/20260911T010926765897Z:/sample:ro
+      - ./docker/spark-hdfs/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./docker/spark-hdfs/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+    networks:
+      - isolated
+    healthcheck:
+      test: ["CMD-SHELL", "hdfs dfsadmin -safemode get >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
+
+  datanode:
+    image: apache/hadoop:3.5.0
+    hostname: datanode
+    user: "0:0"
+    command:
+      - bash
+      - -lc
+      - >-
+        set -e;
+        if [ -z "$(find /data -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+          chown hadoop:users /data;
+        elif ! su -s /bin/bash hadoop -c 'test -w /data/dfs/data'; then
+          echo 'DataNode volume is not writable by the hadoop user.' >&2;
+          exit 1;
+        fi;
+        exec su -s /bin/bash hadoop -c '/opt/hadoop/bin/hdfs datanode'
+    volumes:
+      - hdfs_datanode_data:/data
+      - ./docker/spark-hdfs/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./docker/spark-hdfs/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+    depends_on:
+      namenode:
+        condition: service_healthy
+    networks:
+      - isolated
+    healthcheck:
+      test: ["CMD-SHELL", "jps | grep -q DataNode"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
+
+  spark-master:
+    image: apache/spark:3.5.9-scala2.12-java17-python3-ubuntu
+    hostname: spark-master
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.master.Master
+      - --host
+      - spark-master
+      - --port
+      - "7077"
+      - --webui-port
+      - "8080"
+    networks:
+      - isolated
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/json/', timeout=3).read()
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
+
+  spark-worker:
+    image: apache/spark:3.5.9-scala2.12-java17-python3-ubuntu
+    hostname: spark-worker
+    environment:
+      SPARK_WORKER_CORES: "1"
+      SPARK_WORKER_MEMORY: 1g
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.worker.Worker
+      - --host
+      - spark-worker
+      - --cores
+      - "1"
+      - --memory
+      - 1g
+      - spark://spark-master:7077
+    depends_on:
+      spark-master:
+        condition: service_healthy
+    networks:
+      - isolated
+
+  spark-client:
+    image: apache/spark:3.5.9-scala2.12-java17-python3-ubuntu
+    hostname: spark-client
+    command: ["bash", "-lc", "exec sleep infinity"]
+    environment:
+      HADOOP_CONF_DIR: /opt/spark/conf
+      SPARK_LOCAL_HOSTNAME: spark-client
+    volumes:
+      - ./docker/spark-hdfs/core-site.xml:/opt/spark/conf/core-site.xml:ro
+      - ./docker/spark-hdfs/hdfs-site.xml:/opt/spark/conf/hdfs-site.xml:ro
+      - ./src:/workspace/src:ro
+      - ./scripts/spark_hdfs_parity_entry.py:/workspace/spark_hdfs_parity_entry.py:ro
+      - ./data/curated/django__django/20260911T010926765897Z/metrics.jsonl:/workspace/expected/metrics.jsonl:ro
+      - ./data/reports/spark_hdfs:/workspace/reports
+    depends_on:
+      namenode:
+        condition: service_healthy
+      spark-master:
+        condition: service_healthy
+      spark-worker:
+        condition: service_started
+    networks:
+      - isolated
+
+networks:
+  isolated:
+    internal: true
+
+volumes:
+  hdfs_namenode_data:
+  hdfs_datanode_data:

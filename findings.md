@@ -264,3 +264,21 @@
 - 当前 PySpark 未安装，Docker Desktop 已安装但 daemon 未运行；不在本计划中自动启动容器或安装大数据依赖。
 - 真实 Spark/HDFS parity 仍需独立计划：必须在明确可用的 WSL 或 Docker 环境中，用同一 processed run 与 Python metrics.jsonl 对照，并以 mismatch_count=0 为验收条件。
 - 计划 26 不新增业务接口，不修改论文资料、实验数据、健康度模型和前端功能逻辑。
+
+## 计划 27：Docker Spark/HDFS 验证设计发现（2026-09-23）
+
+- 官方 Docker Hub 当前列出指定 Spark 3.5.9 Python/Java 17 标签及 apache/hadoop:3.5.0；Hadoop 3.5.0 官方镜像压缩体积约 758.76 MB。真实拉取前仍需检查 D 盘空间，不根据网页体积推断解压后的实际占用。
+- Docker Desktop 存储设置中的 CustomWslDistroDir 已复核为 D:\Docker\wsl\DockerDesktopWSL；D 盘当前可用空间约 174.3 GB。Docker Engine 停止，因此没有拉取镜像或创建 Docker 资源。
+- Compose 使用内置网络，不暴露宿主机端口。HDFS 副本数为 1，数据持久化到本计划专属 named volumes。
+- NameNode 格式化保护检查整个 /data 数据卷是否为空；只有空卷才允许 format。若卷非空但 current 元数据目录缺失，立即失败，避免自动覆盖/重初始化既有状态。
+- 使用显式空 Compose 环境文件阻止默认 .env 插值读取；报告目录和原始/curated 文件按挂载边界限制容器写入。
+- 流程使用唯一 UTC attempt ID 隔离 HDFS 目标路径和 parity 报告；既有路径存在时不覆盖。
+- 现有 parity 实现只验证五个字段：Commit、Issue、PR、Release 月度数量及活跃贡献者数，不覆盖关闭/合并/生命周期指标，也不验证健康度评分。
+- 固定 Django 样例的 Issue 与 Release JSONL 为空；本次实跑若成功只能证明该样例的 Spark/HDFS 读链路和所选字段一致，不能证明非空 Issue/Release 数据场景。
+- 计划 27 先完成离线配置校验；只有用户手动启动 Docker Desktop 后，才允许本地 Compose 拉取镜像和启动验证环境。禁止 down -v、prune 或自动迁移 Docker 存储。
+- 实际运行发现 Hadoop 3.5.0 官方镜像的 envtoconf `to_conf` 转换在 `CORE_CONF_*` / `HDFS_CONF_*` 设置下失败；已改为将 `core-site.xml` 和 `hdfs-site.xml` 只读挂载到镜像配置目录。
+- Docker named volume 初始由 root 拥有，而 Hadoop daemon 默认用户为 hadoop（UID 1001/GID 100）；NameNode/DataNode 容器以 root 做受限启动包装，仅对空 `/data` 卷设置根目录属主，随后通过 `su` 以 hadoop 用户启动。非空卷不自动 chown；NameNode 非空但缺少 current 元数据仍拒绝格式化。
+- Compose 容器用户为 root 以支持卷初始化，因此运行时的 HDFS CLI 命令显式以 `--user hadoop` 执行，避免 HDFS 将容器 root 与 HDFS superuser 混淆。Spark 命令使用 `/opt/spark/bin/spark-submit` 绝对路径，避免 `docker exec` 环境 PATH 不含该目录。
+- 最终实际结果：Hadoop 3.5.0、Spark 3.5.9/Scala 2.12.18/Java 17.0.19；Django 2025 样例 12 个月、指定 5 字段一致，`mismatch_count=0`，报告为 `data/reports/spark_hdfs/django-2025-20260923T032702109Z.json`。
+- 一次唯一失败 attempt `20260923T032600310Z` 已上传六个输入文件但 Spark 命令未启动；对应 HDFS 路径保留且未复用、未删除。成功验证使用新 attempt `20260923T032702109Z`。
+- 样例 Issue 与 Release JSONL 均为空；零值比较只能验证空资源处理和 schema 读取，不能代替非空 Issue/Release 场景测试。报告只覆盖五个字段，不代表全指标或健康度评分 parity。

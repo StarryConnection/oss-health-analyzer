@@ -602,3 +602,29 @@ feat(experiment): add thesis package audit
 ### 当前状态
 
 状态：complete（本地工程交付范围）。真实 Spark/HDFS 环境验证保持未完成，等待后续独立计划和可用运行环境。
+
+## 计划 27：Docker Standalone Spark + HDFS 实际一致性验证（2026-09-23）
+
+### 目标
+
+使用 Docker Compose 提供固定版本的单机 Standalone Spark + 单节点 HDFS 环境，把既有 Django processed run 上传到 HDFS，再通过 Spark Master/Worker 执行现有 parity CLI，与本地 curated metrics.jsonl 比较。
+
+### 安全边界和范围
+
+- [x] 镜像固定为 apache/spark:3.5.9-scala2.12-java17-python3-ubuntu 与 apache/hadoop:3.5.0。
+- [x] 拓扑为 NameNode、DataNode、Spark Master、一个 1 核/1 GB Worker 和驱动 client；无 YARN、Hive、数据库和宿主机端口发布。
+- [x] HDFS named volumes 持久保存；NameNode 只在整个数据卷为空时格式化，非空但无完整元数据时拒绝启动。
+- [x] Compose 显式加载空的 compose.env，不隐式读取项目根目录 .env。
+- [x] 使用固定 processed/curated Django run，输入挂载只读，HDFS 目标和报告名均按 UTC attempt ID 唯一生成。
+- [x] parity 范围限定为 commit_count、issue_opened_count、pr_opened_count、release_count、active_contributor_count。
+- [x] 完成离线测试、Compose 配置解析、脚本静态检查和 Git 忽略检查。
+- [x] Docker Engine 可用后验证 NameNode、单个 DataNode 和单个 Worker；执行 parity 并要求 mismatch_count=0。
+- [x] 实际运行通过后记录版本、运行 ID、对照字段和报告摘要，并提交独立 Commit。
+
+### 运行前条件
+
+运行前已复核 Docker Desktop WSL 数据目录为 D:\Docker\wsl\DockerDesktopWSL，D 盘可用空间约 174 GB；本次由用户手动启动 Docker Desktop，脚本复核 Engine 与磁盘条件后运行。禁止执行 down -v、prune 或任何卷清理。
+
+### 当前状态
+
+状态：实际验证与最终回归均通过，本计划按约定以独立 Commit 收口。Spark 3.5.9 / Hadoop 3.5.0 单机 Compose 集群运行成功；HDFS 有 1 个 DataNode，Spark Master 有 1 个 ALIVE Worker；样例 run `django/django/20260911T010926765897Z` 的 12 个月、5 个约定字段 `mismatch_count=0`。Issue/Release 输入为空，验证范围不延伸到其非空数据场景或完整指标等价性。

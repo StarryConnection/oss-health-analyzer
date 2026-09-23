@@ -473,3 +473,22 @@
 - 更新根 README、`docs/DEVELOPMENT.md` 和 `frontend/README.md`：记录 Windows pytest 权限绕过命令，前端安装改为 `npm ci`。
 - 当前 Docker Desktop 为停止状态，Docker daemon 不可连接，PySpark 未安装；没有自动启动、安装或修改 WSL/Docker。
 - 未修改论文目录、Word 初稿、真实标注文件、实验报告、模型配置和业务数据。
+
+## 计划 27 当前进度（2026-09-23）
+
+- 已复核 Docker Desktop CustomWslDistroDir 为 D:\Docker\wsl\DockerDesktopWSL；用户启动 Docker Desktop 后复核 D 盘约有 174 GB 可用空间、Docker Engine 29.6.1 正常。
+- 已检查固定样例 processed manifest 为 success，仓库 django/django，运行 ID 20260911T010926765897Z；对应 curated metrics.jsonl 存在。
+- 样例有 commits 与 pull_requests 数据，issues.jsonl 和 releases.jsonl 为空；空 JSONL 仍可被 parity 读取，但本次不能声称覆盖了非空 Issue/Release 聚合场景。
+- 已新增固定镜像 Compose 配置、HDFS 客户端 XML、空 Compose env 文件、Spark parity 容器入口和带磁盘/覆盖保护的 PowerShell 运行脚本。
+- Compose 拓扑无宿主机端口，网络为 internal；NameNode/DataNode 使用 named volumes，原始样例和 curated metrics 均只读挂载。
+- 已更新根 README 和 bigdata README，明确 parity 仅覆盖五个字段、不是完整指标/健康度模型等价性验证。
+- 最终离线回归：119 passed、2 个既有弃用警告；compileall、Spark parity CLI --help、PowerShell AST、两份 Hadoop XML 和 docker compose config 均通过。
+- Compose 展开后确认五个服务、两种固定镜像、internal 网络、无宿主机端口、HDFS 副本数 1、Worker 1 核/1 GB；data/reports/spark_hdfs 路径被 Git 忽略。
+- git diff --check 通过；脚本报告会核验五类源 JSONL 与 curated metrics 的 SHA-256 前后不变，并拒绝报告内敏感值或 Windows 绝对路径。
+- 实际拉取固定 Spark/Hadoop 镜像并启动 Compose 服务；NameNode、1 个 DataNode、Spark Master 和 1 个 Worker 均通过就绪检查。
+- 实际运行样例：`django/django` / `20260911T010926765897Z`；Spark 3.5.9、Hadoop 3.5.0、Scala 2.12.18、Java 17.0.19；通过 Standalone Master `spark://spark-master:7077` 从 HDFS 读取。
+- 成功报告：`data/reports/spark_hdfs/django-2025-20260923T032702109Z.json`；12 个 2025 月份全部一致，`mismatch_count=0`，实际字段为 `commit_count`、`issue_opened_count`、`pr_opened_count`、`release_count`、`active_contributor_count`。
+- 运行脚本验证 processed 六个输入文件和 curated metrics 对照文件的 SHA-256 前后不变；报告通过敏感信息/绝对路径检查，`data/reports/` 被 Git 忽略。
+- 样例 `issues.jsonl` 和 `releases.jsonl` 为空；相关字段仍比较为零，但非空 Issue/Release 行为需要后续样例才能验证。
+- 排障后修正 Hadoop 3.5.0 环境变量配置转换、named volume 初始属主、HDFS superuser exec 身份和 Spark submit 绝对路径。一个失败 Spark 提交尝试的 HDFS 输入目录保留在独立 attempt 路径，未删除；HDFS volumes 与服务保持运行。
+- 最终全量回归：119 passed、2 个既有依赖弃用警告；compileall、Spark parity CLI help、Compose 配置、PowerShell AST、XML 解析和 git diff --check 均通过。计划 27 按约定以独立功能 Commit 收口；真实 parity 报告保留在被忽略的 data/reports 下。
