@@ -535,3 +535,31 @@
 - 回归用例覆盖 4 类损坏报告；每类均验证 9/10 项继续汇总、损坏项失败、报告内容与绝对路径不泄漏。另验证 `missing_report` 分类保持不变；路径测试覆盖 `..`、POSIX 绝对路径、Windows 绝对路径与盘符相对路径。
 - 定向测试：17 passed；全量 `tests/`：146 passed，2 个既有 Starlette/TestClient 弃用警告。`compileall`、`batch_parity --help`、`git diff --check`、敏感凭据模式扫描均通过。
 - 独立修复提交：`fix(bigdata): isolate invalid batch parity reports`。未重跑 Spark/HDFS 作业，未触碰真实数据和 Docker volumes。
+
+## 计划 30 规划启动（2026-09-24）
+
+- 已确认 Plan29 收尾提交 `7611cfb` 后工作区干净。
+- 已核对 README 路线图、Spark 13 指标 parity、Python summary/health 契约和 API 的可配置 curated 根目录。
+- 计划草案聚焦单运行 Spark 指标物化：先与 Python curated 结果逐月校验，再在隔离目录生成兼容的 summary、双模型健康度结果，供 API 通过显式根目录读取。
+- 本阶段只形成方案，未启动 Spark/HDFS、未读取真实数据、未修改业务代码，也未创建 Commit；等待用户审阅后再执行。
+
+## 计划 30 实施启动（2026-09-24）
+
+- 用户已明确批准实现计划 30。
+- 本回合恢复时工作区保留规划阶段的 `task_plan.md`、`progress.md`、`findings.md` 未提交改动；确认 Git 根目录为 `D:\作业\毕设\项目`，无仓库内额外 `AGENTS.md`，未同步会话扫描未发现额外上下文。
+- 当前开始实现与离线测试阶段；尚未运行 Spark/HDFS，也未启动 Docker 服务。
+- 已确认样例 fastapi/fastapi 2024 processed 与 curated 输入均存在，processed 运行成功且窗口为 2024-01-01 至 2025-01-01 UTC；Python curated 有 12 个月，Contributor snapshot 为 457 条/4877 次贡献。
+- 已确认旧 parity loader 会拒绝空 metrics 文件，因此新物化 reference 校验需兼容合法零事件运行，但不得改变旧 parity loader 的契约。
+- 首轮专项测试发现评分器要求 staging 输入目录 basename 与 `source_run_id` 相同，随机临时目录名不满足该契约；另有空数据测试夹具未创建父目录。已定位修复方向，尚未运行真实 Spark。
+
+## 计划 30 实施结果（2026-09-24）
+
+- 新增 Spark 单运行物化接口 `materialize_spark_metrics()`、`spark_metrics_cli.py`、Docker thin entrypoint 和 PowerShell HDFS runner。Spark 逐月对照 Python reference 的全部 13 项指标及 summary totals/snapshot；成功后在独立暂存运行目录生成 metrics、summary 和由 Python 评分器生成的双模型 health，再原子发布到 `data/spark-curated`。
+- 暂存目录按 `.spark-<随机值>.partial/<repo-slug>/<run-id>` 组织，满足现有 health 输入身份约束；短暂存前缀兼顾 Windows pytest 深层临时路径限制。失败只清理本次暂存目录，已有输出拒绝覆盖。
+- Compose 为 Spark client 添加模型配置只读挂载和独立 Spark 输出挂载；新增 `data/spark-curated/README.md`，Git 忽略生成物但保留目录说明。Docker runner 校验 Engine、D 盘 Docker Desktop 数据位置、剩余空间、源身份与哈希，使用固定镜像和 `--pull never`，不清理或格式化 HDFS/volumes。
+- 离线定向测试 `tests/test_spark_metrics.py` + parity 回归：21 passed。全量 `python -m pytest -q tests`：153 passed，2 个既有 Starlette/TestClient 依赖弃用警告。`compileall`、CLI `--help`、Compose `config --quiet`、PowerShell AST 与 `git diff --check` 通过。
+- 实跑预检：Docker Engine 29.6.1 可在授权的只读/运行权限下访问；本地固定 Spark 3.5.9 与 Hadoop 3.5.0 镜像存在；D 盘 Docker Desktop 数据在 `D:\Docker\wsl\DockerDesktopWSL`，当时约 174.16 GB 可用；两份 HDFS named volumes 保留。项目容器此前未运行，本次按计划启动，不拉取镜像、不清理、不格式化。
+- 使用 `fastapi/fastapi` processed run `20260920T132244454524Z`，向 HDFS 新 attempt `20260924T013116858Z` 上传现有五类 JSONL 和 manifest。Spark 3.5.9 / Hadoop 3.5.0 聚合后成功生成 `data/spark-curated/fastapi__fastapi/20260920T132244454524Z/`，manifest 显示 12 个月、13 字段、0 mismatch；summary totals 与 snapshot 匹配，两个 health 文件与 Python reference 的分数、等级、趋势及 12 个月明细完全一致。
+- 首轮 PowerShell runner 在健康度后置校验处因 `-ne` 将两个内容相同的嵌套 `trend` 对象按引用比较而误报失败。修正为比较序列化后的趋势/月份对象；未重跑以避免覆盖既有输出。通过独立结构比较、API TestClient 验证 `runs`、summary、metrics、baseline-v1 与 calibrated-v1 health 全部返回成功；当前 processed 六文件和 curated metrics SHA-256 与计划 29 成功批次记录一致。
+- Spark manifest 不含本地绝对路径、HDFS URI、Token 或密码；`data/spark-curated` 生成文件经 `git check-ignore` 确认为忽略，实际数据未加入 Git。未停止既有其他容器、未删除或清理任何 volumes/镜像/attempt。
+- 计划 30 代码、测试、文档与真实样例记录按单独功能提交 `feat(bigdata): materialize Spark metrics artifacts` 收口；生成的 Spark 运行产物仍被 Git 忽略。

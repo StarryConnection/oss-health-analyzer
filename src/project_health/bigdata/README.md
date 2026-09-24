@@ -1,6 +1,6 @@
 # Spark / HDFS 最小适配层
 
-本目录只提供可选的 Spark 验证链路，不改变默认 Python 开发方式：
+本目录只提供可选的 Spark 验证和单运行物化链路，不改变默认 Python 开发方式：
 
 ~~~text
 data/processed/<repo>/<run-id>/
@@ -120,3 +120,40 @@ Spark/HDFS 环境已完成计划 27 和计划 28 的实际运行。默认 Python
 此结果证明的是固定十个现有年度样本在单机 Docker Standalone Spark + 单节点 HDFS 上的字段一致性，不是多机扩展性、性能或生产部署验证；Python `metrics.jsonl` 仍是权威契约，健康度计算仍由 Python 执行。
 
 批次 finalizer 对安全相对路径下损坏或结构无效的单运行报告（JSON、schema、身份或月份字段）将该运行标记为 `failed` / `invalid_report`，不累计其月份和指标，并继续汇总其他有效运行；汇总不包含异常文本。绝对路径、盘符路径和路径穿越仍会拒绝整个批次。执行项未提供报告路径时，原有 `missing_report` 分类保持不变。
+
+## 计划 30：Spark 指标物化
+
+计划 30 在完整 13 字段 parity 基础上增加可选的单运行物化。Python `data/curated` 仍是权威参考，Spark 输出单独写入被忽略的 `data/spark-curated/<owner>__<repo>/<run-id>/`，不会自动覆盖或合并 Python 结果。发布前逐月比较全部 13 项指标，并核对 summary totals 与 Contributor snapshot；失败时不发布最终运行目录。
+
+普通本地 Python 环境可显示帮助并运行离线测试，无需安装 PySpark：
+
+~~~powershell
+$env:PYTHONPATH = "src"
+python -m project_health.bigdata.spark_metrics_cli --help
+~~~
+
+有本地 PySpark 环境时，输入可以是 processed 本地目录或 HDFS URI：
+
+~~~powershell
+python -m project_health.bigdata.spark_metrics_cli `
+  --input-dir data/processed/fastapi__fastapi/20260920T132244454524Z `
+  --reference-run data/curated/fastapi__fastapi/20260920T132244454524Z `
+  --output-dir data/spark-curated/fastapi__fastapi/20260920T132244454524Z `
+  --master local[*]
+~~~
+
+Docker Standalone Spark + HDFS 复现使用固定镜像且 `--pull never`，每次上传到全新的 HDFS attempt 目录：
+
+~~~powershell
+.\scripts\run_spark_hdfs_materialize.ps1
+~~~
+
+默认验证 `fastapi/fastapi` 的 2024 run `20260920T132244454524Z`。脚本先检查 Engine、Docker Desktop 数据位置、D 盘余量和源文件身份，再只读挂载 processed/reference/config，Spark 通过 HDFS 读取数据并写入独立本地目录。输出包括 `metrics.jsonl`、`summary.json`、由现有 Python 实现生成的 `health.json` 和 `health-calibrated.json`，以及不含本地路径或 HDFS URI 的 `spark_manifest.json`。既有输出会拒绝覆盖；脚本不格式化或清理 HDFS、容器、镜像和 named volumes。
+
+需要明确切换现有只读 API 到 Spark 结果时，可将 `CURATED_DATA_ROOT` 显式设置为 `data/spark-curated`；默认仍读取 `data/curated`。单次物化仅验证指定运行的指标与下游文件契约，不是批量物化、多机扩展或生产部署证明。
+
+### 计划 30 实际结果
+
+2026-09-24 使用 `fastapi/fastapi` 的 2024 run `20260920T132244454524Z` 完成一次 HDFS → Spark → 独立本地 Spark curated 物化。HDFS attempt 为 `20260924T013116858Z`；Spark 3.5.9 / Hadoop 3.5.0 对照 12 个月、全部 13 项指标，`mismatch_count=0`，summary totals 与 457 个 contributor / 4877 次 contribution 的 snapshot 一致。baseline-v1 和 calibrated-v1 的整体分数、等级、趋势和逐月记录与 Python reference 完全一致。临时将 `CURATED_DATA_ROOT` 指向 `data/spark-curated` 后，现有 API 的运行列表、summary、metrics 及两个 health model 查询均通过。
+
+输出和 HDFS attempt 均保留；输入 processed 六文件和 Python curated metrics 的 SHA-256 与计划 29 成功批次记录一致。验证仍局限于一个已有运行和单机 Docker Standalone/HDFS，不是多机规模、生产性能或模型有效性证据。Python `data/curated` 默认链路未改变。

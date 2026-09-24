@@ -319,3 +319,25 @@
 - 无效单运行 JSON、schema、身份或指标字段现在记录为 `failed` / `invalid_report`；不累计无效报告的月份/指标、不保存异常文本，剩余运行继续汇总。`report_file` 未提供时，`missing_report` 分类不变。
 - 路径检查同时采用 POSIX 与 Windows 语义：拒绝 POSIX/Windows 绝对路径、盘符路径、`..` 和解析后逃逸。验证发现 `PurePosixPath` 不识别 `D:/outside.json` 为绝对路径，因此使用 `PureWindowsPath.is_absolute()` 与 `drive` 一并检查。
 - 4 类损坏报告回归覆盖 10 项中的 1 项无效、9 项仍汇总，并确认 summary 不含损坏报告标记或绝对路径；路径回归覆盖目录穿越和 POSIX/Windows 绝对形式。
+
+## 计划 30 规划基线（2026-09-24）
+
+- 当前项目仓库工作区干净，HEAD 为 `7611cfb fix(bigdata): isolate invalid batch parity reports`；计划 29 的批次 Spark/HDFS 验证及单运行报告异常隔离均已收口。
+- README 当前描述的 Spark/HDFS 能力是对 Python `metrics.jsonl` 的单机 parity 验证；Python 指标仍是权威输出，尚未把 Spark 生成的指标作为正式可消费输出接回后续健康度/API链路。
+- README 后续路线还包括扩大仓库/时间窗口、GH Archive、Hive/MySQL、最终模型评估和定时采集。计划 30 应优先解决一个能推进系统核心数据链路、且可离线复验的缺口，避免重复增加仅用于验证的包装层。
+- 推荐计划 30 将现有 Spark parity 引擎延伸为“先与 Python 权威结果一致，再写入独立 spark-curated 产物”的单运行功能；健康度算法继续复用 Python，避免维护第二套评分实现。
+- 独立 `data/spark-curated` 与现有 `CURATED_DATA_ROOT` 能力配合，可在不改变默认 Python 数据目录/API 行为的情况下验证下游兼容性；发布前校验 summary、metrics 和 snapshot，可阻止不一致 Spark 结果成为可消费数据。
+- Docker 实跑须重新预检 Engine、WSL 数据位置和 D 盘空间；只用现有固定镜像与 named volumes、`--pull never`，不得格式化、删除卷或清理镜像。
+
+## 计划 30 实施核对（2026-09-24）
+
+- 当前 `spark_parity.py` 的 `_aggregate_spark()` 已给出逐月 13 指标，但只返回出现过的月份；物化层需要补齐 Python 指标层首末事件月之间的空月份。
+- Python 健康度读取 `summary.json` 和 `metrics.jsonl`，输出文件名分别为 `health.json`、`health-calibrated.json`；API 已支持通过 `CURATED_DATA_ROOT` 切换只读数据根目录。
+- Docker Spark client 当前未挂载模型配置文件；实际调用健康度 CLI 时需要只读挂载 `config/health_models.json`，否则容器中健康度模块的默认配置路径不存在。
+- Compose 的 processed 数据已通过 NameNode 只读挂载供 `hdfs dfs -put` 使用；物化客户端另需只读 curated reference、读写独立 `data/spark-curated` 输出挂载。
+- `data/spark-curated/` 当前没有忽略规则，计划实现需添加与 `data/curated/` 相同的“忽略生成物、保留 README”规则。
+- 既有 `_load_expected_metrics()` 有意拒绝空指标文件，parity CLI 不支持零月参考运行；物化入口需单独读取并验证 reference summary/metrics，允许 Python 合法的空事件运行，同时保持旧 parity API 语义不变。
+- `calculate_metrics()` 的 Contributor snapshot `collected_at` 来自标准化记录；正常处理产物的记录共享 raw run 的同一采集时间。Spark 物化应统计并校验该唯一值，而不是从本地墙钟时间伪造快照时间。
+- 首轮离线测试显示 `calculate_health()` 同时要求输入目录名等于 `source_run_id`、父目录名等于 repo slug；随机临时目录无法通过该既有身份校验。安全暂存形状为 `.spark-<随机值>.partial/<repo-slug>/<run-id>`，仅将内层运行目录原子改名到最终目标；缩短随机前缀以避免 Windows pytest 临时根目录触发长路径失败。
+- 计划 30 实跑暴露 PowerShell 比较器陷阱：`-ne` 对两个解析后的嵌套趋势对象按对象身份处理，即使键值相同也会返回不同。runner 现在将 `trend` 与月份对象序列化后比较；健康度文件本身经 Python 和 PowerShell 结构复核完全一致。
+- Spark standalone 输出目录必须在获得全部 13 项月度指标与 summary/snapshot parity 后才创建并发布；健康度继续通过现有 `calculate_health()` 生成，API 切换只需显式设置 `CURATED_DATA_ROOT`，默认 Python curated 路径不变。

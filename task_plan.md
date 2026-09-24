@@ -693,4 +693,99 @@ feat(experiment): add thesis package audit
 - [x] 保持 POSIX/Windows 绝对路径、盘符路径和路径穿越整批拒绝；无 `report_file` 时保留原有 `missing_report` 处理规则。
 - [x] 增加 4 类无效报告隔离、缺失报告兼容、9 项继续汇总及路径安全回归测试。
 - [x] 完成全量测试、编译、CLI、差异与敏感信息检查，并创建独立修复 Commit：`fix(bigdata): isolate invalid batch parity reports`。
-- **当前状态：** 完成。全量测试 145 passed；compileall、批量 CLI 帮助、`git diff --check` 和凭据模式扫描通过。仓库根目录 pytest 会尝试枚举受限的真实报告目录，因此验收明确使用 `pytest tests`。
+- **当前状态：** 完成。全量 `tests/` 测试 146 passed，另有 2 个既有 Starlette/TestClient 弃用警告；`compileall`、批量 CLI 帮助、`git diff --check` 和凭据模式扫描通过。仓库根目录 pytest 会尝试枚举受限的真实报告目录，因此验收明确使用 `pytest tests`。
+
+## 计划 30：Spark 指标物化与健康度/API 下游复用（已实现并验证）
+
+### 目标
+
+在不替换现有 Python 权威链路的前提下，让 Spark 从 processed 本地目录或 HDFS URI 读取一次成功运行，生成与现有 `data/curated` 契约兼容的独立指标产物，并复用 Python 健康度算法生成两种模型结果。由此验证 Spark 不只可以证明“与 Python 一致”，还可以产出可供既有 FastAPI 和 Vue 看板读取的候选数据集。
+
+本计划为可选单运行能力，不接入默认批量流水线，也不将 Spark 产物自动写入或覆盖 `data/curated`。
+
+### 范围与边界
+
+- 输入为一份成功的标准化运行：本地 processed 目录或 `hdfs://` URI；必须有可验证的成功 manifest、仓库/运行标识和 UTC 左闭右开窗口。
+- Spark 使用现有 PySpark 聚合逻辑计算全部 13 项月度指标，不复制或另写一套指标算法。
+- 结果写入独立的 `data/spark-curated/<owner>__<repo>/<run-id>/`，包含 `metrics.jsonl`、`summary.json`、`health.json`、`health-calibrated.json` 和 `spark_manifest.json`。
+- 发布前必须与现有 Python curated 运行对照：全部月份的 13 项指标及摘要 totals/snapshot 一致；任一不一致则拒绝发布最终目录。
+- 健康度仍调用现有 Python `calculate_health()`，只改变其输入指标来源；不在 Spark 中实现第二份健康度算法。
+- 默认 Python `data/curated`、其健康度文件、API 默认根目录和 Vue 页面行为保持不变。需要查看 Spark 结果时，通过现有 `CURATED_DATA_ROOT` 指向独立根目录，不修改默认配置。
+- 不新增运行时依赖；PySpark 继续为可选依赖。运行时不访问 GitHub、不读取 `.env`/Token，不读取 raw，不修改源 processed/curated 文件。
+- 保留现有 Spark/HDFS volumes、镜像、attempt 和报告；不执行 `down -v`、prune、镜像清理、格式化或数据迁移。
+
+### 实施设计
+
+1. 在 `src/project_health/bigdata/spark_parity.py` 中公开单次运行物化接口，并增加 `src/project_health/bigdata/spark_metrics_cli.py` 与 `tests/test_spark_metrics.py`。CLI 参数至少包括 `--input-dir`、`--reference-run`、`--output-dir` 和 `--master`，可选 `--model-config`。输入允许本地 processed 路径或 HDFS URI；reference run 是已有 Python curated 运行目录，输出路径是最终运行目录。
+2. 复用 manifest 校验、HDFS/本地读取、Spark session 和 `_aggregate_spark()`。将聚合结果序列化为完整 schema：为首末事件月之间的空档补齐月份；所有月度行包含公共身份字段、月份边界及 13 项指标；空输入生成零个月、空 period 边界和与 Python 一致的空快照语义。
+3. 按现有 `metrics.py` 契约构造 summary：七类总计数、总 PR 合并率、活跃贡献者峰值、生命周期样本总数，以及 Contributor 快照数量、贡献数和采集时间。采集时间从标准化记录读取；同一运行出现多个不同采集时间时拒绝发布，避免生成与 Python 契约不确定的快照。对 reference run 的 `metrics.jsonl` 执行逐月/逐字段比较；对 summary 的身份、月份范围、totals 和 snapshot 执行契约比较。
+4. 先在输出父目录创建唯一临时目录，写入指标和 summary；使用现有 `calculate_health()` 分别生成 baseline-v1 与 calibrated-v1；写入仅含安全逻辑来源信息的 `spark_manifest.json`。所有验证成功后才将临时目录改名发布。目标已存在、对照失败或中途异常时拒绝覆盖并清理本次创建的临时目录，不留下半成品最终目录。
+5. Spark manifest 记录 schema、状态、repo、source_run_id、窗口、Spark/Hadoop 版本、输入类别（local/hdfs）、对照字段和零差异结果；不记录宿主机绝对路径、凭据、完整 HDFS URI 或原始数据。
+6. 更新 `docker-compose.spark-hdfs.yml` 的 Spark client 只读模型配置/参考输入及独立输出挂载，增加 `scripts/run_spark_hdfs_materialize.ps1` 和薄型 `scripts/spark_hdfs_materialize_entry.py` spark-submit 入口。脚本采用新的 UTC attempt ID 和新 HDFS 目标目录，检查目标不存在，上传现有 processed 六个文件；使用 `--pull never`；不替换或删除既有数据和报告。
+7. 在 `.gitignore` 中忽略 `data/spark-curated/` 生成物，新增 `data/spark-curated/README.md` 保留目录说明；更新根 README、大数据 README、`task_plan.md`、`progress.md` 和 `findings.md`，明确 Python 仍是权威链路、Spark 是经 parity 门槛的可选产物路径，以及本地单机 Docker 验证不等于生产集群。
+
+### 输出契约
+
+月度 `metrics.jsonl` 必须与 Python 指标输出 schema 一致：`schema_version`、`repo`、`source_run_id`、`period`、`period_start`、`period_end`，以及 Commit、Issue、PR、Contributor、Release 和生命周期对应的全部 13 个指标。月度顺序升序、比例保留 4 位、时长保留 2 位、无分母为 `null`。
+
+`summary.json` 沿用现有字段语义：schema/version、仓库和运行身份、生成时间、granularity、月份边界与数量、totals、Contributor snapshot。`health.json` 和 `health-calibrated.json` 由现有模型配置和评分代码产生，完整保留模型参数以供追溯。`spark_manifest.json` 是来源说明，不替代现有 processing manifest，也不被健康度/API 当作指标输入。
+
+### 测试与验收
+
+离线测试不要求宿主机 PySpark，使用合成聚合和临时目录覆盖：
+
+- CLI 参数和本地/HDFS URI、manifest 窗口/身份校验；
+- 13 指标序列化、空档月份补齐、空输入、零分母和 `null`；
+- summary totals、snapshot 字段与 Python 契约；
+- Python reference 完全匹配时发布，任一月份/字段或 summary 不一致时拒绝发布；
+- baseline-v1 与 calibrated-v1 均生成且身份、月份一致；
+- 已有最终目录不覆盖；写入、评分或校验失败时无最终半成品；
+- manifest 和错误信息不包含绝对路径、Token、密码、完整输入数据；
+- Spark 可选依赖缺失时返回清楚错误，普通 Python 环境仍能导入和运行既有功能；
+- 原有 parity 与 batch parity 测试行为不变。
+
+离线验收：
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m pytest -q tests
+python -m compileall -q src tests
+python -m project_health.bigdata.spark_metrics_cli --help
+docker compose --env-file docker/spark-hdfs/compose.env -f docker-compose.spark-hdfs.yml config --quiet
+git diff --check
+```
+
+实际 Docker/HDFS 验收使用已验证的 `fastapi/fastapi` 2024 样例 `20260920T132244454524Z`，前提是对应 processed 和 Python curated 输入仍存在：
+
+- 运行前重查 Docker Engine、Docker Desktop 数据目录和 D 盘剩余空间；若 Docker 未运行、存储位置不在 D 盘/无法确认或空间不足 8 GB，则停在预检，不启动容器、不拉取镜像。
+- 使用现有 Spark 3.5.9/Hadoop 3.5.0 镜像和 named volumes，以 `--pull never` 执行；不做卷清理和 NameNode 重格式化。
+- 从 processed 只读挂载上传五类 JSONL 和 manifest 到新的 HDFS attempt 目录，在 Standalone Master/Worker 上物化到新的本地 Spark curated 目录。
+- 检查 12 个月、13 字段及 summary 与 Python 运行一致；比较 Spark/Python 两种健康度输出的月份、评分、等级和趋势；通过 `CURATED_DATA_ROOT` 临时指向 `data/spark-curated`，用现有 API 验证 runs、summary、metrics、两个 health 模型可读。
+- 验证源文件 SHA-256 前后相同、无敏感字段、`data/spark-curated` 被忽略、报告/数据未进入 Git；实际 Docker 预检或运行未通过时，准确记录为未完成实跑，不以离线测试替代。
+
+### 提交
+
+全部离线验证及可执行的实际验收完成后，只创建一个功能 Commit：
+
+```text
+feat(bigdata): materialize Spark metrics artifacts
+```
+
+提交代码、测试和必要文档；不提交 `data/spark-curated/` 生成结果、Docker 报告、真实数据、Token 或密码。若实际 Docker 环境预检不通过，不伪称端到端完成；是否先提交通过的代码实现，应在执行时根据用户当时要求和验证状态明确记录。
+
+### 非目标与后续边界
+
+- 不把 Spark 产物自动合并、复制或覆盖到 `data/curated`。
+- 不修改 `run_batch_pipeline()`，不实现 10 个年度样本的批量 Spark 物化或断点续跑。
+- 不在 Spark 中实现健康度评分，不修改 baseline-v1/calibrated-v1 权重。
+- 不接 Hive、MySQL、GH Archive、YARN、生产多机集群或调度服务。
+- 不声称单机 HDFS/Spark 实跑证明生产性能、横向扩展能力或论文最终模型有效性。
+
+### 当前状态
+
+- [x] 阶段 1：核对当前接口/数据契约，完成 Spark 输出与 reference 对照实现及离线测试。
+- [x] 阶段 2：补充 Docker/HDFS 单运行物化脚本、独立输出挂载与忽略规则。
+- [x] 阶段 3：全量离线验收通过；Docker 预检确认 D 盘位置/空间和固定镜像可用，完成 FastAPI 2024 样例 HDFS 物化及 API 读取复核。
+- [x] 阶段 4：更新文档、检查差异和敏感信息；提交前全量检查通过。
+
+状态：实现、真实样例验证、文档和工程检查均完成；按 `feat(bigdata): materialize Spark metrics artifacts` 单独提交。Docker Engine 29.6.1、固定镜像、D 盘数据目录及 174.16 GB 可用空间均已复核；复用现有 named volumes，未拉镜像、清理或格式化。Run `20260920T132244454524Z` 在 HDFS attempt `20260924T013116858Z` 上成功物化，12 个月 × 13 项指标零差异，summary/snapshot 与 Python reference 一致；两模型健康度、API runs/summary/metrics/health 均验证通过。Spark/HDFS 单机验证不等于生产集群验证。计划 29 全量测试数统一为 146 passed（2 个既有弃用警告）。计划 30 全量 tests 为 153 passed（2 个既有依赖弃用警告）。

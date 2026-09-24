@@ -2,7 +2,7 @@
 
 《基于大数据的开源软件项目活跃度分析与健康度趋势评估系统设计与实现》是一个面向 GitHub 开源项目的软件工程数据分析系统。项目计划采集 Commit、Issue、Pull Request、Contributor、Release 以及 Star、Fork 等公开数据，经过清洗、聚合和指标计算，形成项目健康度评分、趋势变化和风险原因分析，并通过 Web 页面进行可视化展示。
 
-当前仓库已具备本地 Python 数据链路、FastAPI 只读查询接口、Vue + ECharts 看板、跨年度实验与论文材料导出；可选 Spark/HDFS Docker Standalone 链路也已在单机环境验证。计划 27 和 28 分别完成了 5 字段与 13 字段单样例验证；计划 29 又对 2024/2025 年固定 5 个仓库共 10 个运行完成了 120 月 × 13 字段 HDFS parity，零差异。该验证不等于多机或生产集群部署，也不迁移健康度评分到 Spark。
+当前仓库已具备本地 Python 数据链路、FastAPI 只读查询接口、Vue + ECharts 看板、跨年度实验与论文材料导出；可选 Spark/HDFS Docker Standalone 链路也已在单机环境验证。计划 27/28 完成 5 字段与 13 字段单样例验证，计划 29 对 2024/2025 年固定 5 个仓库共 10 个运行完成 120 月 × 13 字段 HDFS parity，计划 30 又对单个 FastAPI 2024 样例完成独立 Spark 指标物化及 API 下游读取验证。以上均不等于多机或生产集群部署，健康度评分仍由 Python 实现。
 
 ## 项目背景
 
@@ -481,6 +481,14 @@ docker compose --env-file docker/spark-hdfs/compose.env --file docker-compose.sp
 
 详细拓扑、输入契约、报告字段、错误处理和运行限制见 [Spark/HDFS 本地验证说明](src/project_health/bigdata/README.md)。
 
+## 计划 30：Spark 指标物化与下游复用
+
+计划 30 将可选 Spark/HDFS 链路从 parity 检查扩展为单运行物化：只有当 13 项月度指标、summary totals 和 Contributor snapshot 与 Python reference 完全一致时，才会生成独立 Spark 结果。输出位置为 `data/spark-curated/<owner>__<repo>/<run-id>/`，包含 Python schema 兼容的指标与摘要，以及由既有 Python 评分器产生的两个健康度模型文件。该目录与默认 `data/curated` 隔离，不覆盖或自动合并；FastAPI 只有在显式设置 `CURATED_DATA_ROOT=data/spark-curated` 后才会读取它。
+
+本地 CLI 和 Docker/HDFS 示例、容器挂载及安全边界见 [Spark/HDFS 模块说明](src/project_health/bigdata/README.md)。Docker 实跑需要重新确认 Engine、D 盘存储位置和至少 8 GB 空余空间；固定镜像使用 `--pull never`，既有 named volumes 保留，禁止清理或重格式化。
+
+计划 30 已在 Docker Standalone Spark 3.5.9 / HDFS 3.5.0 上验证 `fastapi/fastapi` 的 2024 样例：12 个月 × 13 项指标零差异，summary/snapshot 一致；baseline-v1、calibrated-v1 健康度及现有 API 的 runs、summary、metrics、health 查询均通过。该结果只证明一个单机样例的输出兼容，不代表多机或生产环境验证；Python `data/curated` 仍是默认权威数据路径。
+
 ## 后续开发计划
 
 1. 补充更多真实仓库、更多时间窗口和专家标注，复核候选模型的泛化性。
@@ -555,6 +563,7 @@ PYTHONPATH=src python -m pytest
 │   ├── raw/                     # 原始采集数据，不提交真实大文件
 │   ├── processed/               # 清洗和标准化数据
 │   ├── curated/                 # 面向分析和展示的结果数据
+│   ├── spark-curated/            # parity 后的可选 Spark 指标与健康度产物
 │   └── reports/                 # 批量对比和实验报告，不提交生成结果
 ├── frontend/                    # Vue + ECharts 本地只读分析看板
 │   ├── package.json             # 前端依赖和 npm 脚本

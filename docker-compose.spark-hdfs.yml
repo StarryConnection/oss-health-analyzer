@@ -126,7 +126,10 @@ services:
       - ./docker/spark-hdfs/hdfs-site.xml:/opt/spark/conf/hdfs-site.xml:ro
       - ./src:/workspace/src:ro
       - ./scripts/spark_hdfs_parity_entry.py:/workspace/spark_hdfs_parity_entry.py:ro
+      - ./scripts/spark_hdfs_materialize_entry.py:/workspace/spark_hdfs_materialize_entry.py:ro
+      - ./config/health_models.json:/workspace/config/health_models.json:ro
       - ./data/curated:/workspace/expected:ro
+      - ./data/spark-curated:/workspace/spark-curated
       - ./data/reports/spark_hdfs:/workspace/reports
     depends_on:
       namenode:

@@ -42,6 +42,8 @@ data/processed/*
 !data/processed/README.md
 data/curated/*
 !data/curated/README.md
+data/spark-curated/*
+!data/spark-curated/README.md
 data/reports/*
 data/**/*.csv
 data/**/*.jsonl

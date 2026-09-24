@@ -1,4 +1,4 @@
-"""Optional PySpark parity check for the local activity data contract.
+"""Optional PySpark metrics parity and materialization for local activity data.
 
 The normal project runtime stays Python-only. The optional dependency is
 loaded only when the Spark job is executed.
@@ -7,12 +7,14 @@ loaded only when the Spark job is executed.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
 from math import isfinite
 import os
 from pathlib import Path
 import re
+import shutil
 import tempfile
 from typing import Any
 from urllib.parse import unquote, urlparse
@@ -67,6 +69,23 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 class SparkParityError(RuntimeError):
     """Raised when the optional Spark parity job cannot complete."""
+
+
+@dataclass(frozen=True)
+class SparkAggregation:
+    monthly: dict[str, dict[str, Any]]
+    contributor_count: int
+    contribution_total: int
+    collected_at: str | None
+
+
+@dataclass(frozen=True)
+class SparkExecution:
+    input_kind: str
+    window: tuple[datetime, datetime]
+    aggregation: SparkAggregation
+    spark_version: str
+    hadoop_version: str | None
 
 
 def validate_input_uri(input_uri: str) -> str:
@@ -168,62 +187,17 @@ def run_spark_parity(
 
     if output_file.exists():
         raise SparkParityError("Spark parity output already exists")
-    input_kind = validate_input_uri(input_uri)
+    validate_input_uri(input_uri)
     repo, source_run_id, expected = _load_expected_metrics(expected_metrics)
-    window = None
-    if input_kind == "local":
-        manifest = _read_local_manifest(_local_path_from_uri(input_uri))
-        window = _validate_processed_manifest(
-            manifest, repo, source_run_id, input_uri, input_kind
-        )
-
-    try:
-        from pyspark.sql import SparkSession, functions as F
-    except ImportError as exc:
-        raise SparkParityError(
-            "PySpark is not installed; install requirements-spark.txt first"
-        ) from exc
-
-    spark_uri = _spark_location(input_uri)
-    actual: dict[str, dict[str, Any]] = {}
-    try:
-        spark = (
-            SparkSession.builder.master(master)
-            .appName("project-health-spark-parity")
-            .config("spark.sql.session.timeZone", "UTC")
-            .getOrCreate()
-        )
-        try:
-            if input_kind == "hdfs":
-                manifest = _read_spark_manifest(spark, spark_uri)
-                window = _validate_processed_manifest(
-                    manifest, repo, source_run_id, input_uri, input_kind
-                )
-            if window is None:
-                raise SparkParityError(
-                    "processed manifest collection window is required"
-                )
-            actual = _aggregate_spark(
-                spark,
-                spark_uri,
-                repo,
-                source_run_id,
-                window,
-                F,
-            )
-        finally:
-            spark.stop()
-    except SparkParityError:
-        raise
-    except Exception as exc:
-        raise SparkParityError("Spark parity execution failed") from exc
-
-    comparison = compare_aggregates(expected, actual)
+    execution = _run_spark_aggregation(
+        input_uri, repo, source_run_id, master, "project-health-spark-parity"
+    )
+    comparison = compare_aggregates(expected, execution.aggregation.monthly)
     payload = {
         "schema_version": 1,
         "status": "success" if comparison["mismatch_count"] == 0 else "failed",
         "engine": "pyspark",
-        "input_kind": input_kind,
+        "input_kind": execution.input_kind,
         "comparison_scope": "all 13 monthly activity metrics",
         "repo": repo,
         "source_run_id": source_run_id,
@@ -240,6 +214,395 @@ def run_spark_parity(
     }
     _write_json_atomic(output_file, payload)
     return output_file
+
+
+def _run_spark_aggregation(
+    input_uri: str,
+    repo: str,
+    source_run_id: str,
+    master: str,
+    app_name: str,
+) -> SparkExecution:
+    input_kind = validate_input_uri(input_uri)
+    window = None
+    if input_kind == "local":
+        manifest = _read_local_manifest(_local_path_from_uri(input_uri))
+        window = _validate_processed_manifest(
+            manifest, repo, source_run_id, input_uri, input_kind
+        )
+
+    try:
+        from pyspark.sql import SparkSession, functions as F
+    except ImportError as exc:
+        raise SparkParityError(
+            "PySpark is not installed; install requirements-spark.txt first"
+        ) from exc
+
+    spark_uri = _spark_location(input_uri)
+    try:
+        spark = (
+            SparkSession.builder.master(master)
+            .appName(app_name)
+            .config("spark.sql.session.timeZone", "UTC")
+            .getOrCreate()
+        )
+        try:
+            if input_kind == "hdfs":
+                manifest = _read_spark_manifest(spark, spark_uri)
+                window = _validate_processed_manifest(
+                    manifest, repo, source_run_id, input_uri, input_kind
+                )
+            if window is None:
+                raise SparkParityError(
+                    "processed manifest collection window is required"
+                )
+            aggregation = _aggregate_spark(
+                spark,
+                spark_uri,
+                repo,
+                source_run_id,
+                window,
+                F,
+            )
+            spark_version = spark.version
+            try:
+                hadoop_version = (
+                    spark.sparkContext._jvm.org.apache.hadoop.util.VersionInfo.getVersion()
+                )
+            except Exception:
+                hadoop_version = None
+        finally:
+            spark.stop()
+    except SparkParityError:
+        raise
+    except Exception as exc:
+        raise SparkParityError("Spark aggregation failed") from exc
+
+    return SparkExecution(
+        input_kind=input_kind,
+        window=window,
+        aggregation=aggregation,
+        spark_version=spark_version,
+        hadoop_version=hadoop_version,
+    )
+
+
+def materialize_spark_metrics(
+    input_uri: str,
+    reference_run: Path,
+    output_dir: Path,
+    master: str = "local[*]",
+    model_config: Path | None = None,
+) -> Path:
+    """Publish one Spark-derived curated run after Python reference checks."""
+
+    reference = Path(reference_run)
+    output = Path(output_dir)
+    repo, source_run_id, reference_summary, expected = _load_reference_run(reference)
+    if output.name != source_run_id or output.parent.name != repo.replace("/", "__", 1):
+        raise SparkParityError("Spark output directory does not match run identity")
+    if output.exists() or output.is_symlink():
+        raise SparkParityError("Spark output directory already exists")
+    if reference.resolve() == output.resolve() or reference.resolve() in output.resolve().parents:
+        raise SparkParityError("Spark output directory overlaps its Python reference")
+    if not input_uri.startswith("hdfs://"):
+        input_path = _local_path_from_uri(input_uri).resolve()
+        if input_path == output.resolve() or input_path in output.resolve().parents:
+            raise SparkParityError("Spark output directory overlaps its input")
+
+    execution = _run_spark_aggregation(
+        input_uri, repo, source_run_id, master, "project-health-spark-metrics"
+    )
+    records = _monthly_records(repo, source_run_id, execution.aggregation.monthly)
+    actual = {row["period"]: row for row in records}
+    comparison = compare_aggregates(expected, actual)
+    if comparison["mismatch_count"]:
+        raise SparkParityError(
+            f"Spark metrics differ from Python reference in {comparison['mismatch_count']} periods"
+        )
+
+    summary = _build_summary(
+        repo,
+        source_run_id,
+        records,
+        {
+            "contributor_count": execution.aggregation.contributor_count,
+            "contribution_total": execution.aggregation.contribution_total,
+            "collected_at": execution.aggregation.collected_at,
+        },
+    )
+    summary_mismatches = _summary_mismatches(reference_summary, summary)
+    if summary_mismatches:
+        raise SparkParityError("Spark summary differs from Python reference")
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    staging_root = Path(
+        tempfile.mkdtemp(
+            prefix=".spark-",
+            suffix=".partial",
+            dir=output.parent.parent,
+        )
+    )
+    staging_parent = staging_root / output.parent.name
+    staging = staging_parent / source_run_id
+    try:
+        staging.mkdir(parents=True)
+        _write_metrics_jsonl(staging / "metrics.jsonl", records)
+        _write_json_atomic(staging / "summary.json", summary)
+        from project_health.analytics.health import calculate_health
+
+        calculate_health(staging, model_name="baseline-v1", config_file=model_config)
+        calculate_health(staging, model_name="calibrated-v1", config_file=model_config)
+        _write_json_atomic(
+            staging / "spark_manifest.json",
+            {
+                "schema_version": 1,
+                "status": "success",
+                "engine": "pyspark",
+                "input_kind": execution.input_kind,
+                "repo": repo,
+                "source_run_id": source_run_id,
+                "window": {
+                    "start": _utc_iso(execution.window[0]),
+                    "end_exclusive": _utc_iso(execution.window[1]),
+                },
+                "spark_version": execution.spark_version,
+                "hadoop_version": execution.hadoop_version,
+                "compared_fields": list(PARITY_FIELDS),
+                "compared_period_count": comparison["period_count"],
+                "mismatch_count": comparison["mismatch_count"],
+                "summary_mismatches": summary_mismatches,
+                "generated_at": _now(),
+            },
+        )
+        if output.exists() or output.is_symlink():
+            raise SparkParityError("Spark output directory already exists")
+        os.rename(staging, output)
+        try:
+            shutil.rmtree(staging_root)
+        except OSError:
+            pass
+    except Exception as exc:
+        try:
+            shutil.rmtree(staging_root)
+        except OSError:
+            pass
+        if isinstance(exc, SparkParityError):
+            raise
+        raise SparkParityError("unable to publish Spark metrics run") from exc
+    return output
+
+
+def _load_reference_run(
+    run_dir: Path,
+) -> tuple[str, str, dict[str, Any], dict[str, dict[str, Any]]]:
+    if run_dir.is_symlink() or not run_dir.is_dir():
+        raise SparkParityError("Python reference run does not exist")
+    summary_path = run_dir / "summary.json"
+    metrics_path = run_dir / "metrics.jsonl"
+    if not summary_path.is_file() or not metrics_path.is_file():
+        raise SparkParityError("Python reference run is incomplete")
+    try:
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
+        metrics_text = metrics_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise SparkParityError("Python reference run is invalid") from exc
+    if not isinstance(summary, dict) or summary.get("schema_version") != 1:
+        raise SparkParityError("Python reference summary schema is invalid")
+    repo = summary.get("repo")
+    source_run_id = summary.get("source_run_id")
+    if (
+        not _valid_repository(repo)
+        or not _valid_run_id(source_run_id)
+        or run_dir.name != source_run_id
+        or run_dir.parent.name != repo.replace("/", "__", 1)
+        or summary.get("granularity") != "month"
+    ):
+        raise SparkParityError("Python reference summary identity is invalid")
+
+    lines = metrics_text.splitlines()
+    if any(not line.strip() for line in lines):
+        raise SparkParityError("Python reference metrics contains an empty line")
+    if lines:
+        loaded_repo, loaded_run, expected = _load_expected_metrics(metrics_path)
+        if (loaded_repo, loaded_run) != (repo, source_run_id):
+            raise SparkParityError("Python reference metrics identity is inconsistent")
+        metric_records = [json.loads(line) for line in lines]
+    else:
+        expected = {}
+        metric_records = []
+
+    periods = [record.get("period") for record in metric_records]
+    if periods != sorted(set(periods)):
+        raise SparkParityError("Python reference periods are not unique and ordered")
+    for record in metric_records:
+        period_start, period_end = _period_bounds(record.get("period"))
+        if (
+            _parse_timestamp(record.get("period_start"), "period_start") != period_start
+            or _parse_timestamp(record.get("period_end"), "period_end") != period_end
+        ):
+            raise SparkParityError("Python reference period boundaries are invalid")
+    if len(periods) > 1:
+        expected_periods = _period_range(periods[0], periods[-1])
+        if periods != expected_periods:
+            raise SparkParityError("Python reference periods are not contiguous")
+
+    if (
+        isinstance(summary.get("period_count"), bool)
+        or summary.get("period_count") != len(metric_records)
+        or not isinstance(summary.get("totals"), Mapping)
+        or not isinstance(summary.get("snapshot"), Mapping)
+    ):
+        raise SparkParityError("Python reference summary fields are invalid")
+    snapshot = summary["snapshot"]
+    if (
+        not _valid_non_negative_int(snapshot.get("contributor_count"))
+        or not _valid_non_negative_int(snapshot.get("contribution_total"))
+    ):
+        raise SparkParityError("Python reference snapshot is invalid")
+    collected_at = snapshot.get("collected_at")
+    if collected_at is not None:
+        if not isinstance(collected_at, str) or _utc_iso(
+            _parse_timestamp(collected_at, "snapshot.collected_at")
+        ) != collected_at:
+            raise SparkParityError("Python reference snapshot timestamp is invalid")
+
+    calculated = _build_summary(repo, source_run_id, metric_records, snapshot)
+    if _summary_mismatches(summary, calculated):
+        raise SparkParityError("Python reference summary does not match its metrics")
+    return repo, source_run_id, summary, expected
+
+
+def _monthly_records(
+    repo: str,
+    source_run_id: str,
+    monthly: Mapping[str, Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    if not monthly:
+        return []
+    periods = _period_range(min(monthly), max(monthly))
+    records: list[dict[str, Any]] = []
+    for period in periods:
+        start, end = _period_bounds(period)
+        values = _comparison_row(monthly.get(period, {}), allow_empty=period not in monthly)
+        records.append(
+            {
+                "schema_version": 1,
+                "repo": repo,
+                "source_run_id": source_run_id,
+                "period": period,
+                "period_start": _utc_iso(start),
+                "period_end": _utc_iso(end),
+                **values,
+            }
+        )
+    return records
+
+
+def _period_range(start_period: str, end_period: str) -> list[str]:
+    start, _ = _period_bounds(start_period)
+    end, _ = _period_bounds(end_period)
+    periods: list[str] = []
+    current = start
+    while current <= end:
+        periods.append(current.strftime("%Y-%m"))
+        current = (
+            datetime(current.year + 1, 1, 1, tzinfo=timezone.utc)
+            if current.month == 12
+            else datetime(current.year, current.month + 1, 1, tzinfo=timezone.utc)
+        )
+    return periods
+
+
+def _period_bounds(period: Any) -> tuple[datetime, datetime]:
+    if not isinstance(period, str) or not _SAFE_PERIOD.fullmatch(period):
+        raise SparkParityError("Python reference period is invalid")
+    try:
+        start = datetime.strptime(f"{period}-01", "%Y-%m-%d").replace(
+            tzinfo=timezone.utc
+        )
+    except ValueError as exc:
+        raise SparkParityError("Python reference period is invalid") from exc
+    next_month = (
+        datetime(start.year + 1, 1, 1, tzinfo=timezone.utc)
+        if start.month == 12
+        else datetime(start.year, start.month + 1, 1, tzinfo=timezone.utc)
+    )
+    return start, next_month
+
+
+def _build_summary(
+    repo: str,
+    source_run_id: str,
+    records: list[Mapping[str, Any]],
+    snapshot: Mapping[str, Any],
+) -> dict[str, Any]:
+    count_fields = (
+        "commit_count",
+        "issue_opened_count",
+        "issue_closed_count",
+        "pr_opened_count",
+        "pr_closed_count",
+        "pr_merged_count",
+        "release_count",
+    )
+    totals = {field: sum(row[field] for row in records) for field in count_fields}
+    totals["pr_merge_rate"] = (
+        None
+        if totals["pr_closed_count"] == 0
+        else round(totals["pr_merged_count"] / totals["pr_closed_count"], 4)
+    )
+    totals["active_contributor_peak"] = max(
+        (row["active_contributor_count"] for row in records), default=0
+    )
+    for field in (
+        "issue_closed_duration_sample_count",
+        "pr_merged_duration_sample_count",
+    ):
+        totals[field] = sum(row[field] for row in records)
+    return {
+        "schema_version": 1,
+        "repo": repo,
+        "source_run_id": source_run_id,
+        "generated_at": _now(),
+        "granularity": "month",
+        "period_start": records[0]["period_start"] if records else None,
+        "period_end": records[-1]["period_end"] if records else None,
+        "period_count": len(records),
+        "totals": totals,
+        "snapshot": dict(snapshot),
+    }
+
+
+def _summary_mismatches(
+    expected: Mapping[str, Any], actual: Mapping[str, Any]
+) -> list[str]:
+    fields = (
+        "schema_version",
+        "repo",
+        "source_run_id",
+        "granularity",
+        "period_start",
+        "period_end",
+        "period_count",
+        "totals",
+        "snapshot",
+    )
+    return [field for field in fields if expected.get(field) != actual.get(field)]
+
+
+def _valid_non_negative_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _write_metrics_jsonl(path: Path, records: list[Mapping[str, Any]]) -> None:
+    try:
+        with path.open("w", encoding="utf-8", newline="\n") as handle:
+            for record in records:
+                handle.write(json.dumps(record, ensure_ascii=False, separators=(",", ":")))
+                handle.write("\n")
+    except OSError as exc:
+        raise SparkParityError("unable to write Spark metrics") from exc
 
 
 def _load_expected_metrics(
@@ -437,7 +800,7 @@ def _aggregate_spark(
     source_run_id: str,
     window: tuple[datetime, datetime],
     functions: Any,
-) -> dict[str, dict[str, Any]]:
+) -> SparkAggregation:
     from pyspark.sql.types import (
         DoubleType,
         IntegerType,
@@ -498,6 +861,7 @@ def _aggregate_spark(
             )
         if resource == "contributor":
             invalid = invalid | F.col("event_time").isNotNull()
+            invalid = invalid | F.col("contributions").isNull() | (F.col("contributions") < 0)
         else:
             invalid = invalid | F.col("event_time_ts").isNull()
         if frame.filter(invalid).limit(1).count():
@@ -625,7 +989,32 @@ def _aggregate_spark(
             value = row[field]
             row[field] = None if value is None else round(float(value), 2)
         result[period] = {field: row[field] for field in PARITY_FIELDS}
-    return result
+    collected = None
+    for frame in frames.values():
+        values = frame.select("collected_at")
+        collected = values if collected is None else collected.unionByName(values)
+    collection_times = [
+        row["collected_at"]
+        for row in collected.distinct().limit(2).collect()
+    ] if collected is not None else []
+    if len(collection_times) > 1:
+        raise SparkParityError("processed records have inconsistent collection times")
+    collected_at = (
+        _utc_iso(_parse_timestamp(collection_times[0], "collected_at"))
+        if collection_times
+        else None
+    )
+
+    snapshot_row = frames["contributors.jsonl"].agg(
+        F.count(F.lit(1)).alias("contributor_count"),
+        F.coalesce(F.sum("contributions"), zero).alias("contribution_total"),
+    ).first()
+    return SparkAggregation(
+        monthly=result,
+        contributor_count=int(snapshot_row["contributor_count"]),
+        contribution_total=int(snapshot_row["contribution_total"]),
+        collected_at=collected_at,
+    )
 
 
 def _local_path_from_uri(value: str) -> Path:
@@ -651,6 +1040,12 @@ def _now() -> str:
         .isoformat()
         .replace("+00:00", "Z")
     )
+
+
+def _utc_iso(value: datetime) -> str:
+    normalized = value.astimezone(timezone.utc)
+    timespec = "microseconds" if normalized.microsecond else "seconds"
+    return normalized.isoformat(timespec=timespec).replace("+00:00", "Z")
 
 
 def _write_json_atomic(target: Path, payload: Mapping[str, Any]) -> None:
