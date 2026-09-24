@@ -312,3 +312,10 @@
 - 批次汇总同时校验单运行 report 中 `expected`/`spark` 的 13 个字段差值是否与 `mismatched_fields`、`matches` 一致；对成功输入报告和 10 组 processed/curated 文件保存并复核 SHA-256，报告清单仅存相对路径和 basename，不记录绝对路径。
 - 环境中断时的策略是保留已完成报告，把当前失败和后续 skipped 分开计数；源输入缺失或身份/窗口结构错误则在任何 Spark/HDFS 运行前拒绝。
 - 计划 29 权威汇总 `reconciled-20260923T054452182Z` 为 10/10 runs、120 月、1560 字段值、0 差异、输入哈希未变。首轮 failed coordinator summary 作为排障证据保留，不应被当作 parity 差异或最终批次报告。
+
+### 计划 29 收尾：finalizer 单运行报告隔离
+
+- finalizer 先通过 `_relative_file()` 解析批次目录内的相对路径，再由 `_validate_run_report()` 读取和校验单运行报告；异常隔离只包住后者，因此安全路径下内容损坏会局部失败，而路径安全错误仍在批次级终止。
+- 无效单运行 JSON、schema、身份或指标字段现在记录为 `failed` / `invalid_report`；不累计无效报告的月份/指标、不保存异常文本，剩余运行继续汇总。`report_file` 未提供时，`missing_report` 分类不变。
+- 路径检查同时采用 POSIX 与 Windows 语义：拒绝 POSIX/Windows 绝对路径、盘符路径、`..` 和解析后逃逸。验证发现 `PurePosixPath` 不识别 `D:/outside.json` 为绝对路径，因此使用 `PureWindowsPath.is_absolute()` 与 `drive` 一并检查。
+- 4 类损坏报告回归覆盖 10 项中的 1 项无效、9 项仍汇总，并确认 summary 不含损坏报告标记或绝对路径；路径回归覆盖目录穿越和 POSIX/Windows 绝对形式。

@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
 import sys
 import tempfile
@@ -247,11 +247,16 @@ def finalize_batch(
         parity: dict[str, Any] | None = None
         if report_file is not None:
             report_path = _relative_file(batch_root, report_file)
-            parity = _validate_run_report(report_path, source)
-            total_periods += parity["period_count"]
-            total_values += parity["period_count"] * len(PARITY_FIELDS)
-            mismatch_periods += parity["mismatch_period_count"]
-            mismatch_fields += parity["mismatch_field_count"]
+            try:
+                parity = _validate_run_report(report_path, source)
+            except BatchParityError:
+                status = "failed"
+                result_error = "invalid_report"
+            else:
+                total_periods += parity["period_count"]
+                total_values += parity["period_count"] * len(PARITY_FIELDS)
+                mismatch_periods += parity["mismatch_period_count"]
+                mismatch_fields += parity["mismatch_field_count"]
         elif status == "success":
             status = "failed"
             result_error = "missing_report"
@@ -467,7 +472,14 @@ def _contained_path(root: Path, relative: str) -> Path:
     if not isinstance(relative, str) or "\\" in relative:
         raise BatchParityError("relative data directory is invalid")
     pure = PurePosixPath(relative)
-    if pure.is_absolute() or not pure.parts or any(part in {".", ".."} for part in pure.parts):
+    windows = PureWindowsPath(relative)
+    if (
+        pure.is_absolute()
+        or windows.is_absolute()
+        or windows.drive
+        or not pure.parts
+        or any(part in {".", ".."} for part in pure.parts)
+    ):
         raise BatchParityError("relative data directory is unsafe")
     base = root.resolve()
     target = base.joinpath(*pure.parts).resolve()
@@ -482,7 +494,14 @@ def _relative_file(root: Path, relative: Any) -> Path:
     if not isinstance(relative, str) or "\\" in relative:
         raise BatchParityError("report path is invalid")
     pure = PurePosixPath(relative)
-    if pure.is_absolute() or not pure.parts or any(part in {".", ".."} for part in pure.parts):
+    windows = PureWindowsPath(relative)
+    if (
+        pure.is_absolute()
+        or windows.is_absolute()
+        or windows.drive
+        or not pure.parts
+        or any(part in {".", ".."} for part in pure.parts)
+    ):
         raise BatchParityError("report path is unsafe")
     path = root.joinpath(*pure.parts).resolve()
     try:

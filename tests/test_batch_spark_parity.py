@@ -252,6 +252,61 @@ def test_finalize_records_mismatch_and_skipped_runs(tmp_path: Path) -> None:
     assert result["items"][1]["error_category"] == "environment_unavailable"
 
 
+@pytest.mark.parametrize("damage", ["invalid_json", "schema", "identity", "metric_fields"])
+def test_finalize_isolates_invalid_run_report_and_continues(
+    tmp_path: Path, damage: str
+) -> None:
+    batch_manifest, processed_root, curated_root, items, reports = _prepared(tmp_path)
+    execution = _execution(batch_manifest, items, tmp_path)
+    report_path = batch_manifest.parent / "runs" / "0.json"
+    if damage == "invalid_json":
+        report_path.write_text('{"private_marker":"must-not-leak",\n', encoding="utf-8")
+    else:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        if damage == "schema":
+            report["schema_version"] = 2
+        elif damage == "identity":
+            report["repo"] = "other/repository"
+        else:
+            del report["periods"][0]["expected"]["commit_count"]
+        _write_json(report_path, report)
+
+    output = batch_manifest.parent / "summary.json"
+    finalize_batch(batch_manifest, execution, output, experiment_reports=reports,
+                   processed_root=processed_root, curated_root=curated_root)
+
+    serialized = output.read_text(encoding="utf-8")
+    result = json.loads(serialized)
+    assert result["status"] == "failed"
+    assert (result["success_count"], result["failure_count"], result["skipped_count"]) == (9, 1, 0)
+    assert result["compared_period_count"] == 9 * 12
+    assert result["compared_metric_value_count"] == 9 * 12 * len(PARITY_FIELDS)
+    assert result["mismatch_period_count"] == result["mismatch_field_count"] == 0
+    assert result["items"][0]["status"] == "failed"
+    assert result["items"][0]["error_category"] == "invalid_report"
+    assert result["items"][-1]["status"] == "success"
+    assert "must-not-leak" not in serialized
+    assert str(report_path) not in serialized
+
+
+def test_finalize_preserves_missing_report_category(tmp_path: Path) -> None:
+    batch_manifest, processed_root, curated_root, items, reports = _prepared(tmp_path)
+    execution = _execution(batch_manifest, items, tmp_path)
+    payload = json.loads(execution.read_text(encoding="utf-8"))
+    payload["items"][0]["report_file"] = None
+    _write_json(execution, payload)
+
+    output = batch_manifest.parent / "summary.json"
+    finalize_batch(batch_manifest, execution, output, experiment_reports=reports,
+                   processed_root=processed_root, curated_root=curated_root)
+
+    result = json.loads(output.read_text(encoding="utf-8"))
+    assert result["status"] == "failed"
+    assert (result["success_count"], result["failure_count"], result["skipped_count"]) == (9, 1, 0)
+    assert result["items"][0]["error_category"] == "missing_report"
+    assert result["compared_period_count"] == 9 * 12
+
+
 def test_finalize_downgrades_changed_source_hash_to_failure(tmp_path: Path) -> None:
     batch_manifest, processed_root, curated_root, items, reports = _prepared(tmp_path)
     execution = _execution(batch_manifest, items, tmp_path)
@@ -282,11 +337,16 @@ def test_finalize_detects_changed_experiment_report_hash(tmp_path: Path) -> None
     assert any(not source["sha256_unchanged"] for source in result["input_reports"])
 
 
-def test_finalize_rejects_report_path_traversal_and_overwrite(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "unsafe_path", ["../outside.json", "/outside.json", "D:/outside.json", "D:outside.json"]
+)
+def test_finalize_rejects_report_path_traversal_and_overwrite(
+    tmp_path: Path, unsafe_path: str
+) -> None:
     batch_manifest, processed_root, curated_root, items, reports = _prepared(tmp_path)
     execution = _execution(batch_manifest, items, tmp_path)
     payload = json.loads(execution.read_text(encoding="utf-8"))
-    payload["items"][0]["report_file"] = "../outside.json"
+    payload["items"][0]["report_file"] = unsafe_path
     _write_json(execution, payload)
     with pytest.raises(BatchParityError, match="unsafe"):
         finalize_batch(batch_manifest, execution, batch_manifest.parent / "summary.json",

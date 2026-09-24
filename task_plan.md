@@ -680,8 +680,17 @@ feat(experiment): add thesis package audit
 - [x] 记录单运行报告、字段/月度差异数及成功、失败、跳过状态；增加基础设施故障后的停止与余项跳过处理。
 - [x] 十组运行均完成 12 月 × 13 字段 HDFS 比较；120 月共 1560 个指标值，零差异；源输入与年度报告 SHA-256 均未变化。
 - [x] 完成全量测试、Compose 与 PowerShell 语法、敏感信息和 Git 检查，并更新项目说明。
-- [ ] 创建批量验证独立功能 Commit：`feat(bigdata): add batch Spark parity validation`。
+- [x] 创建批量验证独立功能 Commit：`3201120 feat(bigdata): add batch Spark parity validation`。
 
 ### 当前状态
 
 阶段一已通过 Spark Docker 实际合成场景并提交。阶段二代码和十组 HDFS 实跑已完成；首轮批量协调器暴露容器内报告输出仍指向挂载根目录的问题，十个 Spark 作业均成功，但协调器未能收集嵌套报告。修复容器/宿主机子目录映射后，基于保留的十份成功报告生成新的独立汇总，未重跑数据作业。权威汇总为 `data/reports/spark_hdfs/batches/reconciled-20260923T054452182Z/summary.json`，状态 success，10/10 runs，120 月、1560 个值，0 差异，输入哈希不变。首轮 failed 协调器报告和所有 HDFS attempt 均保留，没有清理或覆盖。
+
+### 计划 29 收尾修复：单运行报告异常隔离（2026-09-24）
+
+- [x] 阶段二功能提交已存在：`3201120 feat(bigdata): add batch Spark parity validation`。
+- [x] 对安全相对路径下的无效单运行报告隔离为 `invalid_report`，不阻断其他运行汇总。
+- [x] 保持 POSIX/Windows 绝对路径、盘符路径和路径穿越整批拒绝；无 `report_file` 时保留原有 `missing_report` 处理规则。
+- [x] 增加 4 类无效报告隔离、缺失报告兼容、9 项继续汇总及路径安全回归测试。
+- [x] 完成全量测试、编译、CLI、差异与敏感信息检查，并创建独立修复 Commit：`fix(bigdata): isolate invalid batch parity reports`。
+- **当前状态：** 完成。全量测试 145 passed；compileall、批量 CLI 帮助、`git diff --check` 和凭据模式扫描通过。仓库根目录 pytest 会尝试枚举受限的真实报告目录，因此验收明确使用 `pytest tests`。

@@ -522,4 +522,16 @@
 - 2024/2025 十个运行的 Spark/HDFS 作业全部成功，每个报告均为 12 月、13 字段、0 mismatch。首轮批量包装器因容器输出路径未继承报告子目录而把十个 run 误记为协调器失败；已修复路径映射，并将十份成功报告从保留的挂载根目录复制到新的独立批次目录，重新校验后得到权威汇总 `data/reports/spark_hdfs/batches/reconciled-20260923T054452182Z/summary.json`。
 - 最终汇总：`status=success`、10/10 成功、120/120 月、1560/1560 指标值、0 mismatch period/field；两份实验报告、所有 processed 六文件和 curated metrics 的 SHA-256 检查通过。修复后没有重跑 Spark 作业；首轮失败协调器报告和所有 HDFS attempts 保留。
 - 全量回归：138 passed，保留 2 个既有 Starlette/TestClient 弃用警告；`compileall`、批量 CLI help 已通过。Compose 与三份 PowerShell 脚本 AST、敏感信息扫描和 `git diff --check` 在提交前复核。
-- 阶段二功能尚待创建计划指定的独立 Commit：`feat(bigdata): add batch Spark parity validation`。
+- 阶段二功能已提交：`3201120 feat(bigdata): add batch Spark parity validation`；当前另行补做无效单运行报告隔离修复。
+
+## 计划 29 收尾修复启动记录（2026-09-24）
+
+- 用户重启应用后，`apply_patch` 临时文件创建与删除冒烟测试均成功；探针已清除，未触碰 ACL 或项目文件。
+- 当前项目工作区起始状态干净，批量功能提交 `3201120 feat(bigdata): add batch Spark parity validation` 已位于 HEAD。
+- 代码检查确认 finalizer 在安全路径解析后直接调用 `_validate_run_report()`；该函数遇到损坏 JSON、schema/身份不符或字段结构错误时抛出 `BatchParityError`，导致剩余运行无法进入汇总。
+- 首次从仓库根目录运行 `pytest` 时，pytest 尝试收集 `data/reports/thesis/` 下受限访问的真实报告目录并在收集阶段报 PermissionError；后续全量测试改为明确指定 `tests/`，不读取或修改这些数据目录。
+- finalizer 现将单运行报告的 JSON、schema、身份和指标字段校验错误隔离为 `failed` / `invalid_report`，不计入该运行的月份/字段数量、不泄露异常文本，并继续汇总后续运行。
+- `_relative_file()` 和 `_contained_path()` 现同时拒绝 POSIX/Windows 绝对路径、Windows 盘符相对路径和路径穿越；未提供 `report_file` 时原有 `missing_report` 行为不变。
+- 回归用例覆盖 4 类损坏报告；每类均验证 9/10 项继续汇总、损坏项失败、报告内容与绝对路径不泄漏。另验证 `missing_report` 分类保持不变；路径测试覆盖 `..`、POSIX 绝对路径、Windows 绝对路径与盘符相对路径。
+- 定向测试：17 passed；全量 `tests/`：146 passed，2 个既有 Starlette/TestClient 弃用警告。`compileall`、`batch_parity --help`、`git diff --check`、敏感凭据模式扫描均通过。
+- 独立修复提交：`fix(bigdata): isolate invalid batch parity reports`。未重跑 Spark/HDFS 作业，未触碰真实数据和 Docker volumes。
