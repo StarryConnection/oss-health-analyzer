@@ -271,6 +271,35 @@ def test_batch_cli_returns_nonzero_for_partial_failure(
     assert "1 failed" in capsys.readouterr().err
 
 
+def test_batch_cli_redacts_secret_url_and_path_from_errors(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    config_file = write_config(tmp_path / "batch.json")
+    output_dir = tmp_path / "raw"
+    secret = "test-secret-token"
+    monkeypatch.setenv("GITHUB_TOKEN", secret)
+    monkeypatch.setattr(batch_cli_module, "load_dotenv", lambda *args, **kwargs: None)
+
+    def fail_batch(*_: Any, **__: Any) -> Path:
+        raise BatchCollectionError(
+            f"request failed with {secret} at https://private.example/api and {output_dir}"
+        )
+
+    monkeypatch.setattr(batch_cli_module, "run_batch", fail_batch)
+
+    result = batch_cli_main(
+        ["--config", str(config_file), "--output-dir", str(output_dir)]
+    )
+
+    error_text = capsys.readouterr().err
+    assert result == 1
+    assert secret not in error_text
+    assert "private.example" not in error_text
+    assert str(output_dir) not in error_text
+
+
 def test_batch_cli_help_is_available() -> None:
     with pytest.raises(SystemExit) as error:
         batch_cli_main(["--help"])

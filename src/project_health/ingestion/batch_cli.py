@@ -11,6 +11,7 @@ import sys
 from dotenv import load_dotenv
 
 from .batch import BatchConfigError, load_batch_config, run_batch
+from .sanitization import sanitize_error_message
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -51,7 +52,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         batch_dir = run_batch(config_file, Path(args.output_dir))
     except (BatchConfigError, OSError, ValueError, RuntimeError) as exc:
-        print(f"Batch collection failed: {exc}", file=sys.stderr)
+        message = sanitize_error_message(
+            str(exc),
+            secrets=(os.getenv("GITHUB_TOKEN"),),
+            paths=(str(Path(args.output_dir)), str(Path(args.output_dir).resolve()), str(Path.cwd())),
+        )
+        print(f"Batch collection failed: {message}", file=sys.stderr)
         return 1
 
     manifest = json.loads((batch_dir / "manifest.json").read_text(encoding="utf-8"))

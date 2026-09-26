@@ -11,8 +11,10 @@ from email.utils import parsedate_to_datetime
 from http.client import IncompleteRead
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urljoin, urlencode
-from urllib.request import Request, urlopen
+from urllib.parse import urljoin, urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from .sanitization import sanitize_error_message
 
 
 class GitHubApiError(RuntimeError):
@@ -28,6 +30,44 @@ _LINK_PATTERN = re.compile(r"<([^>]+)>\s*;\s*rel=\"([^\"]+)\"")
 _RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
 
 
+def _origin(url: str) -> tuple[str, str, int] | None:
+    try:
+        parsed = urlsplit(url)
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        return None
+    if (
+        parsed.scheme.lower() not in {"http", "https"}
+        or not hostname
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        return None
+    scheme = parsed.scheme.lower()
+    default_port = 443 if scheme == "https" else 80
+    return scheme, hostname.lower(), port if port is not None else default_port
+
+
+class _SameOriginRedirectHandler(HTTPRedirectHandler):
+    def __init__(self, allowed_origin: tuple[str, str, int]) -> None:
+        super().__init__()
+        self.allowed_origin = allowed_origin
+
+    def redirect_request(
+        self,
+        req: Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> Request:
+        if _origin(newurl) != self.allowed_origin:
+            raise HTTPError(req.full_url, code, "cross-origin redirect refused", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 class GitHubClient:
     """A serial, paginated JSON client for GitHub's REST API."""
 
@@ -41,14 +81,24 @@ class GitHubClient:
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        if not base_url.strip():
-            raise ValueError("base_url must not be empty")
+        parsed_base_url = urlsplit(base_url)
+        base_origin = _origin(base_url)
+        if (
+            not base_url.strip()
+            or base_url != base_url.strip()
+            or base_origin is None
+            or parsed_base_url.query
+            or parsed_base_url.fragment
+        ):
+            raise ValueError("base_url must be an HTTP(S) URL without credentials, query, or fragment")
         if timeout <= 0:
             raise ValueError("timeout must be greater than 0")
         if max_retries < 0:
             raise ValueError("max_retries must not be negative")
 
         self.base_url = base_url.rstrip("/")
+        self._base_origin = base_origin
+        self._opener = build_opener(_SameOriginRedirectHandler(base_origin))
         self.token = token or None
         self.timeout = timeout
         self.max_retries = max_retries
@@ -97,10 +147,12 @@ class GitHubClient:
                     )
                 yield item
 
-            url = self._next_url(headers.get("Link"))
+            url = self._next_url(headers.get("Link"), url)
 
     def _build_url(self, path: str, params: Mapping[str, str | int] | None = None) -> str:
         url = urljoin(f"{self.base_url}/", path.lstrip("/"))
+        if _origin(url) != self._base_origin:
+            raise ValueError("API resource path must remain on the configured origin")
         if params:
             query = urlencode({key: value for key, value in params.items() if value is not None})
             if query:
@@ -112,7 +164,7 @@ class GitHubClient:
 
         for attempt in range(self.max_retries + 1):
             try:
-                with urlopen(request, timeout=self.timeout) as response:
+                with self._opener.open(request, timeout=self.timeout) as response:
                     status = getattr(response, "status", None)
                     if status is None:
                         status = response.getcode()
@@ -139,12 +191,18 @@ class GitHubClient:
                     ) from exc
             except HTTPError as exc:
                 headers = exc.headers
-                message = self._error_message(exc, url)
+                message = sanitize_error_message(
+                    self._error_message(exc, url),
+                    secrets=(self.token,),
+                )
                 if not self._should_retry(exc.code, headers, message) or attempt >= self.max_retries:
                     raise GitHubApiError(message, status=exc.code, url=url) from exc
                 self._sleep(self._retry_delay(headers, attempt))
             except URLError as exc:
-                message = f"GitHub request failed: {exc.reason}"
+                message = sanitize_error_message(
+                    f"GitHub request failed: {exc.reason}",
+                    secrets=(self.token,),
+                )
                 if attempt >= self.max_retries:
                     raise GitHubApiError(message, url=url) from exc
                 self._sleep(2**attempt)
@@ -194,12 +252,17 @@ class GitHubClient:
             headers["Authorization"] = f"Bearer {self.token}"
         return headers
 
-    @staticmethod
-    def _next_url(link_header: str | None) -> str | None:
+    def _next_url(self, link_header: str | None, current_url: str) -> str | None:
         if not link_header:
             return None
-        for url, relation in _LINK_PATTERN.findall(link_header):
+        for link, relation in _LINK_PATTERN.findall(link_header):
             if relation == "next":
+                url = urljoin(current_url, link)
+                if _origin(url) != self._base_origin:
+                    raise GitHubApiError(
+                        "pagination next link must remain on the configured API origin",
+                        url=current_url,
+                    )
                 return url
         return None
 

@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 
 from .collector import CollectionRequest, RepositoryCollector
 from .github_client import GitHubApiError, GitHubClient
+from .sanitization import sanitize_error_message
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -62,15 +63,19 @@ def main(argv: list[str] | None = None) -> int:
         print("Collection failed: GITHUB_TOKEN is not configured", file=sys.stderr)
         return 1
 
-    client = GitHubClient(
-        base_url=os.getenv("GITHUB_API_URL", "https://api.github.com"),
-        token=token,
-    )
-
     try:
+        client = GitHubClient(
+            base_url=os.getenv("GITHUB_API_URL", "https://api.github.com"),
+            token=token,
+        )
         run_dir = RepositoryCollector(client).collect(request)
     except (GitHubApiError, OSError, ValueError) as exc:
-        print(f"Collection failed: {exc}", file=sys.stderr)
+        message = sanitize_error_message(
+            str(exc),
+            secrets=(token,),
+            paths=(str(request.output_dir), str(request.output_dir.resolve()), str(Path.cwd())),
+        )
+        print(f"Collection failed: {message}", file=sys.stderr)
         return 1
 
     print(f"Collection completed: {run_dir}")

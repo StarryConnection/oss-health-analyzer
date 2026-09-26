@@ -11,6 +11,7 @@ from typing import Any
 from urllib.parse import quote
 
 from .github_client import GitHubClient
+from .sanitization import sanitize_error_message
 from .storage import RunStorage
 
 
@@ -150,7 +151,16 @@ class RepositoryCollector:
             manifest["completed_at"] = _format_timestamp(datetime.now(timezone.utc))
             manifest["error"] = {
                 "type": type(exc).__name__,
-                "message": str(exc),
+                "message": sanitize_error_message(
+                    str(exc),
+                    secrets=(getattr(self.client, "token", None),),
+                    paths=(
+                        str(request.output_dir),
+                        str(request.output_dir.resolve()),
+                        str(Path.cwd()),
+                        str(Path.cwd().resolve()),
+                    ),
+                ),
             }
             storage.write_manifest(manifest)
             raise

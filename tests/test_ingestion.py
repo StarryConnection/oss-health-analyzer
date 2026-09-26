@@ -8,12 +8,17 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 from urllib.error import HTTPError
+from urllib.request import Request
 
 import pytest
 
 from project_health.ingestion.collector import CollectionRequest, RepositoryCollector
 from project_health.ingestion import cli as cli_module
-from project_health.ingestion.github_client import GitHubApiError, GitHubClient
+from project_health.ingestion.github_client import (
+    GitHubApiError,
+    GitHubClient,
+    _SameOriginRedirectHandler,
+)
 
 
 class FakeResponse:
@@ -59,7 +64,7 @@ def test_paginate_follows_next_link_and_sets_headers() -> None:
         return next(responses)
 
     client = GitHubClient(token="test-token", sleep=lambda _: None)
-    with patch("project_health.ingestion.github_client.urlopen", fake_urlopen):
+    with patch.object(client._opener, "open", fake_urlopen):
         records = list(client.paginate("/test", params={"per_page": 100}, max_pages=2))
 
     assert [record["id"] for record in records] == [1, 2]
@@ -69,6 +74,55 @@ def test_paginate_follows_next_link_and_sets_headers() -> None:
     assert requests[0][0].get_header("Authorization") == "Bearer test-token"
     assert "test-token" not in requests[0][0].full_url
     assert requests[1][0].full_url.endswith("/test?page=2")
+
+
+def test_paginate_rejects_next_link_on_another_origin() -> None:
+    response = FakeResponse(
+        [{"id": 1}],
+        headers={"Link": '<https://attacker.example/collect>; rel="next"'},
+    )
+    requests: list[Any] = []
+
+    def fake_open(request: Any, timeout: float) -> FakeResponse:
+        requests.append(request)
+        return response
+
+    client = GitHubClient(token="test-token")
+    with patch.object(client._opener, "open", fake_open):
+        with pytest.raises(GitHubApiError, match="configured API origin"):
+            list(client.paginate("/test", params={}, max_pages=2))
+
+    assert len(requests) == 1
+    assert requests[0].get_header("Authorization") == "Bearer test-token"
+
+
+def test_client_rejects_unsafe_base_urls_and_resource_paths() -> None:
+    for base_url in (
+        "https://user:password@api.github.com",
+        "https://api.github.com?token=secret",
+        "ftp://api.github.com",
+    ):
+        with pytest.raises(ValueError, match="base_url must be"):
+            GitHubClient(base_url=base_url)
+
+    client = GitHubClient()
+    with pytest.raises(ValueError, match="configured origin"):
+        list(client.paginate("https://attacker.example/test", params={}))
+
+
+def test_redirect_handler_refuses_cross_origin_redirects() -> None:
+    request = Request("https://api.github.com/test", headers={"Authorization": "Bearer test-token"})
+    handler = _SameOriginRedirectHandler(("https", "api.github.com", 443))
+
+    with pytest.raises(HTTPError, match="cross-origin redirect refused"):
+        handler.redirect_request(
+            request,
+            io.BytesIO(),
+            302,
+            "Found",
+            Message(),
+            "https://attacker.example/collect",
+        )
 
 
 def test_retry_after_is_used_for_rate_limit() -> None:
@@ -84,7 +138,7 @@ def test_retry_after_is_used_for_rate_limit() -> None:
         return next(responses)
 
     client = GitHubClient(max_retries=1, sleep=delays.append)
-    with patch("project_health.ingestion.github_client.urlopen", fake_urlopen):
+    with patch.object(client._opener, "open", fake_urlopen):
         assert list(client.paginate("/test", params={}, max_pages=1)) == []
 
     assert delays == [2.0]
@@ -107,7 +161,7 @@ def test_rate_limit_reset_header_is_used_for_403() -> None:
         return next(responses)
 
     client = GitHubClient(max_retries=1, sleep=delays.append, clock=lambda: 100.0)
-    with patch("project_health.ingestion.github_client.urlopen", fake_urlopen):
+    with patch.object(client._opener, "open", fake_urlopen):
         assert list(client.paginate("/test", params={}, max_pages=1)) == []
 
     assert delays == [10.0]
@@ -120,7 +174,7 @@ def test_non_retryable_http_error_fails_immediately() -> None:
         raise make_http_error(404, "Not Found")
 
     client = GitHubClient(max_retries=3, sleep=delays.append)
-    with patch("project_health.ingestion.github_client.urlopen", fake_urlopen):
+    with patch.object(client._opener, "open", fake_urlopen):
         with pytest.raises(GitHubApiError) as error:
             list(client.paginate("/test", params={}, max_pages=1))
 
@@ -139,7 +193,7 @@ def test_transient_transport_errors_are_retried() -> None:
         return action
 
     client = GitHubClient(max_retries=2, sleep=delays.append)
-    with patch("project_health.ingestion.github_client.urlopen", fake_urlopen):
+    with patch.object(client._opener, "open", fake_urlopen):
         assert list(client.paginate("/test", params={}, max_pages=1)) == []
 
     assert delays == [1.0, 2.0]
@@ -155,7 +209,7 @@ def test_max_pages_does_not_silently_truncate() -> None:
         return response
 
     client = GitHubClient()
-    with patch("project_health.ingestion.github_client.urlopen", fake_urlopen):
+    with patch.object(client._opener, "open", fake_urlopen):
         with pytest.raises(GitHubApiError, match="pagination limit"):
             list(client.paginate("/test", params={}, max_pages=1))
 
@@ -308,6 +362,42 @@ def test_collector_stops_and_writes_failed_manifest(tmp_path: Path) -> None:
     assert not (run_dir / "releases.jsonl").exists()
 
 
+def test_single_run_failure_manifest_redacts_secret_url_and_path(tmp_path: Path) -> None:
+    secret = "test-secret-token"
+
+    class SensitiveFailingClient(FakeClient):
+        token = secret
+
+        def paginate(
+            self,
+            path: str,
+            *,
+            params: dict[str, str | int],
+            max_pages: int,
+            on_page: Any,
+        ) -> Any:
+            raise GitHubApiError(
+                f"request failed with {secret} at https://private.example/api and {tmp_path}"
+            )
+
+    request = CollectionRequest.from_strings(
+        repo="octocat/Hello-World",
+        since="2026-01-01",
+        until="2026-01-31",
+        output_dir=tmp_path,
+    )
+    with pytest.raises(GitHubApiError):
+        RepositoryCollector(SensitiveFailingClient({})).collect(request)
+
+    run_dir = next((tmp_path / "octocat__Hello-World").iterdir())
+    manifest_text = (run_dir / "manifest.json").read_text(encoding="utf-8")
+    assert secret not in manifest_text
+    assert "private.example" not in manifest_text
+    assert str(tmp_path) not in manifest_text
+    assert "[REDACTED]" in manifest_text
+    assert "[URL]" in manifest_text
+
+
 def test_collection_cli_requires_token_before_client_or_output(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -336,3 +426,42 @@ def test_collection_cli_requires_token_before_client_or_output(
     assert result == 1
     assert "GITHUB_TOKEN is not configured" in capsys.readouterr().err
     assert not output_dir.exists()
+
+
+def test_collection_cli_redacts_secret_url_and_path_from_errors(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    secret = "test-secret-token"
+    monkeypatch.setenv("GITHUB_TOKEN", secret)
+    monkeypatch.setattr(cli_module, "load_dotenv", lambda *args, **kwargs: None)
+
+    class SensitiveCollector:
+        def __init__(self, _: Any) -> None:
+            pass
+
+        def collect(self, request: CollectionRequest) -> Path:
+            raise GitHubApiError(
+                f"request failed with {secret} at https://private.example/api and {request.output_dir}"
+            )
+
+    monkeypatch.setattr(cli_module, "RepositoryCollector", SensitiveCollector)
+    result = cli_module.main(
+        [
+            "--repo",
+            "octocat/Hello-World",
+            "--since",
+            "2026-01-01",
+            "--until",
+            "2026-01-31",
+            "--output-dir",
+            str(tmp_path),
+        ]
+    )
+
+    error_text = capsys.readouterr().err
+    assert result == 1
+    assert secret not in error_text
+    assert "private.example" not in error_text
+    assert str(tmp_path) not in error_text

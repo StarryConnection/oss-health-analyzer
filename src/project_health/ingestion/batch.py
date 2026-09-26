@@ -12,6 +12,7 @@ from typing import Any, Mapping
 
 from .collector import CollectionRequest, RepositoryCollector
 from .github_client import GitHubClient
+from .sanitization import sanitize_error_message
 
 
 class BatchConfigError(ValueError):
@@ -23,7 +24,6 @@ class BatchCollectionError(RuntimeError):
 
 
 _DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_WINDOWS_PATH_PATTERN = re.compile(r"(?i)\b[A-Z]:[\\/][^\r\n]*")
 
 
 @dataclass(frozen=True)
@@ -241,13 +241,16 @@ def _repository_slug(repo: str) -> str:
 
 
 def _sanitize_error(message: str, output_root: Path) -> str:
-    secret = os.getenv("GITHUB_TOKEN")
-    if secret:
-        message = message.replace(secret, "[REDACTED]")
-    for value in {str(output_root), str(output_root.resolve()), str(Path.cwd()), str(Path.cwd().resolve())}:
-        if value:
-            message = message.replace(value, "[PATH]")
-    return _WINDOWS_PATH_PATTERN.sub("[PATH]", message)
+    return sanitize_error_message(
+        message,
+        secrets=(os.getenv("GITHUB_TOKEN"),),
+        paths=(
+            str(output_root),
+            str(output_root.resolve()),
+            str(Path.cwd()),
+            str(Path.cwd().resolve()),
+        ),
+    )
 
 
 def _format_timestamp(value: datetime) -> str:
