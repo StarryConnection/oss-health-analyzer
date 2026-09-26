@@ -66,7 +66,31 @@ python -m project_health.bigdata.spark_metrics_cli `
 
 v2 按报告窗口的 UTC 日期采用左闭右开语义。月度指标按自然月分桶，首尾部分月份只表示窗口内观测数据，不按天数外推，并在暂存 manifest 与验证报告中标记；每个运行仍须至少有 6 个月指标。输入报告中所有仓库都必须合格，窗口须与 processed manifest 一致，同一 attempt 不接受重复源运行。五类标准化 JSONL 使用白名单字段投影并排除嵌套 `raw`，另暂存 `summary.json` 和 `metrics.jsonl`；输入只读并在验证后复查 SHA-256。
 
-脚本在系统临时目录准备本次暂存，再检查 Docker Engine、Docker Desktop 数据位置及 D 盘至少 12 GB 可用空间；预检未通过时不拉镜像、不建服务。固定镜像拉取发生在预检之后。容器结束时脚本只停止该 Compose 服务，named volumes 保留；禁止使用 `down -v`、prune、格式化或清理旧 HDFS attempts。Hive 为离线分析副本，不接入 FastAPI/MySQL，也不读取 raw、人工标注 CSV 或健康度文件；Python `data/curated/` 仍为权威来源。
+脚本在系统临时目录准备本次暂存，再检查 Docker Engine、Docker Desktop 数据位置及 D 盘至少 12 GB 可用空间；预检未通过时不拉镜像、不建服务。固定镜像拉取发生在预检之后。容器结束时脚本只停止该 Compose 服务，named volumes 保留；禁止使用 `down -v`、prune、格式化或清理旧 HDFS attempts。Hive 为离线分析副本，不读取 raw、人工标注 CSV 或健康度文件；Python `data/curated/` 仍为权威来源。计划 36 提供可选只读 v2 月度查询通道，但不切换 FastAPI 默认数据后端、健康度算法或报告校验文件来源。
+
+### Hive v2 在线月度查询（可选）
+
+计划 36 的查询入口只读取成功且 13 项比较无差异、源哈希未变化的 Hive v2 attempt。启用前，本机必须已有计划 33/34 创建的 Hive named volumes、Hive/Hadoop/PostgreSQL 固定镜像、Hive 凭据和 JDBC 驱动；启动脚本逐项检查这些前提、D 盘存储位置与空间、既有 internal network 和 NameNode `current/VERSION`。脚本会以只读方式探测 NameNode 元数据，Compose 覆盖也会在 NameNode 启动时再次拒绝缺少元数据的情况；不拉镜像、不创建缺失卷、不格式化、不删除 attempt。
+
+在根目录 `.env` 中由使用者手动将 `HIVE_QUERY_ENABLED` 设为 `true`（不设置仍默认关闭），再启动完整的已有 Hive 查询栈和 loopback 网关：
+
+```powershell
+.\scripts\start_hive_query.ps1
+```
+
+如果 Docker Desktop 存储目录不能被设置/WSL 注册信息自动识别，可显式传入已确认的 D 盘位置：
+
+```powershell
+.\scripts\start_hive_query.ps1 -DockerDiskImageLocation 'D:\Docker\wsl\DockerDesktopWSL'
+```
+
+该脚本使用 `--pull never`；不满足检查时不启动服务，启动中失败时尝试停止本次 Compose 栈。停止时只执行 Compose `stop`，全部 Hive 服务停止而数据卷保留：
+
+```powershell
+.\scripts\stop_hive_query.ps1
+```
+
+API 只访问 `http://127.0.0.1:18765`；HiveServer2 不向宿主机发布端口，网关没有任意 SQL 接口。Vue 面板通过 FastAPI 选择成功的 v2 报告、实验、主仓库、可选对照仓库和闭区间月份，显示活动/协作/响应趋势与全部 13 个字段，不显示健康度。计划 36 的代码和离线验收与 Docker 查询栈实跑状态分开记录；即使 UI 构建成功，未完成 Hive 查询也不能描述为端到端验证。
 
 v1 DDL/查询为 `docker/hive/sql/00_create_tables.sql`、`05_verify_tables.sql`、`90_example_queries.sql`；v2 对应文件为 `10_create_tables_v2.sql`、`15_verify_tables_v2.sql`、`90_example_queries_v2.sql`。Python 的兼容 CLI 保留 v1 `prepare`/`verify`，并增加 `prepare-v2 --experiment-reports ...` 和 `verify-v2`。计划 33 的已验证基线见[Hive 验证记录](../../../docs/experiments/hive_validation.md)；计划 34 的 v2 离线/实际验证状态也在该记录中更新。
 

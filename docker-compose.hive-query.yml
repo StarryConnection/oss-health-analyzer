@@ -1,0 +1,63 @@
+name: project-health-plan33-hive
+
+services:
+  namenode:
+    command:
+      - bash
+      - -lc
+      - >-
+        set -eu;
+        if [ ! -s /data/dfs/name/current/VERSION ]; then
+          echo 'NameNode VERSION metadata is missing; refusing to start without formatting.' >&2;
+          exit 1;
+        fi;
+        exec hdfs namenode
+
+  hive-query-gateway:
+    image: apache/hive:4.2.1
+    entrypoint: ["java"]
+    command:
+      - --add-modules
+      - jdk.httpserver
+      - --class-path
+      - /opt/hive/lib/*
+      - /opt/hive/query-gateway/HiveQueryGateway.java
+    depends_on:
+      hiveserver2:
+        condition: service_healthy
+    ports:
+      - target: 18765
+        published: "18765"
+        host_ip: "127.0.0.1"
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: ./docker/hive/query-gateway
+        target: /opt/hive/query-gateway
+        read_only: true
+    networks:
+      - hive_isolated
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/18765'"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+networks:
+  hive_isolated:
+    name: project-health-plan33-hive_hive_isolated
+
+volumes:
+  hive_postgres_data:
+    external: true
+    name: project-health-plan33-hive-postgres-data
+  hive_namenode_data:
+    external: true
+    name: project-health-plan33-hive-namenode-data
+  hive_datanode_data:
+    external: true
+    name: project-health-plan33-hive-datanode-data

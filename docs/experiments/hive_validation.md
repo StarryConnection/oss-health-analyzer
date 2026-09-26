@@ -62,3 +62,20 @@
 v2 实际运行使用 attempt `20260926T164936628Z-d985cc68`，仍以两份既有 2024/2025 成功年度报告为输入。10 个运行全部通过，Hive 查询得到 10 行 summary 和 120 行月度指标；13 项月度字段、资源计数、summary totals（含由月度最大活跃贡献者数复核的 snapshot/peak 契约）及分组结果均无差异，80 个输入文件 SHA-256 未变化。报告 `data/reports/hive-v2/20260926T164936628Z-d985cc68.json` 状态为 success、`provisional=true`，且被 Git 忽略。运行结束后六个 Compose 容器已停止，Plan 33 三个 named volumes 保留。
 
 本次真实 Docker 数据仍是完整年度窗口；自定义跨年和部分月份仅由离线 fixture 验证，不能声称已对非全年窗口进行 Hive Docker 实跑。v2 成功也只代表该本地单机教学拓扑，不证明生产或多机部署。
+
+## 计划 36：Hive v2 固定只读查询与 Vue 活动面板
+
+查询路径为 Vue → FastAPI `/api/v1/hive/monthly-metrics` → loopback Java 网关 → HiveServer2 → `project_health_v2.monthly_metrics`。API 默认 `HIVE_QUERY_ENABLED=false`；启用后仍要求本地 v2 报告为 success、`mismatch_count=0` 且 `source_hashes_unchanged=true`，并把 attempt、experiment、repo/source_run 和闭区间月份限制在报告授权范围内。网关仅接受五个固定查询参数，执行带占位符的 SELECT，并只返回身份/月份字段及 13 项活动指标。网关宿主机端口绑定 `127.0.0.1:18765`，HiveServer2 无宿主机端口；该面板不显示或计算健康度。
+
+启停命令：
+
+```powershell
+.\scripts\start_hive_query.ps1
+.\scripts\stop_hive_query.ps1
+```
+
+启动脚本先要求既有 Hive 镜像、PostgreSQL 凭据、JDBC 驱动、三个已存在的 Hive named volumes、internal network、D 盘数据位置及 12 GB 空间；使用只读临时容器检查 NameNode 元数据，并由 Compose 覆盖再次阻止格式化。启动使用 `--pull never`，失败时尝试对该 Compose 项目执行 `stop`；停止脚本对现有 Hive 服务执行 `stop`，不移除卷。为保持 HiveServer2 使用计划 33/34 的原配置，脚本在被忽略的 `docker/hive/query-gateway/tmp/config/` 下准备静态配置只读副本，不覆盖与源文件哈希不一致的现有副本。
+
+2026-09-27 的代码检查结果：FastAPI 代理、网关固定 SQL 静态测试、启停脚本 PowerShell 语法检查及 Vue 构建均通过；使用真实 v2 聚合报告的本地 FastAPI 冒烟确认报告详情为 HTTP 200、10 个运行、120 行和 13 字段，查询开关关闭时月度查询返回 503。该冒烟不连接 HiveServer2，不能证明在线查询结果正确。
+
+本次工作沙箱访问 Docker Engine named pipe 时返回 access denied，QQ/桌面自动化枚举也没有可操作窗口，因此尚未启动 Hive 服务、创建容器或执行实际 Hive 查询；浏览器视觉验收同样未执行。未拉镜像、未修改任何计划 33/34 named volumes、实验报告、curated 文件或 `.env`。因此计划 36 当前仅完成代码和离线验收，Docker/Hive 与浏览器实跑仍待在具有权限的本地会话中验证；不得表述为端到端已完成。
