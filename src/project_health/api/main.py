@@ -1,23 +1,21 @@
-"""Minimal local API entry point for the project skeleton."""
+"""FastAPI entry point for the local read-only query service."""
 
 from fastapi import FastAPI
 from fastapi import HTTPException
 from pydantic import BaseModel
 
-from .curated import (
-    CuratedDataError,
+from .curated import CuratedDataError
+from .data_access import (
+    get_annotation_report,
+    get_experiment_report,
     get_health,
     get_metrics,
     get_summary,
-    list_runs,
-)
-from .reports import (
-    ReportDataError,
-    get_annotation_report,
-    get_experiment_report,
     list_annotation_reports,
     list_experiment_reports,
+    list_runs,
 )
+from .reports import ReportDataError
 
 
 class RunListItem(BaseModel):

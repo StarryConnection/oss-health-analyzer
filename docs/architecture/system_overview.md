@@ -19,7 +19,14 @@ health.json / health-calibrated.json
       │
       ├── FastAPI 只读查询 API
       └── Vue + ECharts 本地看板
+
+data/curated + 脱敏 data/reports
+      │ 显式导入（可选）
+      ▼
+MySQL 查询副本 ──────── FastAPI（API_DATA_BACKEND=mysql）
 ```
+
+MySQL 分支是可选的只读查询副本；本地 JSON/JSONL 文件仍为权威源。导入由 CLI 显式触发，不由请求或分析流水线自动执行。默认 `API_DATA_BACKEND=files` 保持原行为。计划 32 已在本地 MySQL 8.4.11 Docker 服务上完成导入、幂等重导和文件/MySQL 查询响应对照；这是单机开发范围的集成验证，不代表生产部署。
 
 可选的大数据分支读取标准化数据，在 Docker Standalone Spark + 单节点 HDFS 上校验全部 13 项月度指标。单运行物化通过与 Python curated 结果一致性检查后，写到隔离的 `data/spark-curated/`；健康度依旧由 Python 评分器计算。API 默认读取 `data/curated/`，仅显式设置 `CURATED_DATA_ROOT` 才读取 Spark 输出。
 
@@ -31,9 +38,10 @@ health.json / health-calibrated.json
 | `processing` | 校验成功采集运行，标准化时间与字段，在单次运行内去重并记录异常 | 使用本地 Python，不依赖集群 |
 | `analytics` | 月度指标、健康度、场景评估、实验/标注评估和论文材料导出 | baseline-v1 为默认，calibrated-v1 为候选 |
 | `pipeline` | 按批次 manifest 串行处理仓库并隔离单仓库阶段失败 | 本地文件流水线 |
-| `api` | 安全读取 curated 运行与聚合实验报告，提供只读查询 | 无写接口、无数据库依赖 |
+| `api` | 安全读取 curated 运行与聚合实验报告，提供只读查询 | 默认读文件；可切换到 MySQL；无写接口 |
 | `frontend` | 通过 API 展示运行、月份指标、模型比较和实验报告摘要 | Vue/Vite/ECharts 本地开发 |
 | `bigdata` | Spark 指标一致性验证、批次验证和可选独立物化 | 单机验证，不是生产集群 |
+| `storage` | 显式导入 API 可见数据并提供 MySQL 只读查询 | 可选 Connector；不写 raw/processed |
 
 ## 数据契约
 
@@ -42,6 +50,7 @@ health.json / health-calibrated.json
 - `curated`：`summary.json` 保存期间与 contributor 快照汇总；`metrics.jsonl` 每行一个月份，包含 13 项活跃度指标。
 - 健康度结果：`health.json` 为默认 baseline-v1；`health-calibrated.json` 保存候选 calibrated-v1。两者均由 Python 评分器生成。
 - `spark-curated`：通过 Python reference 校验后生成的可选副本，和默认 curated 路径隔离。
+- `MySQL`：保存导入时校验通过的运行摘要、月度指标、health 文件与报告公开投影；不保存标注明细、理由或标注者标识，不替代文件权威源。
 - 批次、实验、标注和论文报告均为 JSON/CSV/Markdown 聚合材料，不替代 raw 或 processed 数据。
 
 ## 指标与时间边界

@@ -51,6 +51,7 @@ python -m project_health.ingestion.cli --help
 python -m project_health.processing.cli --help
 python -m project_health.analytics.cli --help
 python -m project_health.bigdata.spark_metrics_cli --help
+python -m project_health.storage.mysql_cli --help
 ```
 
 常用流水线、实验、论文材料及 Spark/HDFS 命令见根 [README](../README.md)、[实验指南](experiments/README.md) 和各模块 README。
@@ -60,6 +61,8 @@ python -m project_health.bigdata.spark_metrics_cli --help
 - 复制 `.env.example` 为本地 `.env` 后再填写可选 `GITHUB_TOKEN`；也可直接使用系统环境变量。
 - Token、密码和私有地址不得放进命令行参数、代码、文档、日志或测试数据。
 - `data/raw/`、`data/processed/`、`data/curated/`、`data/spark-curated/` 和 `data/reports/` 用于本地结果，生成内容不应提交。
+- MySQL 是可选本地只读查询副本；默认文件后端无需安装 Connector/Python。连接密码只放在被忽略的 `.env`，不要传入命令行或写入文档。
+- MySQL 启动、显式初始化、导入、API 切换和停止命令见 [API 模块说明](../src/project_health/api/README.md)。停止容器时保留 named volume；不要使用 `down -v` 或 `prune`。
 - 前端仅经由 FastAPI 读取聚合数据，不直接访问 `data/`。
 - Spark/HDFS 操作前先阅读 [Spark/HDFS 模块说明](../src/project_health/bigdata/README.md)。不要使用 `down -v`、`prune` 或格式化已有 HDFS 数据卷。
 

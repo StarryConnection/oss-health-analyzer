@@ -1,6 +1,6 @@
 # FastAPI 本地查询接口
 
-本目录提供面向本地开发的只读 API。接口只读取 `data/curated` 中已经生成的 `summary.json`、`metrics.jsonl`、`health.json` 和 `health-calibrated.json`，以及 `data/reports` 中的聚合实验报告，不会访问 GitHub、数据库或大数据集群，也不会在请求期间执行计算或写入文件。
+本目录提供面向本地开发的只读 API。默认从 `data/curated` 读取已有的 `summary.json`、`metrics.jsonl`、健康度文件，以及从 `data/reports` 读取聚合实验报告。可显式切换到 MySQL 查询已导入的同一批 API 可见内容；API 本身始终不提供写入，不会访问 GitHub，也不会在请求期间导入或重算数据。
 
 ## 数据根目录
 
@@ -9,7 +9,39 @@
 ```env
 CURATED_DATA_ROOT=data/curated
 REPORTS_ROOT=data/reports
+API_DATA_BACKEND=files
 ```
+
+`API_DATA_BACKEND` 只接受 `files` 或 `mysql`，默认 `files`。MySQL 模式通过本机环境配置连接：
+
+```env
+MYSQL_HOST=127.0.0.1
+MYSQL_PORT=3307
+MYSQL_DATABASE=project_health
+MYSQL_USER=project_health
+```
+
+将 `MYSQL_PASSWORD` 和 Docker 初始化需要的 `MYSQL_ROOT_PASSWORD` 设置为仅保存在本机 `.env` 的秘密值。
+
+只有启用 MySQL 模式时才需要安装可选依赖。启动服务、初始化 schema 并显式导入：
+
+```powershell
+python -m pip install -r requirements-mysql.txt
+docker compose -f docker-compose.mysql.yml up -d
+$env:PYTHONPATH = "src"
+python -m project_health.storage.mysql_cli init
+python -m project_health.storage.mysql_cli import `
+  --curated-root data/curated `
+  --reports-root data/reports
+```
+
+导入器只扫描运行层级的 curated 数据和 `experiments/*.json`、`annotations/*.json` 聚合报告。损坏对象单独计失败，导入继续；相同身份同内容记为未变更，不同内容则拒绝覆盖。导入不删除记录、不导入原始/标准化 GitHub 数据，也不保存标注理由或标注者身份。MySQL 模式下 API 只执行查询；数据库不可用返回不含连接信息的 503，`/health` 仍独立可用。
+
+## 本地集成验证范围
+
+2026-09-26 已使用 MySQL Server 8.4.11、Connector/Python 9.7.0 完成单机 Docker 验收：导入 15 个 curated 运行和 9 份有效聚合报告；重复导入均识别为未变更；文件后端与 MySQL 后端的 114 个 API 响应一致，包含运行列表、摘要、完整及月份筛选指标、两种健康度、实验和标注报告列表/详情。另有 2 份不符合当前报告 schema 的历史报告被逐项隔离，文件 API 同样不列出它们。
+
+验收还确认停库后 `/health` 返回 200、数据接口返回不泄漏连接信息的 503，254 个 curated/reports 源文件 SHA-256 不变。Docker 服务目前已停止，named volume 保留。该结果只证明本机开发场景下的契约兼容，不代表多机、高可用或生产部署。
 
 ## 启动
 
@@ -59,3 +91,4 @@ end_period=YYYY-MM
 - 路由参数只允许安全文件名字符，路径始终限制在 `CURATED_DATA_ROOT` 内；
 - 报告路径只允许安全 JSON 文件名，并限制在 `REPORTS_ROOT` 内；
 - API 不提供写接口，不接受 Token，不把本地绝对路径返回给客户端。
+- MySQL 是可选的追加式查询副本，不替代 JSON/JSONL 权威文件；Hive 不属于当前实现范围。

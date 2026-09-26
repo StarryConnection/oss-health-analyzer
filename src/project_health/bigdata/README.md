@@ -1,6 +1,6 @@
 # Spark / HDFS 可选适配
 
-本模块提供 Spark 指标 parity、批次验证和单运行指标物化。普通 Python 开发与默认流水线不依赖 PySpark、Hadoop 或 Docker；Python `data/curated/` 仍是默认权威结果目录。
+本模块提供 Spark 指标 parity、批次验证和单运行指标物化。普通 Python 开发与默认流水线不依赖 PySpark、Hadoop 或 Docker；Python `data/curated/` 仍是默认权威结果目录。可选 MySQL API 后端是独立查询副本，不属于 Spark/HDFS 数据流；Hive 仍未接入。
 
 ## 本地 PySpark parity
 

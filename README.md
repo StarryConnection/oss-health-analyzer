@@ -18,7 +18,7 @@
 - Python `data/curated/` 是默认权威指标目录；Spark 产物隔离在 `data/spark-curated/`，需要显式切换 API 根目录才会被读取。
 - Spark/HDFS 仅完成固定数据上的单机验证，不是多机、生产部署或性能基准；健康度评分仍由 Python 计算。
 - 实验覆盖 5 个 Python 项目和 2024/2025 两个年度。2025 年有人工作为参考标签；结果始终为 `provisional: true`，不得当作最终模型结论。
-- GH Archive、Hive、MySQL、定时采集和生产级多机部署尚未接入。
+- MySQL 可作为可选的本地只读查询副本；已完成固定 MySQL 8.4.11 Docker 服务上的导入、幂等重导和文件/MySQL API 响应对照，属于单机开发验收，不代表生产部署。GH Archive、Hive、定时采集和生产级多机部署尚未接入。
 - 当前月度指标不包含 Star/Fork、Issue 关闭率、积压量、首次响应时间或贡献者流失率。
 
 ## 技术栈
@@ -30,7 +30,8 @@
 | 服务 | FastAPI、Uvicorn | 本地只读 API |
 | 可视化 | Vue 3、Vite、ECharts | 本地看板 |
 | 可选大数据 | PySpark、Spark Standalone、Hadoop HDFS | parity 与单运行物化已做单机验证 |
-| 后续数据平台 | GH Archive、Hive、MySQL | 尚未接入 |
+| 可选查询副本 | MySQL 8.4 | 已完成本地单机导入与 API 对照验证 |
+| 后续数据平台 | GH Archive、Hive | 尚未接入 |
 
 ## 数据流程
 
@@ -47,6 +48,8 @@ health.json、health-calibrated.json
       ↓
 FastAPI 只读 API → Vue + ECharts 看板
 ```
+
+可选地，显式导入本地 `curated` 结果和脱敏聚合报告到 MySQL 后，可以将 API 切换为 MySQL 只读查询。JSON/JSONL 文件仍是权威源；导入不会由 API 或分析流水线自动执行。
 
 可选 Spark 路径从标准化数据读取并核对全部 13 项月度指标；通过 Python reference 校验后，可将结果写入隔离的 `data/spark-curated/`。详细架构见[系统架构说明](docs/architecture/system_overview.md)。
 
@@ -65,6 +68,22 @@ python -m uvicorn project_health.api.main:app --host 127.0.0.1 --port 8000
 ```
 
 打开 <http://127.0.0.1:8000/docs> 查看 API 文档。API 默认从 `data/curated/` 和 `data/reports/` 读取本地已有结果，不会自动采集或重算。
+
+### 可选 MySQL 查询后端
+
+MySQL 仅作为 API 查询副本。先在本机 `.env` 中设置 `MYSQL_PASSWORD` 和 `MYSQL_ROOT_PASSWORD`（不要提交该文件），安装可选依赖并启动服务：
+
+```powershell
+python -m pip install -r requirements-mysql.txt
+docker compose -f docker-compose.mysql.yml up -d
+$env:PYTHONPATH = "src"
+python -m project_health.storage.mysql_cli init
+python -m project_health.storage.mysql_cli import `
+  --curated-root data/curated `
+  --reports-root data/reports
+```
+
+将 `.env` 中 `API_DATA_BACKEND` 显式改为 `mysql` 后启动 API。未配置时仍使用 `files` 后端。MySQL 仅绑定本机 `127.0.0.1:3307`；关闭服务使用 `docker compose -f docker-compose.mysql.yml stop`，保留 named volume。重复导入不会覆盖数据库内容；同一身份出现不同内容会报告冲突。详细规则见 [API 模块说明](src/project_health/api/README.md)。
 
 ### 启动前端看板
 
@@ -122,6 +141,7 @@ Issue/PR 关闭和合并只统计落入本次采集窗口的动作；Issue/PR �
 │   ├── spark-curated/              # 可选 Spark 指标物化结果
 │   └── reports/                    # 批次、实验和论文报告
 ├── docker/spark-hdfs/              # Spark/HDFS Compose 配置
+├── docker-compose.mysql.yml        # 可选本地 MySQL 服务（仅绑定本机）
 ├── docs/                           # 架构、实验、论文和历史文档
 │   ├── architecture/
 │   ├── experiments/
@@ -135,11 +155,13 @@ Issue/PR 关闭和合并只统计落入本次采集窗口的动作；Issue/PR �
 │   ├── bigdata/                    # Spark parity/物化适配
 │   ├── ingestion/                  # GitHub 采集
 │   ├── processing/                 # JSONL 标准化
-│   ├── pipeline.py                # 批量本地流水线
+│   ├── storage/                    # 可选 MySQL 查询副本与导入工具
+│   ├── pipeline.py                 # 批量本地流水线
 │   └── pipeline_cli.py
 ├── tests/                          # 离线 Python 测试
 ├── docker-compose.spark-hdfs.yml
 ├── requirements.txt                # 默认本地 Python 依赖
+├── requirements-mysql.txt           # 可选 MySQL Connector/Python 依赖
 └── requirements-spark.txt          # 可选 PySpark 依赖
 ```
 
