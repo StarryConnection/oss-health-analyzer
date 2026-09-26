@@ -1,7 +1,33 @@
-# 项目文档
+# 项目文档索引
 
-建议在这里维护需求说明、系统设计、数据字典、指标定义、实验记录和部署说明。
+这里保存项目设计、开发、实验与论文支撑资料。生成的数据和报告不放在文档目录，仍由被 Git 忽略的 `data/` 管理。
 
-计划 9 的真实样本实验说明和人工标注模板位于 `experiments/`；真实数据和生成报告继续存放在被 Git 忽略的 `data/` 目录。
+## 从这里开始
 
-与毕业论文格式有关的参考材料位于仓库上级目录，不属于本 Git 仓库；本目录只保存本项目自身的设计和开发文档。
+- [项目总览与快速开始](../README.md)：项目当前能力、数据流、运行方式和关键目录树。
+- [开发手册](DEVELOPMENT.md)：环境配置、测试、敏感信息和提交约定。
+- [系统架构说明](architecture/system_overview.md)：模块职责、数据契约和实现边界。
+
+## 实验和论文支撑
+
+- [真实样本实验说明](experiments/README.md)：2024/2025 实验设计、复现入口和结果限制。
+- [实验数据字典](experiments/data_dictionary.md)：事件窗口、快照和人工参考标签的口径。
+- [Spark/HDFS 验证记录](experiments/spark_hdfs_validation.md)：计划 27–30 的实际验证范围及限制。
+- [论文资料索引](thesis/README.md)：实验章节草稿和可复现材料说明。
+
+## 模块文档
+
+模块详细操作说明与代码放在一起，便于维护：
+
+- [GitHub 数据采集](../src/project_health/ingestion/README.md)
+- [数据标准化](../src/project_health/processing/README.md)
+- [指标、健康度与实验工具](../src/project_health/analytics/README.md)
+- [FastAPI 查询接口](../src/project_health/api/README.md)
+- [Spark/HDFS 适配与物化](../src/project_health/bigdata/README.md)
+- [Vue + ECharts 看板](../frontend/README.md)
+
+数据目录中的 README 说明本地数据层用途；`data/annotations/README.md` 是人工标注操作指南。
+
+## 历史记录
+
+- [历史档案说明](history/README.md)：归档的项目计划、进度、发现和已完成改进计划。它们用于追溯，不代表当前开发顺序。

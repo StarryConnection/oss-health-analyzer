@@ -6,7 +6,7 @@
 
 采用 pallets/flask、fastapi/fastapi、psf/requests、django/django、pandas-dev/pandas 五个 Python 生态项目，比较 2024 与 2025 两个完整 UTC 自然年度，共 120 个 repository-month。样本集中于同一生态，不能推断所有语言或项目规模下的表现。
 
-系统通过 GitHub REST 采集、本地 Python 标准化、月度聚合、双模型评分和 FastAPI/Vue 展示形成处理链，并提供可选 PySpark/HDFS parity 适配。当前机器未进行 Spark/HDFS 集群实跑，论文实现章节须将适配代码与集群验证明确区分。
+系统通过 GitHub REST 采集、本地 Python 标准化、月度聚合、双模型评分和 FastAPI/Vue 展示形成处理链，并提供可选 PySpark/HDFS 路径。计划 27–30 已在 Docker Standalone Spark 与单节点 HDFS 上完成固定样例 parity 和一次独立指标物化；论文实现章节仍须将单机验证与多机/生产集群部署区分。
 
 Issue/PR 使用窗口内创建队列，仅统计其中在窗口内关闭或合并的记录。该口径遗漏窗口前创建的历史记录，并且生命周期仅基于已经完成的样本；应避免称作完整年度关闭统计。Contributor 是采集时快照。
 
@@ -29,8 +29,8 @@ Issue/PR 使用窗口内创建队列，仅统计其中在窗口内关闭或合�
 |图：2025 accuracy 与 macro-F1|model_evaluation.json 的 annotation_2025|纵轴0–1；只比较2025，不能画出2024人工指标。|
 |表：混淆矩阵|同上 models 中 confusion_matrix|行=参考标签，列=模型预测；保持报告等级顺序。|
 
-正式制图统一使用 data/reports/thesis/health-v1-2024-2025-reproducible 及其 paper-assets；每张图附材料包版本和字段口径，不手工填造缺失数值。具体图名和推荐正文表述见 thesis_experiment_materials.md。
+正式制图统一使用 data/reports/thesis/health-v1-2024-2025-reproducible 及其 paper-assets；每张图附材料包版本和字段口径，不手工填造缺失数值。具体图名和推荐正文表述见同目录的 `experiment_materials.md`。
 
 ## 有效性限制与后续工作
 
-五个仓库、两年度、较低完全一致率、定向复核和活动分数上限饱和均限制外推。模型是规则基线，没有进行独立测试集上的参数优化；不使用“显著改善”“因果导致”“最终模型”等表述。下一工程阶段应实现 Spark/HDFS 最小链路，并以同批输入对照 Python 结果，记录环境、耗时及数据规模；未完成前不能把技术规划写作实验成果。
+五个仓库、两年度、较低完全一致率、定向复核和活动分数上限饱和均限制外推。模型是规则基线，没有进行独立测试集上的参数优化；不使用“显著改善”“因果导致”“最终模型”等表述。Spark/HDFS 已有单机样例验证，但尚无多机扩展、生产部署或性能基准证据；不能把后续规模化规划写作实验成果。

@@ -119,7 +119,7 @@ Issue 和 Pull Request 的统计对象是窗口内创建的记录队列；只有
 - [ ] 第四位标注者描述为争议样本复核者；
 - [ ] baseline-v1 和 calibrated-v1 的结果没有与最终模型结论混淆；
 - [ ] 图表来源指向 reproducible 材料包或 paper-assets；
-- [ ] 正文没有声称 Spark/HDFS 集群已经实跑；
+- [ ] 正文明确 Spark/HDFS 已完成固定样例的单机验证，但未完成多机/生产集群验证；
 - [ ] 材料包的 `provisional=true` 和数据边界限制保留。
 
 ## 7. 复现命令
