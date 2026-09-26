@@ -31,7 +31,7 @@ Hive v2 monthly_metrics
 Java 查询网关（127.0.0.1:18765） → FastAPI → Vue Hive 活动面板
 ```
 
-MySQL 分支是可选的只读查询副本；本地 JSON/JSONL 文件仍为权威源。导入由 CLI 显式触发，不由请求或分析流水线自动执行。默认 `API_DATA_BACKEND=files` 保持原行为。计划 32 已在本地 MySQL 8.4.11 Docker 服务上完成导入、幂等重导和文件/MySQL 查询响应对照；这是单机开发范围的集成验证，不代表生产部署。
+MySQL 分支是可选查询副本；本地 JSON/JSONL 文件仍为权威源。API 查询路由只执行读取，但 API 和显式导入 CLI 共用配置账户，没有独立数据库只读角色/授权。导入不由请求或分析流水线自动执行。默认 `API_DATA_BACKEND=files` 保持原行为。计划 32 已在本地 MySQL 8.4.11 Docker 服务上完成导入、幂等重导和文件/MySQL 查询响应对照；这是单机开发范围的集成验证，不代表生产部署。
 
 可选 Hive SQL 分支以成功实验报告作为唯一运行清单，从对应 `processed` 和 `curated` 目录生成不含 `raw` 的暂存副本，再写入 Hadoop 3.4.1 HDFS 和 Hive 4.2.1 外部表。v1 保留固定年度 cohort 和 `attempt_id + experiment_year` 分区；v2 使用独立的 `project_health_v2` 数据库、`/project-health/hive-v2` 路径和 `attempt_id + experiment_id` 分区，支持多报告、动态仓库集合和部分月份窗口。两版本使用 Postgres Metastore、内部网络和 Hive 专属命名卷，与 Spark/HDFS、MySQL 隔离。Hive 校验报告继续由本地 JSON 只读呈现；另外，只有成功且 13 项校验无差异的 v2 报告可授权一条可选固定月度查询。FastAPI 将查询参数绑定到报告中的 attempt、experiment、仓库和 source run，再调用仅发布在 loopback 的 Java 网关；网关只允许固定 `monthly_metrics` SELECT，不接受任意 SQL。查询功能默认关闭，服务需要用户显式启动/停止；HiveServer2 仍不发布宿主机端口。该路径只返回月度活动指标，不触发写入或健康度重算，也不替代 Python 指标结果。实际校验范围见[Hive 验证记录](../experiments/hive_validation.md)。
 
@@ -48,7 +48,7 @@ MySQL 分支是可选的只读查询副本；本地 JSON/JSONL 文件仍为权�
 | `api` | 安全读取 curated 运行、实验/标注/Hive 报告，并可选代理固定 Hive v2 月度查询 | curated/实验/标注可选 MySQL；Hive 报告始终读取本地 JSON；Hive SQL 查询需显式启用 loopback 网关；无写接口 |
 | `frontend` | 通过 API 展示运行、月份指标、模型比较、实验/标注摘要、Hive 验证状态和 Hive 活动数据 | Vue/Vite/ECharts 本地开发；不直连数据库 |
 | `bigdata` | Spark 指标一致性验证、批次验证和可选独立物化 | 单机验证，不是生产集群 |
-| `storage` | 显式导入 API 可见数据并提供 MySQL 只读查询 | 可选 Connector；不写 raw/processed |
+| `storage` | 显式导入 API 可见数据并提供 MySQL 查询 | 可选 Connector；API 只读在应用层约束；不写 raw/processed |
 | Hive 外部表 | 从成功实验报告建立标准化活动与月度指标 SQL 表；v1 固定年度、v2 动态 experiment_id | 单独本地教学拓扑；v2 月度表可经本机固定只读网关查询；不作为权威源 |
 
 ## 数据契约
@@ -76,8 +76,11 @@ MySQL 分支是可选的只读查询副本；本地 JSON/JSONL 文件仍为权�
 ## 运行与安全边界
 
 - GitHub Token 只从环境变量读取；API 与前端不读取 Token。
+- GitHub REST 分页只跟随配置 API 同源的 `Link: rel=next` 和重定向；非同源目标会被拒绝，避免 Authorization 头被带出当前 API 主机；采集错误字段和 CLI 错误输出会脱敏 Token、URL 和本机路径。
 - API 对数据根目录和文件名做校验，文件缺失或损坏以 HTTP 状态返回；读取不触发隐式重算。
 - 输出模块拒绝覆盖已存在的运行/报告，实验数据路径由 `.gitignore` 排除。
+- MySQL 映射端口和 Hive 查询网关只绑定 `127.0.0.1`；HiveServer2、Metastore、HDFS、Spark/HDFS 服务不发布宿主机端口，Hive 和 Spark/HDFS 使用各自的内部网络/专用卷。在线查询开关默认关闭。
 - HDFS/Spark 验证、样本和限制见 [Spark/HDFS 验证记录](../experiments/spark_hdfs_validation.md)；不应将单机结果表述为多机或生产部署。
 - Hive 需要显式运行独立编排脚本，Docker 数据盘和空间预检未通过时不得拉镜像或创建卷；当前固定样例已通过单机 SQL/一致性验收。停止服务保留其专用 named volumes，严禁 `down -v`、prune 或格式化既有卷。单用户演示拓扑的 `hive.server2.enable.doAs=false` 不是生产安全配置。
 - Hive 查询开关默认关闭；API 只向 `127.0.0.1:18765` 发固定参数请求，网关不接受原始 SQL。启动与停止由使用者显式操作，API 不具备 Docker 控制职责。
+- 当前验收限制：计划 36 的在线 Hive 查询尚未实跑；计划 40 的真实页面交互、控制台和窄屏视觉检查未验收。离线测试和前端构建只作为代码证据，不能替代以上两类运行验证。

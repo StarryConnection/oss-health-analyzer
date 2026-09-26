@@ -19,6 +19,8 @@ python -m project_health.analytics.health_cli --input-dir data/curated/<repo-slu
 
 时间口径和快照边界见 [实验数据字典](../../../docs/experiments/data_dictionary.md)。指标以 processed manifest 的 UTC 窗口为准；不在采集窗口内的关闭/合并动作不计入当前分析窗口。
 
+当前受支持范围固定为数据字典中的 13 项月度指标；Python、Spark/Hive reference、API 和 Vue 均使用该字段契约。Star/Fork 历史、Issue 积压/关闭率、首次响应时间和逐月 Contributor 变化没有可靠历史来源，当前不采集、不计算，也不出现在 API 字段中。Contributor 列表仅为采集时快照；月度 active contributor 按当月活动作者去重。
+
 ## 健康度模型
 
 模型配置在仓库根目录 `config/health_models.json`：

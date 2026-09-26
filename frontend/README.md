@@ -42,3 +42,7 @@ Hive v2 月度活动面板使用 `GET /api/v1/hive/monthly-metrics`，参数为 
 Hive 面板只读取 `REPORTS_ROOT/hive/` 和 `REPORTS_ROOT/hive-v2/` 中预先生成的聚合报告，不连接 HiveServer2、不启动 Docker、不读取 Hive 数据卷。Hive 的 SQL 数据仍与 FastAPI/MySQL 查询后端隔离；显示的结果用于本地一致性验证，始终带 `provisional` 限定。
 
 页面入口、请求封装和组件组织见 `src/`；前端依赖、主题和本地 API 地址均不包含 Token 或密码。
+
+## 验收状态
+
+计划 36 的 Vue production build 和 API 契约回归已通过。计划 40 未能取得可用浏览器自动化工具，因此实际页面选择/筛选、加载与重试、快速切换、窄屏布局和浏览器控制台均未验收；构建成功不等同于视觉或交互验收。Hive 在线 SQL 查询也未在当前环境实跑，状态见[验证记录](../docs/experiments/hive_validation.md)。

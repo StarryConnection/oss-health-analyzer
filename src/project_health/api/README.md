@@ -35,13 +35,21 @@ python -m project_health.storage.mysql_cli import `
   --reports-root data/reports
 ```
 
-导入器只扫描运行层级的 curated 数据和 `experiments/*.json`、`annotations/*.json` 聚合报告。损坏对象单独计失败，导入继续；相同身份同内容记为未变更，不同内容则拒绝覆盖。导入不删除记录、不导入原始/标准化 GitHub 数据，也不保存标注理由或标注者身份。MySQL 模式下 API 只执行查询；数据库不可用返回不含连接信息的 503，`/health` 仍独立可用。
+导入器只扫描运行层级的 curated 数据和 `experiments/*.json`、`annotations/*.json` 聚合报告。损坏对象单独计失败，导入继续；相同身份同内容记为未变更，不同内容则拒绝覆盖。导入不删除记录、不导入原始/标准化 GitHub 数据，也不保存标注理由或标注者身份。MySQL 模式下 API 路由只执行查询；但 API 与导入器共用配置的 `MYSQL_USER`，没有独立数据库只读角色/授权，因此只读约束由 API 代码实现，不由数据库权限强制。数据库不可用返回不含连接信息的 503，`/health` 仍独立可用。
+
+停止本地 MySQL 服务并保留 named volume：
+
+```powershell
+docker compose -f docker-compose.mysql.yml stop
+```
+
+不要使用 `down -v` 或 `docker volume rm` 清理既有数据库数据。
 
 ## 本地集成验证范围
 
 2026-09-26 已使用 MySQL Server 8.4.11、Connector/Python 9.7.0 完成单机 Docker 验收：导入 15 个 curated 运行和 9 份有效聚合报告；重复导入均识别为未变更；文件后端与 MySQL 后端的 114 个 API 响应一致，包含运行列表、摘要、完整及月份筛选指标、两种健康度、实验和标注报告列表/详情。另有 2 份不符合当前报告 schema 的历史报告被逐项隔离，文件 API 同样不列出它们。
 
-验收还确认停库后 `/health` 返回 200、数据接口返回不泄漏连接信息的 503，254 个 curated/reports 源文件 SHA-256 不变。Docker 服务目前已停止，named volume 保留。该结果只证明本机开发场景下的契约兼容，不代表多机、高可用或生产部署。
+验收还确认停库后 `/health` 返回 200、数据接口返回不泄漏连接信息的 503，254 个 curated/reports 源文件 SHA-256 不变。该次 Docker 服务已停止，named volume 保留。计划 41 的当前审计没有连接或重启 MySQL；以上为既有的单机验证记录，不代表多机、高可用或生产部署。
 
 ## 启动
 

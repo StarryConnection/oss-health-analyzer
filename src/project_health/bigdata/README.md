@@ -48,6 +48,14 @@ python -m project_health.bigdata.spark_metrics_cli `
 
 执行批量样例验证或单运行 HDFS 物化的命令与前置检查见 `scripts/run_spark_hdfs_batch_parity.ps1`、`scripts/run_spark_hdfs_materialize.ps1` 和[实际验证记录](../../../docs/experiments/spark_hdfs_validation.md)。运行前重新确认 Docker Engine、Docker Desktop 数据位置与磁盘空间；脚本使用 `--pull never`，不能格式化或清理已有 named volumes、镜像和 HDFS attempts。
 
+这三个 Spark/HDFS runner 会执行 `compose up -d`，并在成功或失败后保留服务运行；批量 runner 会在同一栈中复用服务。结束后若要停止服务，在仓库根目录执行：
+
+```powershell
+docker compose -f docker-compose.spark-hdfs.yml stop
+```
+
+`stop` 只停止容器并保留 HDFS named volumes；不要用 `down -v` 或删除卷。Compose 缺少 named volume 时会创建卷，NameNode 仅在其 `/data` 挂载点为空时自动格式化；非空卷缺少当前元数据时会中止。运行前应先核实本机 Docker 与既有卷状态。计划 41 未能访问当前 Docker Engine，因此没有查询当前服务/卷状态，也没有重启或恢复测试。
+
 这些固定样例的零差异结果只验证已列出的输入与字段，不代表多机扩展、生产容错或性能结论。Spark 不实现另一份健康度评分算法，也不自动替换 Python 结果。
 
 ## 可选 Hive SQL 仓库
@@ -65,6 +73,8 @@ python -m project_health.bigdata.spark_metrics_cli `
 ```
 
 v2 按报告窗口的 UTC 日期采用左闭右开语义。月度指标按自然月分桶，首尾部分月份只表示窗口内观测数据，不按天数外推，并在暂存 manifest 与验证报告中标记；每个运行仍须至少有 6 个月指标。输入报告中所有仓库都必须合格，窗口须与 processed manifest 一致，同一 attempt 不接受重复源运行。五类标准化 JSONL 使用白名单字段投影并排除嵌套 `raw`，另暂存 `summary.json` 和 `metrics.jsonl`；输入只读并在验证后复查 SHA-256。
+
+首次 Hive 仓库运行会在本地 Docker 预检通过后生成独立的 `docker/hive/.env` 随机 Metastore 密码；不要复制到根 `.env` 或提交该凭据文件。缺少 PostgreSQL JDBC 42.7.5 驱动时，脚本会在 Docker 服务启动前从 Maven 下载固定版本并检查 JAR 结构；准备失败时停止。Hive 查询栈启动脚本只复用现有凭据、镜像、内部网络和 named volumes，缺少其中任一项就安全失败，不创建或格式化卷。
 
 脚本在系统临时目录准备本次暂存，再检查 Docker Engine、Docker Desktop 数据位置及 D 盘至少 12 GB 可用空间；预检未通过时不拉镜像、不建服务。固定镜像拉取发生在预检之后。容器结束时脚本只停止该 Compose 服务，named volumes 保留；禁止使用 `down -v`、prune、格式化或清理旧 HDFS attempts。Hive 为离线分析副本，不读取 raw、人工标注 CSV 或健康度文件；Python `data/curated/` 仍为权威来源。计划 36 提供可选只读 v2 月度查询通道，但不切换 FastAPI 默认数据后端、健康度算法或报告校验文件来源。
 

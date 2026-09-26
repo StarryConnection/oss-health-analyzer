@@ -59,14 +59,25 @@ python -m project_health.bigdata.hive_warehouse_cli --help
 
 ## 配置与数据安全
 
-- 复制 `.env.example` 为本地 `.env` 后再填写可选 `GITHUB_TOKEN`；也可直接使用系统环境变量。
+- 仅在需要本地配置时复制 `.env.example` 为 `.env`；再在本机填写 `GITHUB_TOKEN`、MySQL 密码或显式 Hive 查询开关。普通文件 API 不需要凭据。可选 Hive 初次装载脚本会在 Docker 预检后为 `docker/hive/.env` 生成随机本地密码；不要把该文件复制进根 `.env`、提交或粘贴到命令行。Hive 在线查询只复用既有凭据，不自动修改。
 - Token、密码和私有地址不得放进命令行参数、代码、文档、日志或测试数据。
 - `data/raw/`、`data/processed/`、`data/curated/`、`data/spark-curated/` 和 `data/reports/` 用于本地结果，生成内容不应提交。
-- MySQL 是可选本地只读查询副本；默认文件后端无需安装 Connector/Python。连接密码只放在被忽略的 `.env`，不要传入命令行或写入文档。
+- GitHub 分页只接受配置 API 同源的 `Link: rel=next` 和重定向；单仓与批次错误会对 Token、URL 和本机路径做脱敏。原始采集目录仍应视为本地数据。
+- MySQL 是可选查询副本；默认文件后端无需安装 Connector/Python。API 代码只执行读取，但 API 和导入器共用 `.env` 中的 MySQL 账户，未配置数据库级只读授权。连接密码只放在被忽略的 `.env`，不要传入命令行或写入文档。
 - MySQL 启动、显式初始化、导入、API 切换和停止命令见 [API 模块说明](../src/project_health/api/README.md)。停止容器时保留 named volume；不要使用 `down -v` 或 `prune`。
 - 前端仅经由 FastAPI 读取聚合数据，不直接访问 `data/`。
-- Spark/HDFS 操作前先阅读 [Spark/HDFS 模块说明](../src/project_health/bigdata/README.md)。不要使用 `down -v`、`prune` 或格式化已有 HDFS 数据卷。
+- Spark/HDFS parity、物化和批量 runner 会启动 Compose 服务并留着运行，以便重复任务复用；结束后需要时显式执行 `docker compose -f docker-compose.spark-hdfs.yml stop`。该命令保留 named volumes；不要使用 `down -v`、`prune` 或格式化已有 HDFS 数据卷。操作前先阅读 [Spark/HDFS 模块说明](../src/project_health/bigdata/README.md)。
 - Hive SQL 验证使用独立的 `docker-compose.hive.yml`，只通过 `scripts/run_hive_warehouse.ps1` 导入明确列出的两个年度报告中的数据。运行前确认 Docker Engine、Docker Desktop 数据位置在 D 盘且剩余至少 12 GB；本地凭据位于被忽略的 `docker/hive/.env`，根目录 `.env` 不参与 Hive 配置。完成后容器停止、专用卷保留；禁止 `down -v`、prune 和格式化已有卷。操作说明与状态见[大数据模块](../src/project_health/bigdata/README.md)及[Hive 验证记录](experiments/hive_validation.md)。
+
+计划 36 的 Hive 在线查询实跑和计划 40 的浏览器视觉/交互检查尚未完成。相关 API 测试、Vue 构建和静态脚本检查不能代替服务或页面验收；状态更新见 [Hive 验证记录](experiments/hive_validation.md) 与 [前端说明](../frontend/README.md)。
+
+如需在本机保存可选配置，可从仓库根目录复制模板后编辑：
+
+```powershell
+Copy-Item .env.example .env
+```
+
+仅配置所需服务的变量。`docker/hive/.env` 是独立凭据文件，由首次 Hive 仓库脚本生成；不要从根 `.env` 复制或覆盖它。
 
 ## 开发与提交约定
 
