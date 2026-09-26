@@ -64,6 +64,8 @@ GET /api/v1/reports/experiments
 GET /api/v1/reports/experiments/{report_id}
 GET /api/v1/reports/annotations
 GET /api/v1/reports/annotations/{report_id}
+GET /api/v1/reports/hive
+GET /api/v1/reports/hive/{version}/{report_id}
 ```
 
 `/api/v1/runs` 返回完整指标运行的仓库、运行 ID、时间范围、月份数量和 `health_available`。
@@ -83,6 +85,10 @@ end_period=YYYY-MM
 
 实验报告接口只返回经过 schema 校验的聚合内容。报告列表按照生成时间倒序排列，详情接口会隐藏原始数据、绝对路径、标注理由和标注者信息。实验报告和标注评估报告可以通过 `report_id` 明确选择；`provisional=true` 只表示本地候选模型或实验结果，不能直接作为论文最终结论。
 
+Hive 验证报告接口读取 `REPORTS_ROOT/hive/*.json`（v1）和 `REPORTS_ROOT/hive-v2/*.json`（v2），列表按生成时间倒序并标注版本；详情使用 `/reports/hive/v1/{report_id}` 或 `/reports/hive/v2/{report_id}`。损坏或结构不匹配的文件不会出现在列表中，直接查询时返回 500；文件不存在返回 404，版本或路径标识非法返回 400。响应仅包含版本、运行/行数、实验窗口、表记录数、13 项字段对比和零散的质量汇总，不暴露 mismatch 原文、哈希清单、绝对路径、HDFS URI 或凭据。
+
+Hive 验证报告继续从本地聚合 JSON 读取，即使 `API_DATA_BACKEND=mysql` 也不改来源，因为现有 MySQL 导入器不存储 Hive 验证产物。该接口不连接 HiveServer2、不触发 SQL 查询或数据导入。Hive 是离线验证副本，`provisional=true` 不代表生产集群或权威指标结论。
+
 ## 错误和安全边界
 
 - 非法月份或反向月份返回 400；
@@ -91,4 +97,4 @@ end_period=YYYY-MM
 - 路由参数只允许安全文件名字符，路径始终限制在 `CURATED_DATA_ROOT` 内；
 - 报告路径只允许安全 JSON 文件名，并限制在 `REPORTS_ROOT` 内；
 - API 不提供写接口，不接受 Token，不把本地绝对路径返回给客户端。
-- MySQL 是可选的追加式查询副本，不替代 JSON/JSONL 权威文件；Hive 不属于当前实现范围。
+- MySQL 是可选的追加式查询副本，不替代 JSON/JSONL 权威文件；Hive 的 SQL 数据仍独立于 API，只有已有的本地验证报告通过只读查询端点向看板展示。

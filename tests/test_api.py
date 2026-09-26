@@ -322,6 +322,116 @@ def annotation_report() -> dict[str, Any]:
     }
 
 
+def hive_v1_report() -> dict[str, Any]:
+    years = {"2024": 1, "2025": 2}
+    metric_fields = [
+        "commit_count", "issue_opened_count", "issue_closed_count", "pr_opened_count",
+        "pr_closed_count", "pr_merged_count", "pr_merge_rate",
+        "active_contributor_count", "release_count",
+        "issue_closed_duration_sample_count", "issue_closed_median_days",
+        "pr_merged_duration_sample_count", "pr_merged_median_days",
+    ]
+    return {
+        "schema_version": 1,
+        "attempt_id": "attempt-v1",
+        "generated_at": "2026-09-26T16:00:07Z",
+        "status": "success",
+        "provisional": True,
+        "experiment_ids": ["health-v1-2024", "health-v1-2025"],
+        "batch_ids": {"2024": "batch-2024", "2025": "batch-2025"},
+        "windows": {
+            "2024": {
+                "since": "2024-01-01", "until": "2024-12-31",
+                "start": "2024-01-01T00:00:00Z", "end_exclusive": "2025-01-01T00:00:00Z",
+            },
+            "2025": {
+                "since": "2025-01-01", "until": "2025-12-31",
+                "start": "2025-01-01T00:00:00Z", "end_exclusive": "2026-01-01T00:00:00Z",
+            },
+        },
+        "repository_count": 5,
+        "run_count": 10,
+        "summary_rows": 10,
+        "monthly_metric_rows": 120,
+        "metric_fields_compared": metric_fields,
+        "stack": {"hive": "4.2.1", "hadoop": "3.4.1", "postgres": "17.11-bookworm"},
+        "table_counts": {
+            table: dict(years)
+            for table in (
+                "commits", "issues", "pull_requests", "contributors", "releases",
+                "run_summaries", "monthly_metrics",
+            )
+        },
+        "comparison": {
+            "count_mismatch_count": 0,
+            "summary_mismatch_count": 0,
+            "monthly_mismatch_count": 0,
+            "grouped_mismatch_count": 0,
+            "source_hash_mismatch_count": 0,
+            "source_hashes_unchanged": True,
+            "mismatch_count": 0,
+            "mismatches": [{"path": "D:\\private\\input.json", "token": "never expose"}],
+        },
+    }
+
+
+def hive_v2_report() -> dict[str, Any]:
+    tables = {
+        "commits": 4,
+        "issues": 3,
+        "pull_requests": 2,
+        "contributors": 5,
+        "releases": 1,
+        "run_summaries": 1,
+        "monthly_metrics": 6,
+    }
+    window = {
+        "since": "2024-08-15", "until": "2025-02-10",
+        "start": "2024-08-15T00:00:00Z", "end_exclusive": "2025-02-11T00:00:00Z",
+    }
+    metric_fields = [
+        "commit_count", "issue_opened_count", "issue_closed_count", "pr_opened_count",
+        "pr_closed_count", "pr_merged_count", "pr_merge_rate",
+        "active_contributor_count", "release_count",
+        "issue_closed_duration_sample_count", "issue_closed_median_days",
+        "pr_merged_duration_sample_count", "pr_merged_median_days",
+    ]
+    return {
+        "schema_version": 2,
+        "attempt_id": "attempt-v2",
+        "generated_at": "2026-09-27T10:00:00Z",
+        "status": "success",
+        "provisional": True,
+        "experiment_count": 1,
+        "experiment_ids": ["custom-window"],
+        "repository_count": 1,
+        "run_count": 1,
+        "summary_rows": 1,
+        "monthly_metric_rows": 6,
+        "stack": {"hive": "4.2.1", "hadoop": "3.4.1", "private_path": "D:\\secret"},
+        "record_counts": {
+            "by_experiment": [{
+                "experiment_id": "custom-window", "batch_id": "batch-custom", "window": window,
+                "repository_count": 1, "run_count": 1, "summary_rows": 1,
+                "monthly_metric_rows": 6, "partial_window_period_count": 2,
+                "table_record_counts": tables,
+            }],
+            "by_repository": [{
+                "experiment_id": "custom-window", "repo": "example/project",
+                "source_run_id": "run-custom", "period_count": 6,
+                "partial_window_periods": ["2024-08", "2025-02"],
+                "table_record_counts": tables,
+                "source_file": "D:\\private\\raw.jsonl",
+            }],
+        },
+        "comparison": {
+            "metric_fields": metric_fields,
+            "mismatch_count": 0, "mismatches": [{"password": "never expose"}],
+            "source_hashes_unchanged": True, "source_hash_count": 80, "changed_hash_count": 0,
+        },
+    }
+
+
 def write_report(path: Path, value: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value), encoding="utf-8")
@@ -396,6 +506,83 @@ def test_corrupt_report_details_return_500(
 
     assert response.status_code == 500
     assert response.json() == {"detail": "report JSON is invalid"}
+
+
+def test_hive_report_list_includes_valid_v1_and_v2_and_skips_invalid(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    root = tmp_path / "reports"
+    write_report(root / "hive" / "older.json", hive_v1_report())
+    write_report(root / "hive-v2" / "newer.json", hive_v2_report())
+    write_report(root / "hive-v2" / "corrupt.json", {"schema_version": 9})
+    monkeypatch.setenv("REPORTS_ROOT", str(root))
+
+    before = {path: path.read_bytes() for path in root.rglob("*.json")}
+    response = client.get("/api/v1/reports/hive")
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert [(item["version"], item["report_id"]) for item in items] == [
+        ("v2", "newer.json"),
+        ("v1", "older.json"),
+    ]
+    assert items[0]["partial_window_period_count"] == 2
+    assert items[0]["metric_field_count"] == 13
+    assert items[0]["mismatch_count"] == 0
+    assert {path: path.read_bytes() for path in root.rglob("*.json")} == before
+
+
+def test_hive_report_details_are_versioned_and_aggregate_only(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    root = tmp_path / "reports"
+    v1_path = root / "hive" / "v1.json"
+    v2_path = root / "hive-v2" / "v2.json"
+    write_report(v1_path, hive_v1_report())
+    write_report(v2_path, hive_v2_report())
+    monkeypatch.setenv("REPORTS_ROOT", str(root))
+    monkeypatch.setenv("API_DATA_BACKEND", "mysql")
+
+    v1 = client.get("/api/v1/reports/hive/v1/v1.json")
+    v2 = client.get("/api/v1/reports/hive/v2/v2.json")
+
+    assert v1.status_code == 200
+    assert v1.json()["table_counts"]["commits"] == {"2024": 1, "2025": 2}
+    assert "mismatches" not in v1.json()["comparison"]
+    assert v2.status_code == 200
+    assert v2.json()["experiment_summaries"][0]["window"]["since"] == "2024-08-15"
+    assert v2.json()["repository_summaries"][0]["partial_window_periods"] == [
+        "2024-08", "2025-02",
+    ]
+    assert v2.json()["comparison"]["source_hash_count"] == 80
+    assert "mismatches" not in v2.json()["comparison"]
+    assert "D:\\private" not in v1.text + v2.text
+    assert "D:\\secret" not in v1.text + v2.text
+    assert "password" not in v1.text + v2.text
+    assert v1_path.read_text(encoding="utf-8") == json.dumps(hive_v1_report())
+    assert v2_path.read_text(encoding="utf-8") == json.dumps(hive_v2_report())
+
+
+def test_hive_report_details_reject_unsafe_missing_and_corrupt_reports(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    root = tmp_path / "reports"
+    write_report(root / "hive-v2" / "broken.json", {"schema_version": 2})
+    monkeypatch.setenv("REPORTS_ROOT", str(root))
+
+    bad_version = client.get("/api/v1/reports/hive/v3/report.json")
+    traversal = client.get("/api/v1/reports/hive/v2/%2E%2E.json")
+    missing = client.get("/api/v1/reports/hive/v1/missing.json")
+    corrupt = client.get("/api/v1/reports/hive/v2/broken.json")
+
+    assert bad_version.status_code == 400
+    assert traversal.status_code == 400
+    assert missing.status_code == 404
+    assert corrupt.status_code == 500
+    assert str(root) not in corrupt.text
 
 
 def test_invalid_filters_missing_health_and_path_traversal_are_rejected(

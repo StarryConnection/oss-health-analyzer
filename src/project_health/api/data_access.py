@@ -130,3 +130,18 @@ def get_annotation_report(report_id: str) -> dict[str, Any]:
         if use_mysql
         else reports.get_annotation_report(report_id)
     )
+
+
+def list_hive_reports() -> list[dict[str, Any]]:
+    """Read Hive verification reports from their local JSON archive.
+
+    Hive validation artifacts are not part of the optional MySQL API mirror.
+    """
+
+    return reports.list_hive_reports()
+
+
+def get_hive_report(version: str, report_id: str) -> dict[str, Any]:
+    """Read one Hive report from its local JSON archive, regardless of backend."""
+
+    return reports.get_hive_report(version, report_id)

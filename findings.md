@@ -1,5 +1,16 @@
 # 当前实施发现
 
+## 计划 35：Hive 验证报告与 Vue 接入
+
+- Hive v1 报告位于 `data/reports/hive/*.json`，`schema_version=1`，汇总 `experiment_ids`、`batch_ids`、`windows`、按年度 `table_counts` 及比较计数。
+- Hive v2 报告位于 `data/reports/hive-v2/*.json`，`schema_version=2`，包含 `record_counts.by_experiment` 与 `record_counts.by_repository`，并以 `partial_window_period_count` 描述边界部分月份。
+- 两个版本共享 `attempt_id`、`generated_at`、`status`、`provisional`、实验/仓库/运行/summary/monthly 行数、stack 和比较摘要；既有真实报告分别为 10 runs/120 month rows、全部 13 字段 mismatch=0。
+- 前端已有 `ExperimentPanel.vue`、FluentSelect、API 统一错误处理和异步报告选择机制。计划 35 增加独立面板，不将 Hive 状态并入健康度得分，也不阻塞原有运行和实验报告加载。
+- Hive 结果未进入 MySQL schema/导入器；新增 Hive 报告端点明确继续读取本地 REPORTS_ROOT 聚合文件，即使 API curated/report backend 配置为 MySQL。
+- 公开 Hive 报告仅按白名单返回汇总数据，不透传 mismatch 细节、源 SHA 清单、路径、HDFS URI 或 credentials；列表跳过坏文件，详情返回安全错误。
+- 当前 FastAPI 的公开路由分别为 `/api/v1/reports/hive` 与 `/api/v1/reports/hive/{version}/{report_id}`；窗口校验严格匹配 UTC `since 00:00` 到 `(until+1 day) 00:00`，月度指标字段名/顺序锁定现有 13 项契约。
+- API 端到端文件冒烟实际读取了 v1 attempt `20260926T155524877Z-0d5c7915` 和 v2 attempt `20260926T164936628Z-d985cc68`；两者各为 10 runs、120 month rows、13 fields、mismatch=0。
+
 ## 计划 34：Hive v2 与部分月份语义
 
 - Hive v1 当前固定在 `project_health`、`/project-health/hive`，并以 `attempt_id + experiment_year` 分区；计划 34 必须采用新的 `project_health_v2` 和 `/project-health/hive-v2`，以 `attempt_id + experiment_id` 分区，不能重释 v1 的年份分区或路径。

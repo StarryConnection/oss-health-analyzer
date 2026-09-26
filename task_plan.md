@@ -29,6 +29,32 @@
 - Docker 复用当前隔离 Hive 拓扑但不格式化、删除或清理任何旧数据；预检要求 Engine 可用、数据盘确认在 D: 且至少 12 GB 可用。
 - 不重新采集 GitHub，不读取 `.env` 或 Token；实跑失败时准确报告，不声称端到端完成。
 
+# 计划 35：Hive 验证报告接入 Vue 看板
+
+## 目标
+
+通过 FastAPI 只读接口和 Vue 新面板展示 Hive v1/v2 的本地验证报告，让用户查看 Hive SQL/指标一致性验证状态，不让浏览器直连 Hive 或读取本地数据目录。
+
+## 阶段清单
+
+- [x] 扩展报告查询层，为 `data/reports/hive/*.json` 与 `data/reports/hive-v2/*.json` 增加列表和详情读取；校验 schema、版本、身份、时间与计数，使用白名单公开投影。
+- [x] 新增 `/api/v1/reports/hive` 和 `/api/v1/reports/hive/{version}/{report_id}`；支持 v1/v2、路径安全、损坏报告跳过/详情 500、缺失报告 404。
+- [x] 新增 Hive 报告 API 测试，覆盖版本识别、稳定排序、v1/v2 投影、错误输入、路径穿越、损坏 JSON、脱敏和请求不写文件（API 定向测试 15 项通过）。
+- [ ] 新增 Vue Hive 验证面板和 API 请求封装，可选择历史报告并显示状态、实验窗口、仓库/运行/月度行数、13 字段校验、差异、表计数及 v2 部分月份摘要。
+- [ ] 前端对空报告、failed 报告、接口错误、快速切换响应乱序和 API 不可用提供明确状态；不使用 mock，不阻塞运行/实验/标注主看板。
+- [ ] 更新根 README、API/前端/架构文档及计划进度和发现记录；说明 Hive 报告仍是本地 JSON 查询，不接入 HiveServer2/JDBC，MySQL 不承载 Hive 验证报告（API 文档已更新）。
+- [ ] 执行全量 pytest、compileall、API/前端构建、敏感信息扫描及 `git diff --check`；用现有真实 v1/v2 Hive 报告执行 HTTP 冒烟验证。
+- [ ] 分别提交 API 与 Vue 看板功能，保持每个提交范围清晰；不提交 `data/` 生成报告、Docker 卷或源实验数据。
+
+## 已锁定约束
+
+- API 只读取 `REPORTS_ROOT/hive/` 和 `REPORTS_ROOT/hive-v2/` 已生成的聚合 JSON；不启动 Hive、不访问网络、不加载 Token。
+- v1 使用 `schema_version=1`，v2 使用 `schema_version=2`；列表默认跳过损坏/结构无效文件，详情对损坏文件返回 HTTP 500。
+- 只返回必要汇总字段、窗口、计数和按实验/仓库的聚合记录；不返回绝对路径、完整 HDFS URI、凭据、原始对象或源文件哈希清单。
+- Hive 报告继续以文件为来源，即便 `API_DATA_BACKEND=mysql`；现有 curated、实验和标注 API 后端语义不变。
+- Vue 仅经 `frontend/src/api.js` 请求 FastAPI；报告状态始终标注为本地验证/`provisional`，不得呈现为生产 Hive 服务或权威指标源。
+- 新增 API 与前端可分别独立审查提交；当前环境的 CUA/QQ 工具初始化失败，不影响编码验收，但不能声称完成视觉浏览器验收或已发送 QQ 测试消息。
+
 # 计划 33：Hive 双层活动数据仓库与本地 SQL 验证
 
 ## 阶段清单

@@ -1,5 +1,15 @@
 # 项目进度
 
+# 2026-09-27：计划 35 开始
+
+- 计划 34 按白名单提交为 `3d4ab11 feat(bigdata): generalize Hive experiment loading`；变更只包含 v2 Hive 动态装载、窗口校验、测试和相应文档。
+- 开始计划 35：沿用 FastAPI/Vue 现有只读报告体系，增加 Hive v1/v2 验证报告查询与看板面板；不连 HiveServer2、不重算或写入数据。
+- 已确认本地存在计划 33 与 34 的真实聚合报告：v1 attempt `20260926T155524877Z-0d5c7915`、v2 attempt `20260926T164936628Z-d985cc68`。
+- 用户请求发送 QQ 测试消息并在 action-time 确认发送；Windows Computer Use 工具启动时 `sky` RPC 未配置，重试后桌面应用枚举为空，重置后又遇 Windows sandbox `apply deny-read ACLs` 错误。尚未发送消息，不绕过工具限制。
+- Hive API 阶段已完成：增加 `/api/v1/reports/hive` 及版本化详情路由，v1/v2 按 schema 校验并仅返回白名单聚合字段；损坏列表项跳过，损坏详情 500、缺失 404，路径与版本非法 400。Hive 报告保持文件来源，不随 MySQL 后端切换。
+- `tests/test_api.py` 定向回归 15 passed。使用真实 v1/v2 报告经 FastAPI TestClient 验证，两条详情均为 HTTP 200，均报告 10 runs、120 月度指标、13 字段且 mismatch=0；未修改源报告。
+- 实施中两次文档补丁因标题上下文不匹配而未应用；读取实际标题后已准确重试，未造成文件改动。
+
 # 2026-09-27：计划 34 完成
 
 - 将实验月份范围校验扩展为 UTC 日期窗口与自然月桶相交规则，确保 summary 首末期间与月度指标行一致；首尾部分月份写入 `data_quality.partial_window_periods`，不进行按日外推。

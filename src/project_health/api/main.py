@@ -9,10 +9,12 @@ from .data_access import (
     get_annotation_report,
     get_experiment_report,
     get_health,
+    get_hive_report,
     get_metrics,
     get_summary,
     list_annotation_reports,
     list_experiment_reports,
+    list_hive_reports,
     list_runs,
 )
 from .reports import ReportDataError
@@ -70,6 +72,29 @@ class ExperimentReportListResponse(BaseModel):
 
 class AnnotationReportListResponse(BaseModel):
     items: list[AnnotationReportListItem]
+
+
+class HiveReportListItem(BaseModel):
+    version: str
+    report_id: str
+    attempt_id: str
+    generated_at: str
+    status: str
+    provisional: bool
+    experiment_count: int
+    experiment_ids: list[str]
+    repository_count: int
+    run_count: int
+    summary_rows: int
+    monthly_metric_rows: int
+    metric_field_count: int
+    mismatch_count: int
+    source_hashes_unchanged: bool
+    partial_window_period_count: int
+
+
+class HiveReportListResponse(BaseModel):
+    items: list[HiveReportListItem]
 
 app = FastAPI(
     title="Open Source Project Health API",
@@ -155,6 +180,34 @@ def annotation_report(report_id: str) -> dict[str, object]:
 
     try:
         return get_annotation_report(report_id)
+    except ReportDataError as exc:
+        raise _handle_report_error(exc) from exc
+
+
+@app.get(
+    "/api/v1/reports/hive",
+    response_model=HiveReportListResponse,
+    tags=["reports"],
+)
+def hive_reports() -> HiveReportListResponse:
+    """List local aggregate Hive v1/v2 validation reports."""
+
+    try:
+        return HiveReportListResponse(items=list_hive_reports())
+    except ReportDataError as exc:
+        raise _handle_report_error(exc) from exc
+
+
+@app.get(
+    "/api/v1/reports/hive/{version}/{report_id}",
+    response_model=dict[str, object],
+    tags=["reports"],
+)
+def hive_report(version: str, report_id: str) -> dict[str, object]:
+    """Return an aggregate-only Hive validation report."""
+
+    try:
+        return get_hive_report(version, report_id)
     except ReportDataError as exc:
         raise _handle_report_error(exc) from exc
 
