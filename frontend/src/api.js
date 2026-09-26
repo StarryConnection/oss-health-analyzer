@@ -1,5 +1,6 @@
 const API_BASE_URL = String(import.meta.env.VITE_API_BASE_URL || "/api/v1").replace(/\/$/, "");
 const REQUEST_TIMEOUT_MS = 10000;
+const HIVE_QUERY_TIMEOUT_MS = 20000;
 
 export class ApiError extends Error {
   constructor(message, status = 0) {
@@ -9,9 +10,9 @@ export class ApiError extends Error {
   }
 }
 
-async function requestJson(path) {
+async function requestJson(path, timeoutMs = REQUEST_TIMEOUT_MS) {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   let response;
   try {
     response = await fetch(API_BASE_URL + path, {
@@ -165,5 +166,5 @@ export function fetchHiveMonthlyMetrics({
   if (comparisonRepo) {
     params.set("comparison_repo", comparisonRepo);
   }
-  return requestJson("/hive/monthly-metrics?" + params.toString());
+  return requestJson("/hive/monthly-metrics?" + params.toString(), HIVE_QUERY_TIMEOUT_MS);
 }
