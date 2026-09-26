@@ -66,6 +66,7 @@ GET /api/v1/reports/annotations
 GET /api/v1/reports/annotations/{report_id}
 GET /api/v1/reports/hive
 GET /api/v1/reports/hive/{version}/{report_id}
+GET /api/v1/hive/monthly-metrics
 ```
 
 `/api/v1/runs` 返回完整指标运行的仓库、运行 ID、时间范围、月份数量和 `health_available`。
@@ -88,6 +89,31 @@ end_period=YYYY-MM
 Hive 验证报告接口读取 `REPORTS_ROOT/hive/*.json`（v1）和 `REPORTS_ROOT/hive-v2/*.json`（v2），列表按生成时间倒序并标注版本；详情使用 `/reports/hive/v1/{report_id}` 或 `/reports/hive/v2/{report_id}`。损坏或结构不匹配的文件不会出现在列表中，直接查询时返回 500；文件不存在返回 404，版本或路径标识非法返回 400。响应仅包含版本、运行/行数、实验窗口、表记录数、13 项字段对比和零散的质量汇总，不暴露 mismatch 原文、哈希清单、绝对路径、HDFS URI 或凭据。
 
 Hive 验证报告继续从本地聚合 JSON 读取，即使 `API_DATA_BACKEND=mysql` 也不改来源，因为现有 MySQL 导入器不存储 Hive 验证产物。该接口不连接 HiveServer2、不触发 SQL 查询或数据导入。Hive 是离线验证副本，`provisional=true` 不代表生产集群或权威指标结论。
+
+### Hive v2 月度指标查询
+
+本地 Hive v2 SQL 查询使用独立 loopback Java 网关；API 不启动 Docker，也不直接管理 HiveServer2。查询开关默认关闭；仅在明确启动 Hive 查询栈后，在本机 `.env` 设置：
+
+```env
+HIVE_QUERY_ENABLED=true
+HIVE_QUERY_GATEWAY_URL=http://127.0.0.1:18765
+```
+
+接口：
+
+```text
+GET /api/v1/hive/monthly-metrics
+  ?report_id=<成功的 v2 报告文件名>
+  &experiment_id=<报告中的实验>
+  &repo=<owner/name>
+  &comparison_repo=<可选的另一个 owner/name>
+  &start_period=YYYY-MM
+  &end_period=YYYY-MM
+```
+
+API 先校验 `REPORTS_ROOT/hive-v2/` 中的报告状态、零差异/源哈希状态、实验窗口及报告允许的仓库和运行 ID，再向网关请求固定 `project_health_v2.monthly_metrics` 查询。查询不接受任意 SQL；仅返回仓库、运行、月份及 13 项月度活动指标。月份范围为闭区间且必须落在所选实验窗口内；同一仓库不能同时作为主仓库和对照仓库。当前端点不读取健康度文件、不计算或返回健康度分数。无效选择返回 400，报告未成功/不满足验证门槛返回 409，功能关闭或网关不可用返回不含内部错误的 503。
+
+Hive SQL 数据仍为本地离线分析副本。由操作者显式执行 `scripts/start_hive_query.ps1` 和 `scripts/stop_hive_query.ps1` 启停现有 Hive 栈；脚本只接受已存在的命名卷、固定本地镜像和带 `current/VERSION` 元数据的 NameNode，并使用 `--pull never`。启动不成功不会格式化或清理数据，停止只执行 Compose `stop` 并保留卷。详细操作见[大数据模块说明](../bigdata/README.md)。
 
 ## 错误和安全边界
 

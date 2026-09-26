@@ -24,11 +24,16 @@ data/curated + 脱敏 data/reports
       │ 显式导入（可选）
       ▼
 MySQL 查询副本 ──────── FastAPI（API_DATA_BACKEND=mysql）
+
+Hive v2 monthly_metrics
+      │ 固定只读 SQL（可选，本机 Hive 查询栈显式启动）
+      ▼
+Java 查询网关（127.0.0.1:18765） → FastAPI → Vue Hive 活动面板
 ```
 
 MySQL 分支是可选的只读查询副本；本地 JSON/JSONL 文件仍为权威源。导入由 CLI 显式触发，不由请求或分析流水线自动执行。默认 `API_DATA_BACKEND=files` 保持原行为。计划 32 已在本地 MySQL 8.4.11 Docker 服务上完成导入、幂等重导和文件/MySQL 查询响应对照；这是单机开发范围的集成验证，不代表生产部署。
 
-可选 Hive SQL 分支以成功实验报告作为唯一运行清单，从对应 `processed` 和 `curated` 目录生成不含 `raw` 的暂存副本，再写入 Hadoop 3.4.1 HDFS 和 Hive 4.2.1 外部表。v1 保留固定年度 cohort 和 `attempt_id + experiment_year` 分区；v2 使用独立的 `project_health_v2` 数据库、`/project-health/hive-v2` 路径和 `attempt_id + experiment_id` 分区，支持多报告、动态仓库集合和部分月份窗口。两版本使用 Postgres Metastore、内部网络和 Hive 专属命名卷，与 Spark/HDFS、MySQL 隔离。Hive 表、Hive SQL 与 HiveServer2 不接入 API；已生成的 `data/reports/hive/` 和 `data/reports/hive-v2/` 聚合验证报告可由 API 的只读报告端点读取，再由 Vue 面板展示。这只传递白名单摘要，不触发 SQL，不替代 Python 指标结果。实际运行状态与校验范围见[Hive 验证记录](../experiments/hive_validation.md)。
+可选 Hive SQL 分支以成功实验报告作为唯一运行清单，从对应 `processed` 和 `curated` 目录生成不含 `raw` 的暂存副本，再写入 Hadoop 3.4.1 HDFS 和 Hive 4.2.1 外部表。v1 保留固定年度 cohort 和 `attempt_id + experiment_year` 分区；v2 使用独立的 `project_health_v2` 数据库、`/project-health/hive-v2` 路径和 `attempt_id + experiment_id` 分区，支持多报告、动态仓库集合和部分月份窗口。两版本使用 Postgres Metastore、内部网络和 Hive 专属命名卷，与 Spark/HDFS、MySQL 隔离。Hive 校验报告继续由本地 JSON 只读呈现；另外，只有成功且 13 项校验无差异的 v2 报告可授权一条可选固定月度查询。FastAPI 将查询参数绑定到报告中的 attempt、experiment、仓库和 source run，再调用仅发布在 loopback 的 Java 网关；网关只允许固定 `monthly_metrics` SELECT，不接受任意 SQL。查询功能默认关闭，服务需要用户显式启动/停止；HiveServer2 仍不发布宿主机端口。该路径只返回月度活动指标，不触发写入或健康度重算，也不替代 Python 指标结果。实际校验范围见[Hive 验证记录](../experiments/hive_validation.md)。
 
 可选的大数据分支读取标准化数据，在 Docker Standalone Spark + 单节点 HDFS 上校验全部 13 项月度指标。单运行物化通过与 Python curated 结果一致性检查后，写到隔离的 `data/spark-curated/`；健康度依旧由 Python 评分器计算。API 默认读取 `data/curated/`，仅显式设置 `CURATED_DATA_ROOT` 才读取 Spark 输出。
 
@@ -40,11 +45,11 @@ MySQL 分支是可选的只读查询副本；本地 JSON/JSONL 文件仍为权�
 | `processing` | 校验成功采集运行，标准化时间与字段，在单次运行内去重并记录异常 | 使用本地 Python，不依赖集群 |
 | `analytics` | 月度指标、健康度、场景评估、实验/标注评估和论文材料导出 | baseline-v1 为默认，calibrated-v1 为候选 |
 | `pipeline` | 按批次 manifest 串行处理仓库并隔离单仓库阶段失败 | 本地文件流水线 |
-| `api` | 安全读取 curated 运行、实验/标注报告和 Hive 验证报告，提供只读查询 | curated/实验/标注可选 MySQL；Hive 报告始终读取本地 JSON；无写接口 |
-| `frontend` | 通过 API 展示运行、月份指标、模型比较、实验/标注摘要和 Hive 验证状态 | Vue/Vite/ECharts 本地开发 |
+| `api` | 安全读取 curated 运行、实验/标注/Hive 报告，并可选代理固定 Hive v2 月度查询 | curated/实验/标注可选 MySQL；Hive 报告始终读取本地 JSON；Hive SQL 查询需显式启用 loopback 网关；无写接口 |
+| `frontend` | 通过 API 展示运行、月份指标、模型比较、实验/标注摘要、Hive 验证状态和 Hive 活动数据 | Vue/Vite/ECharts 本地开发；不直连数据库 |
 | `bigdata` | Spark 指标一致性验证、批次验证和可选独立物化 | 单机验证，不是生产集群 |
 | `storage` | 显式导入 API 可见数据并提供 MySQL 只读查询 | 可选 Connector；不写 raw/processed |
-| Hive 外部表 | 从成功实验报告建立标准化活动与月度指标 SQL 表；v1 固定年度、v2 动态 experiment_id | 单独本地教学拓扑；表与 SQL 不接入 API/MySQL，也不作为权威源；仅验证报告供看板只读查看 |
+| Hive 外部表 | 从成功实验报告建立标准化活动与月度指标 SQL 表；v1 固定年度、v2 动态 experiment_id | 单独本地教学拓扑；v2 月度表可经本机固定只读网关查询；不作为权威源 |
 
 ## 数据契约
 
@@ -75,3 +80,4 @@ MySQL 分支是可选的只读查询副本；本地 JSON/JSONL 文件仍为权�
 - 输出模块拒绝覆盖已存在的运行/报告，实验数据路径由 `.gitignore` 排除。
 - HDFS/Spark 验证、样本和限制见 [Spark/HDFS 验证记录](../experiments/spark_hdfs_validation.md)；不应将单机结果表述为多机或生产部署。
 - Hive 需要显式运行独立编排脚本，Docker 数据盘和空间预检未通过时不得拉镜像或创建卷；当前固定样例已通过单机 SQL/一致性验收。停止服务保留其专用 named volumes，严禁 `down -v`、prune 或格式化既有卷。单用户演示拓扑的 `hive.server2.enable.doAs=false` 不是生产安全配置。
+- Hive 查询开关默认关闭；API 只向 `127.0.0.1:18765` 发固定参数请求，网关不接受原始 SQL。启动与停止由使用者显式操作，API 不具备 Docker 控制职责。

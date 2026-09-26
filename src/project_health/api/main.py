@@ -17,6 +17,7 @@ from .data_access import (
     list_hive_reports,
     list_runs,
 )
+from .hive_query import get_monthly_metrics as query_hive_monthly_metrics
 from .reports import ReportDataError
 
 
@@ -208,6 +209,34 @@ def hive_report(version: str, report_id: str) -> dict[str, object]:
 
     try:
         return get_hive_report(version, report_id)
+    except ReportDataError as exc:
+        raise _handle_report_error(exc) from exc
+
+
+@app.get(
+    "/api/v1/hive/monthly-metrics",
+    response_model=dict[str, object],
+    tags=["hive"],
+)
+def hive_monthly_metrics(
+    report_id: str,
+    experiment_id: str,
+    repo: str,
+    comparison_repo: str | None = None,
+    start_period: str | None = None,
+    end_period: str | None = None,
+) -> dict[str, object]:
+    """Query fixed monthly metrics for repositories named by a valid v2 report."""
+
+    try:
+        return query_hive_monthly_metrics(
+            report_id=report_id,
+            experiment_id=experiment_id,
+            repo=repo,
+            comparison_repo=comparison_repo,
+            start_period=start_period,
+            end_period=end_period,
+        )
     except ReportDataError as exc:
         raise _handle_report_error(exc) from exc
 
