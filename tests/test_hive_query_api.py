@@ -208,6 +208,98 @@ def test_failed_report_is_not_queryable(
     assert response.status_code == 409
 
 
+@pytest.mark.parametrize(
+    "comparison_changes",
+    [
+        pytest.param({"mismatch_count": 1}, id="metric-mismatch"),
+        pytest.param({"source_hashes_unchanged": False}, id="changed-source-hash"),
+    ],
+)
+def test_unverified_report_is_not_queryable(
+    query_report: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    comparison_changes: dict[str, Any],
+) -> None:
+    report = _report()
+    report["comparison"].update(comparison_changes)
+    query_report.write_text(json.dumps(report), encoding="utf-8")
+    monkeypatch.setattr(
+        hive_query,
+        "_fetch_gateway_rows",
+        lambda **params: pytest.fail("gateway must not be called for an unverified report"),
+    )
+
+    response = client.get(
+        "/api/v1/hive/monthly-metrics",
+        params={"report_id": query_report.name, "experiment_id": "experiment-2024", "repo": "owner/main"},
+    )
+
+    assert response.status_code == 409
+
+
+@pytest.mark.parametrize(
+    "invalid_case",
+    [
+        "missing-field", "extra-field", "duplicate-period", "out-of-range", "period-bounds",
+        "negative-count", "invalid-rate", "negative-duration", "nonfinite-duration",
+        "empty-duration-with-median", "sampled-duration-without-median",
+    ],
+)
+def test_invalid_gateway_rows_are_rejected(
+    query_report: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    invalid_case: str,
+) -> None:
+    first = _row("owner/main", "run-main", "2024-01")
+    rows = [first]
+    if invalid_case == "missing-field":
+        first.pop("commit_count")
+    elif invalid_case == "extra-field":
+        first["unexpected"] = 1
+    elif invalid_case == "duplicate-period":
+        rows.append(_row("owner/main", "run-main", "2024-01"))
+    elif invalid_case == "out-of-range":
+        rows[0] = _row("owner/main", "run-main", "2025-01")
+    elif invalid_case == "period-bounds":
+        first["period_end"] = "2024-02-02T00:00:00Z"
+    elif invalid_case == "negative-count":
+        first["commit_count"] = -1
+    elif invalid_case == "invalid-rate":
+        first["pr_merge_rate"] = 1.01
+    elif invalid_case == "negative-duration":
+        first["issue_closed_median_days"] = -0.5
+    elif invalid_case == "nonfinite-duration":
+        first["pr_merged_median_days"] = float("nan")
+    elif invalid_case == "empty-duration-with-median":
+        first["issue_closed_median_days"] = 0.0
+    elif invalid_case == "sampled-duration-without-median":
+        first["pr_merged_duration_sample_count"] = 1
+    monkeypatch.setattr(hive_query, "_fetch_gateway_rows", lambda **params: rows)
+
+    response = client.get(
+        "/api/v1/hive/monthly-metrics",
+        params={"report_id": query_report.name, "experiment_id": "experiment-2024", "repo": "owner/main"},
+    )
+
+    assert response.status_code == 502
+
+
+def test_empty_gateway_result_is_a_valid_empty_series(
+    query_report: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(hive_query, "_fetch_gateway_rows", lambda **params: [])
+
+    response = client.get(
+        "/api/v1/hive/monthly-metrics",
+        params={"report_id": query_report.name, "experiment_id": "experiment-2024", "repo": "owner/main"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["series"][0]["period_count"] == 0
+    assert response.json()["series"][0]["items"] == []
+
+
 def test_invalid_gateway_row_identity_is_rejected(
     query_report: Path,
     monkeypatch: pytest.MonkeyPatch,
