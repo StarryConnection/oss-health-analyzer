@@ -27,12 +27,15 @@ npm run dev -- --host 127.0.0.1
 - 按月范围筛选，查看月度健康度趋势、活动、协作、响应度和明细。
 - 在模型对比区查看 calibrated-v1 候选结果；在报告面板选择实验报告和人工标注评估报告。
 - 展示跨仓库排名、模型差异和标注评估聚合摘要；draft/failed/暂无报告状态明确显示。
+- 选择 Hive v1/v2 本地验证报告，查看实验窗口、运行/月度行数、13 项指标校验、差异和数据表计数；Hive 报告加载单独处理，不影响主看板。
 - 支持浅色、深色和跟随系统主题。
 
 健康度或报告缺失不会触发后台重算；已有摘要和指标仍可显示。报告和人工标注面板不展示标注理由、标注者姓名或原始 GitHub 数据。所有候选模型结果仍为 provisional，不代表论文最终结论。
 
 ## 数据接口
 
-运行、summary、metrics、health 以及实验/标注报告列表与详情接口均由 [FastAPI 模块](../src/project_health/api/README.md)提供。前端默认读取 baseline-v1；可显式请求 calibrated-v1。月份筛选使用闭区间语义。
+运行、summary、metrics、health 以及实验/标注/Hive 报告列表与详情接口均由 [FastAPI 模块](../src/project_health/api/README.md)提供。前端默认读取 baseline-v1；可显式请求 calibrated-v1。月份筛选使用闭区间语义。
+
+Hive 面板只读取 `REPORTS_ROOT/hive/` 和 `REPORTS_ROOT/hive-v2/` 中预先生成的聚合报告，不连接 HiveServer2、不启动 Docker、不读取 Hive 数据卷。Hive 的 SQL 数据仍与 FastAPI/MySQL 查询后端隔离；显示的结果用于本地一致性验证，始终带 `provisional` 限定。
 
 页面入口、请求封装和组件组织见 `src/`；前端依赖、主题和本地 API 地址均不包含 Token 或密码。

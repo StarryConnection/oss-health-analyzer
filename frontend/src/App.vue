@@ -439,6 +439,16 @@
         @select-annotation="handleAnnotationReportChange"
         @retry="retryReports"
       />
+
+      <HiveWarehousePanel
+        :reports="hiveReports"
+        :selected-report-key="selectedHiveReportKey"
+        :report="hiveReport"
+        :loading="hiveReportsLoading || hiveReportLoading"
+        :error="hiveReportsError"
+        @select-report="handleHiveReportChange"
+        @retry="retryHiveReports"
+      />
     </main>
 
     <footer class="footer">
@@ -453,6 +463,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import ChartPanel from "./components/ChartPanel.vue";
 import ExperimentPanel from "./components/ExperimentPanel.vue";
 import FluentSelect from "./components/FluentSelect.vue";
+import HiveWarehousePanel from "./components/HiveWarehousePanel.vue";
 import {
   ApiError,
   fetchAnnotationReport,
@@ -460,6 +471,8 @@ import {
   fetchExperimentReport,
   fetchExperimentReports,
   fetchHealth,
+  fetchHiveReport,
+  fetchHiveReports,
   fetchMetrics,
   fetchRuns,
   fetchSummary
@@ -487,20 +500,28 @@ const selectedExperimentReportId = ref("");
 const selectedAnnotationReportId = ref("");
 const experimentReport = ref(null);
 const annotationReport = ref(null);
+const hiveReports = ref([]);
+const selectedHiveReportKey = ref("");
+const hiveReport = ref(null);
 const loadingRuns = ref(false);
 const loading = ref(false);
 const reportsListLoading = ref(false);
 const reportsDetailLoading = ref(false);
+const hiveReportsLoading = ref(false);
+const hiveReportLoading = ref(false);
 const reportsLoading = computed(() => reportsListLoading.value || reportsDetailLoading.value);
 const globalError = ref("");
 const healthError = ref("");
 const calibratedHealthError = ref("");
 const reportsError = ref("");
+const hiveReportsError = ref("");
 const filterError = ref("");
 let detailRequestSerial = 0;
 let runRequestSerial = 0;
 let reportListRequestSerial = 0;
 let reportDetailRequestSerial = 0;
+let hiveListRequestSerial = 0;
+let hiveDetailRequestSerial = 0;
 let systemMediaQuery = null;
 
 const selectedRun = computed(() => runs.value.find((run) => runKey(run) === selectedKey.value) || null);
@@ -1360,6 +1381,82 @@ function retryReports() {
   loadReports();
 }
 
+async function loadHiveReports() {
+  const requestId = ++hiveListRequestSerial;
+  hiveDetailRequestSerial += 1;
+  hiveReportsLoading.value = true;
+  hiveReportLoading.value = false;
+  hiveReportsError.value = "";
+  hiveReport.value = null;
+  try {
+    const result = await fetchHiveReports();
+    if (requestId !== hiveListRequestSerial) {
+      return;
+    }
+    hiveReports.value = Array.isArray(result?.items) ? result.items : [];
+    selectedHiveReportKey.value = defaultHiveReportKey(hiveReports.value);
+    hiveReportsLoading.value = false;
+    if (selectedHiveReportKey.value) {
+      await loadHiveReportDetails();
+    }
+  } catch (error) {
+    if (requestId !== hiveListRequestSerial) {
+      return;
+    }
+    hiveReports.value = [];
+    selectedHiveReportKey.value = "";
+    hiveReportsError.value = error instanceof ApiError
+      ? error.message
+      : "Hive 报告列表读取失败，请确认本地 API 已启动。";
+    hiveReportsLoading.value = false;
+  }
+}
+
+function defaultHiveReportKey(reports) {
+  const selected = reports.find((item) => item.status === "success") || reports[0];
+  return selected ? selected.version + "/" + selected.report_id : "";
+}
+
+async function loadHiveReportDetails() {
+  const requestId = ++hiveDetailRequestSerial;
+  const [version, ...reportIdParts] = selectedHiveReportKey.value.split("/");
+  const reportId = reportIdParts.join("/");
+  hiveReportLoading.value = true;
+  hiveReport.value = null;
+  hiveReportsError.value = "";
+  if (!version || !reportId) {
+    hiveReportLoading.value = false;
+    return;
+  }
+  try {
+    const result = await fetchHiveReport(version, reportId);
+    if (requestId !== hiveDetailRequestSerial) {
+      return;
+    }
+    hiveReport.value = result;
+  } catch (error) {
+    if (requestId !== hiveDetailRequestSerial) {
+      return;
+    }
+    hiveReportsError.value = error instanceof ApiError
+      ? error.message
+      : "选中的 Hive 报告读取失败。";
+  } finally {
+    if (requestId === hiveDetailRequestSerial) {
+      hiveReportLoading.value = false;
+    }
+  }
+}
+
+function handleHiveReportChange(reportKey) {
+  selectedHiveReportKey.value = reportKey;
+  void loadHiveReportDetails();
+}
+
+function retryHiveReports() {
+  void loadHiveReports();
+}
+
 onMounted(() => {
   themePreference.value = readThemePreference();
   if (typeof window !== "undefined" && window.matchMedia) {
@@ -1375,9 +1472,12 @@ onMounted(() => {
   document.addEventListener("keydown", handleDocumentKeydown);
   loadRuns();
   loadReports();
+  void loadHiveReports();
 });
 
 onBeforeUnmount(() => {
+  hiveListRequestSerial += 1;
+  hiveDetailRequestSerial += 1;
   if (typeof document !== "undefined") {
     document.removeEventListener("click", handleDocumentClick);
     document.removeEventListener("keydown", handleDocumentKeydown);

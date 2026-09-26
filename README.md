@@ -10,7 +10,7 @@
 - 本地 Python 标准化、单次运行去重、异常统计和 UTC 窗口边界处理。
 - 13 项月度活动指标、`baseline-v1` 与候选 `calibrated-v1` 健康度评分。
 - 多仓库采集、本地批量流水线、实验与人工参考标签评估、跨年度论文材料导出和离线审计。
-- FastAPI 聚合数据只读接口，以及 Vue 3 + ECharts 本地分析看板。
+- FastAPI 聚合数据只读接口，以及 Vue 3 + ECharts 本地分析看板（含 Hive v1/v2 校验报告摘要）。
 - 可选 Docker Standalone Spark + 单节点 HDFS parity；已完成五仓库双年度既有运行批量对比，以及单运行 Spark 物化和 API 下游读取验证。
 
 当前边界：
@@ -19,7 +19,7 @@
 - Spark/HDFS 仅完成固定数据上的单机验证，不是多机、生产部署或性能基准；健康度评分仍由 Python 计算。
 - 实验覆盖 5 个 Python 项目和 2024/2025 两个年度。2025 年有人工作为参考标签；结果始终为 `provisional: true`，不得当作最终模型结论。
 - MySQL 可作为可选的本地只读查询副本；已完成固定 MySQL 8.4.11 Docker 服务上的导入、幂等重导和文件/MySQL API 响应对照，属于单机开发验收，不代表生产部署。
-- Hive 本地 SQL 仓库已在隔离的单机拓扑完成指定样例验证：10 个运行、120 个月度记录和全部 13 项指标一致。它不替代 Python 权威结果，也不接入 API；这不是多机或生产部署验证。详见[验证记录](docs/experiments/hive_validation.md)。GH Archive、定时采集和生产级多机部署尚未接入。
+- Hive 本地 SQL 仓库已在隔离的单机拓扑完成指定样例验证：10 个运行、120 个月度记录和全部 13 项指标一致。Hive 表和 SQL 查询不接入 API；仅生成的聚合验证报告可由只读 API 提供给 Vue 面板查看。该结果不替代 Python 权威指标，也不是多机或生产部署验证。详见[验证记录](docs/experiments/hive_validation.md)。GH Archive、定时采集和生产级多机部署尚未接入。
 - 当前月度指标不包含 Star/Fork、Issue 关闭率、积压量、首次响应时间或贡献者流失率。
 
 ## 技术栈
@@ -55,7 +55,7 @@ FastAPI 只读 API → Vue + ECharts 看板
 
 可选 Spark 路径从标准化数据读取并核对全部 13 项月度指标；通过 Python reference 校验后，可将结果写入隔离的 `data/spark-curated/`。详细架构见[系统架构说明](docs/architecture/system_overview.md)。
 
-Hive 是另一条显式离线 SQL 分析分支。Hive v1 保留计划 33 的固定 2024/2025 数据和 `attempt_id + experiment_year` 分区；Hive v2 可读取一份或多份成功实验报告，按报告动态装载仓库和 UTC 日期窗口，并以独立 `project_health_v2` 数据库、`/project-health/hive-v2` 路径及 `attempt_id + experiment_id` 分区隔离。月度数据按自然月分桶，首尾不完整月份会明确标记且不按天数外推，每个运行仍需至少 6 个月。两版本均只投影五类标准化 JSONL 的白名单字段（不含嵌套 `raw`）、运行摘要和月度指标，执行只读 SQL 与一致性核对；Python curated 仍是权威源。实跑前需确认 Docker Engine、Docker Desktop 数据位于 D 盘且至少有 12 GB 可用空间；服务结束后保留 named volumes，不使用 `down -v`、prune 或格式化旧卷。Hive 不接入 API、不读取根 `.env`，v2 结果状态见[验证记录](docs/experiments/hive_validation.md)。
+Hive 是另一条显式离线 SQL 分析分支。Hive v1 保留计划 33 的固定 2024/2025 数据和 `attempt_id + experiment_year` 分区；Hive v2 可读取一份或多份成功实验报告，按报告动态装载仓库和 UTC 日期窗口，并以独立 `project_health_v2` 数据库、`/project-health/hive-v2` 路径及 `attempt_id + experiment_id` 分区隔离。月度数据按自然月分桶，首尾不完整月份会明确标记且不按天数外推，每个运行仍需至少 6 个月。两版本均只投影五类标准化 JSONL 的白名单字段（不含嵌套 `raw`）、运行摘要和月度指标，执行只读 SQL 与一致性核对；Python curated 仍是权威源。实跑前需确认 Docker Engine、Docker Desktop 数据位于 D 盘且至少有 12 GB 可用空间；服务结束后保留 named volumes，不使用 `down -v`、prune 或格式化旧卷。Hive 数据库和查询仍与 API 解耦；Hive v1/v2 生成的聚合 JSON 校验报告通过只读 API 展示在前端，不触发 Hive 查询或数据重算。v2 结果状态见[验证记录](docs/experiments/hive_validation.md)。
 
 ## 快速开始
 

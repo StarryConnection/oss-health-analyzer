@@ -136,3 +136,13 @@ export function fetchAnnotationReports() {
 export function fetchAnnotationReport(reportId) {
   return requestJson("/reports/annotations/" + encodeURIComponent(reportId));
 }
+
+export function fetchHiveReports() {
+  return requestJson("/reports/hive");
+}
+
+export function fetchHiveReport(version, reportId) {
+  return requestJson(
+    "/reports/hive/" + encodeURIComponent(version) + "/" + encodeURIComponent(reportId)
+  );
+}

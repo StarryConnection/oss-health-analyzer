@@ -28,7 +28,7 @@ MySQL 查询副本 ──────── FastAPI（API_DATA_BACKEND=mysql）
 
 MySQL 分支是可选的只读查询副本；本地 JSON/JSONL 文件仍为权威源。导入由 CLI 显式触发，不由请求或分析流水线自动执行。默认 `API_DATA_BACKEND=files` 保持原行为。计划 32 已在本地 MySQL 8.4.11 Docker 服务上完成导入、幂等重导和文件/MySQL 查询响应对照；这是单机开发范围的集成验证，不代表生产部署。
 
-可选 Hive SQL 分支以成功实验报告作为唯一运行清单，从对应 `processed` 和 `curated` 目录生成不含 `raw` 的暂存副本，再写入 Hadoop 3.4.1 HDFS 和 Hive 4.2.1 外部表。v1 保留固定年度 cohort 和 `attempt_id + experiment_year` 分区；v2 使用独立的 `project_health_v2` 数据库、`/project-health/hive-v2` 路径和 `attempt_id + experiment_id` 分区，支持多报告、动态仓库集合和部分月份窗口。两版本使用 Postgres Metastore、内部网络和 Hive 专属命名卷，与 Spark/HDFS、MySQL 隔离。查询用于 SQL 读取和数据一致性验证，不接入 API、不替代 Python 指标结果。实际运行状态与校验范围见[Hive 验证记录](../experiments/hive_validation.md)。
+可选 Hive SQL 分支以成功实验报告作为唯一运行清单，从对应 `processed` 和 `curated` 目录生成不含 `raw` 的暂存副本，再写入 Hadoop 3.4.1 HDFS 和 Hive 4.2.1 外部表。v1 保留固定年度 cohort 和 `attempt_id + experiment_year` 分区；v2 使用独立的 `project_health_v2` 数据库、`/project-health/hive-v2` 路径和 `attempt_id + experiment_id` 分区，支持多报告、动态仓库集合和部分月份窗口。两版本使用 Postgres Metastore、内部网络和 Hive 专属命名卷，与 Spark/HDFS、MySQL 隔离。Hive 表、Hive SQL 与 HiveServer2 不接入 API；已生成的 `data/reports/hive/` 和 `data/reports/hive-v2/` 聚合验证报告可由 API 的只读报告端点读取，再由 Vue 面板展示。这只传递白名单摘要，不触发 SQL，不替代 Python 指标结果。实际运行状态与校验范围见[Hive 验证记录](../experiments/hive_validation.md)。
 
 可选的大数据分支读取标准化数据，在 Docker Standalone Spark + 单节点 HDFS 上校验全部 13 项月度指标。单运行物化通过与 Python curated 结果一致性检查后，写到隔离的 `data/spark-curated/`；健康度依旧由 Python 评分器计算。API 默认读取 `data/curated/`，仅显式设置 `CURATED_DATA_ROOT` 才读取 Spark 输出。
 
@@ -40,11 +40,11 @@ MySQL 分支是可选的只读查询副本；本地 JSON/JSONL 文件仍为权�
 | `processing` | 校验成功采集运行，标准化时间与字段，在单次运行内去重并记录异常 | 使用本地 Python，不依赖集群 |
 | `analytics` | 月度指标、健康度、场景评估、实验/标注评估和论文材料导出 | baseline-v1 为默认，calibrated-v1 为候选 |
 | `pipeline` | 按批次 manifest 串行处理仓库并隔离单仓库阶段失败 | 本地文件流水线 |
-| `api` | 安全读取 curated 运行与聚合实验报告，提供只读查询 | 默认读文件；可切换到 MySQL；无写接口 |
-| `frontend` | 通过 API 展示运行、月份指标、模型比较和实验报告摘要 | Vue/Vite/ECharts 本地开发 |
+| `api` | 安全读取 curated 运行、实验/标注报告和 Hive 验证报告，提供只读查询 | curated/实验/标注可选 MySQL；Hive 报告始终读取本地 JSON；无写接口 |
+| `frontend` | 通过 API 展示运行、月份指标、模型比较、实验/标注摘要和 Hive 验证状态 | Vue/Vite/ECharts 本地开发 |
 | `bigdata` | Spark 指标一致性验证、批次验证和可选独立物化 | 单机验证，不是生产集群 |
 | `storage` | 显式导入 API 可见数据并提供 MySQL 只读查询 | 可选 Connector；不写 raw/processed |
-| Hive 外部表 | 从成功实验报告建立标准化活动与月度指标 SQL 表；v1 固定年度、v2 动态 experiment_id | 单独本地教学拓扑；不接入 API/MySQL，也不作为权威源 |
+| Hive 外部表 | 从成功实验报告建立标准化活动与月度指标 SQL 表；v1 固定年度、v2 动态 experiment_id | 单独本地教学拓扑；表与 SQL 不接入 API/MySQL，也不作为权威源；仅验证报告供看板只读查看 |
 
 ## 数据契约
 
@@ -55,6 +55,7 @@ MySQL 分支是可选的只读查询副本；本地 JSON/JSONL 文件仍为权�
 - `spark-curated`：通过 Python reference 校验后生成的可选副本，和默认 curated 路径隔离。
 - `MySQL`：保存导入时校验通过的运行摘要、月度指标、health 文件与报告公开投影；不保存标注明细、理由或标注者标识，不替代文件权威源。
 - `Hive`：外部表读取报告指定运行的五类标准化投影、运行摘要和月度指标；嵌套 `raw` 被排除。v1 按 attempt/year 分区，v2 按 attempt/experiment_id 分区并支持 UTC 日期窗口；两者均不写回 curated，不存人工标注或健康度结果。
+- `Hive 验证报告`：v1/v2 的聚合 JSON 由只读 API 按白名单公开 attempt、实验窗口、计数与一致性摘要；不公开本地路径、完整 HDFS URI、凭据、源哈希明细或原始 mismatch 对象。
 - 批次、实验、标注和论文报告均为 JSON/CSV/Markdown 聚合材料，不替代 raw 或 processed 数据。
 
 ## 指标与时间边界

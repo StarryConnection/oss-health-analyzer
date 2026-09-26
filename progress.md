@@ -9,6 +9,11 @@
 - Hive API 阶段已完成：增加 `/api/v1/reports/hive` 及版本化详情路由，v1/v2 按 schema 校验并仅返回白名单聚合字段；损坏列表项跳过，损坏详情 500、缺失 404，路径与版本非法 400。Hive 报告保持文件来源，不随 MySQL 后端切换。
 - `tests/test_api.py` 定向回归 15 passed。使用真实 v1/v2 报告经 FastAPI TestClient 验证，两条详情均为 HTTP 200，均报告 10 runs、120 月度指标、13 字段且 mismatch=0；未修改源报告。
 - 实施中两次文档补丁因标题上下文不匹配而未应用；读取实际标题后已准确重试，未造成文件改动。
+- Vue 阶段已完成：新增 `HiveWarehousePanel.vue`，通过 `api.js` 选择 v1/v2 报告，呈现状态、实验窗口、仓库/运行/summary/monthly 行数、13 项字段、差异数、源哈希状态、v1 年度表记录以及 v2 实验和仓库聚合计数/部分月份。
+- 前端加载 Hive 报告使用独立列表/详情状态与请求序号；接口失败、无报告和损坏详情状态与原实验/标注面板隔离，快速选择时忽略旧响应，不使用 mock。
+- 更新根 README、系统架构、实验/API/前端模块文档，准确区分 Hive SQL/HiveServer2（仍不接入 API）与已生成验证报告（仅以聚合摘要接入 API/Vue）。
+- 全量 `python -m pytest -q tests`：190 passed，2 条 Starlette/httpx 第三方弃用警告；`compileall`、API 真实报告 HTTP 冒烟、Vite build、`git diff --check` 通过。Vite 提示当前 ECharts bundle 超过 500 kB，未扩展为拆包任务。
+- Computer Use 无法启动，最终错误为 Windows sandbox `apply deny-read ACLs`；浏览器视觉验收未执行，QQ 测试消息未发送。没有尝试绕过桌面工具或改动系统权限。
 
 # 2026-09-27：计划 34 完成
 

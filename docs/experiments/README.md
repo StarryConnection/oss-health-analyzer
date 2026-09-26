@@ -1,5 +1,7 @@
 # 真实样本实验指南
 
+Hive v1/v2 的本地一致性验证报告可通过 FastAPI 只读端点查看，并在 Vue 看板的“Hive 数仓一致性验证”区域选择历史 attempt。此功能只展示已生成的聚合报告，不连接 Hive、不查询 HDFS，也不影响实验数据资格或健康度计算；字段和隐私边界见 [API 说明](../../src/project_health/api/README.md) 与 [Hive 验证记录](hive_validation.md)。
+
 本目录说明固定样本的实验设计、时间口径和复现方式。真实 JSONL、Curated 数据与生成报告保存在本地 `data/`，由 Git 忽略。
 
 ## 实验设计
