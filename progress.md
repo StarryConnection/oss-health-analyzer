@@ -1,5 +1,25 @@
 # 项目进度
 
+# 2026-09-27：计划 34 完成
+
+- 将实验月份范围校验扩展为 UTC 日期窗口与自然月桶相交规则，确保 summary 首末期间与月度指标行一致；首尾部分月份写入 `data_quality.partial_window_periods`，不进行按日外推。
+- 新增 Hive v2 暂存与校验模块及 `prepare-v2` / `verify-v2` CLI。v2 使用 `project_health_v2`、`/project-health/hive-v2` 和 `attempt_id + experiment_id` 分区；v1 的库、表、分区、数据、报告和命名卷均保留。
+- v2 支持一个或多个成功实验报告、动态仓库集合和任意安全实验 ID；校验 processed manifest 窗口、运行身份、至少 6 个连续月份与重复运行，标准化资源仅投影白名单字段且剔除 `raw`。
+- 分组 SQL 以月度记录复核 summary totals 和 contributor peak；报告按实验及仓库记录计数、部分月份和源 SHA-256 结果，不包含宿主机绝对路径或凭据。
+- 新增跨年/部分月份、多报告/动态仓库、窗口不相交、长仓库名、summary 不一致、短运行、重复身份、临时写入清理及报告不覆盖等离线回归；Hive 专项及窗口测试 21 项通过。
+- 全量 `python -m pytest -q tests`：187 passed，2 条既有 Starlette/httpx 弃用警告。`compileall`、CLI help、PowerShell AST、Compose config、敏感模式扫描及 `git diff --check` 均通过。
+- 真实报告离线暂存检查为 2 份实验、10 个运行、120 个月度行；Docker 复核：Linux Engine 29.6.1、D 盘数据目录 `D:\Docker\wsl\DockerDesktopWSL` 存在、剩余 168.66 GiB，原三个 Hive named volumes 均在且运行前无该 Compose 的活动容器。
+- Hive v2 实际运行 attempt `20260926T164936628Z-d985cc68` 成功：2 份实验、10 个运行、10 行 summary、120 行月度指标；全部 13 项字段及查询汇总比较无差异，80 个输入文件 SHA-256 未变化，0 个部分月份。报告在 Git 忽略的 `data/reports/hive-v2/`，未含本地绝对路径或敏感/标注文本。
+- 实跑后 Hive 容器已停止，原三个 named volumes 保留；没有格式化、清理或改写计划 33 的 v1 数据。
+- 本功能的独立提交信息为 `feat(bigdata): generalize Hive experiment loading`；提交后复核工作区状态。
+
+# 2026-09-27：计划 34 开始实施（阶段记录）
+
+- 已确认计划 33 基线提交为 `1b626f9 feat(bigdata): add Hive activity warehouse`，工作区干净。
+- 正在扩展实验报告的日级 UTC 窗口与自然月桶相交校验，部分月份只标注、不外推。
+- Hive v2 将采用独立数据库、HDFS 目录、schema_version=2 和 `attempt_id + experiment_id` 分区；计划 33 v1 数据与表保持不变。
+- 此阶段 Docker 实跑尚未开始；后续在离线检查通过且重新确认 Engine、Docker 数据位置与磁盘空间后执行，最终结果见上方完成记录。
+
 # 2026-09-27：计划 33 实跑验收完成
 
 - 已核对 2024、2025 两份实验报告各含 5 个合格仓库；10 个 processed 运行均成功且匹配年度窗口，10 个 curated 运行均含 12 个月数据。

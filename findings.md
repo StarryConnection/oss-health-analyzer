@@ -1,5 +1,16 @@
 # 当前实施发现
 
+## 计划 34：Hive v2 与部分月份语义
+
+- Hive v1 当前固定在 `project_health`、`/project-health/hive`，并以 `attempt_id + experiment_year` 分区；计划 34 必须采用新的 `project_health_v2` 和 `/project-health/hive-v2`，以 `attempt_id + experiment_id` 分区，不能重释 v1 的年份分区或路径。
+- 2024/2025 的既有实验报告没有 `partial_window_periods` 字段；Hive v2 应从报告 window 与完整自然月指标桶推导部分月份，不得要求改写历史报告。
+- 实验报告的 `since/until` 是日期；`end_exclusive` 必须严格等于 `until` 次日 UTC 零点。指标月桶只要满足 `month_start < window_end && month_end > window_start` 即在窗口覆盖内。
+- `summary.period_start/period_end` 表示首个/最后一个自然月桶的完整边界，因此边界可能超出日级采集窗口；验证应让 summary 与指标首末行一致，而非要求桶边界位于日级窗口内。
+- Hive v2 的分区和值应使用安全的 experiment_id，而非自然年；相同 `(repo, source_run_id)` 出现在多个输入报告时应拒绝，避免同一物理运行被重复暂存。
+- Hive v2 实际验收 attempt `20260926T164936628Z-d985cc68` 已成功：2 份实验、10 个运行、120 行月度指标、13 项字段和 summary 分组校验零差异，80 个源文件哈希未变。结果只证明现有 2024/2025 全年样例，不证明自定义窗口已在 Docker 中运行；自定义跨年/部分月语义由离线 fixture 验证。
+- 真实运行后 Hive Compose 服务已停止，计划 33 的 `project-health-plan33-hive-{namenode,datanode,postgres}-data` 三个 named volumes 仍存在；v1 路径、表和历史报告未被迁移或删除。
+- v2 生成的按月汇总 SQL 同时比较 `active_contributor_peak = MAX(active_contributor_count)`，不只比较 JSON summary 原值；报告路径 `data/reports/hive-v2/` 由 Git 忽略。
+
 # 计划 33：Hive 数据边界与执行方式
 
 - 唯一源运行清单取自 `health-v1-2024.json` 与 `health-v1-2025-final.json`，各 5 个 eligible 仓库，共 10 个运行；不遍历其他 raw/processed/curated 目录。

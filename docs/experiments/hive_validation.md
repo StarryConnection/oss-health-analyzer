@@ -48,3 +48,17 @@
 实跑期间依据 Hive 镜像的配置加载顺序，将只读配置挂载到 `HIVE_CUSTOM_CONF_DIR`；单用户隔离拓扑设置 `hive.server2.enable.doAs=false`，不授予 Hadoop 通配 proxyuser 权限。此配置只适用于本地教学/验证环境。六个 Compose 容器当前已停止，三个 Hive 专属 named volumes 保留；诊断中产生的早期失败 attempt 也未删除。
 
 计划 33 的实际 Hive SQL 与数据一致性验收已通过。结果仅证明当前指定样例在单机教学拓扑上的读取和一致性，不代表多机扩展、生产容错、安全、高可用或性能验证。
+
+## 计划 34：动态实验报告与 Hive v2
+
+计划 34 在 v1 之外新增版本隔离的 v2 装载路径，不迁移或覆盖上述已验证 v1 数据、分区、报告和 named volumes。Hive v2 使用数据库 `project_health_v2`、HDFS 路径 `/project-health/hive-v2` 和 `attempt_id + experiment_id` 分区，仍包含五类标准化资源、运行摘要与月度指标七张外部表。
+
+入口为 `scripts/run_hive_warehouse.ps1`：不传 `-ExperimentReports` 时默认使用计划 33 的两份成功年度报告；显式传入时，可传一份或多份 `data/reports/experiments/` 下的成功报告。所有仓库必须合格，报告内窗口须与 processed manifest 一致，同一 attempt 不允许重复源运行。五类 JSONL 仍只做白名单投影，嵌套 `raw` 不暂存。v2 结果写到被忽略的 `data/reports/hive-v2/<attempt-id>.json`。
+
+窗口为 UTC 日粒度左闭右开 `[since 00:00, (until + 1 天) 00:00)`。月度指标仍对应自然月；只要月份与窗口相交就保留。首尾部分月只表示窗口内观察数据，不按月份天数外推，`partial_window_periods` 会记录受影响月份。每个运行仍需至少 6 个连续月份，summary 的期间起止必须与首末指标月份一致。
+
+离线 fixture 已验证动态仓库、多报告、跨年窗口、首尾部分月份标记、窗口不相交拒绝、summary/metrics 一致性和至少 6 个月门槛；PowerShell AST、Compose 配置及全量 Python 测试通过。
+
+v2 实际运行使用 attempt `20260926T164936628Z-d985cc68`，仍以两份既有 2024/2025 成功年度报告为输入。10 个运行全部通过，Hive 查询得到 10 行 summary 和 120 行月度指标；13 项月度字段、资源计数、summary totals（含由月度最大活跃贡献者数复核的 snapshot/peak 契约）及分组结果均无差异，80 个输入文件 SHA-256 未变化。报告 `data/reports/hive-v2/20260926T164936628Z-d985cc68.json` 状态为 success、`provisional=true`，且被 Git 忽略。运行结束后六个 Compose 容器已停止，Plan 33 三个 named volumes 保留。
+
+本次真实 Docker 数据仍是完整年度窗口；自定义跨年和部分月份仅由离线 fixture 验证，不能声称已对非全年窗口进行 Hive Docker 实跑。v2 成功也只代表该本地单机教学拓扑，不证明生产或多机部署。

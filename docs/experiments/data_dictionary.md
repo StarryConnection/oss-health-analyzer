@@ -6,6 +6,7 @@
 |---|---|
 |event_time|Commit 作者时间（缺失时回退提交者）；Issue/PR 创建时间；Release 发布时间（缺失时回退创建时间）。|
 |period_start / period_end|月初至下月月初，结束时间不包含在内。|
+|partial_window_periods|若实验窗口按 UTC 日期定义且仅覆盖某自然月的一部分，列出该月；指标表示窗口内的实际观测值，不按天数外推。一个运行至少需要 6 个连续月份才能进入实验比较。|
 |issue_opened_count / pr_opened_count|窗口内创建、落在该月的记录数。|
 |issue_closed_count / pr_closed_count|窗口内创建的记录中，在该月且窗口内关闭的数量；不包含窗口前创建的历史记录。|
 |pr_merged_count|窗口内创建的 PR 中，在该月且窗口内合并的数量。|

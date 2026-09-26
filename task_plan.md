@@ -1,3 +1,34 @@
+# 计划 34：支持自定义时间窗口的 Hive 实验数据装载
+
+## 阶段清单
+
+- [x] 核对工作区、计划 33 v1 Hive 合约和实验月份边界校验。
+- [x] 扩展实验评估器：允许与日级 UTC 窗口相交的自然月桶，并记录部分月份。
+- [x] 新增 Hive v2 动态报告校验、白名单暂存、源哈希验证和按 experiment_id 隔离的查询生成。
+- [x] 新增 `project_health_v2` 七张外部表和 v2 示例查询，保留 v1 DDL/数据/分区。
+- [x] 扩展 CLI 与 PowerShell 编排器：多报告输入、默认 2024/2025 报告、显式输入限制在实验报告目录。
+- [x] 增加动态仓库、跨年窗口、部分月份、重复身份、失败输入和原子写入等离线测试。
+- [x] 更新 Hive、实验、架构和开发文档及进度记录。
+- [x] 执行 pytest、compileall、CLI、PowerShell、Compose、敏感信息和 diff 检查。
+- [x] 重新检查 Docker Engine、数据目录和 D 盘空间；使用新 attempt 运行 v2 真实全链路，确认 13 项字段、记录数与源哈希。
+- [x] 实跑成功并复核范围；提交唯一功能提交 `feat(bigdata): generalize Hive experiment loading`。
+
+## 完成验收
+
+- 离线 fixture 覆盖跨年窗口、首尾部分月份、动态仓库/多报告、月份不相交、summary/metrics 不一致、少于 6 个月和重复源运行。
+- 全量测试 `185 passed, 2 warnings`；compileall、CLI help、PowerShell AST、Compose config、敏感信息扫描和 `git diff --check` 通过。
+- Hive v2 实跑 attempt `20260926T164936628Z-d985cc68`：2 份实验、10 个运行、10 行 summary、120 行月度指标、13 字段 `mismatch_count=0`、80 个源文件哈希未变。报告位于 Git 忽略的 `data/reports/hive-v2/`。
+- 运行后 Hive 服务已停止，计划 33 的三个 named volumes 均保留；未清理 v1 数据或格式化 HDFS。
+
+## 已锁定约束
+
+- 日期窗口按 UTC `[since 00:00, until+1 天 00:00)`；月度仍按自然月，不按日数外推，并记录部分首尾月份。
+- 每个仓库至少 6 个月指标；报告只消费成功且所有条目合格的实验报告，不扫描其他本地目录。
+- Hive v2 使用独立数据库 `project_health_v2`、HDFS 路径 `/project-health/hive-v2` 和 `attempt_id + experiment_id` 分区；v1 表、数据、卷与报告均保留。
+- 只将标准化白名单字段写入 Hive，剔除嵌套 `raw`；所有源文件只读并执行 SHA-256 前后校验。
+- Docker 复用当前隔离 Hive 拓扑但不格式化、删除或清理任何旧数据；预检要求 Engine 可用、数据盘确认在 D: 且至少 12 GB 可用。
+- 不重新采集 GitHub，不读取 `.env` 或 Token；实跑失败时准确报告，不声称端到端完成。
+
 # 计划 33：Hive 双层活动数据仓库与本地 SQL 验证
 
 ## 阶段清单

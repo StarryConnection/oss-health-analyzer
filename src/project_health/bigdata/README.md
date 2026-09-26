@@ -52,22 +52,22 @@ python -m project_health.bigdata.spark_metrics_cli `
 
 ## 可选 Hive SQL 仓库
 
-计划 33 已在独立的 Hive 4.2.1 + Hadoop 3.4.1 单机拓扑完成有限范围的 SQL/一致性验证，并由 PostgreSQL 17.11 保存 Metastore 元数据。它与计划 27–30 的 Spark/HDFS Compose、MySQL Compose 和数据卷完全隔离：内部网络、不发布宿主机端口、使用独立 named volumes。Hive 查询运行在 Hadoop local MapReduce 模式，不使用 YARN/Tez。
+计划 33 的 Hive v1 已在 Hive 4.2.1 + Hadoop 3.4.1 + PostgreSQL 17.11 单机拓扑完成固定 2024/2025 样例验证。计划 34 增加 Hive v2：可接收一份或多份成功实验报告，动态选择仓库集合和 UTC 日期窗口。v2 使用独立数据库 `project_health_v2`、HDFS 路径 `/project-health/hive-v2`，七张外部表按 `attempt_id`、`experiment_id` 分区；v1 的数据库、`attempt_id + experiment_year` 分区、数据、报告和 named volumes 保留不动。
 
-PowerShell 编排脚本只读取 2024、2025 两份指定实验报告中的 10 个合格运行；启动容器前先在系统临时目录准备暂存副本，并拒绝目录身份/窗口不符、缺文件或数据结构错误。五类处理层 JSONL 只写白名单字段、剔除完整 `raw`；curated 层导入 `summary.json` 与 `metrics.jsonl`。每次使用唯一 attempt ID 和独立 HDFS 目录，既有数据不会覆盖。
+当前 PowerShell 入口默认仍使用计划 33 的两份成功年度报告。也可以显式传入一份或多份 `data/reports/experiments/` 内 JSON 报告；路径必须留在该目录下：
 
 ```powershell
 .\scripts\run_hive_warehouse.ps1
-# 可复现指定 attempt 标识（必须未被使用）
-.\scripts\run_hive_warehouse.ps1 -AttemptId study33-demo-01
+.\scripts\run_hive_warehouse.ps1 -ExperimentReports @(
+  'data\reports\experiments\health-v1-2024.json',
+  'data\reports\experiments\health-v1-2025-final.json'
+)
 ```
 
-脚本会在预检通过后检查/生成被 Git 忽略的 `docker/hive/.env`，并准备固定版本的 PostgreSQL JDBC 驱动。它要求 Docker Engine 可用、Docker Desktop 的数据位置可确认为 D 盘且该盘至少有 12 GB 可用空间；任一条件不满足会在拉镜像/建卷前停止。该脚本会拉取固定镜像标签，并在完成或失败后尝试停止本 Compose 服务，但保留新建卷。不要使用 `docker compose down -v`、`docker volume prune`、`docker system prune` 或对既有 Hadoop 数据卷执行格式化。
+v2 按报告窗口的 UTC 日期采用左闭右开语义。月度指标按自然月分桶，首尾部分月份只表示窗口内观测数据，不按天数外推，并在暂存 manifest 与验证报告中标记；每个运行仍须至少有 6 个月指标。输入报告中所有仓库都必须合格，窗口须与 processed manifest 一致，同一 attempt 不接受重复源运行。五类标准化 JSONL 使用白名单字段投影并排除嵌套 `raw`，另暂存 `summary.json` 和 `metrics.jsonl`；输入只读并在验证后复查 SHA-256。
 
-Hive 镜像先生成默认配置，因此自定义 Hadoop/Hive 配置目录通过 `HIVE_CUSTOM_CONF_DIR` 只读挂载注入。该单用户内部网络演示配置设 `hive.server2.enable.doAs=false`，避免开放宽泛的代理用户权限；不可据此推导生产环境的身份隔离方案。
+脚本在系统临时目录准备本次暂存，再检查 Docker Engine、Docker Desktop 数据位置及 D 盘至少 12 GB 可用空间；预检未通过时不拉镜像、不建服务。固定镜像拉取发生在预检之后。容器结束时脚本只停止该 Compose 服务，named volumes 保留；禁止使用 `down -v`、prune、格式化或清理旧 HDFS attempts。Hive 为离线分析副本，不接入 FastAPI/MySQL，也不读取 raw、人工标注 CSV 或健康度文件；Python `data/curated/` 仍为权威来源。
 
-外部表 DDL 位于 `docker/hive/sql/00_create_tables.sql`，只读示例 SQL 位于 `docker/hive/sql/90_example_queries.sql`。7 张表为五类标准化资源、运行摘要和月度指标，按 `attempt_id` 与 `experiment_year` 分区。每次 run 将 7 张表的该次分区显式注册到唯一 HDFS attempt 路径。验证器比较 10 行 summary、120 行月度指标、每仓库/年各资源记录数量、13 项月度字段、summary 汇总及采集快照，并在忽略目录生成 `data/reports/hive/<attempt-id>.json`，附带输入 SHA-256 未变更检查。报告只写逻辑身份和聚合结果，不写绝对路径或凭据。
+v1 DDL/查询为 `docker/hive/sql/00_create_tables.sql`、`05_verify_tables.sql`、`90_example_queries.sql`；v2 对应文件为 `10_create_tables_v2.sql`、`15_verify_tables_v2.sql`、`90_example_queries_v2.sql`。Python 的兼容 CLI 保留 v1 `prepare`/`verify`，并增加 `prepare-v2 --experiment-reports ...` 和 `verify-v2`。计划 33 的已验证基线见[Hive 验证记录](../../../docs/experiments/hive_validation.md)；计划 34 的 v2 离线/实际验证状态也在该记录中更新。
 
-已验证 attempt `20260926T155524877Z-0d5c7915` 成功：覆盖 5 个仓库、10 个年度运行、10 行 summary、120 行月度指标；Commit、Issue、Pull Request、Contributor、Release 计数及全部 13 项指标与本地来源一致，所有 mismatch 均为 0，80 个源文件 SHA-256 未变化。详细证据与记录见[Hive 验证记录](../../../docs/experiments/hive_validation.md)。
-
-结果只证明当前指定本地样例在该教学型单机拓扑下的 SQL/数据读取一致性，不代表多机扩展、生产安全、性能或高可用。Python `data/curated/` 继续是权威来源；Hive 不连接 FastAPI/MySQL，不接收 raw、人工标注 CSV 或健康度文件。当前实跑验收状态与摘要见[Hive 验证记录](../../../docs/experiments/hive_validation.md)。
+两个版本都只证明指定样例在本地教学型单机拓扑上的 SQL 和数据一致性，不代表多机扩展、生产安全、性能或高可用。v2 报告写入被忽略的 `data/reports/hive-v2/`，不会覆盖 v1 报告或 v1 HDFS 路径。

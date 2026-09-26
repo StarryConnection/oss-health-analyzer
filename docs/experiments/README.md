@@ -16,6 +16,8 @@ Issue 与 Pull Request 使用窗口内创建的队列；关闭和合并只统计
 
 完整定义见[实验数据字典](data_dictionary.md)；Spark/HDFS 的实际样例、结果和限制见[验证记录](spark_hdfs_validation.md)，Hive SQL 拓扑和验收状态见[Hive 验证记录](hive_validation.md)。
 
+Hive v2 可读取一份或多份成功实验报告，窗口使用 UTC 日期左闭右开语义。每个自然月只要与窗口相交就会保留；首尾部分月份按窗口内实际观测数据解释，不做天数外推，并在质量摘要中列出。每个仓库至少需要 6 个月指标。Hive v1 的固定 2024/2025 表和数据保留不变。
+
 ## 复现入口
 
 每年的批量采集配置分别为 `config/repositories.experiment.2024.json` 和 `config/repositories.experiment.json`。以下为 2024 年完整本地流程示例；实际运行前应确认未生成过同名目标，并为新报告指定独立路径：

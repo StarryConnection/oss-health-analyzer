@@ -250,6 +250,7 @@ def _evaluate_item(
             "period_count": 0,
             "period_start": None,
             "period_end": None,
+            "partial_window_periods": [],
             "resource_counts": {},
             "no_responsiveness_sample_period_count": 0,
         },
@@ -343,7 +344,9 @@ def _evaluate_item(
         if audit_window is not None:
             quality["window_audit"] = _audit_window_events(processed_dir, audit_window)
         summary, rows = _read_input(curated_dir)
-        _validate_metrics_window(summary, rows, expected_window)
+        quality["partial_window_periods"] = _validate_metrics_window(
+            summary, rows, expected_window
+        )
         quality["period_count"] = len(rows)
         quality["period_start"] = summary.get("period_start")
         quality["period_end"] = summary.get("period_end")
@@ -381,12 +384,6 @@ def _evaluate_item(
         result["exclusion_reasons"].append("no_event_months")
     elif quality["period_count"] < 6:
         result["exclusion_reasons"].append("period_count_below_minimum")
-    if quality["period_start"] is not None and quality["period_end"] is not None:
-        if not _timestamp_in_window(quality["period_start"], expected_window, start=True):
-            result["exclusion_reasons"].append("period_start_outside_window")
-        if not _timestamp_in_window(quality["period_end"], expected_window, start=False):
-            result["exclusion_reasons"].append("period_end_outside_window")
-
     result["exclusion_reasons"] = list(dict.fromkeys(result["exclusion_reasons"]))
     if not result["exclusion_reasons"] and len(result["models"]) == 2:
         result["eligible"] = True
@@ -478,15 +475,44 @@ def _validate_metrics_window(
     summary: Mapping[str, Any],
     rows: list[Mapping[str, Any]],
     window: tuple[date, date],
-) -> None:
+) -> list[str]:
     if len(rows) != summary.get("period_count"):
         raise ExperimentError("metrics_period_count_invalid")
     start, end = _date_window_datetimes(window)
+    if not rows:
+        if summary.get("period_start") is not None or summary.get("period_end") is not None:
+            raise ExperimentError("metrics_empty_summary_range_invalid")
+        return []
+
+    summary_start = _parse_timestamp(summary.get("period_start"))
+    summary_end = _parse_timestamp(summary.get("period_end"))
+    first_start = _parse_timestamp(rows[0].get("period_start"))
+    last_end = _parse_timestamp(rows[-1].get("period_end"))
+    if summary_start != first_start or summary_end != last_end:
+        raise ExperimentError("metrics_summary_range_mismatch")
+
+    partial_periods: list[str] = []
+    previous_end: datetime | None = None
     for row in rows:
         period_start = _parse_timestamp(row.get("period_start"))
         period_end = _parse_timestamp(row.get("period_end"))
-        if period_start < start or period_end > end:
+        period = row.get("period")
+        if not isinstance(period, str) or not _PERIOD_PATTERN.fullmatch(period):
+            raise ExperimentError("metrics_period_invalid")
+        year, month = (int(part) for part in period.split("-"))
+        expected_start = datetime(year, month, 1, tzinfo=timezone.utc)
+        next_year, next_month = (year + 1, 1) if month == 12 else (year, month + 1)
+        expected_end = datetime(next_year, next_month, 1, tzinfo=timezone.utc)
+        if period_start != expected_start or period_end != expected_end:
+            raise ExperimentError("metrics_month_bucket_invalid")
+        if previous_end is not None and period_start != previous_end:
+            raise ExperimentError("metrics_month_buckets_not_contiguous")
+        previous_end = period_end
+        if period_start >= end or period_end <= start:
             raise ExperimentError("metrics_period_outside_window")
+        if period_start < start or period_end > end:
+            partial_periods.append(period)
+    return partial_periods
 
 
 def _read_health_summary(
@@ -803,17 +829,6 @@ def _date_window_datetimes(window: tuple[date, date]) -> tuple[datetime, datetim
         datetime.combine(window[0], datetime.min.time(), tzinfo=timezone.utc),
         datetime.combine(window[1], datetime.min.time(), tzinfo=timezone.utc),
     )
-
-
-def _timestamp_in_window(
-    value: Any,
-    window: tuple[date, date],
-    *,
-    start: bool,
-) -> bool:
-    timestamp = _parse_timestamp(value)
-    window_start, window_end = _date_window_datetimes(window)
-    return timestamp >= window_start if start else timestamp <= window_end
 
 
 def _parse_timestamp(value: Any) -> datetime:

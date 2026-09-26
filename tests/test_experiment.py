@@ -7,7 +7,11 @@ from typing import Any
 
 import pytest
 
-from project_health.analytics.experiment import ExperimentError, evaluate_experiment
+from project_health.analytics.experiment import (
+    ExperimentError,
+    _validate_metrics_window,
+    evaluate_experiment,
+)
 from project_health.analytics.health import calculate_health
 from project_health.ingestion.batch import load_batch_config
 
@@ -356,6 +360,85 @@ def test_experiment_excludes_legacy_and_short_runs(tmp_path: Path) -> None:
     }
     assert "legacy_window_unavailable" in reasons
     assert "period_count_below_minimum" in reasons
+
+
+def test_midmonth_window_accepts_intersecting_buckets_and_marks_partial_periods(
+    tmp_path: Path,
+) -> None:
+    from datetime import date
+
+    fixture = _make_fixture(tmp_path, period_count=6)
+    since = "2025-01-15"
+    until = "2025-06-20"
+    start = f"{since}T00:00:00Z"
+    end_exclusive = "2025-06-21T00:00:00Z"
+    for repo in REPOSITORIES:
+        slug = repo.replace("/", "__", 1)
+        for root_name, manifest_name in (("raw", "manifest.json"), ("processed", "manifest.json")):
+            manifest_path = fixture[root_name] / slug / f"run-{REPOSITORIES.index(repo) + 1:03d}" / manifest_name
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["window"] = {"start": start, "end_exclusive": end_exclusive}
+            if root_name == "raw":
+                manifest["since"] = since
+                manifest["until"] = until
+            _write_json(manifest_path, manifest)
+
+    batch_path = fixture["raw"] / "batches" / "batch-001" / "manifest.json"
+    batch = json.loads(batch_path.read_text(encoding="utf-8"))
+    batch["request"]["since"] = since
+    batch["request"]["until"] = until
+    _write_json(batch_path, batch)
+    config_path = tmp_path / "experiment-config.json"
+    _write_json(config_path, {
+        "schema_version": 1,
+        "since": since,
+        "until": until,
+        "per_page": 100,
+        "max_pages": 500,
+        "repositories": list(REPOSITORIES),
+    })
+
+    output = evaluate_experiment(
+        fixture["pipeline"],
+        tmp_path / "partial-window.json",
+        fixture["raw"],
+        fixture["processed"],
+        fixture["curated"],
+        experiment_id="health-v1-partial",
+        config_file=config_path,
+    )
+    report = json.loads(output.read_text(encoding="utf-8"))
+
+    assert report["status"] == "success"
+    assert all(item["eligible"] for item in report["items"])
+    assert all(
+        item["data_quality"]["partial_window_periods"] == ["2025-01", "2025-06"]
+        for item in report["items"]
+    )
+
+    rows = [_metric_row("pallets/flask", "run-001", month, 1) for month in range(1, 7)]
+    summary = {"period_count": 6, "period_start": rows[0]["period_start"], "period_end": rows[-1]["period_end"]}
+    partial = _validate_metrics_window(summary, rows, (date(2025, 1, 15), date(2025, 6, 21)))
+    assert partial == ["2025-01", "2025-06"]
+
+
+def test_metrics_window_rejects_non_intersecting_buckets_and_summary_mismatch() -> None:
+    from datetime import date
+
+    rows = [_metric_row("pallets/flask", "run-001", month, 1) for month in range(1, 7)]
+    summary = {"period_count": 6, "period_start": rows[0]["period_start"], "period_end": rows[-1]["period_end"]}
+    with pytest.raises(ExperimentError, match="metrics_summary_range_mismatch"):
+        _validate_metrics_window(
+            {**summary, "period_start": "2025-02-01T00:00:00Z"},
+            rows,
+            (date(2025, 1, 15), date(2025, 6, 21)),
+        )
+    with pytest.raises(ExperimentError, match="metrics_period_outside_window"):
+        _validate_metrics_window(
+            summary,
+            rows,
+            (date(2025, 7, 1), date(2025, 8, 1)),
+        )
 
 
 def test_failed_pipeline_item_does_not_block_other_items(tmp_path: Path) -> None:

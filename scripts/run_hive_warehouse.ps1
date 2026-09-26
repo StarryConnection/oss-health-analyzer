@@ -1,7 +1,36 @@
+<#
+.SYNOPSIS
+Loads validated experiment reports into the isolated Hive v2 warehouse and compares query results.
+
+.DESCRIPTION
+Uses the Plan 33 Hive Compose topology but writes only to the v2 database and HDFS attempt path.
+Without ExperimentReports, the two successful 2024/2025 reports are selected. Explicit reports
+must be JSON files below data/reports/experiments. Docker Engine and D: storage preflight runs
+before any image pull or service startup. Existing volumes and attempts are never removed.
+
+.PARAMETER AttemptId
+Optional unique attempt label. Existing staging, report, or HDFS attempt paths are rejected.
+
+.PARAMETER DockerDiskImageLocation
+Optional confirmed Docker Desktop data directory, which must exist on D:.
+
+.PARAMETER ExperimentReports
+One or more successful experiment report paths below data/reports/experiments.
+
+.EXAMPLE
+.\scripts\run_hive_warehouse.ps1
+
+.EXAMPLE
+.\scripts\run_hive_warehouse.ps1 -ExperimentReports @(
+    'data\reports\experiments\health-v1-2024.json',
+    'data\reports\experiments\health-v1-2025-final.json'
+)
+#>
 [CmdletBinding()]
 param(
     [string]$AttemptId,
-    [string]$DockerDiskImageLocation
+    [string]$DockerDiskImageLocation,
+    [string[]]$ExperimentReports
 )
 
 $ErrorActionPreference = "Stop"
@@ -12,9 +41,10 @@ $composeFile = Join-Path $repoRoot "docker-compose.hive.yml"
 $environmentFile = Join-Path $repoRoot "docker\hive\.env"
 $environmentExample = Join-Path $repoRoot "docker\hive\.env.example"
 $jdbcJar = Join-Path $repoRoot "docker\hive\lib\postgresql-42.7.5.jar"
-$createTablesSql = Join-Path $repoRoot "docker\hive\sql\00_create_tables.sql"
+$createTablesSql = Join-Path $repoRoot "docker\hive\sql\10_create_tables_v2.sql"
+$verifyTablesSql = Join-Path $repoRoot "docker\hive\sql\15_verify_tables_v2.sql"
 $pythonModule = "project_health.bigdata.hive_warehouse_cli"
-$hiveRoot = "hdfs://namenode:8020/project-health/hive"
+$hiveRoot = "hdfs://namenode:8020/project-health/hive-v2"
 $started = $false
 $failureCode = 0
 $previousPythonPath = $env:PYTHONPATH
@@ -106,6 +136,43 @@ function Test-DockerDriveD([string]$ConfirmedLocation) {
     if ($drive.AvailableFreeSpace -lt 12GB) {
         Stop-HiveRun "D: has less than 12 GB free; image pulls and volume creation were not started."
     }
+}
+
+function Resolve-ExperimentReportInputs([string[]]$RequestedReports) {
+    $experimentRoot = Join-Path $repoRoot 'data\reports\experiments'
+    if (-not (Test-Path -LiteralPath $experimentRoot -PathType Container)) {
+        Stop-HiveRun "The local experiment report directory is unavailable."
+    }
+    if (-not $RequestedReports -or $RequestedReports.Count -eq 0) {
+        $RequestedReports = @(
+            'data\reports\experiments\health-v1-2024.json',
+            'data\reports\experiments\health-v1-2025-final.json'
+        )
+    }
+    $allowedRoot = (Resolve-Path -LiteralPath $experimentRoot).Path.TrimEnd('\') + '\'
+    $resolvedReports = [System.Collections.Generic.List[string]]::new()
+    foreach ($requested in $RequestedReports) {
+        if (-not $requested) { Stop-HiveRun "An experiment report path is empty." }
+        $candidate = if ([System.IO.Path]::IsPathRooted($requested)) {
+            $requested
+        } else {
+            Join-Path $repoRoot $requested
+        }
+        if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+            Stop-HiveRun "A requested experiment report is unavailable."
+        }
+        $resolved = (Resolve-Path -LiteralPath $candidate).Path
+        if (
+            -not $resolved.StartsWith($allowedRoot, [System.StringComparison]::OrdinalIgnoreCase) -or
+            [System.IO.Path]::GetExtension($resolved) -ne '.json' -or
+            ((Get-Item -LiteralPath $candidate).Attributes -band [System.IO.FileAttributes]::ReparsePoint)
+        ) {
+            Stop-HiveRun "Explicit reports must be regular JSON files below data/reports/experiments."
+        }
+        $resolvedReports.Add($resolved)
+    }
+    if ($resolvedReports.Count -eq 0) { Stop-HiveRun "At least one experiment report is required." }
+    return ,$resolvedReports.ToArray()
 }
 
 function Ensure-HiveCredentials {
@@ -276,11 +343,12 @@ try {
         Stop-HiveRun "Attempt ID is invalid. Use only letters, digits, underscore, and hyphen."
     }
 
-    $stageDirectory = Join-Path ([System.IO.Path]::GetTempPath()) "project-health-hive-$AttemptId"
+    $resolvedExperimentReports = Resolve-ExperimentReportInputs $ExperimentReports
+    $stageDirectory = Join-Path ([System.IO.Path]::GetTempPath()) "project-health-hive-v2-$AttemptId"
     if (Test-Path -LiteralPath $stageDirectory) {
         Stop-HiveRun "The generated temporary staging path already exists; it was not modified."
     }
-    $reportPath = Join-Path $repoRoot "data\reports\hive\$AttemptId.json"
+    $reportPath = Join-Path $repoRoot "data\reports\hive-v2\$AttemptId.json"
     if (Test-Path -LiteralPath $reportPath) {
         Stop-HiveRun "The attempt report already exists; choose a new attempt ID."
     }
@@ -288,9 +356,11 @@ try {
     $currentStage = 'source validation and staging'
     $env:PYTHONPATH = Join-Path $repoRoot 'src'
     $prepareArgs = @(
-        '-m', $pythonModule, 'prepare',
-        '--report-2024', (Join-Path $repoRoot 'data\reports\experiments\health-v1-2024.json'),
-        '--report-2025', (Join-Path $repoRoot 'data\reports\experiments\health-v1-2025-final.json'),
+        '-m', $pythonModule, 'prepare-v2',
+        '--experiment-reports'
+    )
+    $prepareArgs += $resolvedExperimentReports
+    $prepareArgs += @(
         '--processed-root', (Join-Path $repoRoot 'data\processed'),
         '--curated-root', (Join-Path $repoRoot 'data\curated'),
         '--staging-dir', $stageDirectory,
@@ -363,12 +433,19 @@ try {
     }
 
     $currentStage = 'HDFS path probe and data upload'
-    foreach ($table in @('commits', 'issues', 'pull_requests', 'contributors', 'releases', 'run_summaries', 'monthly_metrics')) {
-        foreach ($year in @(2024, 2025)) {
-            $currentStage = "HDFS upload for $table, $year"
-            $partition = "attempt_id=$AttemptId/experiment_year=$year"
+    $stageManifest = Get-Content -LiteralPath (Join-Path $stageDirectory 'stage_manifest.json') -Raw | ConvertFrom-Json
+    if ($stageManifest.schema_version -ne 2 -or $stageManifest.attempt_id -ne $AttemptId -or -not $stageManifest.experiments) {
+        Stop-HiveRun "The v2 staging manifest did not match the current attempt."
+    }
+    $tables = @('commits', 'issues', 'pull_requests', 'contributors', 'releases', 'run_summaries', 'monthly_metrics')
+    foreach ($table in $tables) {
+        foreach ($experiment in @($stageManifest.experiments)) {
+            $experimentId = [string]$experiment.experiment_id
+            $stageKey = [string]$experiment.stage_key
+            $currentStage = "HDFS upload for $table, $experimentId"
+            $partition = "attempt_id=$AttemptId/experiment_id=$experimentId"
             $target = "$hdfsBase/tables/$table/$partition"
-            $source = "/staging/tables/$table/$partition"
+            $source = "/staging/tables/$table/experiment_key=$stageKey"
             $upload = "set -e; hdfs dfs -mkdir -p '$target'; hdfs dfs -put '$source'/*.jsonl '$target/'"
             $null = Invoke-Compose @("exec", "-T", "hdfs-client", "bash", "-lc", $upload)
         }
@@ -383,7 +460,7 @@ try {
     if ($safeModeState -notmatch 'Safe mode is OFF') {
         Stop-HiveRun "HDFS NameNode re-entered safe mode before Hive catalog setup; no DDL was run."
     }
-    foreach ($table in @('commits', 'issues', 'pull_requests', 'contributors', 'releases', 'run_summaries', 'monthly_metrics')) {
+    foreach ($table in $tables) {
         $catalogPath = "$hiveRoot/catalog/$table"
         $null = Invoke-Compose @("exec", "-T", "hdfs-client", "hdfs", "dfs", "-mkdir", "-p", $catalogPath)
     }
@@ -393,8 +470,9 @@ try {
     $ddlStatements = @($ddlText.Split(';') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     if (
         $ddlStatements.Count -ne 8 -or
-        $ddlStatements[0] -notmatch '^CREATE DATABASE IF NOT EXISTS project_health\b' -or
-        @($ddlStatements | Where-Object { $_ -match '^CREATE EXTERNAL TABLE IF NOT EXISTS project_health\.' }).Count -ne 7
+        $ddlStatements[0] -notmatch '^CREATE DATABASE IF NOT EXISTS project_health_v2\b' -or
+        @($ddlStatements | Where-Object { $_ -match '^CREATE EXTERNAL TABLE IF NOT EXISTS project_health_v2\.' }).Count -ne 7 -or
+        @($ddlStatements | Where-Object { $_ -match 'PARTITIONED BY \(attempt_id STRING, experiment_id STRING\)' }).Count -ne 7
     ) {
         Stop-HiveRun "Hive DDL file did not match the expected database and seven-table statement contract."
     }
@@ -403,7 +481,7 @@ try {
     }
     $currentStage = 'Hive catalog table verification'
     $tablesOutputPath = Join-Path $stageDirectory 'tables.csv'
-    Invoke-HiveQuery (Join-Path $repoRoot 'docker\hive\sql\05_verify_tables.sql') $tablesOutputPath
+    Invoke-HiveQuery $verifyTablesSql $tablesOutputPath
     $expectedTables = @('commits', 'contributors', 'issues', 'monthly_metrics', 'pull_requests', 'releases', 'run_summaries')
     $actualTables = @(Import-Csv -LiteralPath $tablesOutputPath | ForEach-Object { $_.tab_name })
     $missingTables = @($expectedTables | Where-Object { $_ -notin $actualTables })
@@ -411,13 +489,15 @@ try {
         Stop-HiveRun "Hive DDL did not create the required catalog tables: $($missingTables -join ',')."
     }
     $currentStage = 'Hive partition registration'
+    $stageExperimentCount = @($stageManifest.experiments).Count
+    $expectedPartitionCount = 7 * $stageExperimentCount
     $partitionSql = [System.IO.File]::ReadAllText((Join-Path $stageDirectory 'register_partitions.sql'))
     $partitionStatements = @($partitionSql.Split(';') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     if (
-        $partitionStatements.Count -ne 14 -or
-        @($partitionStatements | Where-Object { $_ -notmatch '^ALTER TABLE project_health\.' }).Count -ne 0
+        $partitionStatements.Count -ne $expectedPartitionCount -or
+        @($partitionStatements | Where-Object { $_ -notmatch '^ALTER TABLE project_health_v2\.' }).Count -ne 0
     ) {
-        Stop-HiveRun "Partition registration SQL did not match the expected fourteen-statement contract."
+        Stop-HiveRun "Partition registration SQL did not match the expected seven-tables-per-experiment contract."
     }
     foreach ($statement in $partitionStatements) {
         Invoke-HiveStatement ($statement + ';')
@@ -440,7 +520,7 @@ try {
 
     $currentStage = 'Python/Hive result comparison and report write'
     $verifyArgs = @(
-        '-m', $pythonModule, 'verify',
+        '-m', $pythonModule, 'verify-v2',
         '--staging-dir', $stageDirectory,
         '--counts-csv', $queryOutputs.counts,
         '--summaries-csv', $queryOutputs.summaries,
@@ -456,7 +536,7 @@ try {
         Stop-HiveRun "Hive data checks did not pass; inspect the ignored attempt report before retrying."
     }
 
-    Write-Host "Hive validation succeeded. Report created under data/reports/hive/$AttemptId.json."
+    Write-Host "Hive v2 validation succeeded. Report created under data/reports/hive-v2/$AttemptId.json."
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)
     $failureCode = 1
@@ -466,7 +546,7 @@ try {
         try {
             $null = Invoke-Compose @("stop")
         } catch {
-            [Console]::Error.WriteLine("Could not confirm that all plan 33 Hive services stopped; inspect the isolated Compose project.")
+            [Console]::Error.WriteLine("Could not confirm that all Hive services stopped; inspect the isolated Compose project.")
             $failureCode = 1
         }
     }

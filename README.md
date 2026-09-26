@@ -55,7 +55,7 @@ FastAPI 只读 API → Vue + ECharts 看板
 
 可选 Spark 路径从标准化数据读取并核对全部 13 项月度指标；通过 Python reference 校验后，可将结果写入隔离的 `data/spark-curated/`。详细架构见[系统架构说明](docs/architecture/system_overview.md)。
 
-Hive 是另一条显式离线 SQL 分析分支，只接收 2024/2025 实验报告指定的 10 个运行：五类标准化 JSONL 投影（不含嵌套 `raw`）、运行摘要和月度指标写入专用 HDFS 路径，再由 Hive 外部表进行只读统计及 13 项月度指标核对。当前单机样例实跑比较为零差异，但不代表生产或多机验证。复现前需要 Docker Engine、确认 Docker Desktop 数据位于 D 盘且剩余至少 12 GB；凭据保存在被忽略的 `docker/hive/.env`，不会读取或更改根 `.env`。正常完成或中断后服务停止但 named volumes 保留，禁止使用 `down -v`、`prune` 或格式化既有卷。完整命令和限制见[大数据模块说明](src/project_health/bigdata/README.md)与[验证记录](docs/experiments/hive_validation.md)。
+Hive 是另一条显式离线 SQL 分析分支。Hive v1 保留计划 33 的固定 2024/2025 数据和 `attempt_id + experiment_year` 分区；Hive v2 可读取一份或多份成功实验报告，按报告动态装载仓库和 UTC 日期窗口，并以独立 `project_health_v2` 数据库、`/project-health/hive-v2` 路径及 `attempt_id + experiment_id` 分区隔离。月度数据按自然月分桶，首尾不完整月份会明确标记且不按天数外推，每个运行仍需至少 6 个月。两版本均只投影五类标准化 JSONL 的白名单字段（不含嵌套 `raw`）、运行摘要和月度指标，执行只读 SQL 与一致性核对；Python curated 仍是权威源。实跑前需确认 Docker Engine、Docker Desktop 数据位于 D 盘且至少有 12 GB 可用空间；服务结束后保留 named volumes，不使用 `down -v`、prune 或格式化旧卷。Hive 不接入 API、不读取根 `.env`，v2 结果状态见[验证记录](docs/experiments/hive_validation.md)。
 
 ## 快速开始
 
