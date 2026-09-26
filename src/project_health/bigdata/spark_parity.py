@@ -670,6 +670,13 @@ def _load_expected_metrics(
             raise SparkParityError("expected pull request merge rate is outside 0..1")
         if (row["pr_closed_count"] == 0) != (row["pr_merge_rate"] is None):
             raise SparkParityError("expected pull request merge rate is inconsistent")
+        expected_merge_rate = (
+            round(row["pr_merged_count"] / row["pr_closed_count"], 4)
+            if row["pr_closed_count"]
+            else None
+        )
+        if row["pr_merge_rate"] != expected_merge_rate:
+            raise SparkParityError("expected pull request merge rate is inconsistent")
         if (row["issue_closed_duration_sample_count"] == 0) != (
             row["issue_closed_median_days"] is None
         ):

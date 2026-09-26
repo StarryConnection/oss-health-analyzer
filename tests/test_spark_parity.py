@@ -117,6 +117,9 @@ def test_synthetic_scenarios_encode_python_window_and_contributor_semantics(
     assert rows["2024-02"]["pr_closed_count"] == 1
     assert rows["2024-02"]["pr_merged_count"] == 1
     assert rows["2024-03"]["issue_closed_count"] == 1
+    assert rows["2024-03"]["pr_closed_count"] == 2
+    assert rows["2024-03"]["pr_merged_count"] == 1
+    assert rows["2024-03"]["pr_merge_rate"] == 0.5
     assert rows["2024-03"]["issue_closed_duration_sample_count"] == 0
     assert rows["2024-03"]["pr_merged_duration_sample_count"] == 0
     assert rows["2024-04"]["issue_closed_count"] == 0
@@ -240,6 +243,12 @@ def test_expected_metrics_reject_invalid_types_and_inconsistent_merge_rate(
 
     invalid = _expected()
     invalid["2024-01"]["pr_merge_rate"] = None
+    _write_metrics(metrics, invalid)
+    with pytest.raises(SparkParityError, match="merge rate is inconsistent"):
+        _load_expected_metrics(metrics)
+
+    invalid = _expected()
+    invalid["2024-01"]["pr_merge_rate"] = 0.75
     _write_metrics(metrics, invalid)
     with pytest.raises(SparkParityError, match="merge rate is inconsistent"):
         _load_expected_metrics(metrics)

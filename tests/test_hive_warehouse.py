@@ -346,6 +346,65 @@ def test_stage_rejects_missing_nullable_schema_fields(tmp_path: Path, missing_ki
     assert not target.exists()
 
 
+@pytest.mark.parametrize(
+    "invalid_kind",
+    (
+        "rate-zero-denominator",
+        "rate-mismatch",
+        "duration-without-samples",
+        "samples-without-duration",
+    ),
+)
+def test_stage_rejects_inconsistent_metric_null_contract(
+    tmp_path: Path,
+    invalid_kind: str,
+) -> None:
+    report_2024, report_2025, processed, curated = _fixture(tmp_path)
+    first_run = json.loads(report_2024.read_text(encoding="utf-8"))["items"][0]
+    run_path = Path(first_run["repo"].replace("/", "__")) / first_run["source_run_id"]
+    metrics_path = curated / run_path / "metrics.jsonl"
+    rows = [json.loads(line) for line in metrics_path.read_text(encoding="utf-8").splitlines()]
+    if invalid_kind == "rate-zero-denominator":
+        rows[0]["pr_merge_rate"] = 0.0
+    elif invalid_kind == "rate-mismatch":
+        rows[1]["pr_merge_rate"] = 0.5
+    elif invalid_kind == "duration-without-samples":
+        rows[0]["issue_closed_median_days"] = 0.0
+    else:
+        rows[1]["issue_closed_median_days"] = None
+    metrics_path.write_text(
+        "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
+    )
+
+    target = tmp_path / f"invalid-metric-stage-{invalid_kind}"
+    with pytest.raises(HiveWarehouseError):
+        prepare_hive_stage(
+            report_2024=report_2024, report_2025=report_2025,
+            processed_root=processed, curated_root=curated,
+            staging_dir=target, attempt_id="test-attempt-06",
+        )
+    assert not target.exists()
+
+
+def test_stage_rejects_inconsistent_summary_merge_rate(tmp_path: Path) -> None:
+    report_2024, report_2025, processed, curated = _fixture(tmp_path)
+    first_run = json.loads(report_2024.read_text(encoding="utf-8"))["items"][0]
+    run_path = Path(first_run["repo"].replace("/", "__")) / first_run["source_run_id"]
+    summary_path = curated / run_path / "summary.json"
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    summary["totals"]["pr_merge_rate"] = 0.5
+    _write_json(summary_path, summary)
+
+    target = tmp_path / "invalid-summary-merge-rate-stage"
+    with pytest.raises(HiveWarehouseError, match="summary pull request merge rate"):
+        prepare_hive_stage(
+            report_2024=report_2024, report_2025=report_2025,
+            processed_root=processed, curated_root=curated,
+            staging_dir=target, attempt_id="test-attempt-07",
+        )
+    assert not target.exists()
+
+
 def test_stage_allows_nullable_parent_count_and_rejects_malformed_item(tmp_path: Path) -> None:
     report_2024, report_2025, processed, curated = _fixture(tmp_path)
     first_run = json.loads(report_2024.read_text(encoding="utf-8"))["items"][0]

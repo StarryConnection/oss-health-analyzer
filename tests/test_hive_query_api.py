@@ -243,6 +243,7 @@ def test_unverified_report_is_not_queryable(
         "missing-field", "extra-field", "duplicate-period", "out-of-range", "period-bounds",
         "negative-count", "invalid-rate", "negative-duration", "nonfinite-duration",
         "empty-duration-with-median", "sampled-duration-without-median",
+        "rate-zero-denominator", "rate-mismatch",
     ],
 )
 def test_invalid_gateway_rows_are_rejected(
@@ -274,6 +275,12 @@ def test_invalid_gateway_rows_are_rejected(
         first["issue_closed_median_days"] = 0.0
     elif invalid_case == "sampled-duration-without-median":
         first["pr_merged_duration_sample_count"] = 1
+    elif invalid_case == "rate-zero-denominator":
+        first["pr_merge_rate"] = 0.0
+    elif invalid_case == "rate-mismatch":
+        first["pr_closed_count"] = 2
+        first["pr_merged_count"] = 1
+        first["pr_merge_rate"] = 0.6
     monkeypatch.setattr(hive_query, "_fetch_gateway_rows", lambda **params: rows)
 
     response = client.get(

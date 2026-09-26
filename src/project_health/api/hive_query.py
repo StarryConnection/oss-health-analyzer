@@ -243,6 +243,13 @@ def _validate_rows(
         ):
             if (row[sample_field] == 0) != (row[median_field] is None):
                 raise reports.ReportDataError(502, "Hive query response metric is invalid")
+        expected_merge_rate = (
+            round(row["pr_merged_count"] / row["pr_closed_count"], 4)
+            if row["pr_closed_count"]
+            else None
+        )
+        if row["pr_merge_rate"] != expected_merge_rate:
+            raise reports.ReportDataError(502, "Hive query response metric is invalid")
         seen_periods.add(period)
         validated.append({field: row[field] for field in _ROW_FIELDS})
 

@@ -223,6 +223,57 @@ def test_empty_events_produce_empty_metrics_and_snapshot_summary(tmp_path: Path)
     assert summary["snapshot"]["contribution_total"] == 4
 
 
+def test_monthly_merge_rate_rejects_a_value_above_one(tmp_path: Path) -> None:
+    payloads = {
+        "commits": [],
+        "issues": [],
+        "pull_requests": [
+            record(
+                "pull_request", "p-1", "2026-01-01T00:00:00Z",
+                number=1, closed_at="2026-02-02T00:00:00Z",
+                merged_at="2026-02-02T00:00:00Z",
+            ),
+            record(
+                "pull_request", "p-2", "2026-01-02T00:00:00Z",
+                number=2, closed_at=None, merged_at="2026-02-03T00:00:00Z",
+            ),
+        ],
+        "contributors": [],
+        "releases": [],
+    }
+    source_dir, _ = make_processed_run(tmp_path, payloads)
+
+    with pytest.raises(MetricsError, match="merge rate is outside 0..1"):
+        calculate_metrics(source_dir, tmp_path / "curated")
+
+
+def test_summary_merge_rate_rejects_a_value_above_one(tmp_path: Path) -> None:
+    payloads = {
+        "commits": [],
+        "issues": [],
+        "pull_requests": [
+            record(
+                "pull_request", "p-1", "2026-01-01T00:00:00Z",
+                number=1, closed_at=None, merged_at="2026-02-02T00:00:00Z",
+            ),
+            record(
+                "pull_request", "p-2", "2026-01-02T00:00:00Z",
+                number=2, closed_at=None, merged_at="2026-02-03T00:00:00Z",
+            ),
+            record(
+                "pull_request", "p-3", "2026-01-03T00:00:00Z",
+                number=3, closed_at="2026-03-02T00:00:00Z", merged_at=None,
+            ),
+        ],
+        "contributors": [],
+        "releases": [],
+    }
+    source_dir, _ = make_processed_run(tmp_path, payloads)
+
+    with pytest.raises(MetricsError, match="summary PR merge rate is outside 0..1"):
+        calculate_metrics(source_dir, tmp_path / "curated")
+
+
 def test_window_excludes_out_of_window_issue_and_pull_request_actions(
     tmp_path: Path,
 ) -> None:

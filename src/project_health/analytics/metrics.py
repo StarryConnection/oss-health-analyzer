@@ -143,6 +143,12 @@ class _Accumulator:
         while current <= last_month:
             bucket = self.buckets.get(current, _MonthBucket())
             next_month = _next_month(current)
+            pr_merge_rate = _ratio(
+                bucket.pr_merged_count,
+                bucket.pr_closed_count,
+            )
+            if pr_merge_rate is not None and pr_merge_rate > 1:
+                raise MetricsError("monthly PR merge rate is outside 0..1")
             records.append(
                 {
                     "schema_version": 1,
@@ -157,10 +163,7 @@ class _Accumulator:
                     "pr_opened_count": bucket.pr_opened_count,
                     "pr_closed_count": bucket.pr_closed_count,
                     "pr_merged_count": bucket.pr_merged_count,
-                    "pr_merge_rate": _ratio(
-                        bucket.pr_merged_count,
-                        bucket.pr_closed_count,
-                    ),
+                    "pr_merge_rate": pr_merge_rate,
                     "active_contributor_count": len(bucket.active_contributors),
                     "release_count": bucket.release_count,
                     "issue_closed_duration_sample_count": len(
@@ -198,10 +201,13 @@ class _Accumulator:
             "release_count",
         )
         totals = {field_name: sum(row[field_name] for row in month_records) for field_name in count_fields}
-        totals["pr_merge_rate"] = _ratio(
+        total_pr_merge_rate = _ratio(
             totals["pr_merged_count"],
             totals["pr_closed_count"],
         )
+        if total_pr_merge_rate is not None and total_pr_merge_rate > 1:
+            raise MetricsError("summary PR merge rate is outside 0..1")
+        totals["pr_merge_rate"] = total_pr_merge_rate
         totals["active_contributor_peak"] = max(
             (row["active_contributor_count"] for row in month_records),
             default=0,

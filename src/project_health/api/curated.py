@@ -239,6 +239,28 @@ def _validate_summary(
     if expected_repository_dir is not None and repo.replace("/", "__", 1) != expected_repository_dir:
         raise CuratedDataError(500, "summary.json repository does not match the path")
 
+    totals = summary.get("totals")
+    if not isinstance(totals, Mapping):
+        raise CuratedDataError(500, "summary.json totals are invalid")
+    closed_count = totals.get("pr_closed_count")
+    merged_count = totals.get("pr_merged_count")
+    rate = totals.get("pr_merge_rate")
+    if any(
+        isinstance(value, bool) or not isinstance(value, int) or value < 0
+        for value in (closed_count, merged_count)
+    ):
+        raise CuratedDataError(500, "summary.json pull request totals are invalid")
+    if rate is not None and (
+        isinstance(rate, bool)
+        or not isinstance(rate, (int, float))
+        or not math.isfinite(float(rate))
+        or not 0 <= rate <= 1
+    ):
+        raise CuratedDataError(500, "summary.json pull request merge rate is invalid")
+    expected_merge_rate = round(merged_count / closed_count, 4) if closed_count else None
+    if rate != expected_merge_rate:
+        raise CuratedDataError(500, "summary.json pull request merge rate is inconsistent")
+
     period_start = summary.get("period_start")
     period_end = summary.get("period_end")
     if period_count == 0:
@@ -327,6 +349,13 @@ def _validate_metric_row(
         raise CuratedDataError(500, f"{location} issue duration is incomplete")
     if row["pr_merged_duration_sample_count"] > 0 and row["pr_merged_median_days"] is None:
         raise CuratedDataError(500, f"{location} PR duration is incomplete")
+    expected_merge_rate = (
+        round(row["pr_merged_count"] / row["pr_closed_count"], 4)
+        if row["pr_closed_count"]
+        else None
+    )
+    if row["pr_merge_rate"] != expected_merge_rate:
+        raise CuratedDataError(500, f"{location} PR merge rate is inconsistent")
 
 
 def _validate_health(

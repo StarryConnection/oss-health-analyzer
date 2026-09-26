@@ -633,6 +633,13 @@ def _validate_summary(summary: Mapping[str, Any], repo: str, run_id: str, year: 
             _validate_nullable_number(totals[field], field, 0, 1)
         else:
             _require_nonnegative_int(totals[field], field)
+    expected_merge_rate = (
+        round(totals["pr_merged_count"] / totals["pr_closed_count"], 4)
+        if totals["pr_closed_count"]
+        else None
+    )
+    if totals["pr_merge_rate"] != expected_merge_rate:
+        raise HiveWarehouseError("curated summary pull request merge rate is inconsistent")
     _require_nonnegative_int(snapshot["contributor_count"], "snapshot.contributor_count")
     _require_nonnegative_int(snapshot["contribution_total"], "snapshot.contribution_total")
     if snapshot["collected_at"] is not None:
@@ -691,6 +698,19 @@ def _validate_metric_row(row: Mapping[str, Any], repo: str, run_id: str, year: i
     _validate_nullable_number(row.get("pr_merge_rate"), "pr_merge_rate", 0, 1)
     for field in ("issue_closed_median_days", "pr_merged_median_days"):
         _validate_nullable_number(row.get(field), field, 0, None)
+    for count_field, median_field in (
+        ("issue_closed_duration_sample_count", "issue_closed_median_days"),
+        ("pr_merged_duration_sample_count", "pr_merged_median_days"),
+    ):
+        if (row[count_field] == 0) != (row[median_field] is None):
+            raise HiveWarehouseError("curated duration statistics are inconsistent")
+    expected_merge_rate = (
+        round(row["pr_merged_count"] / row["pr_closed_count"], 4)
+        if row["pr_closed_count"]
+        else None
+    )
+    if row["pr_merge_rate"] != expected_merge_rate:
+        raise HiveWarehouseError("curated pull request merge rate is inconsistent")
 
 
 def _project_resource_file(

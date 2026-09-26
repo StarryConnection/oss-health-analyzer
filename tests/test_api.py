@@ -91,7 +91,19 @@ def make_run(
         "period_start": rows[0]["period_start"] if rows else None,
         "period_end": rows[-1]["period_end"] if rows else None,
         "period_count": len(rows),
-        "totals": {},
+        "totals": {
+            "pr_closed_count": sum(row["pr_closed_count"] for row in rows),
+            "pr_merged_count": sum(row["pr_merged_count"] for row in rows),
+            "pr_merge_rate": (
+                round(
+                    sum(row["pr_merged_count"] for row in rows)
+                    / sum(row["pr_closed_count"] for row in rows),
+                    4,
+                )
+                if sum(row["pr_closed_count"] for row in rows)
+                else None
+            ),
+        },
         "snapshot": {},
     }
     (run_dir / "summary.json").write_text(
@@ -170,6 +182,42 @@ def test_summary_and_metrics_endpoints_support_inclusive_filter(
     assert metrics_response.json()["period_start"] == "2026-02-01T00:00:00Z"
     assert metrics_response.json()["period_end"] == "2026-03-01T00:00:00Z"
     assert (run_dir / "health.json").is_file()
+
+
+def test_summary_endpoint_rejects_merge_rate_that_disagrees_with_counts(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    root = tmp_path / "curated"
+    run_dir = make_run(root, with_health=False)
+    summary_path = run_dir / "summary.json"
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    summary["totals"]["pr_merge_rate"] = 0.6
+    summary_path.write_text(json.dumps(summary), encoding="utf-8")
+    monkeypatch.setenv("CURATED_DATA_ROOT", str(root))
+
+    response = client.get("/api/v1/projects/example/project/runs/run-001/summary")
+
+    assert response.status_code == 500
+
+
+def test_metrics_endpoint_rejects_merge_rate_that_disagrees_with_counts(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    root = tmp_path / "curated"
+    run_dir = make_run(root, with_health=False)
+    metrics_path = run_dir / "metrics.jsonl"
+    rows = [json.loads(line) for line in metrics_path.read_text(encoding="utf-8").splitlines()]
+    rows[0]["pr_merge_rate"] = 0.6
+    metrics_path.write_text(
+        "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
+    )
+    monkeypatch.setenv("CURATED_DATA_ROOT", str(root))
+
+    response = client.get("/api/v1/projects/example/project/runs/run-001/metrics")
+
+    assert response.status_code == 500
 
 
 def test_health_filter_rebuilds_summary_and_trend(

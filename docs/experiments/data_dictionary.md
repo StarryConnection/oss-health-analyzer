@@ -7,17 +7,37 @@
 |event_time|Commit 作者时间（缺失时回退提交者）；Issue/PR 创建时间；Release 发布时间（缺失时回退创建时间）。|
 |period_start / period_end|月初至下月月初，结束时间不包含在内。|
 |partial_window_periods|若实验窗口按 UTC 日期定义且仅覆盖某自然月的一部分，列出该月；指标表示窗口内的实际观测值，不按天数外推。一个运行至少需要 6 个连续月份才能进入实验比较。|
-|issue_opened_count / pr_opened_count|窗口内创建、落在该月的记录数。|
-|issue_closed_count / pr_closed_count|窗口内创建的记录中，在该月且窗口内关闭的数量；不包含窗口前创建的历史记录。|
-|pr_merged_count|窗口内创建的 PR 中，在该月且窗口内合并的数量。|
-|pr_merge_rate|上述样本的合并数除以关闭数；无分母为 null。不是全部历史 PR 的合并率。|
-|issue_closed_median_days / pr_merged_median_days|上述样本的非负生命周期中位数，按关闭或合并月份归属；样本数必须同时展示。未完成记录不进入时长，存在选择偏差。|
-|active_contributor_count|该月 Commit、Issue、PR 创建事件作者登录名去重数；不包含所有评论者和评审者。|
 |snapshot.contributor_count|采集时 Contributor 快照数量，不是实验年度末的历史人数。|
 |overall_score|可评分月份分数的算术平均，0–100。|
 |latest_score|当前范围最后一个可评分月份的分数。|
 |trend|首末可评分月份分数差按配置阈值分级；不是趋势回归或预测。|
 |provisional|候选模型实验结果；通过校验不意味着研究结论已充分验证。|
+
+## 月度活动指标（当前 13 项）
+
+月记录的计数字段和样本数字段为非负整数。月行覆盖观测到的首末月份之间每个 UTC 自然月；中间没有事件的月份保留，计数为 `0`、合并率和时长中位数为 `null`。只有 Contributor 快照、没有事件时间时，不生成月行。`null` 表示无分母或无时长样本；`0` 表示已观测计数为零。
+
+|字段|时间归属、样本与口径|缺失、精度与限制|
+|---|---|---|
+|commit_count|Commit 作者时间（缺失时回退提交者时间）所在月的 Commit 数。|计数；仅统计窗口内记录。|
+|issue_opened_count|Issue 创建时间所在月的 Issue 数。|计数；只纳入窗口内创建的 Issue。|
+|issue_closed_count|上述 Issue 的 `closed_at` 所在月的关闭数。|计数；只统计关闭时间也落在采集窗口内的记录。|
+|pr_opened_count|PR 创建时间所在月的 PR 数。|计数；只纳入窗口内创建的 PR。|
+|pr_closed_count|上述 PR 的 `closed_at` 所在月的关闭数。|计数；只统计关闭时间也落在采集窗口内的记录。|
+|pr_merged_count|上述 PR 的 `merged_at` 所在月的合并数。|计数；只统计合并时间也落在采集窗口内的记录。关闭与合并动作按各自时间独立归月。|
+|pr_merge_rate|月度 `pr_merged_count / pr_closed_count`；汇总值用范围内合并数总和除以关闭数总和，不对月率取平均。|分母为 0 时为 `null`；否则保留 4 位小数。结果超出 0–1 视为无效输入并拒绝生成，不截断。它不是全部历史 PR 的合并率。|
+|active_contributor_count|该月 Commit、Issue、PR 创建及 Release 事件中非空 `actor_login` 的去重数。|计数；不包含 Contributor 快照、评论者或评审者。Release 作者计入，与其他事件作者使用同一去重口径。|
+|release_count|Release 发布时间所在月的 Release 数；缺失时使用 Release 创建时间。|计数；仅统计窗口内记录。|
+|issue_closed_duration_sample_count|该月关闭且有可计算非负生命周期的窗口内创建 Issue 数。|样本数；单条时长先保留 2 位小数再取中位数。负时长不进入样本。|
+|issue_closed_median_days|该月符合上一行条件的 Issue，从创建至关闭的生命周期中位数。|样本数为 0 时为 `null`；单条时长先保留 2 位小数，中位数再保留 2 位。未关闭记录不进入时长样本，存在选择偏差。|
+|pr_merged_duration_sample_count|该月合并且有可计算非负生命周期的窗口内创建 PR 数。|样本数；单条时长先保留 2 位小数再取中位数。负时长不进入样本。|
+|pr_merged_median_days|该月符合上一行条件的 PR，从创建至合并的生命周期中位数。|样本数为 0 时为 `null`；单条时长先保留 2 位小数，中位数再保留 2 位。未合并记录不进入时长样本，存在选择偏差。|
+
+活动看板 API 保留指标的 `null`，不把它替换为 0。Vue 将合并率格式化为 1 位百分数、时长格式化为 2 位天数；这是显示精度，JSON/JSONL 中仍保存上述计算精度。
+
+### 当前不支持的指标
+
+当前数据与 API 不提供 Stars/Forks、历史月末 Issue 积压、Issue 关闭率、Issue 首次响应时间或 Contributor 月度增减。采集资源没有 Stars/Forks 历史事件；Issue 数据没有按月状态变更或响应评论时间线；Contributor 仅为采集时快照，不能还原历史人数变化。不得用当前值、评论总数或创建/关闭数的混合比率代替这些历史指标。若未来扩展，需定义新字段版本和可复现的数据来源。
 
 ## 创建队列与历史事件
 

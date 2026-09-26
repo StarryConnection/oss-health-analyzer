@@ -65,6 +65,7 @@ def _case_records(case: str, run_id: str) -> dict[str, list[dict[str, Any]]]:
     ]
     empty["pull_requests"] = [
         _record("pull_request", "cross-month-pr", "2024-01-31T12:00:00Z", "shared", source_run_id=run_id, number=10, closed_at="2024-02-01T12:00:00Z", merged_at="2024-02-03T00:00:00Z"),
+        _record("pull_request", "unmerged-march-pr", "2024-01-15T00:00:00Z", None, source_run_id=run_id, number=13, closed_at="2024-03-25T00:00:00Z", merged_at=None),
         _record("pull_request", "end-exclusive-close-pr", "2024-04-03T00:00:00Z", "merge-author", source_run_id=run_id, number=11, closed_at=WINDOW["end_exclusive"], merged_at="2024-04-04T00:00:00Z"),
         _record("pull_request", "negative-duration-pr", "2024-04-10T00:00:00Z", "negative-author", source_run_id=run_id, number=12, closed_at="2024-03-31T23:00:00Z", merged_at="2024-03-31T22:00:00Z"),
     ]
