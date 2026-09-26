@@ -19,7 +19,7 @@
 - Spark/HDFS 仅完成固定数据上的单机验证，不是多机、生产部署或性能基准；健康度评分仍由 Python 计算。
 - 实验覆盖 5 个 Python 项目和 2024/2025 两个年度。2025 年有人工作为参考标签；结果始终为 `provisional: true`，不得当作最终模型结论。
 - MySQL 可作为可选的本地只读查询副本；已完成固定 MySQL 8.4.11 Docker 服务上的导入、幂等重导和文件/MySQL API 响应对照，属于单机开发验收，不代表生产部署。
-- Hive 本地 SQL 仓库已在隔离的单机拓扑完成指定样例验证：10 个运行、120 个月度记录和全部 13 项指标一致。Hive 表和 SQL 查询不接入 API；仅生成的聚合验证报告可由只读 API 提供给 Vue 面板查看。该结果不替代 Python 权威指标，也不是多机或生产部署验证。详见[验证记录](docs/experiments/hive_validation.md)。GH Archive、定时采集和生产级多机部署尚未接入。
+- Hive 本地 SQL 仓库已在隔离的单机拓扑完成指定样例验证：10 个运行、120 个月度记录和全部 13 项指标一致。Hive v2 可选只读查询网关和 Vue 月度活动面板已实现；它只查询成功且零差异的本地验证分区，不提供任意 SQL、不计算健康度，也不替代 Python 权威指标。查询栈运行验收是否完成，以[验证记录](docs/experiments/hive_validation.md)中的计划 36 状态为准；本地单机结果不代表生产部署。GH Archive、定时采集和生产级多机部署尚未接入。
 - 当前月度指标不包含 Star/Fork、Issue 关闭率、积压量、首次响应时间或贡献者流失率。
 
 ## 技术栈
@@ -33,6 +33,7 @@
 | 可选大数据 | PySpark、Spark Standalone、Hadoop HDFS | parity 与单运行物化已做单机验证 |
 | 可选查询副本 | MySQL 8.4 | 已完成本地单机导入与 API 对照验证 |
 | 可选 SQL 仓库 | Hive 4.2.1、Hadoop 3.4.1、PostgreSQL Metastore | 单机有限样例已完成 SQL/一致性验证；非生产验证 |
+| 可选 Hive 在线查询 | Java loopback 网关、FastAPI 固定只读代理、Vue 月度活动面板 | v2 查询专用；默认关闭，需显式启动 Hive 查询栈 |
 | 后续数据平台 | GH Archive | 尚未接入 |
 
 ## 数据流程
@@ -57,6 +58,8 @@ FastAPI 只读 API → Vue + ECharts 看板
 
 Hive 是另一条显式离线 SQL 分析分支。Hive v1 保留计划 33 的固定 2024/2025 数据和 `attempt_id + experiment_year` 分区；Hive v2 可读取一份或多份成功实验报告，按报告动态装载仓库和 UTC 日期窗口，并以独立 `project_health_v2` 数据库、`/project-health/hive-v2` 路径及 `attempt_id + experiment_id` 分区隔离。月度数据按自然月分桶，首尾不完整月份会明确标记且不按天数外推，每个运行仍需至少 6 个月。两版本均只投影五类标准化 JSONL 的白名单字段（不含嵌套 `raw`）、运行摘要和月度指标，执行只读 SQL 与一致性核对；Python curated 仍是权威源。实跑前需确认 Docker Engine、Docker Desktop 数据位于 D 盘且至少有 12 GB 可用空间；服务结束后保留 named volumes，不使用 `down -v`、prune 或格式化旧卷。Hive 数据库和查询仍与 API 解耦；Hive v1/v2 生成的聚合 JSON 校验报告通过只读 API 展示在前端，不触发 Hive 查询或数据重算。v2 结果状态见[验证记录](docs/experiments/hive_validation.md)。
 
+Hive v2 月度活动面板是独立于 Python 主看板的可选只读入口：API 默认关闭 `HIVE_QUERY_ENABLED`，启用后仍只接受经成功校验报告授权的实验、仓库和月份；Java 网关固定查询 `project_health_v2.monthly_metrics`，宿主机只绑定 `127.0.0.1:18765`，HiveServer2 不发布宿主机端口。显式启停命令及当前在线查询栈的实跑状态见[Hive 验证记录](docs/experiments/hive_validation.md)。面板展示 13 项月度活动字段及两个仓库的可选对比，不展示或推算健康度。
+
 ## 快速开始
 
 ### 启动后端 API
@@ -72,6 +75,8 @@ python -m uvicorn project_health.api.main:app --host 127.0.0.1 --port 8000
 ```
 
 打开 <http://127.0.0.1:8000/docs> 查看 API 文档。API 默认从 `data/curated/` 和 `data/reports/` 读取本地已有结果，不会自动采集或重算。
+
+若要在 Hive v2 活动面板查询已验证的 Hive 数据，需要先确保本机 Hive v2 attempt 已存在，显式设置本地 `.env` 中的 `HIVE_QUERY_ENABLED=true`，并按 [Hive 查询说明](src/project_health/api/README.md#hive-v2-月度指标查询)启动查询栈。默认关闭时，普通 API 与 Python 看板不受影响。
 
 ### 可选 MySQL 查询后端
 
@@ -145,8 +150,10 @@ Issue/PR 关闭和合并只统计落入本次采集窗口的动作；Issue/PR �
 │   ├── spark-curated/              # 可选 Spark 指标物化结果
 │   └── reports/                    # 批次、实验和论文报告
 ├── docker/spark-hdfs/              # Spark/HDFS Compose 配置
+├── docker/hive/query-gateway/      # 固定只读 Hive v2 查询网关
 ├── docker-compose.mysql.yml        # 可选本地 MySQL 服务（仅绑定本机）
 ├── docker-compose.hive.yml         # 隔离的 Hive/HDFS/Metastore SQL 演示拓扑
+├── docker-compose.hive-query.yml   # Hive loopback 查询入口
 ├── docker/hive/                    # Hive 配置、DDL、查询和本地凭据模板
 ├── docs/                           # 架构、实验、论文和历史文档
 │   ├── architecture/
@@ -154,7 +161,7 @@ Issue/PR 关闭和合并只统计落入本次采集窗口的动作；Issue/PR �
 │   ├── history/
 │   └── thesis/
 ├── frontend/                       # Vue、Vite、ECharts 看板
-├── scripts/                        # Spark/HDFS 运行与校验脚本
+├── scripts/                        # Spark/HDFS、Hive 装载与查询栈脚本
 ├── src/project_health/             # Python 应用包
 │   ├── analytics/                  # 月度指标、健康度、实验和材料导出
 │   ├── api/                        # FastAPI 查询接口

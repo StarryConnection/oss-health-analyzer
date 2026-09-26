@@ -449,6 +449,8 @@
         @select-report="handleHiveReportChange"
         @retry="retryHiveReports"
       />
+
+      <HiveActivityPanel :report="hiveReport" :theme="activeTheme" />
     </main>
 
     <footer class="footer">
@@ -463,6 +465,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import ChartPanel from "./components/ChartPanel.vue";
 import ExperimentPanel from "./components/ExperimentPanel.vue";
 import FluentSelect from "./components/FluentSelect.vue";
+import HiveActivityPanel from "./components/HiveActivityPanel.vue";
 import HiveWarehousePanel from "./components/HiveWarehousePanel.vue";
 import {
   ApiError,

@@ -28,6 +28,7 @@ npm run dev -- --host 127.0.0.1
 - 在模型对比区查看 calibrated-v1 候选结果；在报告面板选择实验报告和人工标注评估报告。
 - 展示跨仓库排名、模型差异和标注评估聚合摘要；draft/failed/暂无报告状态明确显示。
 - 选择 Hive v1/v2 本地验证报告，查看实验窗口、运行/月度行数、13 项指标校验、差异和数据表计数；Hive 报告加载单独处理，不影响主看板。
+- 对成功的 Hive v2 报告，单独选择实验、主仓库、可选对比仓库和闭区间月份，查看活动、协作/PR 合并率、响应时长三类月度趋势图、范围汇总及全部 13 个指标字段；加载、错误和重试状态独立，不生成健康度得分。
 - 支持浅色、深色和跟随系统主题。
 
 健康度或报告缺失不会触发后台重算；已有摘要和指标仍可显示。报告和人工标注面板不展示标注理由、标注者姓名或原始 GitHub 数据。所有候选模型结果仍为 provisional，不代表论文最终结论。
@@ -35,6 +36,8 @@ npm run dev -- --host 127.0.0.1
 ## 数据接口
 
 运行、summary、metrics、health 以及实验/标注/Hive 报告列表与详情接口均由 [FastAPI 模块](../src/project_health/api/README.md)提供。前端默认读取 baseline-v1；可显式请求 calibrated-v1。月份筛选使用闭区间语义。
+
+Hive v2 月度活动面板使用 `GET /api/v1/hive/monthly-metrics`，参数为 `report_id`、`experiment_id`、`repo`、可选 `comparison_repo`、`start_period` 和 `end_period`。只有当前选中的 Hive v2 成功报告可发起查询；仓库和月份均限定在该报告实验范围内。报告摘要和月度活动分别加载，后者不访问本地文件或数据库，也不计算健康度。
 
 Hive 面板只读取 `REPORTS_ROOT/hive/` 和 `REPORTS_ROOT/hive-v2/` 中预先生成的聚合报告，不连接 HiveServer2、不启动 Docker、不读取 Hive 数据卷。Hive 的 SQL 数据仍与 FastAPI/MySQL 查询后端隔离；显示的结果用于本地一致性验证，始终带 `provisional` 限定。
 

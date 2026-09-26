@@ -1,5 +1,27 @@
 # 项目进度
 
+# 2026-09-27：计划 36 实现与离线验收
+
+- 完成 Hive v2 固定查询网关、Compose overlay、显式启停脚本、FastAPI 查询代理和 Vue 月度活动面板；仅展示活动数据，不计算或展示健康度。
+- Vue 只读复核发现“状态 success 但指标 mismatch 或 source hash 校验不合格时仍显示查询表单”的问题；现已把面板门槛与 API 对齐，并提供明确不可查询说明。
+- 修正 `stop_hive_query.ps1` 的 synopsis，使其准确说明会停止整个 Hive Compose 栈并保留已有 Hive 数据卷。
+- 全量 `PYTHONPATH=src python -m pytest -q tests`：212 passed、2 条既有 Starlette/httpx 弃用警告；API/Hive 定向回归 37 passed；`compileall`、PowerShell AST、Compose `config --quiet`、`git diff --check` 和敏感模式扫描通过。
+- `npm run build` 成功（Vite 仍提示 ECharts bundle 超过 500 kB）。Browser 插件不可用，项目也没有 Playwright/Puppeteer，因此未作实际页面视觉/交互验收；Java/Javac 不在当前 PATH，未编译 Java 网关源码。
+- Compose 合并结果的安全字段核对：只有网关发布 `127.0.0.1:18765`，Hive 网络为 internal，网关 root filesystem 为 read-only；HiveServer2 没有宿主机发布端口。首次端口计数把 PowerShell `$null` 算作一个元素，随后逐项核对纠正，未据此修改 Compose。
+- 真实本地 v2 聚合报告 `20260926T164936628Z-d985cc68` 只读 HTTP 冒烟：Hive 报告列表 200、详情 200 且为 120 月度行；在线查询开关关闭时查询路由返回安全 503。未连接 Hive 或修改输入报告。
+- Docker 数据目录 `D:\Docker\wsl\DockerDesktopWSL` 存在，D 盘可用约 168.64 GiB；但 `docker info` 访问 `C:\Users\StarryConnection\.docker\config.json` 被拒绝，随后 Docker Engine named pipe 也返回 permission denied。没有启动/停止 Docker、创建容器/网络/卷或拉取镜像；真实 Hive 在线查询仍未验收。
+- QQ 自动化当前不可用，无法通过 QQ 通知上述权限阻断；已在当前对话中直接告知，不尝试绕过权限或弹出额外授权请求。
+- 已按计划顺序创建两层提交：`497c7b0 feat(bigdata): add Hive query gateway`、`62868a8 feat(api): proxy Hive v2 monthly metrics`。前端面板、README 和项目管理记录单独归入第三层提交；本地报告和真实数据没有暂存。
+
+# 2026-09-27：计划 36 开始
+
+- 确认工作区干净，基线为计划 35 前端提交 `13ad059`；既有 Hive v2 attempt `20260926T164936628Z-d985cc68` 报告存在且状态为 success。
+- 复核既有 Hive 报告 API 白名单摘要包含实验、仓库、运行、窗口和分区记录计数，可用于约束查询；月度指标仍需新增单独 API。
+- 已将实现拆为互不重叠的网关/Compose/脚本、FastAPI 代理和 Vue 面板三部分；子代理模型采用用户指定默认 `gpt-6-luna / max`，均不提交代码。
+- API 查询代理已新增：功能默认关闭，只允许 loopback 网关地址；按成功 v2 报告绑定 attempt、experiment、repo/run 与 UTC 月窗口，对照仓库最多一个；网关响应必须含固定 13 项指标并通过身份、类型和月份边界校验。
+- `tests/test_hive_query_api.py` 定向测试通过（13 passed）；覆盖双仓库排序/身份、窗口、非法选择、失败报告、关闭开关、网关超时脱敏和回包身份校验。
+- 当前未启动容器、未连接 Hive、未修改本地实验数据；真实 Docker 查询留待离线验证完成后的安全预检。
+
 # 2026-09-27：计划 35 开始
 
 - 计划 34 按白名单提交为 `3d4ab11 feat(bigdata): generalize Hive experiment loading`；变更只包含 v2 Hive 动态装载、窗口校验、测试和相应文档。

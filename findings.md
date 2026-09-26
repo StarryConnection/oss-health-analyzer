@@ -1,5 +1,19 @@
 # 当前实施发现
 
+# 计划 36：Hive v2 在线查询边界
+
+- 前端开放查询必须与 API 的完整准入一致：v2 schema、status success、`comparison.mismatch_count == 0` 且 `comparison.source_hashes_unchanged == true`；只检查报告状态会让 UI 接受 API 最终拒绝的报告。该条件现已在 Vue 面板提前执行并解释拒绝原因。
+- `stop_hive_query.ps1` 执行 base + overlay Compose 的 `stop`，会停止整个 Hive 查询栈而非仅网关；脚本 synopsis 已修正为准确描述，named volumes 保留。
+- Compose 合并配置必须查看具体端口记录；PowerShell 对 `$null` 执行 `@(...).Count` 会得到 1，可能制造“有一个宿主机端口”的误报。逐项结果确认 HiveServer2 无 published ports，唯一宿主机端口是 `127.0.0.1:18765` 网关。
+- 当前离线验证已通过，但 Docker Engine CLI 读取 `C:\Users\StarryConnection\.docker\config.json` 被拒绝，Docker named pipe 也返回 permission denied；因此没有启动/停止容器或执行 Hive 查询。D 盘数据目录存在且可用约 168.64 GiB，不改变 Engine 权限。
+- 当前机器没有可用 `java`/`javac` 命令，也没有 Browser/Playwright/Puppeteer；Java 编译和浏览器视觉验收未完成，不以 Compose 解析或前端 build 冒充实跑验收。
+- 计划 35 的 `/api/v1/reports/hive` 与详情接口只返回本地 Hive 验证报告摘要；在线月度查询必须另设接口，不应把“验证报告已可看”误写成“API 已能查 Hive 表”。
+- v2 报告通过 `data_access.get_hive_report("v2", report_id)` 校验后，可从公开的 `experiment_summaries`、`repository_summaries` 得到成功报告、实验窗口、合法仓库及 source_run_id；查询身份必须完全匹配此清单，不能从客户端任意构造 Hive 分区。
+- 既有 `project_health_v2.monthly_metrics` 的分区键为 `attempt_id + experiment_id`；表另有 `repo`、`source_run_id`、`period`、`period_start`、`period_end` 和 13 个指标字段。查询范围须绑定报告 attempt 与实验 ID，并逐行核验 repo/run identity。
+- 计划 36 的代理查询参数固定、表名固定、月份限于实验窗口覆盖的自然月并使用闭区间；Java 网关不暴露 SQL 执行接口。API 仅访问本机 loopback 网关并限制超时与返回体大小，错误不得泄漏内部信息。
+- 当前本机存在 v2 成功报告 `20260926T164936628Z-d985cc68`，内容为 2 个实验、10 个运行、120 个月度行；可供本地端到端验收，不需要扫描 Hive 或 curated 目录外的数据。
+- 启动 overlay 时必须复用计划 33 的 Compose project、网络和 named volumes，但 NameNode 数据卷必须已有 `current/VERSION`；查询服务不得触发格式化、镜像拉取、删除或清理旧数据。
+
 ## 计划 35：Hive 验证报告与 Vue 接入
 
 - Hive v1 报告位于 `data/reports/hive/*.json`，`schema_version=1`，汇总 `experiment_ids`、`batch_ids`、`windows`、按年度 `table_counts` 及比较计数。

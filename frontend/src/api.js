@@ -146,3 +146,24 @@ export function fetchHiveReport(version, reportId) {
     "/reports/hive/" + encodeURIComponent(version) + "/" + encodeURIComponent(reportId)
   );
 }
+
+export function fetchHiveMonthlyMetrics({
+  reportId,
+  experimentId,
+  repo,
+  comparisonRepo = "",
+  startPeriod,
+  endPeriod
+}) {
+  const params = new URLSearchParams({
+    report_id: reportId,
+    experiment_id: experimentId,
+    repo,
+    start_period: startPeriod,
+    end_period: endPeriod
+  });
+  if (comparisonRepo) {
+    params.set("comparison_repo", comparisonRepo);
+  }
+  return requestJson("/hive/monthly-metrics?" + params.toString());
+}
