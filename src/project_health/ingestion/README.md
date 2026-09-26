@@ -1,6 +1,6 @@
 # 数据采集
 
-本目录负责从 GitHub REST API 和后续的 GH Archive 获取开源项目的原始开发行为数据。当前已实现 GitHub REST API 的本地同步采集，覆盖 Commit、Issue、Pull Request、Contributor 和 Release。
+本目录当前只负责从 GitHub REST API 本地同步采集开源项目数据，覆盖 Commit、Issue、Pull Request、Contributor 和 Release。GH Archive 未接入；现有指标不依赖它，数据源范围与限制见[数据源决策](../../../docs/experiments/data_sources.md)。
 
 ## 当前入口
 

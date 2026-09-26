@@ -41,7 +41,7 @@ MySQL 分支是可选的只读查询副本；本地 JSON/JSONL 文件仍为权�
 
 | 模块 | 职责 | 当前边界 |
 |---|---|---|
-| `ingestion` | GitHub REST API 采集 Commit、Issue、Pull Request、Contributor、Release，保存原始 JSONL 和 manifest | GH Archive 尚未接入 |
+| `ingestion` | GitHub REST API 采集 Commit、Issue、Pull Request、Contributor、Release，保存原始 JSONL 和 manifest | 当前指标不需要 GH Archive；数据源范围见[决策记录](../experiments/data_sources.md) |
 | `processing` | 校验成功采集运行，标准化时间与字段，在单次运行内去重并记录异常 | 使用本地 Python，不依赖集群 |
 | `analytics` | 月度指标、健康度、场景评估、实验/标注评估和论文材料导出 | baseline-v1 为默认，calibrated-v1 为候选 |
 | `pipeline` | 按批次 manifest 串行处理仓库并隔离单仓库阶段失败 | 本地文件流水线 |
