@@ -121,10 +121,14 @@ def run_batch(
     """Run all configured repositories serially and return the batch directory."""
 
     config = load_batch_config(config_file)
+    token = os.getenv("GITHUB_TOKEN")
+    if not token or not token.strip():
+        raise BatchCollectionError("GITHUB_TOKEN is not configured")
+
     output_root = Path(output_dir)
     client = GitHubClient(
         base_url=os.getenv("GITHUB_API_URL", "https://api.github.com"),
-        token=os.getenv("GITHUB_TOKEN") or None,
+        token=token,
     )
     collector = RepositoryCollector(client)
     batch_dir, batch_id = _create_batch_directory(output_root)
@@ -159,6 +163,11 @@ def run_batch(
                 "error_type": type(exc).__name__,
                 "error": _sanitize_error(str(exc), output_root),
             }
+            failed_run_dir = getattr(collector, "last_run_dir", None)
+            if failed_run_dir is not None:
+                failed_run_id = Path(failed_run_dir).name
+                item["run_id"] = failed_run_id
+                item["run_directory"] = f"{_repository_slug(repo)}/{failed_run_id}"
         else:
             item = {
                 "repo": repo,

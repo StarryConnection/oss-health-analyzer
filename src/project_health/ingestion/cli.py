@@ -57,9 +57,14 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(str(exc))
 
     load_dotenv(Path.cwd() / ".env", override=False)
+    token = os.getenv("GITHUB_TOKEN")
+    if not token or not token.strip():
+        print("Collection failed: GITHUB_TOKEN is not configured", file=sys.stderr)
+        return 1
+
     client = GitHubClient(
         base_url=os.getenv("GITHUB_API_URL", "https://api.github.com"),
-        token=os.getenv("GITHUB_TOKEN") or None,
+        token=token,
     )
 
     try:

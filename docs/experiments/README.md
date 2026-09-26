@@ -24,7 +24,7 @@ Hive v2 可读取一份或多份成功实验报告，窗口使用 UTC 日期左�
 
 ## 复现入口
 
-每年的批量采集配置分别为 `config/repositories.experiment.2024.json` 和 `config/repositories.experiment.json`。以下为 2024 年完整本地流程示例；实际运行前应确认未生成过同名目标，并为新报告指定独立路径：
+每年的批量采集配置分别为 `config/repositories.experiment.2024.json` 和 `config/repositories.experiment.json`。以下为 2024 年完整本地流程示例；正式采集需要本机配置 `GITHUB_TOKEN`，可先用批量 `--dry-run` 校验配置。每次采集使用新批次 ID；若重跑现有流水线批次，应更换处理根目录、指标根目录和报告路径：
 
 ```powershell
 $env:PYTHONPATH = "src"
@@ -32,6 +32,18 @@ python -m project_health.ingestion.batch_cli --config config/repositories.experi
 python -m project_health.pipeline_cli --input-manifest data/raw/batches/<batch-id>/manifest.json --report-file data/reports/batch_pipeline/<batch-id>.json
 python -m project_health.analytics.experiment_cli --pipeline-report data/reports/batch_pipeline/<batch-id>.json --experiment-id health-v1-2024 --experiment-config config/repositories.experiment.2024.json --output-file data/reports/experiments/health-v1-2024.json
 ```
+
+例如，从同一批次 manifest 安全重跑本地流水线时，可为三个输出使用新的唯一后缀：
+
+```powershell
+python -m project_health.pipeline_cli `
+  --input-manifest data/raw/batches/<batch-id>/manifest.json `
+  --processed-root data/processed/retry-<retry-id> `
+  --curated-root data/curated/retry-<retry-id> `
+  --report-file data/reports/batch_pipeline/retry-<retry-id>.json
+```
+
+流水线从头处理该批次，不会续跑失败阶段或只重试失败仓库。采集失败时可从 `data/raw/batches/<batch-id>/manifest.json` 的仓库 `run_directory` 定位已创建的单仓运行；重新执行批量采集会重新请求配置中的全部仓库并生成新批次，不覆盖既有结果。
 
 已有 2024/2025 报告的跨年度比较与论文材料导出命令见 [论文实验材料说明](../thesis/experiment_materials.md)。这些导出步骤读取已有本地报告，不会重新采集数据。
 

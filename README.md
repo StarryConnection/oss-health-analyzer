@@ -108,7 +108,7 @@ npm run dev -- --host 127.0.0.1
 
 ### 采集单个仓库
 
-在仓库根目录设置 `PYTHONPATH`。公开仓库可以不配置 Token；若需提高 GitHub API 速率，可在本机 `.env` 或系统环境变量设置 `GITHUB_TOKEN`，不要提交真实 `.env`。
+在仓库根目录设置 `PYTHONPATH`，并在本机 `.env` 或系统环境变量配置 `GITHUB_TOKEN`。单仓和批量正式采集在缺少 Token 时会于创建客户端、写入输出或访问 GitHub 前失败；批量 `--dry-run` 不需要 Token。不要提交真实 `.env`。
 
 ```powershell
 $env:PYTHONPATH = "src"

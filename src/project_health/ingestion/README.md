@@ -14,7 +14,7 @@ python -m project_health.ingestion.cli `
   --until 2026-01-31
 ```
 
-Token 只从 `GITHUB_TOKEN` 环境变量读取。CLI 会加载仓库根目录的 `.env`，不支持命令行 Token 参数。
+正式采集要求 `GITHUB_TOKEN` 非空。单仓和批量 CLI 会加载仓库根目录的 `.env`；缺少 Token 时在创建客户端、写入输出或访问 GitHub 前失败。批量 `--dry-run` 只校验配置，不加载凭据或访问 GitHub。Token 不接受命令行参数。
 
 Issues 请求会把窗口起点作为 GitHub API 的 `since`（最后更新时间下限）发送，同时仍在本地按 `created_at` 严格过滤采集窗口。这样可以跳过与当前窗口无关的历史分页，而不会把旧 Issue 因为近期更新误计入窗口。
 
@@ -73,3 +73,10 @@ data/raw/
 ```
 
 批量任务使用一个 GitHub 客户端串行采集。单个仓库失败时会记录脱敏后的错误并继续后续仓库，但只要存在失败项，批量 manifest 的最终状态就是 `failed`，CLI 返回非零退出码。批量 manifest 不包含 Token 或绝对本地路径。
+
+## 重复运行与失败定位
+
+- 每次单仓运行和批次都会使用新的 UTC 时间 ID。重新执行采集会重新请求配置中的全部仓库，不会续跑或按内容去重；已有运行和批次不会被覆盖。
+- 批次 manifest 的 `items[].run_directory` 指向该仓库本次运行目录。若仓库在运行目录创建前就失败，该字段不存在；目录创建后的采集失败会同时留下单仓 `status: failed` manifest，批次项包含该 run ID 和相对目录。
+- 失败运行中的已完成资源和 `.partial` 文件会保留供检查。不要手工改写 manifest 或复用该运行目录；重新采集会创建新 run ID。批量重跑会重新采集整个配置，不会只重试失败仓库。
+- 采集目前由用户显式运行，没有定时或后台任务。达到 `max_pages` 仍存在下一页时会明确失败，不会将截断结果标为成功。

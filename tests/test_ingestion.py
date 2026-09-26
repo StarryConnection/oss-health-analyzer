@@ -12,6 +12,7 @@ from urllib.error import HTTPError
 import pytest
 
 from project_health.ingestion.collector import CollectionRequest, RepositoryCollector
+from project_health.ingestion import cli as cli_module
 from project_health.ingestion.github_client import GitHubApiError, GitHubClient
 
 
@@ -305,3 +306,33 @@ def test_collector_stops_and_writes_failed_manifest(tmp_path: Path) -> None:
     assert manifest["status"] == "failed"
     assert manifest["resources"]["commits"]["status"] == "success"
     assert not (run_dir / "releases.jsonl").exists()
+
+
+def test_collection_cli_requires_token_before_client_or_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output_dir = tmp_path / "raw"
+
+    def fail_if_constructed(**_: Any) -> None:
+        raise AssertionError("client must not be constructed without credentials")
+
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.setattr(cli_module, "load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.setattr(cli_module, "GitHubClient", fail_if_constructed)
+
+    result = cli_module.main(
+        [
+            "--repo",
+            "octocat/Hello-World",
+            "--since",
+            "2026-01-01",
+            "--until",
+            "2026-01-31",
+            "--output-dir",
+            str(output_dir),
+        ]
+    )
+
+    assert result == 1
+    assert "GITHUB_TOKEN is not configured" in capsys.readouterr().err
+    assert not output_dir.exists()

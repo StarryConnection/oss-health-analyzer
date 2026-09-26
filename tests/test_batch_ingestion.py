@@ -8,7 +8,13 @@ import pytest
 
 from project_health.ingestion import batch as batch_module
 from project_health.ingestion import batch_cli as batch_cli_module
-from project_health.ingestion.batch import BatchConfigError, load_batch_config, run_batch
+from project_health.ingestion.batch import (
+    BatchCollectionError,
+    BatchConfigError,
+    load_batch_config,
+    run_batch,
+)
+from project_health.ingestion.collector import RepositoryCollector
 from project_health.ingestion.batch_cli import main as batch_cli_main
 from project_health.ingestion.github_client import GitHubApiError
 
@@ -60,6 +66,7 @@ class FakeCollector:
 def patch_fake_collection(monkeypatch: pytest.MonkeyPatch) -> None:
     FakeCollector.instances.clear()
     FakeCollector.fail_repositories = set()
+    monkeypatch.setenv("GITHUB_TOKEN", "unit-test-token")
     monkeypatch.setattr(batch_module, "GitHubClient", FakeClient)
     monkeypatch.setattr(batch_module, "RepositoryCollector", FakeCollector)
 
@@ -122,6 +129,24 @@ def test_invalid_config_does_not_construct_client(
         run_batch(config_file, tmp_path / "raw")
 
 
+def test_run_batch_requires_token_before_client_or_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config_file = write_config(tmp_path / "batch.json")
+    output_dir = tmp_path / "raw"
+
+    def fail_if_constructed(**_: Any) -> None:
+        raise AssertionError("client must not be constructed without credentials")
+
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.setattr(batch_module, "GitHubClient", fail_if_constructed)
+
+    with pytest.raises(BatchCollectionError, match="GITHUB_TOKEN is not configured"):
+        run_batch(config_file, output_dir)
+
+    assert not output_dir.exists()
+
+
 def test_run_batch_is_serial_and_writes_success_manifest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -172,6 +197,41 @@ def test_failed_repository_does_not_stop_remaining_repositories(
     assert str(output_dir) not in manifest_text
     assert manifest["items"][1]["status"] == "success"
     assert FakeCollector.instances[0].calls == ["zeta/project", "alpha/project"]
+
+
+def test_failed_batch_manifest_points_to_partial_collection_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class FailingClient(FakeClient):
+        def paginate(
+            self,
+            path: str,
+            *,
+            params: dict[str, str | int],
+            max_pages: int,
+            on_page: Any,
+        ) -> Any:
+            raise GitHubApiError(
+                "temporary API failure", status=503, url="https://api.github.com/repos/zeta/project"
+            )
+
+    monkeypatch.setenv("GITHUB_TOKEN", "unit-test-token")
+    monkeypatch.setattr(batch_module, "GitHubClient", FailingClient)
+    monkeypatch.setattr(batch_module, "RepositoryCollector", RepositoryCollector)
+    config_file = write_config(tmp_path / "batch.json", repositories=["zeta/project"])
+    output_dir = tmp_path / "raw"
+
+    batch_dir = run_batch(config_file, output_dir)
+    manifest = read_manifest(batch_dir)
+    item = manifest["items"][0]
+    run_dir = output_dir / item["run_directory"]
+
+    assert manifest["status"] == "failed"
+    assert item["status"] == "failed"
+    assert item["run_id"] == run_dir.name
+    assert item["run_directory"].startswith("zeta__project/")
+    assert run_dir.is_dir()
+    assert json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))["status"] == "failed"
 
 
 def test_batch_cli_dry_run_validates_without_loading_credentials_or_writing(

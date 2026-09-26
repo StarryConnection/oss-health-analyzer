@@ -93,9 +93,12 @@ class RepositoryCollector:
 
     def __init__(self, client: GitHubClient) -> None:
         self.client = client
+        self.last_run_dir: Path | None = None
 
     def collect(self, request: CollectionRequest) -> Path:
+        self.last_run_dir = None
         storage = RunStorage.create(request.output_dir, request.owner, request.repository_name)
+        self.last_run_dir = storage.run_dir
         manifest: dict[str, Any] = {
             "status": "running",
             "repo": request.repo,
