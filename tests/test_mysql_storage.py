@@ -20,7 +20,11 @@ def _summary(repo: str = "example/project", run_id: str = "run-001") -> dict[str
         "period_start": "2025-01-01T00:00:00Z",
         "period_end": "2025-02-01T00:00:00Z",
         "period_count": 1,
-        "totals": {},
+        "totals": {
+            "pr_closed_count": 0,
+            "pr_merged_count": 0,
+            "pr_merge_rate": None,
+        },
         "snapshot": {"contributor_count": 1, "contribution_total": 2},
     }
 
