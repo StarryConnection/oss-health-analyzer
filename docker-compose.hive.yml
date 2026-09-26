@@ -1,0 +1,172 @@
+name: project-health-plan33-hive
+
+services:
+  postgres:
+    image: postgres:17.11-bookworm
+    hostname: postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - hive_postgres_data:/var/lib/postgresql/data
+    networks:
+      - hive_isolated
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  namenode:
+    image: apache/hadoop:3.4.1
+    hostname: namenode
+    command:
+      - bash
+      - -lc
+      - >-
+        set -e;
+        if [ ! -f /data/dfs/name/current/VERSION ]; then
+          if [ -n "$$(find /data -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+            echo 'Refusing to format a non-empty NameNode volume without current metadata.' >&2;
+            exit 1;
+          fi;
+          hdfs namenode -format -nonInteractive;
+        fi;
+        exec hdfs namenode
+    volumes:
+      - hive_namenode_data:/data
+      - ./docker/hive/conf/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./docker/hive/conf/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+    networks:
+      - hive_isolated
+    healthcheck:
+      test: ["CMD-SHELL", "hdfs dfsadmin -safemode get >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 24
+      start_period: 30s
+
+  datanode:
+    image: apache/hadoop:3.4.1
+    hostname: datanode
+    command: ["hdfs", "datanode"]
+    volumes:
+      - hive_datanode_data:/data
+      - ./docker/hive/conf/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./docker/hive/conf/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+    depends_on:
+      namenode:
+        condition: service_healthy
+    networks:
+      - hive_isolated
+    healthcheck:
+      test: ["CMD-SHELL", "hdfs dfsadmin -report 2>/dev/null | grep -q 'Live datanodes (1)'"]
+      interval: 10s
+      timeout: 5s
+      retries: 24
+      start_period: 30s
+
+  hdfs-client:
+    image: apache/hadoop:3.4.1
+    hostname: hdfs-client
+    command: ["bash", "-lc", "exec sleep infinity"]
+    volumes:
+      - type: bind
+        source: ${HIVE_STAGE_ROOT:-./docker/hive}
+        target: /staging
+        read_only: true
+      - ./docker/hive/conf/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml:ro
+      - ./docker/hive/conf/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml:ro
+    depends_on:
+      namenode:
+        condition: service_healthy
+      datanode:
+        condition: service_healthy
+    networks:
+      - hive_isolated
+
+  hive-metastore:
+    image: apache/hive:4.2.1
+    hostname: hive-metastore
+    environment:
+      SERVICE_NAME: metastore
+      DB_DRIVER: postgres
+      HADOOP_CONF_DIR: /opt/hive/conf
+      HIVE_CUSTOM_CONF_DIR: /hive_custom_conf
+      DEFAULT_FS: hdfs://namenode:8020
+      HIVE_WAREHOUSE_PATH: /user/hive/warehouse
+      WAITFOR: postgres:5432
+      WAITFOR_TIMEOUT: "180"
+      SERVICE_OPTS: >-
+        -Xmx1G
+        -Djavax.jdo.option.ConnectionDriverName=org.postgresql.Driver
+        -Djavax.jdo.option.ConnectionURL=jdbc:postgresql://postgres:5432/${POSTGRES_DB}
+        -Djavax.jdo.option.ConnectionUserName=${POSTGRES_USER}
+        -Djavax.jdo.option.ConnectionPassword=${POSTGRES_PASSWORD}
+    volumes:
+      - ./docker/hive/lib/postgresql-42.7.5.jar:/opt/hive/lib/postgres.jar:ro
+      - ${HIVE_CONFIG_ROOT:?Run scripts/run_hive_warehouse.ps1 to prepare isolated Hive config copies}/hive-metastore:/hive_custom_conf:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      namenode:
+        condition: service_healthy
+      datanode:
+        condition: service_healthy
+    networks:
+      - hive_isolated
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/9083'"]
+      interval: 10s
+      timeout: 5s
+      retries: 36
+      start_period: 60s
+
+  hiveserver2:
+    image: apache/hive:4.2.1
+    hostname: hiveserver2
+    environment:
+      SERVICE_NAME: hiveserver2
+      IS_RESUME: "true"
+      DB_DRIVER: postgres
+      HADOOP_CONF_DIR: /opt/hive/conf
+      HIVE_CUSTOM_CONF_DIR: /hive_custom_conf
+      DEFAULT_FS: hdfs://namenode:8020
+      HIVE_WAREHOUSE_PATH: /user/hive/warehouse
+      WAITFOR: hive-metastore:9083
+      WAITFOR_TIMEOUT: "180"
+      SERVICE_OPTS: >-
+        -Xmx2G
+        -Dhive.metastore.uris=thrift://hive-metastore:9083
+        -Dhive.execution.mode=container
+        -Djavax.jdo.option.ConnectionDriverName=org.postgresql.Driver
+        -Djavax.jdo.option.ConnectionURL=jdbc:postgresql://postgres:5432/${POSTGRES_DB}
+        -Djavax.jdo.option.ConnectionUserName=${POSTGRES_USER}
+        -Djavax.jdo.option.ConnectionPassword=${POSTGRES_PASSWORD}
+    volumes:
+      - ./docker/hive/lib/postgresql-42.7.5.jar:/opt/hive/lib/postgres.jar:ro
+      - ${HIVE_CONFIG_ROOT:?Run scripts/run_hive_warehouse.ps1 to prepare isolated Hive config copies}/hiveserver2:/hive_custom_conf:ro
+    depends_on:
+      hive-metastore:
+        condition: service_healthy
+    networks:
+      - hive_isolated
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/10000'"]
+      interval: 10s
+      timeout: 5s
+      retries: 36
+      start_period: 60s
+
+networks:
+  hive_isolated:
+    internal: true
+
+volumes:
+  hive_postgres_data:
+    name: project-health-plan33-hive-postgres-data
+  hive_namenode_data:
+    name: project-health-plan33-hive-namenode-data
+  hive_datanode_data:
+    name: project-health-plan33-hive-datanode-data

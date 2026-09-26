@@ -28,6 +28,8 @@ MySQL 查询副本 ──────── FastAPI（API_DATA_BACKEND=mysql）
 
 MySQL 分支是可选的只读查询副本；本地 JSON/JSONL 文件仍为权威源。导入由 CLI 显式触发，不由请求或分析流水线自动执行。默认 `API_DATA_BACKEND=files` 保持原行为。计划 32 已在本地 MySQL 8.4.11 Docker 服务上完成导入、幂等重导和文件/MySQL 查询响应对照；这是单机开发范围的集成验证，不代表生产部署。
 
+可选 Hive SQL 分支以两个年度实验报告作为唯一运行清单，从对应 `processed` 和 `curated` 目录生成不含 `raw` 的暂存副本，再写入单独的 Hadoop 3.4.1 HDFS 和 Hive 4.2.1 外部表。该分支使用独立 Postgres Metastore、Docker 网络和命名卷，与 Spark/HDFS、MySQL 完全隔离。查询用于 SQL 读取和数据一致性验证，不接入 API、不替代 Python 指标结果。实际运行状态与校验范围见[Hive 验证记录](../experiments/hive_validation.md)。
+
 可选的大数据分支读取标准化数据，在 Docker Standalone Spark + 单节点 HDFS 上校验全部 13 项月度指标。单运行物化通过与 Python curated 结果一致性检查后，写到隔离的 `data/spark-curated/`；健康度依旧由 Python 评分器计算。API 默认读取 `data/curated/`，仅显式设置 `CURATED_DATA_ROOT` 才读取 Spark 输出。
 
 ## 模块职责
@@ -42,6 +44,7 @@ MySQL 分支是可选的只读查询副本；本地 JSON/JSONL 文件仍为权�
 | `frontend` | 通过 API 展示运行、月份指标、模型比较和实验报告摘要 | Vue/Vite/ECharts 本地开发 |
 | `bigdata` | Spark 指标一致性验证、批次验证和可选独立物化 | 单机验证，不是生产集群 |
 | `storage` | 显式导入 API 可见数据并提供 MySQL 只读查询 | 可选 Connector；不写 raw/processed |
+| Hive 外部表 | 从固定实验运行建立标准化活动与月度指标 SQL 表 | 单独本地教学拓扑；不接入 API/MySQL，也不作为权威源 |
 
 ## 数据契约
 
@@ -51,6 +54,7 @@ MySQL 分支是可选的只读查询副本；本地 JSON/JSONL 文件仍为权�
 - 健康度结果：`health.json` 为默认 baseline-v1；`health-calibrated.json` 保存候选 calibrated-v1。两者均由 Python 评分器生成。
 - `spark-curated`：通过 Python reference 校验后生成的可选副本，和默认 curated 路径隔离。
 - `MySQL`：保存导入时校验通过的运行摘要、月度指标、health 文件与报告公开投影；不保存标注明细、理由或标注者标识，不替代文件权威源。
+- `Hive`：外部表读取指定 10 个运行的五类标准化投影、运行摘要和月度指标；嵌套 `raw` 被排除，按 attempt/year 分区，报告记录校验结果。它不写回 curated，不存人工标注或健康度结果。
 - 批次、实验、标注和论文报告均为 JSON/CSV/Markdown 聚合材料，不替代 raw 或 processed 数据。
 
 ## 指标与时间边界
@@ -69,3 +73,4 @@ MySQL 分支是可选的只读查询副本；本地 JSON/JSONL 文件仍为权�
 - API 对数据根目录和文件名做校验，文件缺失或损坏以 HTTP 状态返回；读取不触发隐式重算。
 - 输出模块拒绝覆盖已存在的运行/报告，实验数据路径由 `.gitignore` 排除。
 - HDFS/Spark 验证、样本和限制见 [Spark/HDFS 验证记录](../experiments/spark_hdfs_validation.md)；不应将单机结果表述为多机或生产部署。
+- Hive 需要显式运行独立编排脚本，Docker 数据盘和空间预检未通过时不得拉镜像或创建卷；当前固定样例已通过单机 SQL/一致性验收。停止服务保留其专用 named volumes，严禁 `down -v`、prune 或格式化既有卷。单用户演示拓扑的 `hive.server2.enable.doAs=false` 不是生产安全配置。

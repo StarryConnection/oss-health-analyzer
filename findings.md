@@ -1,5 +1,25 @@
 # 当前实施发现
 
+# 计划 33：Hive 数据边界与执行方式
+
+- 唯一源运行清单取自 `health-v1-2024.json` 与 `health-v1-2025-final.json`，各 5 个 eligible 仓库，共 10 个运行；不遍历其他 raw/processed/curated 目录。
+- 处理层投影采用 Normalizer 的统一字段与资源专属白名单，校验 `raw` 在源记录存在后只写投影字段，因此 Hive 存储中没有嵌套原始对象。
+- curated summary 转成一行 JSON，保留 `totals` 和 contributor `snapshot`；月度指标按现有 13 项 schema 导入，源 manifest、资源文件、summary 与 metrics 纳入 SHA-256 前后校验。
+- 七个 Hive 外部表全部按 `attempt_id` 和 `experiment_year` 分区，每个新 attempt 写独立 HDFS 路径并显式注册分区；JSON/JSONL 与 Python curated 仍是权威数据，Hive 是隔离 SQL 验证副本。
+- Compose 使用专属项目名、网络与 named volumes，不发布端口，不引用既有 Hadoop/Spark/MySQL 卷。凭据只从 `docker/hive/.env` 提供，根 `.env` 不读取；驱动 JAR 被忽略，不提交。
+- 该拓扑没有 YARN，因此 Hive 查询明确采用 `mapreduce.framework.name=local` 和 `hive.execution.engine=mr`；不把配置或结果描述为 Tez/YARN 或生产集群。
+- Docker 数据位置检测优先读取 Desktop `diskImageLocation`/`diskImagePath` 设置；设置不可读时才回退到注册的 WSL Docker 发行版路径。必须确认是 D 盘并留有至少 12 GB，再允许拉取镜像。用户提供 Docker Desktop 截图确认路径 `D:\Docker\wsl\DockerDesktopWSL`；本次复查为 Linux Engine 29.6.1、D 盘剩余 168.74 GiB。
+- 容器失败后仅对本计划 Compose project 执行 `stop`；保留 named volumes 与 HDFS attempt，不调用 `down -v`、prune 或数据格式化。
+- 初次 Docker 存储预检时，设置文件和 WSL 注册信息因访问控制无法读取，所以当时没有拉取镜像或创建卷；之后用户截图明确确认 Docker Desktop 数据路径位于 `D:\Docker\wsl\DockerDesktopWSL`，当前磁盘和 Engine 门槛已满足。
+- 首个真实 Hive 尝试已复用本计划独立 named volumes 和固定镜像，完成 10 个运行数据上传、七表创建与分区注册；查询时 HiveServer2 报告 `fs.defaultFS=file:///`，造成 Hive 临时路径创建失败。单设 `HADOOP_CONF_DIR` 后运行时仍为 `file:///`。
+- 已核对 Hive 官方 4.2.1 Docker 入口脚本：入口先用镜像模板生成 `/opt/hive/conf` 配置，之后才读取 `HIVE_CUSTOM_CONF_DIR` 并将自定义文件链接进 Hive 配置目录。当前 Compose 将服务配置目录只读挂载到 `/hive_custom_conf`；运行时已验证 `core-site.xml` 被正确链接，`fs.defaultFS=hdfs://namenode:8020`。
+- 两次最初的只读 Beeline 配置探测未上传数据，分别暴露出终端参数遗漏和配置目录被覆盖问题；后续按项目脚本参数复测确认配置已生效。
+- 配置挂载修复后的第一次全量 Hive 尝试在 DDL 阶段失败。单条 DDL 诊断确认真实原因是第 1 条 `CREATE DATABASE` 触发 `User: hive is not allowed to impersonate hive`；Log4j `not found` 仅是伴随警告。
+- Apache HiveServer2 官方文档说明 `hive.server2.enable.doAs` 默认 true，改为 false 时查询以 HiveServer2 进程用户运行。当前隔离单用户拓扑已将该项设置为 false，未开放宽泛的 Hadoop proxyuser 权限；Hive 配置有专项回归测试。
+- 首次定向测试命令遗漏 `PYTHONPATH=src`，设置后 Hive 专项测试 13 项通过。Compose 静态配置须设置脚本使用的临时挂载变量；提供无敏感值的校验路径后，Compose 配置和 PowerShell 语法均通过。
+- **计划 33 实际验收已通过：** attempt `20260926T155524877Z-0d5c7915`，Hive 4.2.1/Hadoop 3.4.1/PostgreSQL 17.11；5 个仓库、10 个运行、10 行 summary、120 行 monthly_metrics。五类资源表按年记录数为 Commit 4867/3310、Issue 1683/1090、PR 5248/4674、Contributor 2063/2062、Release 37/61（2024/2025）。13 项逐月指标及 summary、资源计数、分组结果全通过；各 mismatch=0，80 个源文件哈希一致。报告位于 Git 忽略的 `data/reports/hive/`。
+- 失败诊断及旧 HDFS attempts 保留；最终成功使用新 attempt。Hive 服务已停止，Hive 专属 named volumes 保留，未运行 `down -v`、prune 或格式化。
+
 ## 计划 32 基线
 
 - 默认 API 文件查询逻辑位于 `api/curated.py` 与 `api/reports.py`；报告详情已有公开投影，会递归隐藏 `reason`、`annotator`、路径、raw 和疑似秘密字段。

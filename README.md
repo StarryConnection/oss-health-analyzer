@@ -18,7 +18,8 @@
 - Python `data/curated/` 是默认权威指标目录；Spark 产物隔离在 `data/spark-curated/`，需要显式切换 API 根目录才会被读取。
 - Spark/HDFS 仅完成固定数据上的单机验证，不是多机、生产部署或性能基准；健康度评分仍由 Python 计算。
 - 实验覆盖 5 个 Python 项目和 2024/2025 两个年度。2025 年有人工作为参考标签；结果始终为 `provisional: true`，不得当作最终模型结论。
-- MySQL 可作为可选的本地只读查询副本；已完成固定 MySQL 8.4.11 Docker 服务上的导入、幂等重导和文件/MySQL API 响应对照，属于单机开发验收，不代表生产部署。GH Archive、Hive、定时采集和生产级多机部署尚未接入。
+- MySQL 可作为可选的本地只读查询副本；已完成固定 MySQL 8.4.11 Docker 服务上的导入、幂等重导和文件/MySQL API 响应对照，属于单机开发验收，不代表生产部署。
+- Hive 本地 SQL 仓库已在隔离的单机拓扑完成指定样例验证：10 个运行、120 个月度记录和全部 13 项指标一致。它不替代 Python 权威结果，也不接入 API；这不是多机或生产部署验证。详见[验证记录](docs/experiments/hive_validation.md)。GH Archive、定时采集和生产级多机部署尚未接入。
 - 当前月度指标不包含 Star/Fork、Issue 关闭率、积压量、首次响应时间或贡献者流失率。
 
 ## 技术栈
@@ -31,7 +32,8 @@
 | 可视化 | Vue 3、Vite、ECharts | 本地看板 |
 | 可选大数据 | PySpark、Spark Standalone、Hadoop HDFS | parity 与单运行物化已做单机验证 |
 | 可选查询副本 | MySQL 8.4 | 已完成本地单机导入与 API 对照验证 |
-| 后续数据平台 | GH Archive、Hive | 尚未接入 |
+| 可选 SQL 仓库 | Hive 4.2.1、Hadoop 3.4.1、PostgreSQL Metastore | 单机有限样例已完成 SQL/一致性验证；非生产验证 |
+| 后续数据平台 | GH Archive | 尚未接入 |
 
 ## 数据流程
 
@@ -52,6 +54,8 @@ FastAPI 只读 API → Vue + ECharts 看板
 可选地，显式导入本地 `curated` 结果和脱敏聚合报告到 MySQL 后，可以将 API 切换为 MySQL 只读查询。JSON/JSONL 文件仍是权威源；导入不会由 API 或分析流水线自动执行。
 
 可选 Spark 路径从标准化数据读取并核对全部 13 项月度指标；通过 Python reference 校验后，可将结果写入隔离的 `data/spark-curated/`。详细架构见[系统架构说明](docs/architecture/system_overview.md)。
+
+Hive 是另一条显式离线 SQL 分析分支，只接收 2024/2025 实验报告指定的 10 个运行：五类标准化 JSONL 投影（不含嵌套 `raw`）、运行摘要和月度指标写入专用 HDFS 路径，再由 Hive 外部表进行只读统计及 13 项月度指标核对。当前单机样例实跑比较为零差异，但不代表生产或多机验证。复现前需要 Docker Engine、确认 Docker Desktop 数据位于 D 盘且剩余至少 12 GB；凭据保存在被忽略的 `docker/hive/.env`，不会读取或更改根 `.env`。正常完成或中断后服务停止但 named volumes 保留，禁止使用 `down -v`、`prune` 或格式化既有卷。完整命令和限制见[大数据模块说明](src/project_health/bigdata/README.md)与[验证记录](docs/experiments/hive_validation.md)。
 
 ## 快速开始
 
@@ -142,6 +146,8 @@ Issue/PR 关闭和合并只统计落入本次采集窗口的动作；Issue/PR �
 │   └── reports/                    # 批次、实验和论文报告
 ├── docker/spark-hdfs/              # Spark/HDFS Compose 配置
 ├── docker-compose.mysql.yml        # 可选本地 MySQL 服务（仅绑定本机）
+├── docker-compose.hive.yml         # 隔离的 Hive/HDFS/Metastore SQL 演示拓扑
+├── docker/hive/                    # Hive 配置、DDL、查询和本地凭据模板
 ├── docs/                           # 架构、实验、论文和历史文档
 │   ├── architecture/
 │   ├── experiments/

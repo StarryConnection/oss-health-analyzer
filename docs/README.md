@@ -13,6 +13,7 @@
 - [真实样本实验说明](experiments/README.md)：2024/2025 实验设计、复现入口和结果限制。
 - [实验数据字典](experiments/data_dictionary.md)：事件窗口、快照和人工参考标签的口径。
 - [Spark/HDFS 验证记录](experiments/spark_hdfs_validation.md)：计划 27–30 的实际验证范围及限制。
+- [Hive SQL 验证记录](experiments/hive_validation.md)：计划 33 的隔离拓扑、数据范围、校验口径和实跑状态。
 - [论文资料索引](thesis/README.md)：实验章节草稿和可复现材料说明。
 
 ## 模块文档

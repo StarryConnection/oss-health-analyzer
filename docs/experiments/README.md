@@ -14,7 +14,7 @@
 
 Issue 与 Pull Request 使用窗口内创建的队列；关闭和合并只统计发生在对应 UTC 窗口内的动作。Contributor 数据是采集时快照，不等于当年唯一贡献者总数。当前没有 Issue 关闭率、积压量、Star/Fork、首次响应时间等指标。
 
-完整定义见[实验数据字典](data_dictionary.md)；Spark/HDFS 的实际样例、结果和限制见[验证记录](spark_hdfs_validation.md)。
+完整定义见[实验数据字典](data_dictionary.md)；Spark/HDFS 的实际样例、结果和限制见[验证记录](spark_hdfs_validation.md)，Hive SQL 拓扑和验收状态见[Hive 验证记录](hive_validation.md)。
 
 ## 复现入口
 

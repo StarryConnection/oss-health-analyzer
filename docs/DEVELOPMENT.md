@@ -52,6 +52,7 @@ python -m project_health.processing.cli --help
 python -m project_health.analytics.cli --help
 python -m project_health.bigdata.spark_metrics_cli --help
 python -m project_health.storage.mysql_cli --help
+python -m project_health.bigdata.hive_warehouse_cli --help
 ```
 
 常用流水线、实验、论文材料及 Spark/HDFS 命令见根 [README](../README.md)、[实验指南](experiments/README.md) 和各模块 README。
@@ -65,6 +66,7 @@ python -m project_health.storage.mysql_cli --help
 - MySQL 启动、显式初始化、导入、API 切换和停止命令见 [API 模块说明](../src/project_health/api/README.md)。停止容器时保留 named volume；不要使用 `down -v` 或 `prune`。
 - 前端仅经由 FastAPI 读取聚合数据，不直接访问 `data/`。
 - Spark/HDFS 操作前先阅读 [Spark/HDFS 模块说明](../src/project_health/bigdata/README.md)。不要使用 `down -v`、`prune` 或格式化已有 HDFS 数据卷。
+- Hive SQL 验证使用独立的 `docker-compose.hive.yml`，只通过 `scripts/run_hive_warehouse.ps1` 导入明确列出的两个年度报告中的数据。运行前确认 Docker Engine、Docker Desktop 数据位置在 D 盘且剩余至少 12 GB；本地凭据位于被忽略的 `docker/hive/.env`，根目录 `.env` 不参与 Hive 配置。完成后容器停止、专用卷保留；禁止 `down -v`、prune 和格式化已有卷。操作说明与状态见[大数据模块](../src/project_health/bigdata/README.md)及[Hive 验证记录](experiments/hive_validation.md)。
 
 ## 开发与提交约定
 

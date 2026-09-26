@@ -1,3 +1,26 @@
+# 计划 33：Hive 双层活动数据仓库与本地 SQL 验证
+
+## 阶段清单
+
+- [x] 核对 2024/2025 两份成功实验报告及其 10 个 processed/curated 运行身份、窗口和月份范围。
+- [x] 实现 Hive 输入校验、处理层字段投影（剔除 `raw`）、curated 暂存、分区 DDL、查询结果与源哈希校验 CLI。
+- [x] 增加 Hive 4.2.1 + Hadoop 3.4.1 + PostgreSQL 17.11 独立 Compose、配置、七张外部表及只读样例查询。
+- [x] 增加单机安全编排脚本：磁盘/Engine 预检、唯一 attempt、只读暂存挂载、失败清理和保留卷。
+- [x] 离线验收：Hive 专项测试 13 项通过；最终全量测试、compileall、CLI help、PowerShell 语法和 Compose 配置均通过。
+- [x] 使用权威本地输入执行实际暂存检查：10 个运行、120 行月度指标、80 个源文件哈希，且暂存 JSONL 排除 `raw`。
+- [x] Docker 磁盘位置预检：用户提供的 Docker Desktop 截图确认活动数据路径为 `D:\Docker\wsl\DockerDesktopWSL`；当前 Linux Engine 29.6.1 可响应，D 盘剩余约 168.74 GiB。
+- [x] Docker 实跑：Hive 4.2.1/Hadoop 3.4.1/PostgreSQL 17.11 单机拓扑成功；10 个运行、10 行 summary、120 行月度指标、13 个字段全部一致，所有 mismatch 为 0，80 个输入源文件哈希未变化。报告：`data/reports/hive/20260926T155524877Z-0d5c7915.json`。
+- [x] 实际 Hive 验收通过并完成代码、文档和安全范围复核后，创建唯一提交 `feat(bigdata): add Hive activity warehouse`。
+
+## 技术决策
+
+- Hive 分支只导入 2024/2025 权威实验报告指定的 10 个运行，不扫描其他本地数据；JSON/JSONL 文件仍是权威源。
+- processed 表只保留白名单字段，不包含嵌套 `raw`；curated 表保存完整 summary 单行 JSON 和 12 个月指标。
+- 表按 `attempt_id`、`experiment_year` 分区，每次使用新 HDFS 路径；输出不覆盖已有 attempt。
+- Hive 使用 Hadoop local MapReduce 查询，不加入 YARN/Tez；Hive、Hadoop、PostgreSQL 使用独立网络和 named volumes，不触碰既有 Spark/HDFS 或 MySQL 数据卷。单用户本地拓扑设置 `hive.server2.enable.doAs=false`，避免通配 Hadoop proxyuser 权限。
+- Docker 首次运行前要求 Engine 可用、存储位置确认在 D 盘且至少 12 GB 空闲；运行后只 stop 容器并保留卷，不执行 `down -v`、prune 或格式化已有数据。
+- 若真实 Docker/Hive 查询未完成或未通过，不得标记计划完成、不创建验收提交；本次实际查询和哈希验收已通过。
+
 # 计划 32：可选 MySQL 查询后端与本地数据导入
 
 ## 目标

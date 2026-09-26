@@ -73,3 +73,7 @@ frontend/.env
 frontend/.env.*
 !frontend/.env.example
 frontend/dist/
+
+# Local Hive credentials and JDBC runtime artifact
+/docker/hive/.env
+/docker/hive/lib/*.jar
