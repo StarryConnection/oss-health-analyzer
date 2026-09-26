@@ -101,13 +101,15 @@ def test_client_rejects_unsafe_base_urls_and_resource_paths() -> None:
         "https://user:password@api.github.com",
         "https://api.github.com?token=secret",
         "ftp://api.github.com",
+        "http://api.github.com",
     ):
-        with pytest.raises(ValueError, match="base_url must be"):
+        with pytest.raises(ValueError, match="base_url must use"):
             GitHubClient(base_url=base_url)
 
     client = GitHubClient()
     with pytest.raises(ValueError, match="configured origin"):
         list(client.paginate("https://attacker.example/test", params={}))
+    assert GitHubClient(base_url="http://127.0.0.1:8000").base_url == "http://127.0.0.1:8000"
 
 
 def test_redirect_handler_refuses_cross_origin_redirects() -> None:

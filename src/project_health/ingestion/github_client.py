@@ -83,14 +83,22 @@ class GitHubClient:
     ) -> None:
         parsed_base_url = urlsplit(base_url)
         base_origin = _origin(base_url)
+        local_http = (
+            parsed_base_url.scheme.lower() == "http"
+            and parsed_base_url.hostname is not None
+            and parsed_base_url.hostname.lower() in {"localhost", "127.0.0.1", "::1"}
+        )
         if (
             not base_url.strip()
             or base_url != base_url.strip()
             or base_origin is None
+            or (parsed_base_url.scheme.lower() != "https" and not local_http)
             or parsed_base_url.query
             or parsed_base_url.fragment
         ):
-            raise ValueError("base_url must be an HTTP(S) URL without credentials, query, or fragment")
+            raise ValueError(
+                "base_url must use HTTPS (or loopback HTTP) without credentials, query, or fragment"
+            )
         if timeout <= 0:
             raise ValueError("timeout must be greater than 0")
         if max_retries < 0:

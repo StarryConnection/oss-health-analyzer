@@ -16,7 +16,7 @@ python -m project_health.ingestion.cli `
 
 正式采集要求 `GITHUB_TOKEN` 非空。单仓和批量 CLI 会加载仓库根目录的 `.env`；缺少 Token 时在创建客户端、写入输出或访问 GitHub 前失败。批量 `--dry-run` 只校验配置，不加载凭据或访问 GitHub。Token 不接受命令行参数。
 
-可选 `GITHUB_API_URL` 只允许不含凭据、查询参数或片段的 HTTP(S) API 根 URL。分页 `Link: rel=next`、API resource path 和 HTTP 重定向必须保持与此 URL 同源，避免将 Bearer Token 带到其他主机。失败 manifest 的错误字段和 CLI 错误会隐藏 Token、URL 与本机路径。成功/失败 manifest 仍将配置的 API 根地址作为来源元数据；自定义私有端点应只留在被 Git 忽略的本地运行目录，不能提交。原始采集 JSONL 同样是本地 Git 忽略数据。
+可选 `GITHUB_API_URL` 只允许不含凭据、查询参数或片段的 HTTPS API 根 URL；本机隔离测试可以使用 loopback HTTP。分页 `Link: rel=next`、API resource path 和 HTTP 重定向必须保持与此 URL 同源，避免将 Bearer Token 带到其他主机。失败 manifest 的错误字段和 CLI 错误会隐藏 Token、URL 与本机路径。成功/失败 manifest 仍将配置的 API 根地址作为来源元数据；自定义私有端点应只留在被 Git 忽略的本地运行目录，不能提交。原始采集 JSONL 同样是本地 Git 忽略数据。
 
 Issues 请求会把窗口起点作为 GitHub API 的 `since`（最后更新时间下限）发送，同时仍在本地按 `created_at` 严格过滤采集窗口。这样可以跳过与当前窗口无关的历史分页，而不会把旧 Issue 因为近期更新误计入窗口。
 
