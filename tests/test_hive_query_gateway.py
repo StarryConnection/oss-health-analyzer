@@ -9,6 +9,7 @@ from project_health.bigdata.hive_warehouse import METRIC_FIELDS
 ROOT = Path(__file__).resolve().parents[1]
 JAVA_SOURCE = (ROOT / "docker/hive/query-gateway/HiveQueryGateway.java").read_text(encoding="utf-8")
 COMPOSE = (ROOT / "docker-compose.hive-query.yml").read_text(encoding="utf-8")
+BASE_COMPOSE = (ROOT / "docker-compose.hive.yml").read_text(encoding="utf-8")
 START_SCRIPT = (ROOT / "scripts/start_hive_query.ps1").read_text(encoding="utf-8")
 STOP_SCRIPT = (ROOT / "scripts/stop_hive_query.ps1").read_text(encoding="utf-8")
 
@@ -57,6 +58,21 @@ def test_compose_isolates_gateway_on_loopback_and_existing_network() -> None:
     assert 'published: "18765"' in COMPOSE
     assert 'host_ip: "127.0.0.1"' in COMPOSE
     assert "name: project-health-plan33-hive_hive_isolated" in COMPOSE
+    gateway_service = re.search(
+        r"(?ms)^  hive-query-gateway:\n(.*?)(?=^networks:)", COMPOSE
+    )
+    assert gateway_service is not None
+    assert re.search(
+        r"(?ms)^    networks:\n      - hive_isolated\n      - gateway_host\s*$",
+        gateway_service.group(1),
+    )
+    assert re.search(
+        r"(?ms)^  gateway_host:\n    name: project-health-plan33-hive_gateway_host\n"
+        r"    driver: bridge\n    internal: false\s*$",
+        COMPOSE,
+    )
+    assert "gateway_host" not in BASE_COMPOSE
+    assert "hive_isolated:\n    internal: true" in BASE_COMPOSE
     assert "source: ./docker/hive/query-gateway" in COMPOSE
     assert "read_only: true" in COMPOSE
     assert "condition: service_healthy" in COMPOSE

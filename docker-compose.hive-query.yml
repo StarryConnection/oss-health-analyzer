@@ -37,6 +37,7 @@ services:
         read_only: true
     networks:
       - hive_isolated
+      - gateway_host
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=32m
@@ -50,6 +51,10 @@ services:
 networks:
   hive_isolated:
     name: project-health-plan33-hive_hive_isolated
+  gateway_host:
+    name: project-health-plan33-hive_gateway_host
+    driver: bridge
+    internal: false
 
 volumes:
   hive_postgres_data:
