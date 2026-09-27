@@ -20,7 +20,7 @@ services:
       - --add-modules
       - jdk.httpserver
       - --class-path
-      - /opt/hive/lib/*
+      - "/opt/hive/lib/*:/opt/hadoop/share/hadoop/common/*:/opt/hadoop/share/hadoop/common/lib/*"
       - /opt/hive/query-gateway/HiveQueryGateway.java
     depends_on:
       hiveserver2:
