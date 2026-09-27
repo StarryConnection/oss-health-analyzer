@@ -87,7 +87,7 @@ v2 实际运行使用 attempt `20260926T164936628Z-d985cc68`，仍以两份既�
 
 - Hive Java 查询网关已在容器内通过 `javac` 编译。真实 Hive 查询、宿主机 loopback `127.0.0.1:18765` 和 FastAPI v2 代理均已联通验收。
 - 对 `fastapi/fastapi` 与 `django/django` 的授权分区，各取得 12 个月 × 13 项月度指标；与 Python `data/curated/` 对照均为 0 mismatch。
-- API 对无效选择安全返回 HTTP 400；查询服务停止后安全返回 HTTP 503。查询只允许成功、零差异且源哈希未变化的 v2 报告所授权的 attempt、实验、仓库和闭区间月份，网关不接受任意 SQL。
+- API 对无效选择的接口契约/运行验证安全返回 HTTP 400；真实停止 gateway 后，对同一 FastAPI 请求取得 HTTP 503，耗时 2.242 秒且 detail 仅为 `Hive query service is unavailable`。查询只允许成功、零差异且源哈希未变化的 v2 报告所授权的 attempt、实验、仓库和闭区间月份，网关不接受任意 SQL。
 - 普通 Python 主看板的真实浏览器验收已覆盖加载、筛选、空数据、失败重试、快速切换和窄屏；这不代表 Hive Vue 面板成功态页面也已验收。
 - Hive Vue 成功态仍没有可引用的真实页面视觉证据。Edge/Chrome 在真实服务窗口中的 CDP 会话退出，CUA 枚举为 `browsers=[]`，`nodeRepl.fetch` 失败；这是本次桌面调试环境限制。API 查询通过、Java 编译或 Vue 构建均不能代替 Hive 页面验收。
 - 收尾时相关服务均已停止；Hive 7 个容器状态为 `exited`，3 个专用 named volumes 保留。端口 `18765`、`8000`、`5173`、`9233` 均空闲；无关 Ollama、AstrBot、NapCat 服务未修改。
