@@ -54,7 +54,7 @@ python -m project_health.bigdata.spark_metrics_cli `
 docker compose -f docker-compose.spark-hdfs.yml stop
 ```
 
-`stop` 只停止容器并保留 HDFS named volumes；不要用 `down -v` 或删除卷。Compose 缺少 named volume 时会创建卷，NameNode 仅在其 `/data` 挂载点为空时自动格式化；非空卷缺少当前元数据时会中止。运行前应先核实本机 Docker 与既有卷状态。计划 41 未能访问当前 Docker Engine，因此没有查询当前服务/卷状态，也没有重启或恢复测试。
+`stop` 只停止容器并保留 HDFS named volumes；不要用 `down -v` 或删除卷。Compose 缺少 named volume 时会创建卷，NameNode 仅在其 `/data` 挂载点为空时自动格式化；非空卷缺少当前元数据时会中止。运行前应先核实本机 Docker 与既有卷状态。计划 41 已用 `fastapi/fastapi` 的既有 run `20260920T132244454524Z` 完成一次真实 HDFS parity：12 个月、13 项指标、0 mismatch；运行结束后 Spark/HDFS 服务已停止、卷保留。该证据不证明之后的 Docker Engine 状态持续可用，详见[验证记录](../../../docs/experiments/spark_hdfs_validation.md)。
 
 这些固定样例的零差异结果只验证已列出的输入与字段，不代表多机扩展、生产容错或性能结论。Spark 不实现另一份健康度评分算法，也不自动替换 Python 结果。
 
@@ -91,7 +91,8 @@ v2 按报告窗口的 UTC 日期采用左闭右开语义。月度指标按自然
 如果 Docker Desktop 存储目录不能被设置/WSL 注册信息自动识别，可显式传入已确认的 D 盘位置：
 
 ```powershell
-.\scripts\start_hive_query.ps1 -DockerDiskImageLocation 'D:\Docker\wsl\DockerDesktopWSL'
+$dockerDiskImageLocation = Read-Host '输入本机已确认且位于 D 盘的 Docker Desktop 数据目录'
+.\scripts\start_hive_query.ps1 -DockerDiskImageLocation $dockerDiskImageLocation
 ```
 
 该脚本使用 `--pull never`；不满足检查时不启动服务，启动中失败时尝试停止本次 Compose 栈。停止时只执行 Compose `stop`，全部 Hive 服务停止而数据卷保留：
@@ -100,7 +101,7 @@ v2 按报告窗口的 UTC 日期采用左闭右开语义。月度指标按自然
 .\scripts\stop_hive_query.ps1
 ```
 
-API 只访问 `http://127.0.0.1:18765`；HiveServer2 不向宿主机发布端口，网关没有任意 SQL 接口。Vue 面板通过 FastAPI 选择成功的 v2 报告、实验、主仓库、可选对照仓库和闭区间月份，显示活动/协作/响应趋势与全部 13 个字段，不显示健康度。计划 36 的代码和离线验收与 Docker 查询栈实跑状态分开记录；即使 UI 构建成功，未完成 Hive 查询也不能描述为端到端验证。
+API 只访问 `http://127.0.0.1:18765`；HiveServer2 不向宿主机发布端口，网关没有任意 SQL 接口。Vue 面板通过 FastAPI 选择成功的 v2 报告、实验、主仓库、可选对照仓库和闭区间月份，显示活动/协作/响应趋势与全部 13 个字段，不显示健康度。计划 36 的 Java 编译、loopback 查询、FastAPI v2 代理和 curated parity 已完成真实验收；Hive 面板成功态的真实页面视觉验收仍受浏览器调试环境限制，不能以 UI 构建或 API 结果替代。查询安全和环境限制见[Hive 验证记录](../../../docs/experiments/hive_validation.md)。
 
 v1 DDL/查询为 `docker/hive/sql/00_create_tables.sql`、`05_verify_tables.sql`、`90_example_queries.sql`；v2 对应文件为 `10_create_tables_v2.sql`、`15_verify_tables_v2.sql`、`90_example_queries_v2.sql`。Python 的兼容 CLI 保留 v1 `prepare`/`verify`，并增加 `prepare-v2 --experiment-reports ...` 和 `verify-v2`。计划 33 的已验证基线见[Hive 验证记录](../../../docs/experiments/hive_validation.md)；计划 34 的 v2 离线/实际验证状态也在该记录中更新。
 

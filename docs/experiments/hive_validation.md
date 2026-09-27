@@ -28,7 +28,8 @@
 如果 Docker Desktop 设置界面已确认磁盘镜像目录位于 D:，但本机设置/WSL 注册信息无法被脚本自动读取，可显式传入该目录：
 
 ```powershell
-.\scripts\run_hive_warehouse.ps1 -DockerDiskImageLocation 'D:\Docker\wsl\DockerDesktopWSL'
+$dockerDiskImageLocation = Read-Host '输入本机已确认且位于 D 盘的 Docker Desktop 数据目录'
+.\scripts\run_hive_warehouse.ps1 -DockerDiskImageLocation $dockerDiskImageLocation
 ```
 
 显式目录仍须位于 D: 且实际存在；脚本仍会检查 Docker Engine 和至少 12 GB 可用空间。
@@ -76,6 +77,19 @@ v2 实际运行使用 attempt `20260926T164936628Z-d985cc68`，仍以两份既�
 
 启动脚本先要求既有 Hive 镜像、PostgreSQL 凭据、JDBC 驱动、三个已存在的 Hive named volumes、internal network、D 盘数据位置及 12 GB 空间；使用只读临时容器检查 NameNode 元数据，并由 Compose 覆盖再次阻止格式化。启动使用 `--pull never`，失败时尝试对该 Compose 项目执行 `stop`；停止脚本对现有 Hive 服务执行 `stop`，不移除卷。为保持 HiveServer2 使用计划 33/34 的原配置，脚本在被忽略的 `docker/hive/query-gateway/tmp/config/` 下准备静态配置只读副本，不覆盖与源文件哈希不一致的现有副本。
 
-2026-09-27 的代码检查结果：FastAPI 代理、网关固定 SQL 静态测试、启停脚本 PowerShell 语法检查及 Vue 构建均通过；使用真实 v2 聚合报告的本地 FastAPI 冒烟确认报告详情为 HTTP 200、10 个运行、120 行和 13 字段，查询开关关闭时月度查询返回 503。该冒烟不连接 HiveServer2，不能证明在线查询结果正确。
+### 首次沙箱检查（2026-09-27 历史快照）
 
-本次工作沙箱访问 Docker Engine named pipe 时返回 access denied，QQ/桌面自动化枚举也没有可操作窗口，因此尚未启动 Hive 服务、创建容器或执行实际 Hive 查询；浏览器视觉验收同样未执行。未拉镜像、未修改任何计划 33/34 named volumes、实验报告、curated 文件或 `.env`。因此计划 36 当前仅完成代码和离线验收，Docker/Hive 与浏览器实跑仍待在具有权限的本地会话中验证；不得表述为端到端已完成。
+首次代码检查时，FastAPI 代理、网关固定 SQL 静态测试、启停脚本 PowerShell 语法检查及 Vue 构建均通过；使用真实 v2 聚合报告的本地 FastAPI 冒烟确认报告详情为 HTTP 200、10 个运行、120 行和 13 字段，查询开关关闭时月度查询返回 503。该次冒烟不连接 HiveServer2，不能证明在线查询结果正确。
+
+该次工作沙箱访问 Docker Engine named pipe 时返回 access denied，桌面自动化也没有可操作窗口，因此当时尚未启动 Hive 服务或执行实际 Hive 查询；浏览器视觉验收同样未执行。未拉镜像、未修改任何计划 33/34 named volumes、实验报告、curated 文件或 `.env`。**这是后续真实查询之前的历史状态**，当前验收状态以下方补记为准。
+
+### 后续真实查询与运行收尾（2026-09-27）
+
+- Hive Java 查询网关已在容器内通过 `javac` 编译。真实 Hive 查询、宿主机 loopback `127.0.0.1:18765` 和 FastAPI v2 代理均已联通验收。
+- 对 `fastapi/fastapi` 与 `django/django` 的授权分区，各取得 12 个月 × 13 项月度指标；与 Python `data/curated/` 对照均为 0 mismatch。
+- API 对无效选择安全返回 HTTP 400；查询服务停止后安全返回 HTTP 503。查询只允许成功、零差异且源哈希未变化的 v2 报告所授权的 attempt、实验、仓库和闭区间月份，网关不接受任意 SQL。
+- 普通 Python 主看板的真实浏览器验收已覆盖加载、筛选、空数据、失败重试、快速切换和窄屏；这不代表 Hive Vue 面板成功态页面也已验收。
+- Hive Vue 成功态仍没有可引用的真实页面视觉证据。Edge/Chrome 在真实服务窗口中的 CDP 会话退出，CUA 枚举为 `browsers=[]`，`nodeRepl.fetch` 失败；这是本次桌面调试环境限制。API 查询通过、Java 编译或 Vue 构建均不能代替 Hive 页面验收。
+- 收尾时相关服务均已停止；Hive 7 个容器状态为 `exited`，3 个专用 named volumes 保留。端口 `18765`、`8000`、`5173`、`9233` 均空闲；无关 Ollama、AstrBot、NapCat 服务未修改。
+
+启停方式仍是显式调用 `scripts/start_hive_query.ps1` 和 `scripts/stop_hive_query.ps1`。查询默认关闭；启动只复用已存在的镜像、凭据、驱动、网络和 named volumes，使用 `--pull never`，检查失败时不创建卷或格式化 HDFS；停止只执行 Compose `stop` 并保留卷。上述通过项只证明当前固定只读路径在本地教学拓扑上的行为，不代表多机、HA、公网或生产部署。完整交付状态及全量离线复验边界见[最终交付验收记录](delivery_acceptance_2026-09-27.md)。

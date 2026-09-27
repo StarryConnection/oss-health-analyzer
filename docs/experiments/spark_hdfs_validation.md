@@ -24,3 +24,7 @@
 Docker 拓扑、启动前检查、命令和卷保护说明见 [bigdata 模块运行手册](../../src/project_health/bigdata/README.md)。所有真实输入均为只读，报告和物化输出使用独立目录；不要格式化、清理或删除既有 HDFS volumes、attempt、镜像。
 
 验证覆盖固定样例和既有年度运行，不能证明任意仓库、任意规模、容错能力、集群性能或模型有效性。Python `data/curated/` 仍为默认权威目录；Spark 物化是可选数据路径。
+
+## 计划 41 运行后状态补记（2026-09-27）
+
+计划 41 确认已有完整单运行 parity 结果：`fastapi/fastapi` run `20260920T132244454524Z` 的 12 个月 × 13 项指标与 Python reference 完全一致，0 mismatch。该次 Spark/HDFS 服务已停止，named volumes 保留。历史镜像版本、固定样例范围和复现安全边界以上述记录为准；这项验收不表示 Docker Engine 持续在线或支持生产、多机和 HA。交付状态总览见[最终交付验收记录](delivery_acceptance_2026-09-27.md)。

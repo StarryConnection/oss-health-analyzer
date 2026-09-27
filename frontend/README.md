@@ -45,4 +45,6 @@ Hive 面板只读取 `REPORTS_ROOT/hive/` 和 `REPORTS_ROOT/hive-v2/` 中预先�
 
 ## 验收状态
 
-计划 36 的 Vue production build 和 API 契约回归已通过。计划 40 未能取得可用浏览器自动化工具，因此实际页面选择/筛选、加载与重试、快速切换、窄屏布局和浏览器控制台均未验收；构建成功不等同于视觉或交互验收。Hive 在线 SQL 查询也未在当前环境实跑，状态见[验证记录](../docs/experiments/hive_validation.md)。
+普通 Python 看板已完成真实浏览器交互验收，覆盖加载、筛选、空数据、失败重试、快速切换和窄屏（相关修复提交：`b598ab0`、`034b17b`）。
+
+Hive v2 的 Java 网关、FastAPI 代理和实际查询链路已验收；但 Hive 面板成功态仍未取得真实页面证据。验收时 Edge/Chrome 的 CDP 在真实服务窗口中退出，CUA 返回 `browsers=[]`，且 `nodeRepl.fetch` 失败。这是当前浏览器调试环境的限制；API 成功和 Vue 构建不能替代 Hive 面板的视觉验收。当前细节见[Hive 验证记录](../docs/experiments/hive_validation.md)和[最终交付验收状态](../docs/experiments/delivery_acceptance_2026-09-27.md)。

@@ -19,8 +19,8 @@
 - Spark/HDFS 仅完成固定数据上的单机验证，不是多机、生产部署或性能基准；健康度评分仍由 Python 计算。
 - 实验覆盖 5 个 Python 项目和 2024/2025 两个年度。2025 年有人工作为参考标签；结果始终为 `provisional: true`，不得当作最终模型结论。
 - MySQL 可作为可选查询副本；API 查询路由只读，但导入器与 API 使用同一配置账户，未配置数据库级只读角色/授权，因此只承诺应用层只读边界。已完成固定 MySQL 8.4.11 Docker 服务上的导入、幂等重导和文件/MySQL API 响应对照，属于单机开发验收，不代表生产部署。
-- Hive 本地 SQL 仓库已在隔离的单机拓扑完成指定样例验证：10 个运行、120 个月度记录和全部 13 项指标一致。Hive v2 可选只读查询网关和 Vue 月度活动面板已实现；它只查询成功且零差异的本地验证分区，不提供任意 SQL、不计算健康度，也不替代 Python 权威指标。查询栈运行验收是否完成，以[验证记录](docs/experiments/hive_validation.md)中的计划 36 状态为准；本地单机结果不代表生产部署。当前指标不需要 GH Archive；数据源取舍见[决策记录](docs/experiments/data_sources.md)。定时采集和生产级多机部署尚未接入。
-- 计划 36 的在线 Hive SQL 查询尚未在当前工作环境实跑；计划 40 的浏览器交互、窄屏和控制台检查也未完成。离线测试与前端构建不替代这两项验收，详见 [Hive 验证记录](docs/experiments/hive_validation.md)。
+- Hive 本地 SQL 仓库已在隔离的单机拓扑完成指定样例验证：10 个运行、120 个月度记录和全部 13 项指标一致。Hive v2 可选只读查询栈已完成 Java 网关、FastAPI 代理和真实月度查询验收；只查询成功且零差异的本地验证分区，不提供任意 SQL、不计算健康度，也不替代 Python 权威指标。Vue Hive 活动面板成功态的真实页面视觉/交互证据仍受桌面浏览器调试通道限制，不能由 API 或构建结果替代。查询栈和页面状态见[Hive 验证记录](docs/experiments/hive_validation.md)及[最终验收记录](docs/experiments/delivery_acceptance_2026-09-27.md)；本地单机结果不代表生产部署。当前指标不需要 GH Archive；数据源取舍见[决策记录](docs/experiments/data_sources.md)。定时采集和生产级多机部署尚未接入。
+- 普通 Python 看板已完成真实浏览器交互验收，覆盖加载、筛选、空数据、失败重试、快速切换和窄屏。Hive 面板属于独立页面，其成功态视觉验收仍待浏览器调试环境恢复；两项边界分别记录，详见[前端说明](frontend/README.md)。
 - 当前月度指标不包含 Star/Fork、Issue 关闭率、积压量、首次响应时间或贡献者流失率。
 
 ## 技术栈
@@ -135,6 +135,7 @@ Issue/PR 关闭和合并只统计落入本次采集窗口的动作；Issue/PR �
 - [系统架构与数据契约](docs/architecture/system_overview.md)
 - [真实实验复现与限制](docs/experiments/README.md)
 - [Spark/HDFS 实际验证范围](docs/experiments/spark_hdfs_validation.md)
+- [最终交付验收状态](docs/experiments/delivery_acceptance_2026-09-27.md)
 - [论文辅助资料](docs/thesis/README.md)
 - [历史项目记录](docs/history/README.md)
 - [采集模块](src/project_health/ingestion/README.md) · [处理模块](src/project_health/processing/README.md) · [分析模块](src/project_health/analytics/README.md) · [API 模块](src/project_health/api/README.md) · [大数据模块](src/project_health/bigdata/README.md) · [前端模块](frontend/README.md)
