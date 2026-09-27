@@ -1,5 +1,11 @@
 # 计划 36：Hive v2 在线查询与 Vue 活动分析面板
 
+## 当前最终状态（2026-09-28）
+
+计划 36 的 Hive 在线只读查询链路和 Hive Vue 成功态页面均已完成验收。Java 查询网关已在容器内编译；真实 Hive → loopback 网关 → FastAPI 查询返回 HTTP 200，`fastapi/fastapi` 与 `django/django` 各 12 个月 × 13 项指标均与 curated 数据 0 mismatch。Vue 页面显示 24 行、18 个表头（含 13 项活动指标）、5 张汇总卡和 3 个图表；窄屏整体横向溢出为 0，宽表局部滚动。HTTP 状态、console/runtime/network 计数来自受控 CDP 运行记录，页面截图只作为可见选择条件与页面布局证据。截图见 [Hive 验证记录](docs/experiments/hive_validation.md) 与 [最终交付验收记录](docs/experiments/delivery_acceptance_2026-09-27.md)。
+
+项目全量离线复验基线仍为提交 `62f53922` 的 `246 passed`；之后至起始提交 `b97a214` 及本次证据收口仅修改文档和验收证据，本次未重新运行或声称新的测试结果。Hive 样例仍标记为 `provisional`，验收只适用于当前本地教学拓扑，不代表生产或多机部署。
+
 ## 阶段清单
 
 - [x] 核对工作区、Hive v2 报告结构、现有 FastAPI 报告校验及 Vue Hive 面板。
@@ -7,9 +13,11 @@
 - [x] 新增 FastAPI v2 报告/分区校验、月份边界校验和安全网关代理。
 - [x] 新增独立 Vue 月度活动面板，支持单仓库及一个可选对照仓库，不显示健康分。
 - [x] 更新 API、前端、Hive、架构和项目管理文档。
-- [x] 执行定向和全量 Python 测试、Compose/PowerShell/前端构建与敏感信息审查；Java 编译和浏览器视觉验收受当前环境限制。
-- [ ] 重新检查 Docker Engine 并验证既有 v2 attempt 与 curated 月度指标一致；D 盘位置和空间满足要求，但 Docker Engine 被权限拒绝，故未启动服务或执行在线 Hive 查询。
+- [x] 完成阶段性 Python 定向/全量测试、Compose/PowerShell/前端构建与敏感信息审查；全项目最终离线测试基线为 `62f53922` 的 `246 passed`。
+- [x] 在容器内编译 Java 网关，并通过真实 Hive 查询与 FastAPI 代理将两个授权仓库的月度指标和 curated 数据逐项对照为 0 mismatch。
+- [x] 使用受控 Chrome CDP 完成 Hive Vue 成功态桌面与窄屏视觉/交互验收；保留桌面和窄屏截图及对应运行记录。
 - [x] 按查询网关、API 代理、Vue 面板分层提交；真实报告与数据不提交。
+- [x] 在文档中记录截图证据、像素可证明范围、CDP 运行记录范围和当前验收状态。
 
 ## 已锁定约束
 
@@ -20,15 +28,9 @@
 - 不触碰 raw、processed、curated、Hive v1/v2 数据及现有命名卷；不拉镜像、不格式化、不执行 `down -v`/prune。
 - 计划 36 结果仅用于本地教学/演示，仍为 provisional，不代表 Hive 生产部署或健康度模型结论。
 
-## 当前执行结果（2026-09-27）
+## 首轮受限环境历史快照（2026-09-27；后续已覆盖）
 
-- 全量 Python 测试 `212 passed, 2 warnings`；Hive/API 定向测试 `37 passed, 2 warnings`；`compileall`、PowerShell AST、Compose 合并配置和 `git diff --check` 通过。
-- Vite production build 成功；保留既有 ECharts 大 chunk 警告。Browser 插件不可用，且项目未安装 Playwright/Puppeteer，未进行浏览器视觉/交互验收；当前也未找到 Java/Javac，未编译网关源码。
-- Compose 合并后的安全字段确认仅网关发布 `127.0.0.1:18765`，网络为 internal，网关 root filesystem 为 read-only；HiveServer2 无宿主机端口。
-- 本地 v2 报告只读 HTTP 冒烟：列表 200、指定 v2 详情 200/120 个月度行、在线查询关闭时 503；没有连接 Hive。
-- Docker Desktop 数据目录 `D:\Docker\wsl\DockerDesktopWSL` 存在且 D 盘可用约 168.64 GiB；但 `docker info` 无法读取 Docker 客户端配置并被 named pipe 拒绝访问，因此没有启动、停止或创建任何容器/网络/卷，Docker/Hive 在线查询验收未完成。
-- Vue 只读复核发现并修正“报告成功但 mismatch/hash 不合格仍展示查询表单”的状态门槛；停止脚本说明也已改为准确描述其停止整个 Hive Compose 栈并保留卷。
-- 第一、二层分别提交为 `497c7b0 feat(bigdata): add Hive query gateway`、`62868a8 feat(api): proxy Hive v2 monthly metrics`；第三层前端面板及最终管理记录在当前提交中。
+首轮离线验收记录阶段性全量 Python 测试 `212 passed, 2 warnings`、Hive/API 定向测试 `37 passed, 2 warnings`，并通过 `compileall`、PowerShell AST、Compose 合并配置和 Vite production build。该时点 Java/Javac 与浏览器自动化不可用，Docker Engine named pipe 被权限拒绝；只有本地 Hive 报告 API 冒烟，真实 Hive 在线查询和 Hive Vue 页面验收尚未完成。这些内容是首轮沙箱的历史快照，已经被上方所列 Java 编译、真实在线查询及页面验收覆盖，不代表当前计划状态。早期 Vue 查询门槛和停止脚本说明的修正，以及网关/API 分层提交记录也保留在该阶段历史中。
 
 # 计划 34：支持自定义时间窗口的 Hive 实验数据装载
 

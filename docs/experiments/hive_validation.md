@@ -93,4 +93,12 @@ v2 实际运行使用 attempt `20260926T164936628Z-d985cc68`，仍以两份既�
 - 桌面截图确认选择器、结果身份、指标卡、三组图表和明细表正常；390 × 844 窄屏截图确认页面整体横向溢出为 0，宽表保留局部横向滚动。早期失败来自验收编排中的 Chrome 参数拆分、跨命令进程生命周期和 CDP 返回值解析错误，不是 Vue 页面崩溃；修正后同一受控进程生命周期内完成验收。
 - 收尾时相关服务均已停止；Hive 7 个容器状态为 `exited`，3 个专用 named volumes 保留。端口 `18765`、`8000`、`5173`、`9233` 均空闲；无关 Ollama、AstrBot、NapCat 服务未修改。
 
+#### Hive Vue 页面截图
+
+这两张受控运行截图用于核对可见的报告/实验/仓库/月范围选择条件、24 行结果、5 张汇总卡、3 个图表以及桌面和窄屏布局。HTTP 200、console/runtime/本地请求/外部 URL 错误计数为 0 等运行时结论来自上方受控 CDP 运行记录；像素截图本身不能独立证明这些状态或计数。
+
+![Hive Vue 成功态桌面页面，1440 × 1100](../assets/acceptance/hive-vue-live-desktop-2026-09-28.png)
+
+![Hive Vue 成功态窄屏页面，390 × 844](../assets/acceptance/hive-vue-live-narrow-2026-09-28.png)
+
 启停方式仍是显式调用 `scripts/start_hive_query.ps1` 和 `scripts/stop_hive_query.ps1`。查询默认关闭；启动只复用已存在的镜像、凭据、驱动、网络和 named volumes，使用 `--pull never`，检查失败时不创建卷或格式化 HDFS；停止只执行 Compose `stop` 并保留卷。上述通过项只证明当前固定只读路径在本地教学拓扑上的行为，不代表多机、HA、公网或生产部署。完整交付状态及全量离线复验边界见[最终交付验收记录](delivery_acceptance_2026-09-27.md)。

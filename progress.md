@@ -1,6 +1,14 @@
 # 项目进度
 
-# 2026-09-27：计划 36 实现与离线验收
+## 2026-09-28：计划 36 在线查询与 Hive Vue 页面验收收口（当前状态）
+
+- Hive v2 固定只读查询路径已完成真实在线验收：Java 网关在容器内编译；Hive、loopback 网关和 FastAPI 联通，`fastapi/fastapi` 与 `django/django` 各返回 12 个月 × 13 项活动指标，并与 curated 数据对照为 0 mismatch。
+- Hive Vue 成功态页面使用受控 Chrome 153 CDP 完成真实服务页面验收：选择 v2 attempt `20260926T164936628Z-d985cc68`、实验 `health-v1-2024`、主仓库 `fastapi/fastapi`、对照仓库 `django/django` 和 `2024-01` 至 `2024-12`；记录为 HTTP 200、24 行、18 个表头（含 13 项指标）、5 张汇总卡、3 个图表。console、runtime、本地请求和外部 URL 错误计数来自 CDP 记录，截图不独立证明这些运行时计数。
+- 证据截图已存档：桌面 [1440 × 1100](docs/assets/acceptance/hive-vue-live-desktop-2026-09-28.png)；窄屏 [390 × 844](docs/assets/acceptance/hive-vue-live-narrow-2026-09-28.png)。图片用于核对可见选择条件、结果表、汇总卡、图表与窄屏布局；窄屏整体横向溢出为 0，宽表只在自身区域滚动。
+- 当前项目全量离线复验基线为 `62f53922` 上的 `246 passed`。起始提交 `b97a214` 之后的本次修改只涉及文档与验收证据，没有重新运行测试或报告新的测试结果。
+- 相关服务已停止；Hive 7 个容器为 `exited`，3 个专用 named volumes 保留。该验收仅覆盖当前本地教学拓扑，Hive 样例仍为 `provisional`。
+
+## 2026-09-27：计划 36 首轮实现与离线验收（历史快照，后续验收已覆盖）
 
 - 完成 Hive v2 固定查询网关、Compose overlay、显式启停脚本、FastAPI 查询代理和 Vue 月度活动面板；仅展示活动数据，不计算或展示健康度。
 - Vue 只读复核发现“状态 success 但指标 mismatch 或 source hash 校验不合格时仍显示查询表单”的问题；现已把面板门槛与 API 对齐，并提供明确不可查询说明。
