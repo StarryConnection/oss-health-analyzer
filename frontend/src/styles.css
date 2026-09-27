@@ -229,6 +229,10 @@ h2 {
   gap: 22px;
 }
 
+.page-content > * {
+  min-width: 0;
+}
+
 .panel {
   border: 1px solid var(--glass-line);
   border-radius: 16px;
