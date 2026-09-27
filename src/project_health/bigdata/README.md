@@ -101,7 +101,7 @@ $dockerDiskImageLocation = Read-Host '输入本机已确认且位于 D 盘的 Do
 .\scripts\stop_hive_query.ps1
 ```
 
-API 只访问 `http://127.0.0.1:18765`；HiveServer2 不向宿主机发布端口，网关没有任意 SQL 接口。Vue 面板通过 FastAPI 选择成功的 v2 报告、实验、主仓库、可选对照仓库和闭区间月份，显示活动/协作/响应趋势与全部 13 个字段，不显示健康度。计划 36 的 Java 编译、loopback 查询、FastAPI v2 代理和 curated parity 已完成真实验收；Hive 面板成功态的真实页面视觉验收仍受浏览器调试环境限制，不能以 UI 构建或 API 结果替代。查询安全和环境限制见[Hive 验证记录](../../../docs/experiments/hive_validation.md)。
+API 只访问 `http://127.0.0.1:18765`；HiveServer2 不向宿主机发布端口，网关没有任意 SQL 接口。Vue 面板通过 FastAPI 选择成功的 v2 报告、实验、主仓库、可选对照仓库和闭区间月份，显示活动/协作/响应趋势与全部 13 个字段，不显示健康度。计划 36 的 Java 编译、loopback 查询、FastAPI v2 代理、curated parity 及 Hive 面板成功态均已完成真实验收；桌面和窄屏截图、24 行双仓库结果、图表、汇总卡及浏览器错误检查均有运行证据。查询安全和验收边界见[Hive 验证记录](../../../docs/experiments/hive_validation.md)。
 
 v1 DDL/查询为 `docker/hive/sql/00_create_tables.sql`、`05_verify_tables.sql`、`90_example_queries.sql`；v2 对应文件为 `10_create_tables_v2.sql`、`15_verify_tables_v2.sql`、`90_example_queries_v2.sql`。Python 的兼容 CLI 保留 v1 `prepare`/`verify`，并增加 `prepare-v2 --experiment-reports ...` 和 `verify-v2`。计划 33 的已验证基线见[Hive 验证记录](../../../docs/experiments/hive_validation.md)；计划 34 的 v2 离线/实际验证状态也在该记录中更新。
 

@@ -69,7 +69,7 @@ python -m project_health.bigdata.hive_warehouse_cli --help
 - Spark/HDFS parity、物化和批量 runner 会启动 Compose 服务并留着运行，以便重复任务复用；结束后需要时显式执行 `docker compose -f docker-compose.spark-hdfs.yml stop`。该命令保留 named volumes；不要使用 `down -v`、`prune` 或格式化已有 HDFS 数据卷。操作前先阅读 [Spark/HDFS 模块说明](../src/project_health/bigdata/README.md)。
 - Hive SQL 验证使用独立的 `docker-compose.hive.yml`，入口为 `scripts/run_hive_warehouse.ps1`；默认读取两份成功年度报告，也可显式指定 `data/reports/experiments/` 内一份或多份成功报告。运行前确认 Docker Engine、Docker Desktop 数据位置在 D 盘且剩余至少 12 GB；本地凭据位于被忽略的 `docker/hive/.env`，根目录 `.env` 不参与 Hive 配置。完成后容器停止、专用卷保留；禁止 `down -v`、prune 和格式化已有卷。操作说明与状态见[大数据模块](../src/project_health/bigdata/README.md)及[Hive 验证记录](experiments/hive_validation.md)。
 
-普通 Python 看板的计划 40 真实浏览器交互已验收，覆盖加载、筛选、空数据、失败重试、快速切换和窄屏。Hive v2 的 Java 网关、FastAPI 代理和真实查询也已通过；Hive Vue 成功态页面视觉证据仍受 CDP/CUA 调试环境限制，不能由 API 或构建代替。Hive 启停仍由使用者显式执行 `scripts/start_hive_query.ps1` 和 `scripts/stop_hive_query.ps1`，默认查询开关关闭，停止会保留既有卷。当前证据及全量离线复验边界见 [Hive 验证记录](experiments/hive_validation.md) 和[最终交付验收状态](experiments/delivery_acceptance_2026-09-27.md)。
+普通 Python 看板的计划 40 真实浏览器交互已验收，覆盖加载、筛选、空数据、失败重试、快速切换和窄屏。Hive v2 的 Java 网关、FastAPI 代理、真实查询和 Vue 成功态页面也已通过；页面验收使用隔离的本地 Chrome CDP，覆盖双仓库、24 行、13 项指标、图表、汇总卡、控制台及窄屏局部滚动。Hive 启停仍由使用者显式执行 `scripts/start_hive_query.ps1` 和 `scripts/stop_hive_query.ps1`，默认查询开关关闭，停止会保留既有卷。当前证据及全量离线复验边界见 [Hive 验证记录](experiments/hive_validation.md) 和[最终交付验收状态](experiments/delivery_acceptance_2026-09-27.md)。
 
 如需在本机保存可选配置，可从仓库根目录复制模板后编辑：
 

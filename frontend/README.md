@@ -47,4 +47,4 @@ Hive 面板只读取 `REPORTS_ROOT/hive/` 和 `REPORTS_ROOT/hive-v2/` 中预先�
 
 普通 Python 看板已完成真实浏览器交互验收，覆盖加载、筛选、空数据、失败重试、快速切换和窄屏（相关修复提交：`b598ab0`、`034b17b`）。
 
-Hive v2 的 Java 网关、FastAPI 代理和实际查询链路已验收；但 Hive 面板成功态仍未取得真实页面证据。验收时 Edge/Chrome 的 CDP 在真实服务窗口中退出，CUA 返回 `browsers=[]`，且 `nodeRepl.fetch` 失败。这是当前浏览器调试环境的限制；API 成功和 Vue 构建不能替代 Hive 面板的视觉验收。当前细节见[Hive 验证记录](../docs/experiments/hive_validation.md)和[最终交付验收状态](../docs/experiments/delivery_acceptance_2026-09-27.md)。
+Hive v2 的 Java 网关、FastAPI 代理、实际查询链路和 Vue 成功态页面均已验收。真实页面选择 `health-v1-2024`、`fastapi/fastapi` 与 `django/django`、`2024-01` 至 `2024-12` 后取得 HTTP 200，展示 24 行、13 项指标、5 张汇总卡和 3 个图表；桌面与 390 × 844 窄屏截图均已核对，控制台和运行时错误为 0。CUA 仍不可用，因此页面验收使用隔离的本地 Chrome CDP 完成；当前细节见[Hive 验证记录](../docs/experiments/hive_validation.md)和[最终交付验收状态](../docs/experiments/delivery_acceptance_2026-09-27.md)。

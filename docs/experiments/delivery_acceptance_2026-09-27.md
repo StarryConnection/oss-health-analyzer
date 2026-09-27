@@ -8,7 +8,7 @@
 |---|---|---|
 | 普通 Python 看板 | 已完成真实浏览器交互验收 | 覆盖加载、筛选、空数据、失败重试、快速切换和窄屏；相关修复提交 `b598ab0`、`034b17b`。 |
 | Hive Java 查询网关与 FastAPI v2 | 已完成真实查询验收 | Java 网关在容器内通过 `javac` 编译；查询路径通过 `127.0.0.1:18765` 和 FastAPI v2；`fastapi/fastapi`、`django/django` 各 12 个月 × 13 项指标与 curated 数据对照为 0 mismatch。无效选择在接口契约/运行验证中安全返回 400；真实停止 gateway 后，对同一 FastAPI 请求取得 HTTP 503，耗时 2.242 秒且 detail 仅为 `Hive query service is unavailable`。 |
-| Hive Vue 活动面板成功态页面 | 尚未完成真实视觉验收 | Edge/Chrome 在真实服务窗口中的 CDP 会话退出，CUA 为 `browsers=[]`，`nodeRepl.fetch` 失败。属于当前浏览器调试环境限制；API、网关和构建成功均不能替代页面证据。 |
+| Hive Vue 活动面板成功态页面 | 已完成真实视觉/交互验收 | 在真实 Hive、FastAPI 和 Vite 运行时通过隔离的 Chrome 153 CDP 选择 v2 报告、`health-v1-2024`、`fastapi/fastapi` 与 `django/django`、`2024-01` 至 `2024-12`；页面请求 HTTP 200，显示 24 行、13 项指标、5 张汇总卡和 3 个图表。桌面与 390 × 844 窄屏截图已核对；页面无整体横向溢出，表格可局部滚动，控制台、运行时、本地请求及外部 URL 错误均为 0。 |
 | MySQL 既有容器查询路径 | 已完成只读等价性验收 | 固定只读 SQL 与文件后端 FastAPI 的 summary、metrics、health 响应等价；未执行 init、import、migration、DML、DDL 或账户变更。容器已停止，卷保留。数据库级只读角色未配置，长期边界仍是应用层只读。 |
 | Spark/HDFS parity | 已完成一次真实 parity | `fastapi/fastapi` run `20260920T132244454524Z`：12 个月 × 13 项指标、0 mismatch；服务已停止，卷保留。仅为固定单机样例。 |
 | 全量离线复验 | 已完成（验收基线提交 `62f53922`） | 2026-09-27 对该代码快照 pytest `246 passed`；compileall、CLI、PowerShell、Compose、前端构建及敏感扫描通过。完整计数、警告和边界见下方复验记录。 |
@@ -18,7 +18,7 @@
 - 计划 37 指标定义与 13 项契约：[`数据字典`](data_dictionary.md)。
 - 计划 38 GH Archive 范围决策：[`数据源与 GH Archive 决策`](data_sources.md)。
 - 计划 39 批量采集与重复运行边界：[`采集模块说明`](../../src/project_health/ingestion/README.md)。
-- 计划 40 浏览器验收：见上方普通 Python 看板状态；Hive Vue 页面限制见[Hive 验证记录](hive_validation.md)。
+- 计划 40 浏览器验收：普通 Python 看板与 Hive Vue 成功态页面均已通过，具体运行证据见[Hive 验证记录](hive_validation.md)。
 - 计划 41 MySQL、Spark/HDFS 与 Hive 的验证入口：见上方验收矩阵及[Hive](hive_validation.md)、[Spark/HDFS](spark_hdfs_validation.md)记录。
 - 计划 42 安全、运维和文档收口：见[开发手册](../DEVELOPMENT.md)、[系统架构说明](../architecture/system_overview.md)、[大数据运行说明](../../src/project_health/bigdata/README.md)及本页。
 

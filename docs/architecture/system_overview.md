@@ -83,4 +83,4 @@ MySQL 分支是可选查询副本；本地 JSON/JSONL 文件仍为权威源。AP
 - HDFS/Spark 验证、样本和限制见 [Spark/HDFS 验证记录](../experiments/spark_hdfs_validation.md)；不应将单机结果表述为多机或生产部署。
 - Hive 需要显式运行独立编排脚本，Docker 数据盘和空间预检未通过时不得拉镜像或创建卷；当前固定样例已通过单机 SQL/一致性验收。停止服务保留其专用 named volumes，严禁 `down -v`、prune 或格式化既有卷。单用户演示拓扑的 `hive.server2.enable.doAs=false` 不是生产安全配置。
 - Hive 查询开关默认关闭；API 只向 `127.0.0.1:18765` 发固定参数请求，网关不接受原始 SQL。启动与停止由使用者显式操作，API 不具备 Docker 控制职责。
-- 当前验收状态：计划 40 的普通 Python 看板真实浏览器交互已通过；Hive v2 Java 网关、FastAPI 代理及真实月度查询已通过。Hive Vue 活动面板成功态页面尚无真实视觉验收证据，原因是 Edge/Chrome CDP 在服务窗口中退出且 CUA/`nodeRepl.fetch` 不可用；API 成功或构建通过不替代该项页面验收。完整范围见[最终交付验收状态](../experiments/delivery_acceptance_2026-09-27.md)。
+- 当前验收状态：计划 40 的普通 Python 看板真实浏览器交互已通过；Hive v2 Java 网关、FastAPI 代理、真实月度查询及 Vue 成功态页面也已通过。Hive 页面在真实服务运行时完成双仓库查询、桌面/窄屏截图和浏览器错误检查；CUA 不可用时使用隔离的本地 Chrome CDP 完成。完整范围见[最终交付验收状态](../experiments/delivery_acceptance_2026-09-27.md)。

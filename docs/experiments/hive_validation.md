@@ -88,8 +88,9 @@ v2 实际运行使用 attempt `20260926T164936628Z-d985cc68`，仍以两份既�
 - Hive Java 查询网关已在容器内通过 `javac` 编译。真实 Hive 查询、宿主机 loopback `127.0.0.1:18765` 和 FastAPI v2 代理均已联通验收。
 - 对 `fastapi/fastapi` 与 `django/django` 的授权分区，各取得 12 个月 × 13 项月度指标；与 Python `data/curated/` 对照均为 0 mismatch。
 - API 对无效选择的接口契约/运行验证安全返回 HTTP 400；真实停止 gateway 后，对同一 FastAPI 请求取得 HTTP 503，耗时 2.242 秒且 detail 仅为 `Hive query service is unavailable`。查询只允许成功、零差异且源哈希未变化的 v2 报告所授权的 attempt、实验、仓库和闭区间月份，网关不接受任意 SQL。
-- 普通 Python 主看板的真实浏览器验收已覆盖加载、筛选、空数据、失败重试、快速切换和窄屏；这不代表 Hive Vue 面板成功态页面也已验收。
-- Hive Vue 成功态仍没有可引用的真实页面视觉证据。Edge/Chrome 在真实服务窗口中的 CDP 会话退出，CUA 枚举为 `browsers=[]`，`nodeRepl.fetch` 失败；这是本次桌面调试环境限制。API 查询通过、Java 编译或 Vue 构建均不能代替 Hive 页面验收。
+- 普通 Python 主看板的真实浏览器验收已覆盖加载、筛选、空数据、失败重试、快速切换和窄屏。Hive Vue 成功态页面随后单独完成真实服务验收，未以普通看板、API 或构建结果替代。
+- Hive Vue 验收使用隔离的 Chrome 153 headless CDP，在真实 Hive、FastAPI 和 Vite 同时运行时选择 v2 attempt `20260926T164936628Z-d985cc68`、实验 `health-v1-2024`、主仓库 `fastapi/fastapi`、对照仓库 `django/django` 及 `2024-01` 至 `2024-12`。页面查询返回 HTTP 200，展示 24 行、18 个表头（其中 13 项活动指标）、5 张汇总卡和 3 个图表；控制台错误、运行时异常、本地请求失败和外部 URL 均为 0。
+- 桌面截图确认选择器、结果身份、指标卡、三组图表和明细表正常；390 × 844 窄屏截图确认页面整体横向溢出为 0，宽表保留局部横向滚动。早期失败来自验收编排中的 Chrome 参数拆分、跨命令进程生命周期和 CDP 返回值解析错误，不是 Vue 页面崩溃；修正后同一受控进程生命周期内完成验收。
 - 收尾时相关服务均已停止；Hive 7 个容器状态为 `exited`，3 个专用 named volumes 保留。端口 `18765`、`8000`、`5173`、`9233` 均空闲；无关 Ollama、AstrBot、NapCat 服务未修改。
 
 启停方式仍是显式调用 `scripts/start_hive_query.ps1` 和 `scripts/stop_hive_query.ps1`。查询默认关闭；启动只复用已存在的镜像、凭据、驱动、网络和 named volumes，使用 `--pull never`，检查失败时不创建卷或格式化 HDFS；停止只执行 Compose `stop` 并保留卷。上述通过项只证明当前固定只读路径在本地教学拓扑上的行为，不代表多机、HA、公网或生产部署。完整交付状态及全量离线复验边界见[最终交付验收记录](delivery_acceptance_2026-09-27.md)。
