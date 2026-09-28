@@ -1,11 +1,30 @@
 # 项目进度
 
+## 2026-09-28：计划 43 集成验收与最终交付完成
+
+- 计划 43 已完成。本轮在当前 HEAD `0fee0a5` 对工作树重新验收：pytest `246 passed`、2 条弃用警告、20.47 秒；compileall 通过；核心 CLI help 16/16 通过；`npm run build` 通过（约 6.96 秒、571 modules，沿用既有约 1.18 MB chunk 提示）；4/4 Compose `config --quiet` 通过；敏感信息扫描和 `git diff --check` 通过。
+- 敏感信息扫描覆盖 150 个 tracked 文本文件，未读取 3 个 `.env*` 文件；高置信 token/private-key/JWT 命中为 0，启发式候选只在两个 ingestion 测试文件的测试内容中，未输出候选值。Compose 校验使用隔离空 `DOCKER_CONFIG`、无环境变量插值，未启动服务。
+- 本轮另完成 CSS build 与真实 Chrome CDP 浏览器验收。Plan 35 最终成功 runId 为 `6bdce54e-66d4-49f8-9a35-0f0d17a5081c`。窄屏初始基线右侧越界 `40.796875px`；应用窄屏 CSS 修复后，selector 和打开菜单水平越界均为 `0px`，页面整体溢出 `0px`，两张宽表均可局部滚动。该修复随后独立提交为 `0fee0a5`。
+- 桌面截图 SHA-256：`EB23758244DF4EF95A85E1C65B0DE73426B50801DB4A20834476689F3B6B12A4`；窄屏截图 SHA-256：`84D8F9702D4AFEFED145E1A0C7FE812DB89A7168B04A3EE2A215F5AB4ED20694`。本轮没有把浏览器验收写成新的 pytest 结果。
+- GH Archive 未接入且对当前指标非必需；本轮未做真实 GitHub live 采集；数据库级 MySQL 只读角色尚未配置；生产多机、HA 与公网部署未交付。这些均是范围或能力边界，不代表本地验收失败。
+
+## 2026-09-28：计划 35 Hive 验证报告面板真实浏览器验收收口
+
+- 使用受控 headless Chrome CDP、任务专用 FastAPI 与 Vite 完成真实页面操作；数据来自既有 v1 `20260926T155524877Z-0d5c7915` 和 v2 `20260926T164936628Z-d985cc68` 聚合报告，不连接 Hive、不访问外网、不修改报告。
+- 默认选择与本地报告列表 API 的最新成功项一致；v1/v2 选择和快速切换均返回真实 HTTP 200。两版页面都核对为 5 个仓库、10 个运行、120 行月度指标、13 个一致性字段、0 差异和源文件校验一致；v2 另显示 2 个实验、10 条仓库运行明细和 80 个源文件，v1 显示既有年度表。
+- 通过 CDP Fetch 分别模拟空列表 HTTP 200 和列表 HTTP 503；页面显示相应空状态/失败状态，解除拦截后点击“重新读取”均恢复到成功 v2 报告。验收期间没有请求 `/api/v1/hive/monthly-metrics`。
+- 390 × 844 窄屏初始基线右侧越界 `40.796875px`；应用窄屏 CSS 修复后，selector 与打开菜单的水平越界均为 `0px`，页面整体横向溢出为 `0px`，两张宽表均为局部滚动且实际 `scrollLeft` 发生变化。该修复随后独立提交为 `0fee0a5`；桌面与窄屏截图已存入 `docs/assets/acceptance/`。
+- JavaScript console 错误、运行时异常、真实请求失败、外部请求和 allowlist 外请求均为 0。Chrome 对主动注入的 503 记录了 1 条预期网络日志；已单独保留，不计作产品运行时缺陷，非预期日志为 0。
+- 最终成功 runId 为 `6bdce54e-66d4-49f8-9a35-0f0d17a5081c`。该次运行已应用窄屏 CSS 修复，修复随后独立提交为 `0fee0a5`。任务专用 API、Vite、Chrome 进程均已按身份核对后停止；端口 `18001`、`15173`、`19234` 空闲，临时 profile 和 Vite config 已清理。
+- 桌面截图 SHA-256 为 `EB23758244DF4EF95A85E1C65B0DE73426B50801DB4A20834476689F3B6B12A4`；窄屏截图 SHA-256 为 `84D8F9702D4AFEFED145E1A0C7FE812DB89A7168B04A3EE2A215F5AB4ED20694`。
+- 本轮新增 CSS build 和真实浏览器验收，并在当前 HEAD `0fee0a5` 重跑全量离线检查；此前 `62f53922` 的 `246 passed` 保留为历史基线。浏览器验收不计入 pytest 结果。
+
 ## 2026-09-28：计划 36 在线查询与 Hive Vue 页面验收收口（当前状态）
 
 - Hive v2 固定只读查询路径已完成真实在线验收：Java 网关在容器内编译；Hive、loopback 网关和 FastAPI 联通，`fastapi/fastapi` 与 `django/django` 各返回 12 个月 × 13 项活动指标，并与 curated 数据对照为 0 mismatch。
 - Hive Vue 成功态页面使用受控 Chrome 153 CDP 完成真实服务页面验收：选择 v2 attempt `20260926T164936628Z-d985cc68`、实验 `health-v1-2024`、主仓库 `fastapi/fastapi`、对照仓库 `django/django` 和 `2024-01` 至 `2024-12`；记录为 HTTP 200、24 行、18 个表头（含 13 项指标）、5 张汇总卡、3 个图表。console、runtime、本地请求和外部 URL 错误计数来自 CDP 记录，截图不独立证明这些运行时计数。
 - 证据截图已存档：桌面 [1440 × 1100](docs/assets/acceptance/hive-vue-live-desktop-2026-09-28.png)；窄屏 [390 × 844](docs/assets/acceptance/hive-vue-live-narrow-2026-09-28.png)。图片用于核对可见选择条件、结果表、汇总卡、图表与窄屏布局；窄屏整体横向溢出为 0，宽表只在自身区域滚动。
-- 当前项目全量离线复验基线为 `62f53922` 上的 `246 passed`。起始提交 `b97a214` 之后的本次修改只涉及文档与验收证据，没有重新运行测试或报告新的测试结果。
+- `62f53922` 上的 `246 passed` 是此前全量离线复验基线；计划 43 已在当前 HEAD `0fee0a5` 对工作树重新运行，结果为 `246 passed`、2 条弃用警告、20.47 秒，其他命令结果见本节顶部的计划 43 收口记录。
 - 相关服务已停止；Hive 7 个容器为 `exited`，3 个专用 named volumes 保留。该验收仅覆盖当前本地教学拓扑，Hive 样例仍为 `provisional`。
 
 ## 2026-09-27：计划 36 首轮实现与离线验收（历史快照，后续验收已覆盖）

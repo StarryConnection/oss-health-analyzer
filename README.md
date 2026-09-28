@@ -20,7 +20,7 @@
 - 实验覆盖 5 个 Python 项目和 2024/2025 两个年度。2025 年有人工作为参考标签；结果始终为 `provisional: true`，不得当作最终模型结论。
 - MySQL 可作为可选查询副本；API 查询路由只读，但导入器与 API 使用同一配置账户，未配置数据库级只读角色/授权，因此只承诺应用层只读边界。已完成固定 MySQL 8.4.11 Docker 服务上的导入、幂等重导和文件/MySQL API 响应对照，属于单机开发验收，不代表生产部署。
 - Hive 本地 SQL 仓库已在隔离的单机拓扑完成指定样例验证：10 个运行、120 个月度记录和全部 13 项指标一致。Hive v2 可选只读查询栈已完成 Java 网关、FastAPI 代理、真实月度查询及 Vue 成功态页面验收；只查询成功且零差异的本地验证分区，不提供任意 SQL、不计算健康度，也不替代 Python 权威指标。真实页面选择两个仓库并显示 24 行、13 项指标、5 张汇总卡和 3 个图表，桌面与窄屏截图均已核对。查询栈和页面状态见[Hive 验证记录](docs/experiments/hive_validation.md)及[最终验收记录](docs/experiments/delivery_acceptance_2026-09-27.md)；本地单机结果不代表生产部署。当前指标不需要 GH Archive；数据源取舍见[决策记录](docs/experiments/data_sources.md)。定时采集和生产级多机部署尚未接入。
-- 普通 Python 看板和独立的 Hive Vue 面板均已完成真实浏览器交互验收；两者的范围和数据来源分别记录，详见[前端说明](frontend/README.md)。
+- 普通 Python 看板、Hive v1/v2 验证报告面板和 Hive v2 月度活动面板均已完成真实浏览器交互验收；三个页面范围及各自数据来源分别记录，详见[前端说明](frontend/README.md)。
 - 当前月度指标不包含 Star/Fork、Issue 关闭率、积压量、首次响应时间或贡献者流失率。
 
 ## 技术栈

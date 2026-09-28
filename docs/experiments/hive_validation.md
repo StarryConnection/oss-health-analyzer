@@ -83,6 +83,24 @@ v2 实际运行使用 attempt `20260926T164936628Z-d985cc68`，仍以两份既�
 
 该次工作沙箱访问 Docker Engine named pipe 时返回 access denied，桌面自动化也没有可操作窗口，因此当时尚未启动 Hive 服务或执行实际 Hive 查询；浏览器视觉验收同样未执行。未拉镜像、未修改任何计划 33/34 named volumes、实验报告、curated 文件或 `.env`。**这是后续真实查询之前的历史状态**，当前验收状态以下方补记为准。
 
+### Hive 验证报告面板真实浏览器验收（2026-09-28）
+
+计划 35 的 `HiveWarehousePanel` 使用受控 headless Chrome CDP、任务专用 FastAPI 和 Vite 完成真实页面验收，最终成功 runId 为 `6bdce54e-66d4-49f8-9a35-0f0d17a5081c`。本轮 CSS build 与浏览器验收均通过。该面板只读取既有聚合 JSON，不连接 HiveServer2，也没有请求 `/api/v1/hive/monthly-metrics`。
+
+- 页面默认项与列表 API 的最新成功报告一致。真实 v1 `20260926T155524877Z-0d5c7915` 和 v2 `20260926T164936628Z-d985cc68` 详情请求均为 HTTP 200，v1/v2 选择和快速切换通过。
+- 两版报告均核对为 5 个仓库、10 个运行、120 行月度指标、13 个一致性字段、0 差异和源文件校验一致。v2 页面另显示 2 个实验、10 条仓库运行明细和 80 个源文件；v1 页面显示报告中的 2024/2025 年度表，并如实标注未记录源文件数量。
+- 通过 CDP Fetch 注入空列表 HTTP 200 与列表 HTTP 503，页面分别显示空状态和失败状态；解除拦截后使用“重新读取”均恢复到成功 v2 报告。Chrome 为主动注入的 503 产生 1 条预期网络日志；JavaScript console 错误、运行时异常、非预期日志、真实请求失败、外部请求和 allowlist 外请求均为 0。
+- 桌面视口为 1440 × 1100。窄屏初始基线右侧越界 `40.796875px`；应用窄屏 CSS 修复后，selector 与打开菜单的水平越界均为 `0px`，页面整体横向溢出为 `0px`。两张宽表均保留局部横向滚动，并实际观察到 `scrollLeft` 改变；该修复随后独立提交为 `0fee0a5`。
+- 验收后任务专用 API、Vite 和 Chrome 进程均已停止；端口 `18001`、`15173`、`19234` 空闲，临时 Chrome profile 和 Vite config 已清理。没有启动 Docker/Hive，也没有修改本地报告或其他输入数据。
+
+下面两张截图只证明可见报告身份、汇总卡、表格和响应式布局。HTTP 状态、错误恢复、控制台/网络计数和进程清理来自同一 runId 的 CDP/编排记录，不能从像素截图单独推出。
+
+![Hive 验证报告面板桌面成功态，1440 × 1100](../assets/acceptance/hive-report-live-desktop-2026-09-28.png)
+
+![Hive 验证报告面板窄屏成功态，390 × 844](../assets/acceptance/hive-report-live-narrow-2026-09-28.png)
+
+截图 SHA-256：桌面 `EB23758244DF4EF95A85E1C65B0DE73426B50801DB4A20834476689F3B6B12A4`；窄屏 `84D8F9702D4AFEFED145E1A0C7FE812DB89A7168B04A3EE2A215F5AB4ED20694`。
+
 ### 后续真实查询与运行收尾（2026-09-27）
 
 - Hive Java 查询网关已在容器内通过 `javac` 编译。真实 Hive 查询、宿主机 loopback `127.0.0.1:18765` 和 FastAPI v2 代理均已联通验收。

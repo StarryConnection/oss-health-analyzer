@@ -1,10 +1,20 @@
+# 计划 43：集成验收与最终交付
+
+## 当前状态（2026-09-28）
+
+计划 43 已完成。本轮在当前 HEAD `0fee0a5` 对工作树重新验收：pytest `246 passed`、2 条弃用警告（20.47 秒），compileall 通过，核心 CLI help 16/16 通过，`npm run build` 通过，4/4 Compose `config --quiet` 通过，敏感信息扫描通过，`git diff --check` 通过。另完成 CSS build 与真实 Chrome CDP 浏览器验收，Plan 35 最终成功 runId 为 `6bdce54e-66d4-49f8-9a35-0f0d17a5081c`。提交 `62f53922` 的 `246 passed` 仍保留为先前历史基线，不作为本轮唯一证据。
+
+Plan 35 窄屏初始基线页面右侧越界 `40.796875px`；应用窄屏 CSS 修复后，最终验收中的 selector 与打开菜单水平越界均为 `0px`，页面整体溢出为 `0px`，两张宽表可在各自区域局部滚动。该修复随后独立提交为 `0fee0a5`。桌面截图 SHA-256 为 `EB23758244DF4EF95A85E1C65B0DE73426B50801DB4A20834476689F3B6B12A4`，窄屏截图 SHA-256 为 `84D8F9702D4AFEFED145E1A0C7FE812DB89A7168B04A3EE2A215F5AB4ED20694`；详细证据见[最终交付验收记录](docs/experiments/delivery_acceptance_2026-09-27.md)与[Hive 验证记录](docs/experiments/hive_validation.md)。
+
+完成范围是现有教学/本地软件交付验收。GH Archive 对当前指标不是必需且未接入；本次未执行真实 GitHub live 采集；MySQL 仍未配置数据库级只读角色；生产多机、HA 和公网部署未交付。这些是明确的范围或能力边界，不是本地验收失败。
+
 # 计划 36：Hive v2 在线查询与 Vue 活动分析面板
 
 ## 当前最终状态（2026-09-28）
 
 计划 36 的 Hive 在线只读查询链路和 Hive Vue 成功态页面均已完成验收。Java 查询网关已在容器内编译；真实 Hive → loopback 网关 → FastAPI 查询返回 HTTP 200，`fastapi/fastapi` 与 `django/django` 各 12 个月 × 13 项指标均与 curated 数据 0 mismatch。Vue 页面显示 24 行、18 个表头（含 13 项活动指标）、5 张汇总卡和 3 个图表；窄屏整体横向溢出为 0，宽表局部滚动。HTTP 状态、console/runtime/network 计数来自受控 CDP 运行记录，页面截图只作为可见选择条件与页面布局证据。截图见 [Hive 验证记录](docs/experiments/hive_validation.md) 与 [最终交付验收记录](docs/experiments/delivery_acceptance_2026-09-27.md)。
 
-项目全量离线复验基线仍为提交 `62f53922` 的 `246 passed`；之后至起始提交 `b97a214` 及本次证据收口仅修改文档和验收证据，本次未重新运行或声称新的测试结果。Hive 样例仍标记为 `provisional`，验收只适用于当前本地教学拓扑，不代表生产或多机部署。
+提交 `62f53922` 上的 `246 passed` 保留为既有历史验收记录；计划 43 已在当前 HEAD `0fee0a5` 对工作树重新运行完整离线检查，详情见上方当前状态。浏览器结果单独记录，不计入 pytest。Hive 样例仍标记为 `provisional`，验收只适用于当前本地教学拓扑，不代表生产或多机部署。
 
 ## 阶段清单
 
@@ -13,7 +23,7 @@
 - [x] 新增 FastAPI v2 报告/分区校验、月份边界校验和安全网关代理。
 - [x] 新增独立 Vue 月度活动面板，支持单仓库及一个可选对照仓库，不显示健康分。
 - [x] 更新 API、前端、Hive、架构和项目管理文档。
-- [x] 完成阶段性 Python 定向/全量测试、Compose/PowerShell/前端构建与敏感信息审查；全项目最终离线测试基线为 `62f53922` 的 `246 passed`。
+- [x] 完成阶段性 Python 定向/全量测试、Compose/PowerShell/前端构建与敏感信息审查；该阶段完整离线测试记录见提交 `62f53922`，计划 43 的当前工作树复验结果见本文件顶部。
 - [x] 在容器内编译 Java 网关，并通过真实 Hive 查询与 FastAPI 代理将两个授权仓库的月度指标和 curated 数据逐项对照为 0 mismatch。
 - [x] 使用受控 Chrome CDP 完成 Hive Vue 成功态桌面与窄屏视觉/交互验收；保留桌面和窄屏截图及对应运行记录。
 - [x] 按查询网关、API 代理、Vue 面板分层提交；真实报告与数据不提交。
@@ -65,6 +75,12 @@
 
 # 计划 35：Hive 验证报告接入 Vue 看板
 
+## 当前最终状态（2026-09-28）
+
+计划 35 的本地 Hive v1/v2 验证报告面板已完成真实浏览器验收。受控 headless Chrome CDP 通过本地 FastAPI 和 Vite 读取既有聚合 JSON，验证默认选择最新成功 v2 报告、v1/v2 切换和快速切换、空列表、注入 503 后重试恢复，以及 390 × 844 窄屏布局。v1/v2 页面均核对为 5 个仓库、10 个运行、120 行月度指标、13 个一致性字段、0 差异和源文件校验一致；浏览器没有请求 Hive 月度查询接口或外部 URL。
+
+最终成功 runId 为 `6bdce54e-66d4-49f8-9a35-0f0d17a5081c`。JavaScript console 错误和运行时异常均为 0；Chrome 对主动注入的 503 产生 1 条预期网络日志，除此之外没有非预期日志或请求失败。窄屏修复前右侧越界 `40.796875px`；应用窄屏 CSS 修复后，selector 和打开菜单水平越界均为 `0px`，页面整体横向溢出为 `0px`，两张宽表均在自身区域完成实际横向滚动。该修复随后独立提交为 `0fee0a5`。任务专用 API、Vite、Chrome 进程均已停止，端口和临时 profile/config 已清理。截图及哈希见 [Hive 验证记录](docs/experiments/hive_validation.md)。
+
 ## 目标
 
 通过 FastAPI 只读接口和 Vue 新面板展示 Hive v1/v2 的本地验证报告，让用户查看 Hive SQL/指标一致性验证状态，不让浏览器直连 Hive 或读取本地数据目录。
@@ -76,6 +92,7 @@
 - [x] 新增 Hive 报告 API 测试，覆盖版本识别、稳定排序、v1/v2 投影、错误输入、路径穿越、损坏 JSON、脱敏和请求不写文件（API 定向测试 15 项通过）。
 - [x] 新增 Vue Hive 验证面板和 API 请求封装，可选择历史报告并显示状态、实验窗口、仓库/运行/月度行数、13 字段校验、差异、表计数及 v2 部分月份摘要。
 - [x] 前端对空报告、failed 报告、接口错误、快速切换响应乱序和 API 不可用提供明确状态；不使用 mock，不阻塞运行/实验/标注主看板。
+- [x] 使用真实本地 v1/v2 报告完成受控 Chrome CDP 桌面与 390 × 844 窄屏验收，覆盖选择、快速切换、空列表、503 重试恢复和表格局部滚动。
 - [x] 更新根 README、API/前端/架构/实验文档及计划进度和发现记录；说明 Hive 报告仍是本地 JSON 查询，不接入 HiveServer2/JDBC，MySQL 不承载 Hive 验证报告。
 - [x] 执行全量 pytest（190 passed）、compileall、API/前端构建、敏感信息扫描及 `git diff --check`；用现有真实 v1/v2 Hive 报告执行 HTTP 冒烟验证。
 - [x] 分别提交 API `795e22f feat(api): expose Hive validation reports` 与 Vue 看板；不提交 `data/` 生成报告、Docker 卷或源实验数据。
@@ -87,13 +104,13 @@
 - 只返回必要汇总字段、窗口、计数和按实验/仓库的聚合记录；不返回绝对路径、完整 HDFS URI、凭据、原始对象或源文件哈希清单。
 - Hive 报告继续以文件为来源，即便 `API_DATA_BACKEND=mysql`；现有 curated、实验和标注 API 后端语义不变。
 - Vue 仅经 `frontend/src/api.js` 请求 FastAPI；报告状态始终标注为本地验证/`provisional`，不得呈现为生产 Hive 服务或权威指标源。
-- 新增 API 与前端可分别独立审查提交；当前环境的 CUA/QQ 工具初始化失败，不影响编码验收，但不能声称完成视觉浏览器验收或已发送 QQ 测试消息。
+- 新增 API 与前端可分别独立审查提交。2026-09-27 的 CUA 初始化失败是历史限制；2026-09-28 已由隔离的本地 Chrome CDP 补齐页面验收。QQ 测试消息仍未发送，且不属于本计划交付门槛。
 
 ## 完成验收
 
 - API 定向测试 15 项通过；真实 v1/v2 报告 HTTP 列表与详情均返回成功，均为 10 runs、120 monthly rows、13 fields、0 mismatch。
 - 全量 `python -m pytest -q tests`：190 passed，2 条既有 Starlette/httpx 弃用警告；compileall 与 `git diff --check` 通过。
-- 前端 `npm run build` 成功；Vite 有既有 ECharts bundle 超过 500 kB 提示。Computer Use 初始化因当前 Windows sandbox `apply deny-read ACLs` 失败，未完成浏览器视觉检查；QQ 测试消息也未发送。
+- 前端 `npm run build` 成功；Vite 有既有 ECharts bundle 超过 500 kB 提示。后续真实浏览器验收已验证 v1/v2 报告、错误恢复和窄屏行为；页面验收运行本身没有修改业务代码或重新执行全量 pytest，计划 43 的当前工作树全量复验另见本文件顶部。
 - 计划 34 已独立提交 `3d4ab11`；计划 35 API 和前端分别提交，未加入忽略的数据、Hive 报告或标注资料。
 
 # 计划 33：Hive 双层活动数据仓库与本地 SQL 验证

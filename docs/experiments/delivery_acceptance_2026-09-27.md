@@ -4,27 +4,31 @@
 
 ## 更新（2026-09-28）
 
-计划 36 的 Hive v2 在线只读查询和 Hive Vue 成功态页面验收现已完成。项目全量离线复验基线仍是提交 `62f53922` 的 `246 passed`；起始提交 `b97a214` 之后，本次只新增文档与截图证据，没有重新运行测试或声明新的测试结果。
+计划 43 集成验收与最终交付已完成。计划 35 的 Hive v1/v2 验证报告面板，以及计划 36 的 Hive v2 在线只读查询和月度活动面板，均已完成真实浏览器验收。提交 `62f53922` 上的 `246 passed` 等全量复验记录保留为历史基线；本轮又在当前 HEAD `0fee0a5` 对工作树重跑全套离线检查，并新增 CSS build 与真实浏览器验收。浏览器运行单独记录，不计作新的 pytest 结果；本轮详细计数见下方复验记录。
 
 桌面截图：[1440 × 1100](../assets/acceptance/hive-vue-live-desktop-2026-09-28.png)；窄屏截图：[390 × 844](../assets/acceptance/hive-vue-live-narrow-2026-09-28.png)。截图支持核对可见选择条件、24 行结果、5 张汇总卡、3 个图表及窄屏布局；HTTP 200、console/runtime/network 记录来自受控 CDP 运行，不由像素独立证明，其中 console 错误、runtime 异常、本地网络请求失败和外部 URL 计数均为 0。详细记录与图片见[Hive 验证记录](hive_validation.md)。
+
+计划 35 最终浏览器 runId 为 `6bdce54e-66d4-49f8-9a35-0f0d17a5081c`。窄屏修复前页面右侧越界 `40.796875px`；应用窄屏 CSS 修复后 selector 与打开菜单水平越界均为 `0px`，页面整体溢出为 `0px`，两张宽表保留局部滚动。该修复随后独立提交为 `0fee0a5`。Plan 35 桌面截图 SHA-256 为 `EB23758244DF4EF95A85E1C65B0DE73426B50801DB4A20834476689F3B6B12A4`，窄屏截图 SHA-256 为 `84D8F9702D4AFEFED145E1A0C7FE812DB89A7168B04A3EE2A215F5AB4ED20694`；详见[Hive 验证记录](hive_validation.md)。
 
 ## 当前验收矩阵
 
 | 范围 | 状态 | 证据与边界 |
 |---|---|---|
 | 普通 Python 看板 | 已完成真实浏览器交互验收 | 覆盖加载、筛选、空数据、失败重试、快速切换和窄屏；相关修复提交 `b598ab0`、`034b17b`。 |
+| Hive v1/v2 验证报告面板 | 已完成真实视觉/交互验收 | 最终 runId `6bdce54e-66d4-49f8-9a35-0f0d17a5081c` 使用本地 FastAPI、Vite 和隔离 Chrome CDP 验证真实 v1/v2 HTTP 200、快速切换、空列表、注入 503 后重试恢复，以及 390 × 844 窄屏。两版均为 5 个仓库、10 个运行、120 行、13 字段、0 差异；桌面[截图](../assets/acceptance/hive-report-live-desktop-2026-09-28.png)与窄屏[截图](../assets/acceptance/hive-report-live-narrow-2026-09-28.png)已保留。应用窄屏 CSS 修复后 selector、打开菜单和整页溢出均为 `0px`，两表局部滚动；该修复随后独立提交为 `0fee0a5`。截图 SHA-256 及 CDP 细节见[Hive 验证记录](hive_validation.md)。没有外部请求或 Hive 月度查询；主动注入 503 对应 1 条预期 Chrome 网络日志，非预期 console/runtime/log 错误为 0。该面板读取本地聚合报告，不证明在线 Hive 可用。 |
 | Hive Java 查询网关与 FastAPI v2 | 已完成真实查询验收 | Java 网关在容器内通过 `javac` 编译；查询路径通过 `127.0.0.1:18765` 和 FastAPI v2；`fastapi/fastapi`、`django/django` 各 12 个月 × 13 项指标与 curated 数据对照为 0 mismatch。无效选择在接口契约/运行验证中安全返回 400；真实停止 gateway 后，对同一 FastAPI 请求取得 HTTP 503，耗时 2.242 秒且 detail 仅为 `Hive query service is unavailable`。 |
 | Hive Vue 活动面板成功态页面 | 已完成真实视觉/交互验收 | 在真实 Hive、FastAPI 和 Vite 运行时通过隔离的 Chrome 153 CDP 选择 v2 报告、`health-v1-2024`、`fastapi/fastapi` 与 `django/django`、`2024-01` 至 `2024-12`；页面请求 HTTP 200，显示 24 行、18 个表头（含 13 项指标）、5 张汇总卡和 3 个图表。桌面[截图](../assets/acceptance/hive-vue-live-desktop-2026-09-28.png)与 390 × 844 窄屏[截图](../assets/acceptance/hive-vue-live-narrow-2026-09-28.png)保留在文档资产中；窄屏页面无整体横向溢出，表格可局部滚动。HTTP 状态及 console 错误、runtime 异常、本地网络请求失败和外部 URL 计数均来自受控 CDP 运行记录，计数均为 0；截图仅支持核对可见选择条件与页面布局。 |
 | MySQL 既有容器查询路径 | 已完成只读等价性验收 | 固定只读 SQL 与文件后端 FastAPI 的 summary、metrics、health 响应等价；未执行 init、import、migration、DML、DDL 或账户变更。容器已停止，卷保留。数据库级只读角色未配置，长期边界仍是应用层只读。 |
 | Spark/HDFS parity | 已完成一次真实 parity | `fastapi/fastapi` run `20260920T132244454524Z`：12 个月 × 13 项指标、0 mismatch；服务已停止，卷保留。仅为固定单机样例。 |
-| 全量离线复验 | 已完成（验收基线提交 `62f53922`） | 2026-09-27 对该代码快照 pytest `246 passed`；compileall、CLI、PowerShell、Compose、前端构建及敏感扫描通过。完整计数、警告和边界见下方复验记录。 |
+| 全量离线复验（历史基线） | 已完成（验收基线提交 `62f53922`） | 2026-09-27 对该代码快照 pytest `246 passed`；compileall、CLI、PowerShell、Compose、前端构建及敏感扫描通过。历史计数与警告见下方复验记录。 |
+| 计划 43 集成验收与最终交付 | 已完成（当前工作树，HEAD `0fee0a5`） | 本轮重跑 pytest、compileall、CLI、前端构建、Compose 配置和敏感扫描，并通过 `git diff --check`；另完成 CSS build 与真实浏览器验收。计划 35 最终 runId、窄屏修复数据与截图哈希见本页更新及[Hive 验证记录](hive_validation.md)。 |
 
 ## 计划 37–42 证据入口
 
 - 计划 37 指标定义与 13 项契约：[`数据字典`](data_dictionary.md)。
 - 计划 38 GH Archive 范围决策：[`数据源与 GH Archive 决策`](data_sources.md)。
 - 计划 39 批量采集与重复运行边界：[`采集模块说明`](../../src/project_health/ingestion/README.md)。
-- 计划 40 浏览器验收：普通 Python 看板与 Hive Vue 成功态页面均已通过，具体运行证据见[Hive 验证记录](hive_validation.md)。
+- 计划 40 浏览器验收：普通 Python 看板、Hive v1/v2 验证报告面板和 Hive v2 月度活动面板均已通过，具体运行证据见[Hive 验证记录](hive_validation.md)。
 - 计划 41 MySQL、Spark/HDFS 与 Hive 的验证入口：见上方验收矩阵及[Hive](hive_validation.md)、[Spark/HDFS](spark_hdfs_validation.md)记录。
 - 计划 42 安全、运维和文档收口：见[开发手册](../DEVELOPMENT.md)、[系统架构说明](../architecture/system_overview.md)、[大数据运行说明](../../src/project_health/bigdata/README.md)及本页。
 
@@ -34,6 +38,12 @@
 
 Vite 构建处理 571 个 modules 并成功完成，JavaScript chunk 为 1,181.57 kB，出现既有超过 500 kB 的提示。对 90 个 tracked source/docs 文件的敏感信息扫描为 0 命中；tracked `.env` 文件为 0。pytest 覆盖 Hive 拓扑、API 与 v2 路径。复验完成时 `git status`、`git diff` 和 `git diff --cached` 均为空，运行产生的 `__pycache__` 与 `dist` 均被忽略。
 
+### 2026-09-28 计划 43 当前工作树复验
+
+本轮在当前 HEAD `0fee0a5` 对工作树执行 `python -m pytest -q tests`，结果为 `246 passed`、2 条 deprecation warnings，耗时 20.47 秒；`compileall` 通过；核心 CLI help 检查 16/16 通过。`npm run build` 用时约 6.96 秒，571 modules 构建成功，JavaScript chunk 约 1.18 MB，沿用既有大 chunk 提示。4/4 Compose `config --quiet` 校验通过，使用隔离空 `DOCKER_CONFIG`、无环境变量插值，未启动服务。
+
+敏感信息扫描覆盖 150 个 tracked 文本文件，没有读取 3 个 `.env*` 文件；高置信 token、private-key、JWT 命中为 0。启发式候选只出现在 `tests/test_batch_ingestion.py` 和 `tests/test_ingestion.py` 的测试内容中，未输出候选值。`git diff --check` 通过。上述结果属于当前工作树复验；2026-09-27 的 `62f53922` 记录继续作为历史基线保留。
+
 ## 安全与运行边界
 
 - Python `data/curated/` 和文件报告仍是权威来源；MySQL、Spark/HDFS、Hive 是显式启用的本地查询或校验副本，各副本结果保留 attempt、experiment、仓库和源运行身份。
@@ -41,6 +51,8 @@ Vite 构建处理 571 个 modules 并成功完成，JavaScript chunk 为 1,181.5
 - Hive 查询栈由使用者显式运行 `scripts/start_hive_query.ps1` / `scripts/stop_hive_query.ps1`。启动复用既有镜像、凭据、驱动、内部网络和卷，使用 `--pull never`，缺少前置状态时拒绝启动，不创建缺失卷、不格式化 HDFS；停止保留 named volumes。
 - MySQL 查询代码只读，但 API 与导入器共用配置账户，因此不能将其描述为数据库授权层面的只读隔离。此次等价性检查没有执行任何写入或账户调整。
 - 实验数据状态保持 `provisional`；GH Archive 对现有 13 项指标不是必需项，目前未接入。定时采集、生产多机、HA、公网部署和生产级容错不属于本轮验收门槛。
+- 本轮最终验收没有执行真实 GitHub live 采集；该能力未由本地集成验收覆盖，不代表本地验收失败。MySQL API 与导入器仍共用配置账户，数据库级只读角色未配置；该项是授权隔离能力缺口，不表示既有只读查询等价性验收失败。
+- GH Archive 未接入是既定数据源范围决策；生产多机、HA 与公网部署未交付，是本地教学/演示范围之外的能力边界，不作为本轮失败项。
 
 ## 当前运行状态
 

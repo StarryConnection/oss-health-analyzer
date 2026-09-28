@@ -47,4 +47,6 @@ Hive 面板只读取 `REPORTS_ROOT/hive/` 和 `REPORTS_ROOT/hive-v2/` 中预先�
 
 普通 Python 看板已完成真实浏览器交互验收，覆盖加载、筛选、空数据、失败重试、快速切换和窄屏（相关修复提交：`b598ab0`、`034b17b`）。
 
+Hive v1/v2 验证报告面板已使用真实本地聚合报告完成 Chrome CDP 验收：v1/v2 详情、快速切换、空列表、503 重试恢复和 390 × 844 窄屏均通过；页面没有直接访问 Hive 或月度查询接口。桌面与窄屏截图已保存，非预期 console/runtime/network 错误为 0；主动注入的 503 对应 1 条预期 Chrome 网络日志并单独记录。
+
 Hive v2 的 Java 网关、FastAPI 代理、实际查询链路和 Vue 成功态页面均已验收。真实页面选择 `health-v1-2024`、`fastapi/fastapi` 与 `django/django`、`2024-01` 至 `2024-12` 后取得 HTTP 200，展示 24 行、13 项指标、5 张汇总卡和 3 个图表；桌面与 390 × 844 窄屏截图均已核对，控制台和运行时错误为 0。CUA 仍不可用，因此页面验收使用隔离的本地 Chrome CDP 完成；当前细节见[Hive 验证记录](../docs/experiments/hive_validation.md)和[最终交付验收状态](../docs/experiments/delivery_acceptance_2026-09-27.md)。
