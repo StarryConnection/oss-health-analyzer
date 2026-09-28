@@ -1,5 +1,12 @@
 # 当前实施发现
 
+## 计划 45：前端内置使用说明
+
+- 前端是无路由的单页结构；用一个 `activeView` 状态和独立 `UsageGuide.vue` 即可完成看板/说明切换，不需要引入 `vue-router`、Markdown 解析器或新接口。
+- 面向页面使用者的说明应优先回答“如何启动、页面怎么看、数字怎么解释、没有数据怎么办”。采集属于进阶终端操作；MySQL 账号授权、Hive 编排和 Spark/HDFS 保留为管理员/开发文档入口，不复制危险命令。
+- 13 项指标在页面保留必要口径：窗口内创建队列、动作时间归属、Contributor 快照、0 与 null、baseline 与 provisional 候选模型；论文材料、历史验收哈希和机器状态不属于日常使用说明。
+- 响应式验收确认窄屏分类栏和 PowerShell 命令块可局部横向滚动，文档本身不产生整页溢出；五类标签和方向键/Home/End 切换均正常。
+
 ## 计划 44：MySQL API reader 权限收敛
 
 - writer（schema/import）凭据为 `MYSQL_USER`/`MYSQL_PASSWORD`；API 查询只选取 `MYSQL_API_USER`/`MYSQL_API_PASSWORD`，缺少 reader 配置即失败，不会回退到 writer。

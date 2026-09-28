@@ -9,6 +9,24 @@
         </p>
       </div>
       <div class="topbar-actions">
+        <nav class="view-switcher" aria-label="页面导航">
+          <button
+            type="button"
+            :class="{ active: activeView === 'dashboard' }"
+            :aria-current="activeView === 'dashboard' ? 'page' : undefined"
+            @click="setActiveView('dashboard')"
+          >
+            数据看板
+          </button>
+          <button
+            type="button"
+            :class="{ active: activeView === 'guide' }"
+            :aria-current="activeView === 'guide' ? 'page' : undefined"
+            @click="setActiveView('guide')"
+          >
+            使用说明
+          </button>
+        </nav>
         <div class="read-only-badge">
           <span class="lock-mark">▣</span>
           <div>
@@ -28,6 +46,7 @@
     </header>
 
     <main class="page-content">
+      <template v-if="activeView === 'dashboard'">
       <section class="control-panel panel">
         <div class="control-heading">
           <div>
@@ -451,6 +470,9 @@
       />
 
       <HiveActivityPanel :report="hiveReport" :theme="activeTheme" />
+      </template>
+
+      <UsageGuide v-else @show-dashboard="setActiveView('dashboard')" />
     </main>
 
     <footer class="footer">
@@ -467,6 +489,7 @@ import ExperimentPanel from "./components/ExperimentPanel.vue";
 import FluentSelect from "./components/FluentSelect.vue";
 import HiveActivityPanel from "./components/HiveActivityPanel.vue";
 import HiveWarehousePanel from "./components/HiveWarehousePanel.vue";
+import UsageGuide from "./components/UsageGuide.vue";
 import {
   ApiError,
   fetchAnnotationReport,
@@ -492,6 +515,7 @@ const pickerStartPeriod = ref("");
 const pickerEndPeriod = ref("");
 const calendarStartIndex = ref(0);
 const themePreference = ref("system");
+const activeView = ref("dashboard");
 const systemPrefersDark = ref(false);
 const summary = ref(null);
 const metrics = ref(null);
@@ -997,6 +1021,14 @@ function handleDocumentClick(event) {
 function handleDocumentKeydown(event) {
   if (event.key === "Escape" && periodPickerOpen.value) {
     closePeriodPicker();
+  }
+}
+
+function setActiveView(view) {
+  activeView.value = view;
+  closePeriodPicker();
+  if (typeof window !== "undefined") {
+    window.scrollTo({ top: 0, behavior: "auto" });
   }
 }
 

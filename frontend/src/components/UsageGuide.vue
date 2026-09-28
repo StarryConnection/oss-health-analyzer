@@ -1,0 +1,902 @@
+<template>
+  <section class="usage-guide" aria-labelledby="usage-guide-title">
+    <header class="guide-heading">
+      <div>
+        <p class="guide-kicker">使用说明</p>
+        <h2 id="usage-guide-title">从本地数据到月度趋势</h2>
+        <p class="guide-intro">
+          看板通过本地 API 读取已生成的汇总结果。可以先启动前后端，再按主题浏览功能和指标口径。
+        </p>
+      </div>
+      <button class="return-button" type="button" @click="emit('show-dashboard')">
+        返回数据看板
+        <span aria-hidden="true">→</span>
+      </button>
+    </header>
+
+    <div class="guide-layout">
+      <nav class="guide-nav" role="tablist" aria-label="使用说明分类">
+        <button
+          v-for="(section, index) in sections"
+          :id="`guide-tab-${section.id}`"
+          :key="section.id"
+          :aria-controls="`guide-panel-${section.id}`"
+          :aria-selected="activeSection === section.id"
+          :tabindex="activeSection === section.id ? 0 : -1"
+          class="guide-tab"
+          :class="{ active: activeSection === section.id }"
+          role="tab"
+          type="button"
+          @click="activeSection = section.id"
+          @keydown="handleTabKeydown($event, index)"
+        >
+          <span class="tab-index">0{{ index + 1 }}</span>
+          <span>{{ section.label }}</span>
+          <span class="tab-arrow" aria-hidden="true">›</span>
+        </button>
+      </nav>
+
+      <div class="guide-content">
+        <section
+          v-for="section in sections"
+          :id="`guide-panel-${section.id}`"
+          :key="section.id"
+          v-show="activeSection === section.id"
+          class="guide-panel"
+          role="tabpanel"
+          :aria-labelledby="`guide-tab-${section.id}`"
+          tabindex="0"
+        >
+          <template v-if="section.id === 'quick-start'">
+            <div class="panel-heading">
+              <p class="guide-kicker">LOCAL SETUP</p>
+              <h3>快速开始</h3>
+              <p>在仓库根目录打开 PowerShell，先启动后端；保持它运行，再打开另一个终端启动前端。</p>
+            </div>
+
+            <div class="command-card">
+              <div class="command-heading">
+                <span class="command-dot" aria-hidden="true"></span>
+                <strong>后端 API · PowerShell</strong>
+              </div>
+              <pre><code>python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+$env:PYTHONPATH = "src"
+python -m uvicorn project_health.api.main:app --host 127.0.0.1 --port 8000</code></pre>
+              <p class="command-note">
+                健康检查：<a href="http://127.0.0.1:8000/health" target="_blank" rel="noopener noreferrer">http://127.0.0.1:8000/health</a>
+                · 接口文档：<a href="http://127.0.0.1:8000/docs" target="_blank" rel="noopener noreferrer">http://127.0.0.1:8000/docs</a>
+              </p>
+            </div>
+
+            <div class="command-card">
+              <div class="command-heading">
+                <span class="command-dot teal" aria-hidden="true"></span>
+                <strong>前端看板 · 新终端</strong>
+              </div>
+              <pre><code>cd frontend
+npm ci
+npm run dev -- --host 127.0.0.1</code></pre>
+              <p class="command-note">打开 <a href="http://127.0.0.1:5173" target="_blank" rel="noopener noreferrer">http://127.0.0.1:5173</a>。Vite 会把 <code>/api</code> 请求转发到本机后端。</p>
+            </div>
+
+            <div class="notice-card">
+              <strong>默认只读取现有结果</strong>
+              <p>前端不会自行采集或重算数据。API 默认读取本地已生成的结果；如果当前没有运行记录，看板会显示空状态。</p>
+            </div>
+          </template>
+
+          <template v-else-if="section.id === 'page-actions'">
+            <div class="panel-heading">
+              <p class="guide-kicker">NAVIGATION</p>
+              <h3>页面操作</h3>
+              <p>看板按已完成的运行加载数据，各面板可以独立查看。</p>
+            </div>
+            <div class="action-list">
+              <article class="action-item">
+                <span class="action-mark">01</span>
+                <div><h4>选择运行与月份</h4><p>在“运行结果”选择本地运行，再选开始和结束月份。月份范围为闭区间，两端所选月份都会包含在结果中。</p></div>
+              </article>
+              <article class="action-item">
+                <span class="action-mark">02</span>
+                <div><h4>查看健康度与模型对比</h4><p>趋势和明细优先读取 baseline-v1；可在模型对比区查看 calibrated-v1 候选结果。健康度文件缺失时，活动指标仍可单独查看。</p></div>
+              </article>
+              <article class="action-item">
+                <span class="action-mark">03</span>
+                <div><h4>浏览实验与标注报告</h4><p>报告面板可选择实验汇总和人工标注评估报告，查看覆盖情况、模型差异与评估摘要。</p></div>
+              </article>
+              <article class="action-item">
+                <span class="action-mark">04</span>
+                <div><h4>浏览 Hive 报告</h4><p>验证报告面板读取已经生成的 Hive v1/v2 聚合报告；符合授权条件的 Hive v2 报告还可进入独立的月度活动查询面板。</p></div>
+              </article>
+              <article class="action-item">
+                <span class="action-mark">05</span>
+                <div><h4>切换主题</h4><p>页面右上角可选择浅色、深色或跟随系统。主题设置用于当前界面，不会改变本地分析数据。</p></div>
+              </article>
+            </div>
+          </template>
+
+          <template v-else-if="section.id === 'metrics-data'">
+            <div class="panel-heading">
+              <p class="guide-kicker">DATA DICTIONARY</p>
+              <h3>指标与数据</h3>
+              <p>月度字段描述采集窗口内观察到的活动，不能单独代表项目整体质量。</p>
+            </div>
+
+            <div class="metric-rules">
+              <p><strong>0 与 null 不同：</strong>0 表示在当前口径下已观察到计数为零；null 表示缺少比率分母、时长样本或可用分数。不要把 null 当作 0。</p>
+              <p><strong>Issue / PR 的统计队列：</strong>创建数从采集窗口内创建的记录开始；它们只有在关闭或合并时间也落入窗口时才计入相应动作。窗口前创建的 Issue / PR 不进入该创建队列的关闭、合并统计。</p>
+              <p><strong>Contributor：</strong>Contributor 数是采集时的快照，不是历史每月人数，也不能据此计算人数增减。</p>
+            </div>
+
+            <ol class="metric-list" aria-label="13 项月度指标">
+              <li v-for="metric in metrics" :key="metric.name">
+                <code>{{ metric.name }}</code>
+                <span>{{ metric.description }}</span>
+              </li>
+            </ol>
+
+            <div class="model-note">
+              <strong>如何理解模型结果</strong>
+              <p><code>baseline-v1</code> 是默认基线，<code>calibrated-v1</code> 是候选校准模型。标记 <code>provisional: true</code> 的实验与评估结果仍属暂定证据；可用于对照阅读，不能视为充分验证后的最终结论。</p>
+            </div>
+          </template>
+
+          <template v-else-if="section.id === 'advanced'">
+            <div class="panel-heading">
+              <p class="guide-kicker">OPTIONAL WORKFLOWS</p>
+              <h3>进阶功能</h3>
+              <p>基础看板使用本地 Python 结果；其他存储与大数据路径均为可选能力。</p>
+            </div>
+
+            <div class="flow-strip" aria-label="数据处理流程">
+              <span>采集</span><b aria-hidden="true">→</b><span>处理</span><b aria-hidden="true">→</b><span>分析</span>
+            </div>
+            <p class="advanced-copy">采集从 GitHub REST API 获取原始活动；处理将原始记录标准化；分析生成月度指标、健康度与报告。前端只读取 API 提供的聚合结果。</p>
+
+            <div class="collection-card">
+              <h4>可选：采集单个仓库</h4>
+              <p>需要先在本机忽略的配置文件或进程环境中配置 <code>GITHUB_TOKEN</code>。不要把 Token 作为命令行参数输入、写进文档或截图，也不要提交真实配置文件。</p>
+              <pre><code>$env:PYTHONPATH = "src"
+python -m project_health.ingestion.cli `
+  --repo pallets/flask `
+  --since 2025-01-01 `
+  --until 2025-12-31</code></pre>
+              <p class="small-note">开始与结束日期都包含在采集范围内；月度计算使用 UTC 时间边界。</p>
+            </div>
+
+            <div class="advanced-grid">
+              <article class="advanced-card">
+                <h4>MySQL 查询副本</h4>
+                <p>可选的 API 查询后端。文件结果仍是权威源；MySQL 不会由 API 或分析流水线自动导入。</p>
+                <code class="doc-path">src/project_health/api/README.md</code>
+              </article>
+              <article class="advanced-card">
+                <h4>Spark / HDFS</h4>
+                <p>可选的指标一致性核对与隔离物化路径；Python 计算仍是默认权威结果，不代表生产集群能力。</p>
+                <code class="doc-path">src/project_health/bigdata/README.md</code>
+                <code class="doc-path">docs/experiments/spark_hdfs_validation.md</code>
+              </article>
+              <article class="advanced-card">
+                <h4>Hive SQL 仓库</h4>
+                <p>可选的离线 SQL 分析和一致性验证。Hive v2 在线入口只提供授权范围内的固定只读月度查询，不计算健康度。</p>
+                <code class="doc-path">docs/experiments/hive_validation.md</code>
+              </article>
+            </div>
+            <p class="docs-note">更多流程说明：<code>docs/DEVELOPMENT.md</code> · <code>docs/architecture/system_overview.md</code> · <code>docs/experiments/data_sources.md</code></p>
+          </template>
+
+          <template v-else>
+            <div class="panel-heading">
+              <p class="guide-kicker">TROUBLESHOOTING</p>
+              <h3>常见问题</h3>
+              <p>先区分“没有结果”与“服务读取失败”；缺少某类结果不一定影响其他面板。</p>
+            </div>
+            <div class="faq-list">
+              <details class="faq-item">
+                <summary>运行列表或图表为空怎么办？</summary>
+                <p>看板只读取已有的本地聚合数据，不会自动采集或重算。确认仓库已有 curated 结果，并确认 API 已启动；选定运行后仍为空时，检查所选月份是否有记录。</p>
+              </details>
+              <details class="faq-item">
+                <summary>为什么看不到健康度？</summary>
+                <p>当前运行可能没有对应的健康度结果文件。健康度缺失不会触发后台重算；运行摘要、月度指标等可用数据仍可显示。</p>
+              </details>
+              <details class="faq-item">
+                <summary>API 请求失败如何处理？</summary>
+                <p>确认后端仍在运行，并可打开 <a href="http://127.0.0.1:8000/docs" target="_blank" rel="noopener noreferrer">http://127.0.0.1:8000/docs</a>。若 API 可访问但前端未恢复，重新读取页面；服务错误不会改写本地源数据。</p>
+              </details>
+              <details class="faq-item">
+                <summary>为什么 Hive 月度查询不可用？</summary>
+                <p>在线查询默认关闭，并且只对成功且通过一致性校验的 Hive v2 报告开放授权范围内的月份。Hive 报告摘要和月度在线查询是不同入口；查看 <code>docs/experiments/hive_validation.md</code> 了解边界。</p>
+              </details>
+              <details class="faq-item">
+                <summary>null 为什么没有显示成 0？</summary>
+                <p>null 表示没有分母、时长样本或可用分数；0 表示有观测口径且计数为零。保留这个区别，才能避免把“没有样本”误读成“没有活动”。</p>
+              </details>
+            </div>
+          </template>
+        </section>
+      </div>
+    </div>
+  </section>
+</template>
+
+<script setup>
+import { ref } from "vue";
+
+const emit = defineEmits(["show-dashboard"]);
+const sections = [
+  { id: "quick-start", label: "快速开始" },
+  { id: "page-actions", label: "页面操作" },
+  { id: "metrics-data", label: "指标与数据" },
+  { id: "advanced", label: "进阶功能" },
+  { id: "faq", label: "常见问题" }
+];
+const activeSection = ref(sections[0].id);
+const metrics = [
+  { name: "commit_count", description: "提交作者时间所在月的 Commit 数。" },
+  { name: "issue_opened_count", description: "窗口内创建的 Issue 数。" },
+  { name: "issue_closed_count", description: "窗口内创建且关闭时间落在窗口内的 Issue 数。" },
+  { name: "pr_opened_count", description: "窗口内创建的 Pull Request 数。" },
+  { name: "pr_closed_count", description: "窗口内创建且关闭时间落在窗口内的 Pull Request 数。" },
+  { name: "pr_merged_count", description: "窗口内创建且合并时间落在窗口内的 Pull Request 数。" },
+  { name: "pr_merge_rate", description: "当月合并数除以关闭数；分母为零时为 null。" },
+  { name: "active_contributor_count", description: "当月 Commit、Issue、PR 创建及 Release 作者的去重数。" },
+  { name: "release_count", description: "按发布时间归月的 Release 数；缺少发布时间时使用创建时间。" },
+  { name: "issue_closed_duration_sample_count", description: "当月符合口径且时长有效的 Issue 关闭样本数。" },
+  { name: "issue_closed_median_days", description: "上述 Issue 从创建到关闭的时长中位数；没有样本时为 null。" },
+  { name: "pr_merged_duration_sample_count", description: "当月符合口径且时长有效的 PR 合并样本数。" },
+  { name: "pr_merged_median_days", description: "上述 PR 从创建到合并的时长中位数；没有样本时为 null。" }
+];
+
+function handleTabKeydown(event, currentIndex) {
+  const keyMoves = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
+  const tabs = [...event.currentTarget.parentElement.querySelectorAll('[role="tab"]')];
+  let nextIndex = currentIndex;
+
+  if (event.key === "Home") {
+    nextIndex = 0;
+  } else if (event.key === "End") {
+    nextIndex = tabs.length - 1;
+  } else if (keyMoves.includes(event.key)) {
+    const direction = ["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1;
+    nextIndex = (currentIndex + direction + tabs.length) % tabs.length;
+  } else {
+    return;
+  }
+
+  event.preventDefault();
+  activeSection.value = sections[nextIndex].id;
+  tabs[nextIndex]?.focus();
+}
+</script>
+
+<style scoped>
+.usage-guide {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  color: var(--ink);
+}
+
+.guide-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 22px;
+}
+
+.guide-heading > div,
+.guide-content,
+.guide-panel,
+.panel-heading,
+.action-item > div {
+  min-width: 0;
+}
+
+.guide-kicker {
+  margin: 0 0 8px;
+  color: var(--blue);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.guide-heading h2 {
+  margin: 0 0 8px;
+  color: var(--navy);
+  font-size: clamp(24px, 2.4vw, 34px);
+  line-height: 1.2;
+}
+
+.guide-intro,
+.panel-heading > p:last-child {
+  max-width: 720px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.return-button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 42px;
+  padding: 0 16px;
+  border: 1px solid rgba(0, 120, 212, 0.28);
+  border-radius: 11px;
+  background: rgba(0, 120, 212, 0.08);
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 800;
+  transition: background-color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard);
+}
+
+.return-button:hover {
+  transform: translateY(-1px);
+  background: rgba(0, 120, 212, 0.14);
+}
+
+.return-button span {
+  font-size: 17px;
+}
+
+.guide-layout {
+  display: grid;
+  grid-template-columns: 205px minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+  min-width: 0;
+}
+
+.guide-nav,
+.guide-content {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.guide-nav {
+  display: grid;
+  gap: 5px;
+  padding: 10px;
+}
+
+.guide-tab {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+  font-size: 12px;
+  font-weight: 700;
+  transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
+}
+
+.guide-tab:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.guide-tab.active {
+  border-color: rgba(0, 120, 212, 0.18);
+  background: rgba(0, 120, 212, 0.1);
+  color: var(--blue);
+}
+
+.guide-tab:focus-visible,
+.return-button:focus-visible,
+.faq-item summary:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.tab-index {
+  color: var(--soft-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tab-arrow {
+  color: var(--soft-muted);
+  font-size: 19px;
+  line-height: 1;
+  text-align: right;
+}
+
+.guide-tab.active .tab-arrow {
+  color: var(--blue);
+}
+
+.guide-content {
+  padding: clamp(18px, 3vw, 30px);
+}
+
+.guide-panel:focus-visible {
+  outline: none;
+  border-radius: 10px;
+  box-shadow: var(--focus-ring);
+}
+
+.panel-heading {
+  margin-bottom: 22px;
+}
+
+.panel-heading h3 {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-size: 21px;
+  letter-spacing: -0.02em;
+}
+
+.command-card,
+.collection-card,
+.notice-card,
+.model-note {
+  min-width: 0;
+  margin-bottom: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.command-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.command-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--blue);
+  box-shadow: 0 0 0 4px rgba(0, 120, 212, 0.1);
+}
+
+.command-dot.teal {
+  background: var(--teal);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--teal) 16%, transparent);
+}
+
+pre {
+  max-width: 100%;
+  margin: 0;
+  padding: 16px;
+  overflow-x: auto;
+  background: color-mix(in srgb, var(--field-bg) 76%, var(--page-bg));
+  color: var(--ink);
+  font-family: Consolas, "Cascadia Code", "SFMono-Regular", monospace;
+  font-size: 12px;
+  line-height: 1.75;
+  tab-size: 2;
+  scrollbar-color: var(--soft-muted) transparent;
+}
+
+pre code {
+  white-space: pre;
+}
+
+code {
+  color: var(--navy);
+  font-family: Consolas, "Cascadia Code", "SFMono-Regular", monospace;
+  font-size: 0.94em;
+}
+
+.command-note,
+.small-note {
+  margin: 0;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+a {
+  color: var(--blue);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.notice-card,
+.model-note {
+  padding: 15px 17px;
+  border-color: color-mix(in srgb, var(--teal) 35%, var(--line));
+  background: color-mix(in srgb, var(--teal) 8%, var(--panel));
+}
+
+.notice-card strong,
+.model-note strong {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.notice-card p,
+.model-note p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.action-list {
+  display: grid;
+  gap: 8px;
+}
+
+.action-item {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 13px;
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface);
+}
+
+.action-mark {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 11px;
+  background: rgba(0, 120, 212, 0.1);
+  color: var(--blue);
+  font-size: 10px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.action-item h4,
+.advanced-card h4,
+.collection-card h4 {
+  margin: 0 0 5px;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.action-item p,
+.advanced-card p,
+.collection-card > p,
+.advanced-copy,
+.docs-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.metric-rules {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.metric-rules p {
+  margin: 0;
+  padding: 12px 14px;
+  border-left: 3px solid var(--teal);
+  border-radius: 0 10px 10px 0;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.metric-rules strong {
+  color: var(--ink);
+}
+
+.metric-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  counter-reset: metric;
+}
+
+.metric-list li {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.metric-list code {
+  max-width: 100%;
+  color: var(--blue);
+  font-size: 10px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.metric-list span {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.model-note {
+  margin-bottom: 0;
+}
+
+.flow-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(8px, 3vw, 22px);
+  margin-bottom: 12px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.flow-strip span {
+  min-width: 74px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: rgba(0, 120, 212, 0.1);
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.flow-strip span:nth-of-type(2) {
+  background: color-mix(in srgb, var(--teal) 12%, transparent);
+  color: var(--teal);
+}
+
+.flow-strip span:nth-of-type(3) {
+  background: color-mix(in srgb, var(--violet) 12%, transparent);
+  color: var(--violet);
+}
+
+.flow-strip b {
+  color: var(--soft-muted);
+  font-size: 16px;
+}
+
+.advanced-copy {
+  margin-bottom: 15px;
+}
+
+.collection-card {
+  padding: 15px 16px 0;
+}
+
+.collection-card > p:first-of-type {
+  margin-bottom: 12px;
+}
+
+.collection-card pre {
+  margin: 0 -16px;
+}
+
+.collection-card .small-note {
+  margin: 0 -16px;
+}
+
+.advanced-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+  margin-bottom: 13px;
+}
+
+.advanced-card {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.doc-path {
+  display: block;
+  margin-top: 10px;
+  color: var(--blue);
+  font-size: 10px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.docs-note {
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.faq-list {
+  display: grid;
+  gap: 8px;
+}
+
+.faq-item {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.faq-item summary {
+  position: relative;
+  padding: 14px 42px 14px 15px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  list-style: none;
+}
+
+.faq-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq-item summary::after {
+  position: absolute;
+  top: 50%;
+  right: 16px;
+  color: var(--blue);
+  content: "+";
+  font-size: 20px;
+  font-weight: 500;
+  transform: translateY(-50%);
+}
+
+.faq-item[open] summary::after {
+  content: "−";
+}
+
+.faq-item p {
+  margin: 0;
+  padding: 0 15px 15px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+.faq-item p code {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1100px) {
+  .guide-layout {
+    grid-template-columns: 178px minmax(0, 1fr);
+  }
+
+  .advanced-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 900px) {
+  .guide-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .guide-nav {
+    display: flex;
+    gap: 6px;
+    max-width: 100%;
+    padding: 8px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-color: var(--soft-muted) transparent;
+  }
+
+  .guide-tab {
+    display: flex;
+    flex: 0 0 auto;
+    gap: 8px;
+    min-height: 40px;
+    padding: 8px 12px;
+  }
+
+  .tab-index {
+    display: none;
+  }
+
+  .tab-arrow {
+    display: none;
+  }
+}
+
+@media (max-width: 620px) {
+  .guide-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .guide-content {
+    padding: 17px 14px;
+  }
+
+  .guide-tab {
+    font-size: 11px;
+  }
+
+  .metric-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .metric-list li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .flow-strip {
+    gap: 8px;
+    padding: 10px 6px;
+  }
+
+  .flow-strip span {
+    min-width: 0;
+    flex: 1 1 0;
+    padding: 8px 5px;
+  }
+
+  pre {
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .action-item {
+    grid-template-columns: 30px minmax(0, 1fr);
+    gap: 9px;
+    padding: 12px;
+  }
+
+  .action-mark {
+    width: 28px;
+    height: 28px;
+    border-radius: 9px;
+    font-size: 9px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+</style>
