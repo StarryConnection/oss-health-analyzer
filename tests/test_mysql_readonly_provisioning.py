@@ -150,6 +150,8 @@ def _run_script(
     tmp_path: Path,
     *,
     env_text: str | None = None,
+    create_env_file: bool = True,
+    process_env: dict[str, str] | None = None,
     scenario: str = "success",
     docker_host: str = "npipe:////./pipe/docker_engine",
     docker_context: str = "",
@@ -159,7 +161,8 @@ def _run_script(
     (repo / "scripts").mkdir(parents=True)
     shutil.copy2(SCRIPT, repo / "scripts" / SCRIPT.name)
     shutil.copy2(COMPOSE_FILE, repo / "docker-compose.mysql.yml")
-    (repo / ".env").write_text(env_text or _env_text(), encoding="utf-8")
+    if create_env_file:
+        (repo / ".env").write_text(env_text or _env_text(), encoding="utf-8")
 
     fake_bin = tmp_path / "fake-bin"
     fake_bin.mkdir()
@@ -175,8 +178,11 @@ def _run_script(
     test_env["FAKE_DOCKER_SCRIPT"] = str(fake_script)
     test_env["FAKE_DOCKER_RECORD"] = str(record_path)
     test_env["FAKE_DOCKER_SCENARIO"] = scenario
-    test_env["FAKE_API_USER"] = "api_reader"
-    test_env["FAKE_DATABASE"] = "sample_db"
+    for key in ("MYSQL_DATABASE", "MYSQL_USER", "MYSQL_API_USER", "MYSQL_API_PASSWORD"):
+        test_env.pop(key, None)
+    test_env.update(process_env or {})
+    test_env["FAKE_API_USER"] = (process_env or {}).get("MYSQL_API_USER", "api_reader")
+    test_env["FAKE_DATABASE"] = (process_env or {}).get("MYSQL_DATABASE", "sample_db")
     test_env["DOCKER_HOST"] = docker_host
     test_env["DOCKER_CONTEXT"] = docker_context
     result = subprocess.run(
@@ -200,6 +206,75 @@ def _run_script(
     if record_path.exists():
         records = [json.loads(line) for line in record_path.read_text(encoding="utf-8").splitlines()]
     return result, summary, records, record_path.read_text(encoding="utf-8") if record_path.exists() else ""
+
+
+def test_complete_process_environment_succeeds_without_dotenv(tmp_path: Path) -> None:
+    secret = secrets.token_urlsafe(12) + "'process"
+    process_env = {
+        "MYSQL_DATABASE": "process_db",
+        "MYSQL_USER": "process_writer",
+        "MYSQL_API_USER": "process_reader",
+        "MYSQL_API_PASSWORD": secret,
+    }
+    result, summary, records, _ = _run_script(
+        tmp_path,
+        create_env_file=False,
+        process_env=process_env,
+        secret=secret,
+    )
+    assert result.returncode == 0
+    assert summary["status"] == "success"
+    assert _compose_operations(records) == ["ps", "port", "exec", "exec"]
+    mutation_sql = next(str(record["sql"]) for record in records if "READONLY_GRANTS_BEGIN" in str(record["sql"]))
+    assert "GRANT SELECT ON `process_db`.`curated_runs` TO 'process_reader'@'%';" in mutation_sql
+    assert f"IDENTIFIED BY '{_escape_mysql(secret)}'" in mutation_sql
+    assert not (tmp_path / "repo-copy" / ".env").exists()
+
+
+def test_process_environment_overrides_dotenv_without_rewriting_it(tmp_path: Path) -> None:
+    secret = secrets.token_urlsafe(12) + "'process"
+    dotenv = _env_text(api_user="dotenv_reader", password_value="'dotenv-password'").replace(
+        "MYSQL_USER=writer", "MYSQL_USER=process_reader"
+    )
+    process_env = {
+        "MYSQL_USER": "process_writer",
+        "MYSQL_API_USER": "process_reader",
+        "MYSQL_API_PASSWORD": secret,
+    }
+    result, summary, records, _ = _run_script(
+        tmp_path,
+        env_text=dotenv,
+        process_env=process_env,
+        secret=secret,
+    )
+    assert result.returncode == 0
+    assert summary["status"] == "success"
+    mutation_sql = next(
+        str(record["sql"])
+        for record in records
+        if "READONLY_GRANTS_BEGIN" in str(record["sql"])
+    )
+    assert "GRANT SELECT ON `sample_db`.`curated_runs` TO 'process_reader'@'%';" in mutation_sql
+    assert f"IDENTIFIED BY '{_escape_mysql(secret)}'" in mutation_sql
+    assert "dotenv_reader" not in mutation_sql
+    assert "dotenv-password" not in mutation_sql
+    assert (tmp_path / "repo-copy" / ".env").read_text(encoding="utf-8") == dotenv
+
+
+def test_missing_process_credential_without_dotenv_fails_before_docker(tmp_path: Path) -> None:
+    process_env = {
+        "MYSQL_DATABASE": "process_db",
+        "MYSQL_USER": "process_writer",
+        "MYSQL_API_USER": "process_reader",
+    }
+    result, summary, records, _ = _run_script(
+        tmp_path,
+        create_env_file=False,
+        process_env=process_env,
+    )
+    assert result.returncode == 1
+    assert summary == {"status": "failed", "error": "mysql read-only provisioning failed"}
+    assert records == []
 
 
 def _compose_operations(records: list[dict[str, object]]) -> list[str]:

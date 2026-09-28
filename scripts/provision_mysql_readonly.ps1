@@ -107,25 +107,37 @@ function ConvertTo-MySqlStringContent {
 function Read-RequiredEnvironment {
     param([Parameter(Mandatory)][string]$Path)
 
-    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
-        throw 'invalid environment file'
-    }
     $requiredKeys = @('MYSQL_DATABASE', 'MYSQL_USER', 'MYSQL_API_USER', 'MYSQL_API_PASSWORD')
     $values = @{}
-    foreach ($line in [System.IO.File]::ReadAllLines($Path, [System.Text.Encoding]::UTF8)) {
-        $match = [regex]::Match($line, '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$')
-        if (-not $match.Success -or $match.Groups[1].Value -cnotin $requiredKeys) {
-            continue
-        }
-        $key = $match.Groups[1].Value
-        if ($values.ContainsKey($key)) {
-            throw 'invalid environment file'
-        }
-        $values[$key] = ConvertFrom-DotEnvValue -RawValue $match.Groups[2].Value
-    }
+    $fallbackKeys = @()
     foreach ($key in $requiredKeys) {
-        if (-not $values.ContainsKey($key)) {
+        $processValue = [Environment]::GetEnvironmentVariable($key, 'Process')
+        if ($null -ne $processValue) {
+            $values[$key] = $processValue
+        } else {
+            $fallbackKeys += $key
+        }
+    }
+
+    if ($fallbackKeys.Count -gt 0) {
+        if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
             throw 'invalid environment file'
+        }
+        foreach ($line in [System.IO.File]::ReadAllLines($Path, [System.Text.Encoding]::UTF8)) {
+            $match = [regex]::Match($line, '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$')
+            if (-not $match.Success -or $match.Groups[1].Value -cnotin $fallbackKeys) {
+                continue
+            }
+            $key = $match.Groups[1].Value
+            if ($values.ContainsKey($key)) {
+                throw 'invalid environment file'
+            }
+            $values[$key] = ConvertFrom-DotEnvValue -RawValue $match.Groups[2].Value
+        }
+        foreach ($key in $fallbackKeys) {
+            if (-not $values.ContainsKey($key)) {
+                throw 'invalid environment file'
+            }
         }
     }
     return $values
