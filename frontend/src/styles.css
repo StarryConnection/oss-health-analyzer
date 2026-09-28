@@ -2266,6 +2266,12 @@ tbody tr {
   min-width: 0;
 }
 
+.hive-report-toolbar .fluent-select-wrap,
+.hive-report-toolbar .fluent-select {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .hive-retry-button {
   min-width: 124px;
 }
