@@ -1,5 +1,15 @@
 # 当前实施发现
 
+## 计划 44：MySQL API reader 权限收敛
+
+- writer（schema/import）凭据为 `MYSQL_USER`/`MYSQL_PASSWORD`；API 查询只选取 `MYSQL_API_USER`/`MYSQL_API_PASSWORD`，缺少 reader 配置即失败，不会回退到 writer。
+- `docker-compose.mysql.yml` 的数据库初始化变量只影响空卷初始化；已存在 named volume 不会因之后的 Compose 环境变量更新而自动获得 reader 账号或授权。
+- `scripts/provision_mysql_readonly.ps1` 只接受当前本地 Unix socket/named-pipe Docker endpoint、唯一且健康运行的 MySQL 服务及 loopback published port。初始检查要求 `log_raw` 关闭、mandatory roles 为空且 API 账号无 default/assigned roles；角色污染、远程 endpoint 或其他 preflight 状态失败时拒绝收敛。
+- 脚本真实执行会 CREATE/ALTER API 账号并重设密码、REVOKE 该账号现有直接权限和 GRANT OPTION，设置无默认角色，之后只授予 `curated_runs`、`curated_metrics`、`curated_health`、`aggregate_reports` 的 SELECT；最终 `SHOW GRANTS` 与角色状态逐项核对。不改 schema、不碰 `schema_migrations`、不启动/停止服务、不 import/migrate。
+- 写权限收敛会变更账户状态，必须在有明确授权的本地单管理员维护窗口执行；最终 grants 检查不是与外部管理员操作原子化，窗口内不应并发管理该账户。共享根 `.env` 仍可能加载进 API 进程环境，故是数据库会话权限隔离而非进程秘密隔离。
+- 当前代码提交 `1191f31`、脚本提交 `a918e3f`；定向验证 16 passed，fake Docker 脚本测试 27 passed。尚无真实 MySQL grants/API 对照验收，计划 44 未完成。
+- 计划 32/41/43 的 MySQL 等价性/安全边界结果作为历史快照保留；这些结果不证明新 reader 配置或真实 grants。
+
 # 计划 36：Hive v2 在线查询边界
 
 - 前端开放查询必须与 API 的完整准入一致：v2 schema、status success、`comparison.mismatch_count == 0` 且 `comparison.source_hashes_unchanged == true`；只检查报告状态会让 UI 接受 API 最终拒绝的报告。该条件现已在 Vue 面板提前执行并解释拒绝原因。

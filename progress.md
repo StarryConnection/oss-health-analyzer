@@ -1,6 +1,14 @@
 # 项目进度
 
-## 2026-09-28：计划 43 集成验收与最终交付完成
+## 2026-09-28：计划 44 MySQL reader 授权验收待完成
+
+- 计划 44 代码提交 `1191f31` 分离 writer 与 API reader 凭据；reader 配置使用 `MYSQL_API_USER`/`MYSQL_API_PASSWORD`，缺失时不回退到 writer。授权脚本提交 `a918e3f` 只收敛四张 API 表的 SELECT 权限。
+- 定向测试 `16 passed`，脚本 fake Docker 测试 `27 passed`；fake Docker 只覆盖脚本合约，不证明真实 Docker/MySQL 授权或 API 行为。
+- 真实 MySQL grants 检查及 reader API 与文件 API 对照仍待验收。计划 44 未完成，当前不得写成完成。
+- 计划 32/41/43 中的旧 MySQL 验收继续保留为当时实现/环境的历史快照，不证明新 reader 权限已在真实数据库生效。
+- 不运行真实授权脚本前必须获得明确授权并安排单管理员维护窗口；脚本会建/改账号、重设密码、撤销现有直接权限并重新授权。全过程不输出凭据；服务停机只用 Compose `stop` 保留卷，不用 `down -v` 或 `prune`。
+
+## 2026-09-28：计划 43 集成验收与最终交付（历史快照，HEAD `0fee0a5`）
 
 - 计划 43 已完成。本轮在当前 HEAD `0fee0a5` 对工作树重新验收：pytest `246 passed`、2 条弃用警告、20.47 秒；compileall 通过；核心 CLI help 16/16 通过；`npm run build` 通过（约 6.96 秒、571 modules，沿用既有约 1.18 MB chunk 提示）；4/4 Compose `config --quiet` 通过；敏感信息扫描和 `git diff --check` 通过。
 - 敏感信息扫描覆盖 150 个 tracked 文本文件，未读取 3 个 `.env*` 文件；高置信 token/private-key/JWT 命中为 0，启发式候选只在两个 ingestion 测试文件的测试内容中，未输出候选值。Compose 校验使用隔离空 `DOCKER_CONFIG`、无环境变量插值，未启动服务。

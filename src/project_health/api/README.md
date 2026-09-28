@@ -18,10 +18,11 @@ API_DATA_BACKEND=files
 MYSQL_HOST=127.0.0.1
 MYSQL_PORT=3307
 MYSQL_DATABASE=project_health
-MYSQL_USER=project_health
+MYSQL_API_USER=project_health_api
+MYSQL_API_PASSWORD=
 ```
 
-将 `MYSQL_PASSWORD` 和 Docker 初始化需要的 `MYSQL_ROOT_PASSWORD` 设置为仅保存在本机 `.env` 的秘密值。
+API 只使用 `MYSQL_API_USER` 与 `MYSQL_API_PASSWORD`；缺少任一项时连接失败，不会回退到 `MYSQL_USER`/`MYSQL_PASSWORD`。schema 初始化和显式导入使用 writer 凭据 `MYSQL_USER`/`MYSQL_PASSWORD`。只把 writer、reader 和 `MYSQL_ROOT_PASSWORD` 秘密保存在本机根 `.env`，不要提交、打印或粘贴到命令行。
 
 只有启用 MySQL 模式时才需要安装可选依赖。启动服务、初始化 schema 并显式导入：
 
@@ -35,7 +36,23 @@ python -m project_health.storage.mysql_cli import `
   --reports-root data/reports
 ```
 
-导入器只扫描运行层级的 curated 数据和 `experiments/*.json`、`annotations/*.json` 聚合报告。损坏对象单独计失败，导入继续；相同身份同内容记为未变更，不同内容则拒绝覆盖。导入不删除记录、不导入原始/标准化 GitHub 数据，也不保存标注理由或标注者身份。MySQL 模式下 API 路由只执行查询；但 API 与导入器共用配置的 `MYSQL_USER`，没有独立数据库只读角色/授权，因此只读约束由 API 代码实现，不由数据库权限强制。数据库不可用返回不含连接信息的 503，`/health` 仍独立可用。
+导入器只扫描运行层级的 curated 数据和 `experiments/*.json`、`annotations/*.json` 聚合报告。损坏对象单独计失败，导入继续；相同身份同内容记为未变更，不同内容则拒绝覆盖。导入不删除记录、不导入原始/标准化 GitHub 数据，也不保存标注理由或标注者身份。MySQL 模式下 API 路由只执行查询，并通过单独 reader 会话连接；该会话能否只读取决于显式配置的数据库 grants。数据库不可用返回不含连接信息的 503，`/health` 仍独立可用。
+
+schema 初始化和导入命令以 `MYSQL_USER`/`MYSQL_PASSWORD` 建表、写入；API 每次只以 `MYSQL_API_USER`/`MYSQL_API_PASSWORD` 建立 reader 会话。reader 凭据缺失时不会回退到 writer，MySQL 后端请求返回安全错误。API 连接凭据已分离，但本地根 `.env` 仍由 Python 进程加载，API 进程环境可能含有 writer 和 root 秘密；因此这里只建立数据库会话权限隔离，不提供进程秘密隔离。
+
+既有 named volume 不会因为之后修改 Compose 环境变量而自动创建或授权 reader。
+
+**授权提示：** 下面的脚本会创建/更改 API 账号、重设密码并撤销其现有直接权限，再重新授予四张 API 表的 `SELECT`。执行前必须获得明确授权，并安排单管理员维护窗口。
+
+```powershell
+.\scripts\provision_mysql_readonly.ps1
+```
+
+该脚本仅访问当前本地 Docker endpoint 上的 Compose MySQL 服务；不会启动或停止服务，不执行 schema init、数据 import 或 migration，不授权 `schema_migrations` 或整库。脚本会 `CREATE`/`ALTER` API 账号、按 `.env` 重设密码、`REVOKE` 该账号已有直接权限和授权选项，再对 `curated_runs`、`curated_metrics`、`curated_health`、`aggregate_reports` 分别 `GRANT SELECT`，并核对最终 grants。它不是只读检查命令：真实执行前必须明确授权并安排单管理员维护窗口；并发管理员授权可能与预检竞态。遇到远程 Docker endpoint、启用的 `log_raw`、非空 mandatory roles、角色/默认角色污染、服务不健康或端口不是 loopback 时会 fail closed。脚本输出只报告状态，不输出凭据。
+
+在确认授权结果后再把 `API_DATA_BACKEND` 切换为 `mysql`。MySQL 只绑定 `127.0.0.1:3307`；结束后用 Compose `stop` 保留 named volume，避免 `down -v`、`docker volume rm` 或 `prune`。
+
+2026-09-26 计划 32 的 114 个 API 响应等价记录，及计划 41/43 后续验收中的 MySQL 记录，均是各自当时配置的历史快照；它们不证明新 reader 账号已获授权，也不替代计划 44 的真实 MySQL 授权与 API 对照验收。
 
 停止本地 MySQL 服务并保留 named volume：
 

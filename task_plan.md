@@ -1,8 +1,27 @@
+# 计划 44：MySQL API reader 数据库权限隔离
+
+## 当前状态（进行中，尚未完成）
+
+计划 44 将 MySQL schema 初始化/导入的 writer 凭据与 API 查询 reader 凭据分离。代码提交 `1191f31`、本地账号授权脚本提交 `a918e3f` 已进入当前 HEAD；API 连接的 `MYSQL_API_*` 缺失时不回退至 writer。计划 32、41、43 的 MySQL 结果保留为各自时点的历史快照，不证明新 reader 的真实授权。
+
+## 阶段清单
+
+- [x] writer `MYSQL_USER`/`MYSQL_PASSWORD` 用于 schema/import；API reader 使用 `MYSQL_API_USER`/`MYSQL_API_PASSWORD`，缺少 reader 凭据时 fail closed。
+- [x] 新增 `scripts/provision_mysql_readonly.ps1`：限定已运行健康且 loopback-only 的本地 Compose MySQL，将 API 账号直接权限收敛为四张 API 表的 `SELECT`。
+- [x] 将脚本安全边界写入文档：不 start/stop、不 init/import/migrate、不授予 `schema_migrations`/整库；既有 named volume 不会因 Compose env 自动授权；`log_raw`、mandatory roles、角色污染、远程 endpoint 等前置异常 fail closed。
+- [x] 定向验证 `16 passed`；脚本 fake Docker 验证 `27 passed`。后者不等于连接真实 Docker/MySQL。
+- [ ] 在已授权的真实本地 MySQL 单管理员维护窗口执行授权脚本，验证实际 grants 恰为四表 SELECT，并验证 API reader 与文件 API 响应对照。
+- [ ] 更新交付矩阵后再评估计划 44；真实 MySQL 授权/API 对照完成前不得标记完成。
+
+## 操作与安全边界
+
+真实执行脚本会 `CREATE`/`ALTER` reader 账号、按 `.env` 重设密码、撤销账号现有直接权限并重新 `GRANT`，所以需要明确授权和单管理员维护窗口。API 仍加载共享根 `.env`，进程可能看到 writer/root 秘密；本计划实现数据库会话权限隔离，不实现进程秘密隔离。命令按 Windows PowerShell 编写；不显示或打印凭据。仅在授权且完成验证后用 `docker compose -f docker-compose.mysql.yml stop` 停止服务，保留 named volume；不要运行 `down -v` 或 `prune`。
+
 # 计划 43：集成验收与最终交付
 
 ## 当前状态（2026-09-28）
 
-计划 43 已完成。本轮在当前 HEAD `0fee0a5` 对工作树重新验收：pytest `246 passed`、2 条弃用警告（20.47 秒），compileall 通过，核心 CLI help 16/16 通过，`npm run build` 通过，4/4 Compose `config --quiet` 通过，敏感信息扫描通过，`git diff --check` 通过。另完成 CSS build 与真实 Chrome CDP 浏览器验收，Plan 35 最终成功 runId 为 `6bdce54e-66d4-49f8-9a35-0f0d17a5081c`。提交 `62f53922` 的 `246 passed` 仍保留为先前历史基线，不作为本轮唯一证据。
+计划 43 已完成。在验收时 HEAD `0fee0a5` 对当时工作树重新验收：pytest `246 passed`、2 条弃用警告（20.47 秒），compileall 通过，核心 CLI help 16/16 通过，`npm run build` 通过，4/4 Compose `config --quiet` 通过，敏感信息扫描通过，`git diff --check` 通过。另完成 CSS build 与真实 Chrome CDP 浏览器验收，Plan 35 最终成功 runId 为 `6bdce54e-66d4-49f8-9a35-0f0d17a5081c`。提交 `62f53922` 的 `246 passed` 仍保留为先前历史基线，不作为本轮唯一证据。
 
 Plan 35 窄屏初始基线页面右侧越界 `40.796875px`；应用窄屏 CSS 修复后，最终验收中的 selector 与打开菜单水平越界均为 `0px`，页面整体溢出为 `0px`，两张宽表可在各自区域局部滚动。该修复随后独立提交为 `0fee0a5`。桌面截图 SHA-256 为 `EB23758244DF4EF95A85E1C65B0DE73426B50801DB4A20834476689F3B6B12A4`，窄屏截图 SHA-256 为 `84D8F9702D4AFEFED145E1A0C7FE812DB89A7168B04A3EE2A215F5AB4ED20694`；详细证据见[最终交付验收记录](docs/experiments/delivery_acceptance_2026-09-27.md)与[Hive 验证记录](docs/experiments/hive_validation.md)。
 
@@ -14,7 +33,7 @@ Plan 35 窄屏初始基线页面右侧越界 `40.796875px`；应用窄屏 CSS �
 
 计划 36 的 Hive 在线只读查询链路和 Hive Vue 成功态页面均已完成验收。Java 查询网关已在容器内编译；真实 Hive → loopback 网关 → FastAPI 查询返回 HTTP 200，`fastapi/fastapi` 与 `django/django` 各 12 个月 × 13 项指标均与 curated 数据 0 mismatch。Vue 页面显示 24 行、18 个表头（含 13 项活动指标）、5 张汇总卡和 3 个图表；窄屏整体横向溢出为 0，宽表局部滚动。HTTP 状态、console/runtime/network 计数来自受控 CDP 运行记录，页面截图只作为可见选择条件与页面布局证据。截图见 [Hive 验证记录](docs/experiments/hive_validation.md) 与 [最终交付验收记录](docs/experiments/delivery_acceptance_2026-09-27.md)。
 
-提交 `62f53922` 上的 `246 passed` 保留为既有历史验收记录；计划 43 已在当前 HEAD `0fee0a5` 对工作树重新运行完整离线检查，详情见上方当前状态。浏览器结果单独记录，不计入 pytest。Hive 样例仍标记为 `provisional`，验收只适用于当前本地教学拓扑，不代表生产或多机部署。
+提交 `62f53922` 上的 `246 passed` 保留为既有历史验收记录；计划 43 曾在验收时 HEAD `0fee0a5` 对当时工作树重新运行完整离线检查，详情见上方计划 43 验收记录。浏览器结果单独记录，不计入 pytest。Hive 样例仍标记为 `provisional`，验收只适用于当时本地教学拓扑，不代表生产或多机部署。
 
 ## 阶段清单
 
@@ -23,7 +42,7 @@ Plan 35 窄屏初始基线页面右侧越界 `40.796875px`；应用窄屏 CSS �
 - [x] 新增 FastAPI v2 报告/分区校验、月份边界校验和安全网关代理。
 - [x] 新增独立 Vue 月度活动面板，支持单仓库及一个可选对照仓库，不显示健康分。
 - [x] 更新 API、前端、Hive、架构和项目管理文档。
-- [x] 完成阶段性 Python 定向/全量测试、Compose/PowerShell/前端构建与敏感信息审查；该阶段完整离线测试记录见提交 `62f53922`，计划 43 的当前工作树复验结果见本文件顶部。
+- [x] 完成阶段性 Python 定向/全量测试、Compose/PowerShell/前端构建与敏感信息审查；该阶段完整离线测试记录见提交 `62f53922`，计划 43 验收时工作树复验结果见本文件顶部。
 - [x] 在容器内编译 Java 网关，并通过真实 Hive 查询与 FastAPI 代理将两个授权仓库的月度指标和 curated 数据逐项对照为 0 mismatch。
 - [x] 使用受控 Chrome CDP 完成 Hive Vue 成功态桌面与窄屏视觉/交互验收；保留桌面和窄屏截图及对应运行记录。
 - [x] 按查询网关、API 代理、Vue 面板分层提交；真实报告与数据不提交。
@@ -110,7 +129,7 @@ Plan 35 窄屏初始基线页面右侧越界 `40.796875px`；应用窄屏 CSS �
 
 - API 定向测试 15 项通过；真实 v1/v2 报告 HTTP 列表与详情均返回成功，均为 10 runs、120 monthly rows、13 fields、0 mismatch。
 - 全量 `python -m pytest -q tests`：190 passed，2 条既有 Starlette/httpx 弃用警告；compileall 与 `git diff --check` 通过。
-- 前端 `npm run build` 成功；Vite 有既有 ECharts bundle 超过 500 kB 提示。后续真实浏览器验收已验证 v1/v2 报告、错误恢复和窄屏行为；页面验收运行本身没有修改业务代码或重新执行全量 pytest，计划 43 的当前工作树全量复验另见本文件顶部。
+- 前端 `npm run build` 成功；Vite 有既有 ECharts bundle 超过 500 kB 提示。后续真实浏览器验收已验证 v1/v2 报告、错误恢复和窄屏行为；页面验收运行本身没有修改业务代码或重新执行全量 pytest，计划 43 验收时的全量复验另见本文件顶部。
 - 计划 34 已独立提交 `3d4ab11`；计划 35 API 和前端分别提交，未加入忽略的数据、Hive 报告或标注资料。
 
 # 计划 33：Hive 双层活动数据仓库与本地 SQL 验证

@@ -18,7 +18,7 @@
 - Python `data/curated/` 是默认权威指标目录；Spark 产物隔离在 `data/spark-curated/`，需要显式切换 API 根目录才会被读取。
 - Spark/HDFS 仅完成固定数据上的单机验证，不是多机、生产部署或性能基准；健康度评分仍由 Python 计算。
 - 实验覆盖 5 个 Python 项目和 2024/2025 两个年度。2025 年有人工作为参考标签；结果始终为 `provisional: true`，不得当作最终模型结论。
-- MySQL 可作为可选查询副本；API 查询路由只读，但导入器与 API 使用同一配置账户，未配置数据库级只读角色/授权，因此只承诺应用层只读边界。已完成固定 MySQL 8.4.11 Docker 服务上的导入、幂等重导和文件/MySQL API 响应对照，属于单机开发验收，不代表生产部署。
+- MySQL 可作为可选查询副本：schema 初始化和导入使用 `MYSQL_USER`/`MYSQL_PASSWORD`，API 只使用 `MYSQL_API_USER`/`MYSQL_API_PASSWORD`，缺少 reader 配置时不会回退到 writer。计划 44 新增脚本以显式收敛既有本地数据库账号授权；其真实 MySQL 授权与 API 对照仍待验收，不能将计划 32/41/43 的旧快照当作新 reader 证据。API 进程仍可能从共享根 `.env` 读取 writer/root 秘密，因此这是数据库会话权限隔离，不是进程秘密隔离。
 - Hive 本地 SQL 仓库已在隔离的单机拓扑完成指定样例验证：10 个运行、120 个月度记录和全部 13 项指标一致。Hive v2 可选只读查询栈已完成 Java 网关、FastAPI 代理、真实月度查询及 Vue 成功态页面验收；只查询成功且零差异的本地验证分区，不提供任意 SQL、不计算健康度，也不替代 Python 权威指标。真实页面选择两个仓库并显示 24 行、13 项指标、5 张汇总卡和 3 个图表，桌面与窄屏截图均已核对。查询栈和页面状态见[Hive 验证记录](docs/experiments/hive_validation.md)及[最终验收记录](docs/experiments/delivery_acceptance_2026-09-27.md)；本地单机结果不代表生产部署。当前指标不需要 GH Archive；数据源取舍见[决策记录](docs/experiments/data_sources.md)。定时采集和生产级多机部署尚未接入。
 - 普通 Python 看板、Hive v1/v2 验证报告面板和 Hive v2 月度活动面板均已完成真实浏览器交互验收；三个页面范围及各自数据来源分别记录，详见[前端说明](frontend/README.md)。
 - 当前月度指标不包含 Star/Fork、Issue 关闭率、积压量、首次响应时间或贡献者流失率。
@@ -81,7 +81,7 @@ python -m uvicorn project_health.api.main:app --host 127.0.0.1 --port 8000
 
 ### 可选 MySQL 查询后端
 
-MySQL 仅作为 API 查询副本。先在本机 `.env` 中设置 `MYSQL_PASSWORD` 和 `MYSQL_ROOT_PASSWORD`（不要提交该文件），安装可选依赖并启动服务：
+MySQL 仅作为 API 查询副本。`.env` 中 `MYSQL_USER`/`MYSQL_PASSWORD` 供 schema 初始化和导入器使用，`MYSQL_API_USER`/`MYSQL_API_PASSWORD` 供 API 查询使用，`MYSQL_ROOT_PASSWORD` 供本地 Compose 初始化及显式授权脚本使用；只把这些秘密保存在本机 `.env`，不要提交、打印或粘贴到命令行。安装可选依赖并启动服务：
 
 ```powershell
 Copy-Item .env.example .env
@@ -94,7 +94,13 @@ python -m project_health.storage.mysql_cli import `
   --reports-root data/reports
 ```
 
-将 `.env` 中 `API_DATA_BACKEND` 显式改为 `mysql` 后启动 API。未配置时仍使用 `files` 后端。MySQL 仅绑定本机 `127.0.0.1:3307`；关闭服务使用 `docker compose -f docker-compose.mysql.yml stop`，保留 named volume。重复导入不会覆盖数据库内容；同一身份出现不同内容会报告冲突。详细规则见 [API 模块说明](src/project_health/api/README.md)。
+**授权提示：** `scripts/provision_mysql_readonly.ps1` 只针对已运行且健康、端口只绑定 loopback 的本地 MySQL 显式收敛 API 账号。它会创建/更改账号、重设密码、撤销该账号现有直接权限，再仅授予四张 API 表的 `SELECT`。执行前必须获得明确授权并安排单管理员维护窗口。脚本不会启动/停止服务、初始化或导入 schema/data、执行 migration，也不会授予 `schema_migrations` 或整库权限；既有 named volume 不会因 Compose 环境变量而自动获得这些授权。遇到远程 Docker endpoint、`log_raw`、mandatory roles 或 API 账号角色污染时会 fail closed。
+
+```powershell
+.\scripts\provision_mysql_readonly.ps1
+```
+
+完成授权后，显式设置 `API_DATA_BACKEND=mysql` 再启动 API；reader 的 `MYSQL_API_USER`/`MYSQL_API_PASSWORD` 缺失时会报未配置，不会回退到 writer。MySQL 仅绑定本机 `127.0.0.1:3307`。关闭服务使用 `docker compose -f docker-compose.mysql.yml stop` 并保留 named volume；不要使用 `down -v` 或 `prune`。重复导入不会覆盖数据库内容；同一身份出现不同内容会报告冲突。根 `.env` 会被 API 进程加载，因此进程环境中仍可能包含 writer/root 秘密；新配置只隔离数据库会话权限。详细规则见 [API 模块说明](src/project_health/api/README.md)。
 
 ### 启动前端看板
 

@@ -63,8 +63,9 @@ python -m project_health.bigdata.hive_warehouse_cli --help
 - Token、密码和私有地址不得放进命令行参数、代码、文档、日志或测试数据。
 - `data/raw/`、`data/processed/`、`data/curated/`、`data/spark-curated/` 和 `data/reports/` 用于本地结果，生成内容不应提交。
 - GitHub 分页只接受配置 API 同源的 `Link: rel=next` 和重定向；单仓与批次错误会对 Token、URL 和本机路径做脱敏。原始采集目录仍应视为本地数据。
-- MySQL 是可选查询副本；默认文件后端无需安装 Connector/Python。API 代码只执行读取，但 API 和导入器共用 `.env` 中的 MySQL 账户，未配置数据库级只读授权。连接密码只放在被忽略的 `.env`，不要传入命令行或写入文档。
-- MySQL 启动、显式初始化、导入、API 切换和停止命令见 [API 模块说明](../src/project_health/api/README.md)。停止容器时保留 named volume；不要使用 `down -v` 或 `prune`。
+- MySQL 是可选查询副本；默认文件后端无需安装 Connector/Python。schema 初始化/导入使用 `MYSQL_USER`/`MYSQL_PASSWORD`，API 只使用 `MYSQL_API_USER`/`MYSQL_API_PASSWORD`；reader 配置缺失时不会回退到 writer。既有 named volume 不会因 Compose 环境变量自动授权 reader。
+- `scripts/provision_mysql_readonly.ps1` 只对已运行健康、loopback-only 的本地 MySQL 显式创建/修改 API 账号、重设密码、撤销其直接权限，并授予四张 API 表的 `SELECT`；不启动/停止服务、不做 init/import/migration、不授予 `schema_migrations` 或整库。远程 endpoint、`log_raw`、mandatory roles、API 账号角色污染或不健康服务都会 fail closed。该脚本会变更数据库账号和权限，真实运行需明确授权与单管理员维护窗口。
+- 根 `.env` 仍会加载进 API 进程，因此 writer/root 秘密可能仍对同一进程可见；reader 分离提供数据库会话权限隔离，不提供进程秘密隔离。MySQL 配置、授权、API 切换和停止步骤见 [API 模块说明](../src/project_health/api/README.md)。结束后只用 Compose `stop` 保留 named volume；不要使用 `down -v`、`docker volume rm` 或 `prune`，也不要输出或打印凭据。
 - 前端仅经由 FastAPI 读取聚合数据，不直接访问 `data/`。
 - Spark/HDFS parity、物化和批量 runner 会启动 Compose 服务并留着运行，以便重复任务复用；结束后需要时显式执行 `docker compose -f docker-compose.spark-hdfs.yml stop`。该命令保留 named volumes；不要使用 `down -v`、`prune` 或格式化已有 HDFS 数据卷。操作前先阅读 [Spark/HDFS 模块说明](../src/project_health/bigdata/README.md)。
 - Hive SQL 验证使用独立的 `docker-compose.hive.yml`，入口为 `scripts/run_hive_warehouse.ps1`；默认读取两份成功年度报告，也可显式指定 `data/reports/experiments/` 内一份或多份成功报告。运行前确认 Docker Engine、Docker Desktop 数据位置在 D 盘且剩余至少 12 GB；本地凭据位于被忽略的 `docker/hive/.env`，根目录 `.env` 不参与 Hive 配置。完成后容器停止、专用卷保留；禁止 `down -v`、prune 和格式化已有卷。操作说明与状态见[大数据模块](../src/project_health/bigdata/README.md)及[Hive 验证记录](experiments/hive_validation.md)。
