@@ -1,21 +1,22 @@
 # 计划 44：MySQL API reader 数据库权限隔离
 
-## 当前状态（进行中，尚未完成）
+## 当前状态（已完成，2026-09-28）
 
-计划 44 将 MySQL schema 初始化/导入的 writer 凭据与 API 查询 reader 凭据分离。代码提交 `1191f31`、本地账号授权脚本提交 `a918e3f` 已进入当前 HEAD；API 连接的 `MYSQL_API_*` 缺失时不回退至 writer。计划 32、41、43 的 MySQL 结果保留为各自时点的历史快照，不证明新 reader 的真实授权。
+计划 44 已完成 MySQL reader 数据库授权与 API 等价性验收。凭据分离、账号授权、临时进程凭据支持分别由 `1191f31`、`a918e3f`、`a1ecffd` 提交；计划 32/41/43 的 MySQL 结果保留为旧共享账户查询历史快照。
 
 ## 阶段清单
 
 - [x] writer `MYSQL_USER`/`MYSQL_PASSWORD` 用于 schema/import；API reader 使用 `MYSQL_API_USER`/`MYSQL_API_PASSWORD`，缺少 reader 凭据时 fail closed。
 - [x] 新增 `scripts/provision_mysql_readonly.ps1`：限定已运行健康且 loopback-only 的本地 Compose MySQL，将 API 账号直接权限收敛为四张 API 表的 `SELECT`。
 - [x] 将脚本安全边界写入文档：不 start/stop、不 init/import/migrate、不授予 `schema_migrations`/整库；既有 named volume 不会因 Compose env 自动授权；`log_raw`、mandatory roles、角色污染、远程 endpoint 等前置异常 fail closed。
-- [x] 定向验证 `16 passed`；脚本 fake Docker 验证 `27 passed`。后者不等于连接真实 Docker/MySQL。
-- [ ] 在已授权的真实本地 MySQL 单管理员维护窗口执行授权脚本，验证实际 grants 恰为四表 SELECT，并验证 API reader 与文件 API 响应对照。
-- [ ] 更新交付矩阵后再评估计划 44；真实 MySQL 授权/API 对照完成前不得标记完成。
+- [x] 脚本专项测试 30 passed；MySQL 相关定向测试 46 passed、2 条既有弃用警告；当前全量 pytest 282 passed、2 条既有弃用警告（41.21 秒）。
+- [x] 在授权的本地真实 MySQL 验收：最终 grants 为 USAGE 加四表 SELECT，CURRENT_ROLE=NONE；四表读成功，五项额外权限探针均拒绝。
+- [x] 对照文件后端与 MySQL reader 的 10 个固定 API 请求完全相等；前后数据库表行数、数据哈希、结构哈希不变。详见[交付验收记录](docs/experiments/delivery_acceptance_2026-09-27.md)。
+- [x] 服务已停止、卷保留、3307 无监听；临时凭据和文件已清除，验收后更新文档。
 
 ## 操作与安全边界
 
-真实执行脚本会 `CREATE`/`ALTER` reader 账号、按 `.env` 重设密码、撤销账号现有直接权限并重新 `GRANT`，所以需要明确授权和单管理员维护窗口。API 仍加载共享根 `.env`，进程可能看到 writer/root 秘密；本计划实现数据库会话权限隔离，不实现进程秘密隔离。命令按 Windows PowerShell 编写；不显示或打印凭据。仅在授权且完成验证后用 `docker compose -f docker-compose.mysql.yml stop` 停止服务，保留 named volume；不要运行 `down -v` 或 `prune`。
+授权脚本会 `CREATE`/`ALTER` reader 账号、重设密码、撤销直接权限并重新 `GRANT`，重跑仍须明确授权和单管理员维护窗口。无盘 provisioning 会话通过安全来源提供六项 `MYSQL_DATABASE`、`MYSQL_USER`、`MYSQL_PASSWORD`、`MYSQL_API_USER`、`MYSQL_API_PASSWORD`、`MYSQL_ROOT_PASSWORD`；脚本自身四项配置优先读进程环境，缺项才从根 `.env` 后备读取。每次重新启用 API 都需创建新的临时 reader 密码并重跑脚本；API child 只接收 `MYSQL_HOST`、`MYSQL_PORT`、`MYSQL_DATABASE`、`MYSQL_API_USER`、`MYSQL_API_PASSWORD`，不继承 writer/root。共享 `.env` 若仍含 writer/root 秘密，Python dotenv 可能重新载入，因此受控环境还需避免这些秘密落盘。不要显示或落盘临时凭据。服务停机用 Compose `stop` 保留 named volume，不用 `down -v` 或 `prune`。
 
 # 计划 43：集成验收与最终交付
 
@@ -25,7 +26,7 @@
 
 Plan 35 窄屏初始基线页面右侧越界 `40.796875px`；应用窄屏 CSS 修复后，最终验收中的 selector 与打开菜单水平越界均为 `0px`，页面整体溢出为 `0px`，两张宽表可在各自区域局部滚动。该修复随后独立提交为 `0fee0a5`。桌面截图 SHA-256 为 `EB23758244DF4EF95A85E1C65B0DE73426B50801DB4A20834476689F3B6B12A4`，窄屏截图 SHA-256 为 `84D8F9702D4AFEFED145E1A0C7FE812DB89A7168B04A3EE2A215F5AB4ED20694`；详细证据见[最终交付验收记录](docs/experiments/delivery_acceptance_2026-09-27.md)与[Hive 验证记录](docs/experiments/hive_validation.md)。
 
-完成范围是现有教学/本地软件交付验收。GH Archive 对当前指标不是必需且未接入；本次未执行真实 GitHub live 采集；MySQL 仍未配置数据库级只读角色；生产多机、HA 和公网部署未交付。这些是明确的范围或能力边界，不是本地验收失败。
+完成范围是计划 43 验收时的教学/本地软件交付。GH Archive 对当前指标不是必需且未接入；当时未执行真实 GitHub live 采集，也未配置数据库级 MySQL reader 授权（后续由计划 44 完成）；生产多机、HA 和公网部署未交付。这些是明确的范围或能力边界，不是本地验收失败。
 
 # 计划 36：Hive v2 在线查询与 Vue 活动分析面板
 
@@ -142,7 +143,7 @@ Plan 35 窄屏初始基线页面右侧越界 `40.796875px`；应用窄屏 CSS �
 - [x] 增加单机安全编排脚本：磁盘/Engine 预检、唯一 attempt、只读暂存挂载、失败清理和保留卷。
 - [x] 离线验收：Hive 专项测试 13 项通过；最终全量测试、compileall、CLI help、PowerShell 语法和 Compose 配置均通过。
 - [x] 使用权威本地输入执行实际暂存检查：10 个运行、120 行月度指标、80 个源文件哈希，且暂存 JSONL 排除 `raw`。
-- [x] Docker 磁盘位置预检：用户提供的 Docker Desktop 截图确认活动数据路径为 `D:\Docker\wsl\DockerDesktopWSL`；当前 Linux Engine 29.6.1 可响应，D 盘剩余约 168.74 GiB。
+- [x] Docker 磁盘位置预检：用户提供的 Docker Desktop 截图确认活动数据位于 D 盘；当前 Linux Engine 29.6.1 可响应，D 盘剩余约 168.74 GiB。
 - [x] Docker 实跑：Hive 4.2.1/Hadoop 3.4.1/PostgreSQL 17.11 单机拓扑成功；10 个运行、10 行 summary、120 行月度指标、13 个字段全部一致，所有 mismatch 为 0，80 个输入源文件哈希未变化。报告：`data/reports/hive/20260926T155524877Z-0d5c7915.json`。
 - [x] 实际 Hive 验收通过并完成代码、文档和安全范围复核后，创建唯一提交 `feat(bigdata): add Hive activity warehouse`。
 
@@ -178,7 +179,7 @@ Plan 35 窄屏初始基线页面右侧越界 `40.796875px`；应用窄屏 CSS �
 
 - [x] 完成新增离线测试和全量回归测试（163 passed）。
 - [x] 执行编译、CLI help、Compose 配置、敏感信息与 diff 检查。
-- [x] Docker 实际验收前确认 Engine 可连接、WSL 数据发行版位于 `D:\Docker\wsl\DockerDesktopWSL\main`，D 盘剩余约 174 GB；拉取固定 `mysql:8.4.11` 镜像。
+- [x] Docker 实际验收前确认 Engine 可连接、WSL 数据发行版位于 D 盘，剩余约 174 GB；拉取固定 `mysql:8.4.11` 镜像。
 - [x] 使用 MySQL Server 8.4.11 和 Connector/Python 9.7.0 初始化 schema 并导入 15 个 curated 运行、9 份有效聚合报告；再次导入均识别为未变更。
 - [x] 比较 114 个文件/MySQL API 响应，覆盖 15 个运行、3 份实验报告和 6 份标注报告；源 curated/reports 的 254 个文件哈希前后不变。
 - [x] 验证停库后 `/health` 为 200、数据查询返回安全 503；MySQL 容器已停止，named volume 保留。

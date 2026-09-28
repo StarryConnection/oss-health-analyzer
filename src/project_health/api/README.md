@@ -22,7 +22,7 @@ MYSQL_API_USER=project_health_api
 MYSQL_API_PASSWORD=
 ```
 
-API 只使用 `MYSQL_API_USER` 与 `MYSQL_API_PASSWORD`；缺少任一项时连接失败，不会回退到 `MYSQL_USER`/`MYSQL_PASSWORD`。schema 初始化和显式导入使用 writer 凭据 `MYSQL_USER`/`MYSQL_PASSWORD`。只把 writer、reader 和 `MYSQL_ROOT_PASSWORD` 秘密保存在本机根 `.env`，不要提交、打印或粘贴到命令行。
+API 只使用 `MYSQL_API_USER` 与 `MYSQL_API_PASSWORD`；缺少任一项时连接失败，不会回退到 `MYSQL_USER`/`MYSQL_PASSWORD`。schema 初始化和显式导入使用 writer 凭据 `MYSQL_USER`/`MYSQL_PASSWORD`。如将秘密持久保存在被忽略的本机根 `.env`，不要提交、打印或粘贴到命令行；需要进程隔离时使用临时进程变量，并确保共享 `.env` 不含 writer/root 秘密，避免 dotenv 将其加载进 API 进程。
 
 只有启用 MySQL 模式时才需要安装可选依赖。启动服务、初始化 schema 并显式导入：
 
@@ -52,7 +52,7 @@ schema 初始化和导入命令以 `MYSQL_USER`/`MYSQL_PASSWORD` 建表、写入
 
 在确认授权结果后再把 `API_DATA_BACKEND` 切换为 `mysql`。MySQL 只绑定 `127.0.0.1:3307`；结束后用 Compose `stop` 保留 named volume，避免 `down -v`、`docker volume rm` 或 `prune`。
 
-2026-09-26 计划 32 的 114 个 API 响应等价记录，及计划 41/43 后续验收中的 MySQL 记录，均是各自当时配置的历史快照；它们不证明新 reader 账号已获授权，也不替代计划 44 的真实 MySQL 授权与 API 对照验收。
+2026-09-26 计划 32 的 114 个 API 响应等价记录及计划 41/43 的 MySQL 记录均为旧共享账户查询配置的历史快照；它们不证明计划 44 的 reader 授权。
 
 停止本地 MySQL 服务并保留 named volume：
 
@@ -67,6 +67,23 @@ docker compose -f docker-compose.mysql.yml stop
 2026-09-26 已使用 MySQL Server 8.4.11、Connector/Python 9.7.0 完成单机 Docker 验收：导入 15 个 curated 运行和 9 份有效聚合报告；重复导入均识别为未变更；文件后端与 MySQL 后端的 114 个 API 响应一致，包含运行列表、摘要、完整及月份筛选指标、两种健康度、实验和标注报告列表/详情。另有 2 份不符合当前报告 schema 的历史报告被逐项隔离，文件 API 同样不列出它们。
 
 验收还确认停库后 `/health` 返回 200、数据接口返回不泄漏连接信息的 503，254 个 curated/reports 源文件 SHA-256 不变。该次 Docker 服务已停止，named volume 保留。计划 41 的当前审计没有连接或重启 MySQL；以上为既有的单机验证记录，不代表多机、高可用或生产部署。
+
+## 计划 44：MySQL reader 真实授权与 API 对照
+
+计划 44 的代码验收基线为提交 `a1ecffda`：代码提交 `1191f31` 分离 writer/reader 凭据，`a918e3f` 增加授权脚本，`a1ecffd` 让脚本对 `MYSQL_DATABASE`、`MYSQL_USER`、`MYSQL_API_USER`、`MYSQL_API_PASSWORD` 按“当前进程环境优先、根 `.env` 后备”读取。脚本专项测试为 30 passed；MySQL 定向测试合计 46 passed、2 条既有弃用警告；当前全量 pytest 为 282 passed、2 条既有 Starlette/TestClient 弃用警告，41.21 秒。
+
+真实授权验收使用本地 `desktop-linux` named-pipe Docker endpoint、唯一既有容器 `dbbec946dc0c`（`mysql:8.4.11`）、loopback `127.0.0.1:3307` 和既有卷 `project-health-mysql_mysql_data`；schema version 为 1。未执行 init、import 或 migration。reader 最终 grants 正好 5 条：`USAGE ON *.*` 加 `curated_runs`、`curated_metrics`、`curated_health`、`aggregate_reports` 四表的 `SELECT`；`CURRENT_ROLE=NONE`。四表 SELECT 均成功；`schema_migrations SELECT`、零行 `UPDATE`/`DELETE`/`INSERT ... SELECT` 和 `CREATE TEMPORARY TABLE` 五项负向探针均被权限拒绝。
+
+文件后端与 MySQL reader 的 10 个固定 API 请求完全相等；metrics 范围返回 6 行，响应集合 SHA-256 为 `2fed3a409bafa7efb8722e38a2a2f851e72352d64cd0f656cfa597b10cd1acd6`。Hive 验证报告不属于 MySQL 副本，未纳入这组对照。授权前后四表的计数、数据哈希和结构哈希均未变化：
+
+| 表 | 行数 | 数据 SHA-256 | 结构 SHA-256 |
+|---|---:|---|---|
+| `curated_runs` | 15 | `6e73e44facd2c7d3a9a278108f0f327d49636b0a2a764f69b7d4310f00225aec` | `6d12518262292179dee4d56a2825c422a7e9e62a038a75812479875af5e8dc7e` |
+| `curated_metrics` | 230 | `8a0051ff084116f30c3332d972b3a982a81ece507a734fc856381417bc56091a` | `5e0af38bcb1c790091c9b9fddc3035c8a5ef9a39d676036224ca3938e1339f0a` |
+| `curated_health` | 29 | `19dc1b0cb1a1fbe3e1e880592961f687284ffc03390f7c199f6b4d3cfd4ab7fa` | `fe05800d7f7795a0a6352d88e37c030a19b1ffef674dcf597f553d7332cea3ac` |
+| `aggregate_reports` | 9 | `24334255ec3584aa5006d7de825d00410ec8a1f8b5ab74d1318ed231724ce895` | `86e9ab45d575c1fef34988a114d6eb0ee8f63d6f1c9fdbdd82d33dc7717bf355` |
+
+验收密码随机生成，仅存在于临时 provisioning 进程，未显示或写盘；随机 reader 密码已在进程结束时清除，不能复用。无盘 provisioning 会话必须安全注入六项 `MYSQL_DATABASE`、`MYSQL_USER`、`MYSQL_PASSWORD`、`MYSQL_API_USER`、`MYSQL_API_PASSWORD`、`MYSQL_ROOT_PASSWORD`：脚本自身的四项配置读取进程优先，缺项才回退到根 `.env`，Compose 解析也要求 writer/root 密码可用。未来每次启用 MySQL API 前，都先在同一受控会话提供新的临时 `MYSQL_API_PASSWORD` 并重跑授权脚本重设账号，再启动 API child；child 只接收 `MYSQL_HOST`、`MYSQL_PORT`、`MYSQL_DATABASE`、`MYSQL_API_USER`、`MYSQL_API_PASSWORD`，不继承 `MYSQL_USER`、`MYSQL_PASSWORD` 或 `MYSQL_ROOT_PASSWORD`。共享根 `.env` 若仍含 writer/root 值，Python dotenv 仍可能在 API 进程内加载它们，因此这些秘密应只存在于 provisioning 进程且不落盘。本次受控启动已让 API child 不继承 writer/root，但数据库会话权限隔离本身不自动隔离进程秘密。服务已停止，named volume 保留，`3307` 无监听，临时文件已清理。
 
 ## 启动
 

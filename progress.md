@@ -1,20 +1,20 @@
 # 项目进度
 
-## 2026-09-28：计划 44 MySQL reader 授权验收待完成
+## 2026-09-28：计划 44 MySQL reader 授权验收完成
 
-- 计划 44 代码提交 `1191f31` 分离 writer 与 API reader 凭据；reader 配置使用 `MYSQL_API_USER`/`MYSQL_API_PASSWORD`，缺失时不回退到 writer。授权脚本提交 `a918e3f` 只收敛四张 API 表的 SELECT 权限。
-- 定向测试 `16 passed`，脚本 fake Docker 测试 `27 passed`；fake Docker 只覆盖脚本合约，不证明真实 Docker/MySQL 授权或 API 行为。
-- 真实 MySQL grants 检查及 reader API 与文件 API 对照仍待验收。计划 44 未完成，当前不得写成完成。
-- 计划 32/41/43 中的旧 MySQL 验收继续保留为当时实现/环境的历史快照，不证明新 reader 权限已在真实数据库生效。
-- 不运行真实授权脚本前必须获得明确授权并安排单管理员维护窗口；脚本会建/改账号、重设密码、撤销现有直接权限并重新授权。全过程不输出凭据；服务停机只用 Compose `stop` 保留卷，不用 `down -v` 或 `prune`。
+- 代码提交 `1191f31` 分离 writer/reader，`a918e3f` 增加授权脚本，`a1ecffd` 支持脚本四项配置的进程环境优先、`.env` 后备读取。
+- 脚本专项 30 passed；MySQL 相关定向 46 passed、2 条既有弃用警告；当前全量 pytest 282 passed、2 条既有 Starlette/TestClient 弃用警告（41.21 秒）。
+- 已在本地 MySQL 8.4.11 对照最终 grants、CURRENT_ROLE 与五项负向探针；10 个固定 API 请求与文件后端完全相等，授权前后四表数据/结构哈希不变。完整证据见[交付验收记录](docs/experiments/delivery_acceptance_2026-09-27.md)。
+- 临时随机凭据只存在于 provisioning 进程，未显示、未落盘并已清除，验收 reader 密码不可复用；无盘 provisioning shell 提供六项 `MYSQL_*`，授权脚本自身四项字段进程优先、`.env` 后备。未来每次启用 API 前须生成新 reader 密码并重跑授权，API child 只继承 host/port/database/reader 凭据，不继承 writer/root。本地服务已停止、卷保留、3307 无监听、临时文件已清理。
+- 该工作流提供数据库会话权限隔离；共享根 `.env` 中若仍有 writer/root 秘密，Python dotenv 可能把它们加载进 API 进程，因此此边界不等于自动的进程秘密隔离。
 
 ## 2026-09-28：计划 43 集成验收与最终交付（历史快照，HEAD `0fee0a5`）
 
-- 计划 43 已完成。本轮在当前 HEAD `0fee0a5` 对工作树重新验收：pytest `246 passed`、2 条弃用警告、20.47 秒；compileall 通过；核心 CLI help 16/16 通过；`npm run build` 通过（约 6.96 秒、571 modules，沿用既有约 1.18 MB chunk 提示）；4/4 Compose `config --quiet` 通过；敏感信息扫描和 `git diff --check` 通过。
+- 计划 43 已完成。本轮在验收时 HEAD `0fee0a5` 对当时工作树重新验收：pytest `246 passed`、2 条弃用警告、20.47 秒；compileall 通过；核心 CLI help 16/16 通过；`npm run build` 通过（约 6.96 秒、571 modules，沿用既有约 1.18 MB chunk 提示）；4/4 Compose `config --quiet` 通过；敏感信息扫描和 `git diff --check` 通过。
 - 敏感信息扫描覆盖 150 个 tracked 文本文件，未读取 3 个 `.env*` 文件；高置信 token/private-key/JWT 命中为 0，启发式候选只在两个 ingestion 测试文件的测试内容中，未输出候选值。Compose 校验使用隔离空 `DOCKER_CONFIG`、无环境变量插值，未启动服务。
 - 本轮另完成 CSS build 与真实 Chrome CDP 浏览器验收。Plan 35 最终成功 runId 为 `6bdce54e-66d4-49f8-9a35-0f0d17a5081c`。窄屏初始基线右侧越界 `40.796875px`；应用窄屏 CSS 修复后，selector 和打开菜单水平越界均为 `0px`，页面整体溢出 `0px`，两张宽表均可局部滚动。该修复随后独立提交为 `0fee0a5`。
 - 桌面截图 SHA-256：`EB23758244DF4EF95A85E1C65B0DE73426B50801DB4A20834476689F3B6B12A4`；窄屏截图 SHA-256：`84D8F9702D4AFEFED145E1A0C7FE812DB89A7168B04A3EE2A215F5AB4ED20694`。本轮没有把浏览器验收写成新的 pytest 结果。
-- GH Archive 未接入且对当前指标非必需；本轮未做真实 GitHub live 采集；数据库级 MySQL 只读角色尚未配置；生产多机、HA 与公网部署未交付。这些均是范围或能力边界，不代表本地验收失败。
+- GH Archive 未接入且对当前指标非必需；本轮未做真实 GitHub live 采集；计划 43 验收时尚未配置数据库级 MySQL reader 授权（后续由计划 44 单独完成）；生产多机、HA 与公网部署未交付。这些均是范围或能力边界，不代表本地验收失败。
 
 ## 2026-09-28：计划 35 Hive 验证报告面板真实浏览器验收收口
 
@@ -32,7 +32,7 @@
 - Hive v2 固定只读查询路径已完成真实在线验收：Java 网关在容器内编译；Hive、loopback 网关和 FastAPI 联通，`fastapi/fastapi` 与 `django/django` 各返回 12 个月 × 13 项活动指标，并与 curated 数据对照为 0 mismatch。
 - Hive Vue 成功态页面使用受控 Chrome 153 CDP 完成真实服务页面验收：选择 v2 attempt `20260926T164936628Z-d985cc68`、实验 `health-v1-2024`、主仓库 `fastapi/fastapi`、对照仓库 `django/django` 和 `2024-01` 至 `2024-12`；记录为 HTTP 200、24 行、18 个表头（含 13 项指标）、5 张汇总卡、3 个图表。console、runtime、本地请求和外部 URL 错误计数来自 CDP 记录，截图不独立证明这些运行时计数。
 - 证据截图已存档：桌面 [1440 × 1100](docs/assets/acceptance/hive-vue-live-desktop-2026-09-28.png)；窄屏 [390 × 844](docs/assets/acceptance/hive-vue-live-narrow-2026-09-28.png)。图片用于核对可见选择条件、结果表、汇总卡、图表与窄屏布局；窄屏整体横向溢出为 0，宽表只在自身区域滚动。
-- `62f53922` 上的 `246 passed` 是此前全量离线复验基线；计划 43 已在当前 HEAD `0fee0a5` 对工作树重新运行，结果为 `246 passed`、2 条弃用警告、20.47 秒，其他命令结果见本节顶部的计划 43 收口记录。
+- `62f53922` 上的 `246 passed` 是此前全量离线复验基线；计划 43 已在验收时 HEAD `0fee0a5` 对当时工作树重新运行，结果为 `246 passed`、2 条弃用警告、20.47 秒，其他命令结果见本节顶部的计划 43 收口记录。
 - 相关服务已停止；Hive 7 个容器为 `exited`，3 个专用 named volumes 保留。该验收仅覆盖当前本地教学拓扑，Hive 样例仍为 `provisional`。
 
 ## 2026-09-27：计划 36 首轮实现与离线验收（历史快照，后续验收已覆盖）
@@ -44,7 +44,7 @@
 - `npm run build` 成功（Vite 仍提示 ECharts bundle 超过 500 kB）。Browser 插件不可用，项目也没有 Playwright/Puppeteer，因此未作实际页面视觉/交互验收；Java/Javac 不在当前 PATH，未编译 Java 网关源码。
 - Compose 合并结果的安全字段核对：只有网关发布 `127.0.0.1:18765`，Hive 网络为 internal，网关 root filesystem 为 read-only；HiveServer2 没有宿主机发布端口。首次端口计数把 PowerShell `$null` 算作一个元素，随后逐项核对纠正，未据此修改 Compose。
 - 真实本地 v2 聚合报告 `20260926T164936628Z-d985cc68` 只读 HTTP 冒烟：Hive 报告列表 200、详情 200 且为 120 月度行；在线查询开关关闭时查询路由返回安全 503。未连接 Hive 或修改输入报告。
-- Docker 数据目录 `D:\Docker\wsl\DockerDesktopWSL` 存在，D 盘可用约 168.64 GiB；但 `docker info` 访问 `C:\Users\StarryConnection\.docker\config.json` 被拒绝，随后 Docker Engine named pipe 也返回 permission denied。没有启动/停止 Docker、创建容器/网络/卷或拉取镜像；真实 Hive 在线查询仍未验收。
+- 当时已确认 Docker Desktop 数据位于 D 盘且约有 168.64 GiB 可用，但 `docker info` 读取用户侧 Docker 配置被拒绝，随后 Docker Engine named pipe 也返回 permission denied。该首轮离线阶段没有启动/停止 Docker、创建容器/网络/卷或拉取镜像，真实 Hive 在线查询尚未验收；后续验收已覆盖此缺口。
 - QQ 自动化当前不可用，无法通过 QQ 通知上述权限阻断；已在当前对话中直接告知，不尝试绕过权限或弹出额外授权请求。
 - 已按计划顺序创建两层提交：`497c7b0 feat(bigdata): add Hive query gateway`、`62868a8 feat(api): proxy Hive v2 monthly metrics`。前端面板、README 和项目管理记录单独归入第三层提交；本地报告和真实数据没有暂存。
 
@@ -80,7 +80,7 @@
 - 分组 SQL 以月度记录复核 summary totals 和 contributor peak；报告按实验及仓库记录计数、部分月份和源 SHA-256 结果，不包含宿主机绝对路径或凭据。
 - 新增跨年/部分月份、多报告/动态仓库、窗口不相交、长仓库名、summary 不一致、短运行、重复身份、临时写入清理及报告不覆盖等离线回归；Hive 专项及窗口测试 21 项通过。
 - 全量 `python -m pytest -q tests`：187 passed，2 条既有 Starlette/httpx 弃用警告。`compileall`、CLI help、PowerShell AST、Compose config、敏感模式扫描及 `git diff --check` 均通过。
-- 真实报告离线暂存检查为 2 份实验、10 个运行、120 个月度行；Docker 复核：Linux Engine 29.6.1、D 盘数据目录 `D:\Docker\wsl\DockerDesktopWSL` 存在、剩余 168.66 GiB，原三个 Hive named volumes 均在且运行前无该 Compose 的活动容器。
+- 真实报告离线暂存检查为 2 份实验、10 个运行、120 个月度行；Docker 复核：Linux Engine 29.6.1、D 盘活动数据目录存在且剩余 168.66 GiB，原三个 Hive named volumes 均在且运行前无该 Compose 的活动容器。
 - Hive v2 实际运行 attempt `20260926T164936628Z-d985cc68` 成功：2 份实验、10 个运行、10 行 summary、120 行月度指标；全部 13 项字段及查询汇总比较无差异，80 个输入文件 SHA-256 未变化，0 个部分月份。报告在 Git 忽略的 `data/reports/hive-v2/`，未含本地绝对路径或敏感/标注文本。
 - 实跑后 Hive 容器已停止，原三个 named volumes 保留；没有格式化、清理或改写计划 33 的 v1 数据。
 - 本功能的独立提交信息为 `feat(bigdata): generalize Hive experiment loading`；提交后复核工作区状态。
@@ -100,7 +100,7 @@
 - 已修复编排脚本失败路径：即使 Compose 部分启动失败也进入 stop 清理；停止异常会显式报告，不删除命名卷。PowerShell 语法解析通过，CLI help 可运行；Hive 专项测试现为 13 项通过。
 - 全量回归 `python -m pytest -q tests` 最终为 176 passed、2 条第三方弃用警告；`compileall`、Hive CLI help、Compose 配置解析、PowerShell 语法、无宿主机端口/无卷复用检查、Windows 临时路径只读挂载检查通过。
 - 使用两份权威真实年度报告进行离线暂存验证：10 个运行、120 行月度指标、80 个输入文件哈希；所有 staged JSONL 均未包含 `raw`。临时暂存位于系统临时目录并已删除。
-- 默认沙箱拒绝访问 Docker named pipe；经只读授权检查确认 Linux Engine 29.6.1 可响应。用户提供的 Docker Desktop 截图确认活动数据镜像路径为 `D:\Docker\wsl\DockerDesktopWSL`；当前复查 D 盘剩余 168.74 GiB，满足计划的 12 GiB 门槛。
+- 默认沙箱拒绝访问 Docker named pipe；经只读授权检查确认 Linux Engine 29.6.1 可响应。用户提供的 Docker Desktop 截图确认活动数据镜像位于 D 盘；当前复查 D 盘剩余 168.74 GiB，满足计划的 12 GiB 门槛。
 - Hive Compose 网络不发布宿主机端口，服务只在内部网络通信；查询配置为 Hadoop local MapReduce，避免引入 YARN/Tez。
 - 计划 33 的首次 HDFS 查询失败后，执行了两次不上传数据的 HiveServer2 配置探测；容器均在 finally 流程停止，独立 named volumes 保留。
 - 首次探测未使用项目 Beeline 调用所需的 dumb-terminal 参数，不能作为 Hive SQL 结果；第二次探测确认即使设置 `HADOOP_CONF_DIR=/opt/hive/conf`，会话 `fs.defaultFS` 仍为 `file:///`。
@@ -108,7 +108,7 @@
 - DDL 逐条诊断定位到 HiveServer2 默认 doAs 尝试让 `hive` 代理 `hive`，被 Hadoop 拒绝。已在单用户内部网络拓扑设置 `hive.server2.enable.doAs=false`，未授予通配 proxyuser 权限；新增配置回归测试。
 - 真实成功 attempt 为 `20260926T155524877Z-0d5c7915`。报告状态 `success`，覆盖 5 个仓库、10 个年度运行、10 行 summary、120 行月度指标；5 类处理资源和全部 13 项指标均与源文件一致，count/summary/monthly/grouped/source-hash mismatch 均为 0，80 个源文件哈希未变化。
 - 本次实跑报告位于被忽略的 `data/reports/hive/20260926T155524877Z-0d5c7915.json`。六个 Hive Compose 容器已停止，Hive 专属三个 named volumes 保留；此前失败 attempts 未删除。初期诊断和失败尝试均未修改本地 raw/processed/curated 源数据。
-- Docker Desktop 截图确认数据盘路径 `D:\Docker\wsl\DockerDesktopWSL`；执行前 Docker Linux Engine 29.6.1 可用、D 盘剩余 168.74 GiB。最终全量回归为 176 passed；敏感信息、忽略规则、差异格式和提交范围复核后，已创建计划 33 的唯一功能提交。
+- Docker Desktop 截图确认活动数据位于 D 盘；执行前 Docker Linux Engine 29.6.1 可用、D 盘剩余 168.74 GiB。最终全量回归为 176 passed；敏感信息、忽略规则、差异格式和提交范围复核后，已创建计划 33 的唯一功能提交。
 
 ## 2026-09-26：计划 32 完成
 
@@ -117,7 +117,7 @@
 - 已为 API 加入 `API_DATA_BACKEND=files|mysql` 选择层；文件模式为默认，MySQL 模式查询运行、指标、双模型健康度和聚合报告。
 - 已更新根 README、API/大数据说明、架构说明与开发手册，写明文件权威源、显式导入、切换方式及 Hive 边界。
 - 全量验收：`PYTHONPATH=src python -m pytest -q tests` 为 163 passed、2 条第三方弃用警告；`compileall`、MySQL CLI help、Docker Compose `config --quiet` 和 `git diff --check` 均通过。
-- Docker Engine 可连接；Docker Desktop 的 WSL 数据发行版登记于 `D:\Docker\wsl\DockerDesktopWSL\main`，D 盘剩余约 174.12 GB。拉取并使用 `mysql:8.4.11`，实际 MySQL Server 为 8.4.11，Connector/Python 为 9.7.0。
+- Docker Engine 可连接；Docker Desktop 的 WSL 数据发行版登记在 D 盘，剩余约 174.12 GB。拉取并使用 `mysql:8.4.11`，实际 MySQL Server 为 8.4.11，Connector/Python 为 9.7.0。
 - 实际导入 15 个 curated 运行和 9 份有效聚合报告；两次重复导入均为未变更。2 份不符合当前报告 schema 的历史 JSON 被逐项报告为无效源，与文件 API 的可见集合一致。
 - 文件后端与 MySQL 后端 114 个响应完全一致，覆盖 15 个运行、3 份实验报告、6 份标注报告，以及摘要、指标、月度闭区间筛选和两种健康度结果。
 - 停止 MySQL 后 `/health` 仍返回 200，数据接口返回不泄漏连接信息的 503。容器保持停止，`project-health-mysql_mysql_data` named volume 保留。

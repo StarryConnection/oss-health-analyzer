@@ -18,7 +18,7 @@
 - Python `data/curated/` 是默认权威指标目录；Spark 产物隔离在 `data/spark-curated/`，需要显式切换 API 根目录才会被读取。
 - Spark/HDFS 仅完成固定数据上的单机验证，不是多机、生产部署或性能基准；健康度评分仍由 Python 计算。
 - 实验覆盖 5 个 Python 项目和 2024/2025 两个年度。2025 年有人工作为参考标签；结果始终为 `provisional: true`，不得当作最终模型结论。
-- MySQL 可作为可选查询副本：schema 初始化和导入使用 `MYSQL_USER`/`MYSQL_PASSWORD`，API 只使用 `MYSQL_API_USER`/`MYSQL_API_PASSWORD`，缺少 reader 配置时不会回退到 writer。计划 44 新增脚本以显式收敛既有本地数据库账号授权；其真实 MySQL 授权与 API 对照仍待验收，不能将计划 32/41/43 的旧快照当作新 reader 证据。API 进程仍可能从共享根 `.env` 读取 writer/root 秘密，因此这是数据库会话权限隔离，不是进程秘密隔离。
+- MySQL 可作为可选查询副本。计划 44 已在本地 MySQL 8.4.11 完成 reader 授权和 API 对照验收：writer 与 API reader 凭据分离，五项越权探针均被拒绝，10 个固定 API 请求与文件后端完全一致；脚本专项 30 passed、MySQL 定向 46 passed、当前全量 pytest 282 passed。真实验收使用临时进程凭据，API child 未继承 writer/root；这不构成共享 `.env` 的自动秘密隔离。提交和证据见[API 说明](src/project_health/api/README.md)及[交付验收记录](docs/experiments/delivery_acceptance_2026-09-27.md)。
 - Hive 本地 SQL 仓库已在隔离的单机拓扑完成指定样例验证：10 个运行、120 个月度记录和全部 13 项指标一致。Hive v2 可选只读查询栈已完成 Java 网关、FastAPI 代理、真实月度查询及 Vue 成功态页面验收；只查询成功且零差异的本地验证分区，不提供任意 SQL、不计算健康度，也不替代 Python 权威指标。真实页面选择两个仓库并显示 24 行、13 项指标、5 张汇总卡和 3 个图表，桌面与窄屏截图均已核对。查询栈和页面状态见[Hive 验证记录](docs/experiments/hive_validation.md)及[最终验收记录](docs/experiments/delivery_acceptance_2026-09-27.md)；本地单机结果不代表生产部署。当前指标不需要 GH Archive；数据源取舍见[决策记录](docs/experiments/data_sources.md)。定时采集和生产级多机部署尚未接入。
 - 普通 Python 看板、Hive v1/v2 验证报告面板和 Hive v2 月度活动面板均已完成真实浏览器交互验收；三个页面范围及各自数据来源分别记录，详见[前端说明](frontend/README.md)。
 - 当前月度指标不包含 Star/Fork、Issue 关闭率、积压量、首次响应时间或贡献者流失率。
@@ -81,7 +81,7 @@ python -m uvicorn project_health.api.main:app --host 127.0.0.1 --port 8000
 
 ### 可选 MySQL 查询后端
 
-MySQL 仅作为 API 查询副本。`.env` 中 `MYSQL_USER`/`MYSQL_PASSWORD` 供 schema 初始化和导入器使用，`MYSQL_API_USER`/`MYSQL_API_PASSWORD` 供 API 查询使用，`MYSQL_ROOT_PASSWORD` 供本地 Compose 初始化及显式授权脚本使用；只把这些秘密保存在本机 `.env`，不要提交、打印或粘贴到命令行。安装可选依赖并启动服务：
+MySQL 仅作为 API 查询副本。schema 初始化和导入器使用 `MYSQL_USER`/`MYSQL_PASSWORD`，API 查询使用 `MYSQL_API_USER`/`MYSQL_API_PASSWORD`。无盘临时凭据流程需通过安全来源将六项 `MYSQL_DATABASE`、`MYSQL_USER`、`MYSQL_PASSWORD`、`MYSQL_API_USER`、`MYSQL_API_PASSWORD`、`MYSQL_ROOT_PASSWORD` 注入同一个 PowerShell provisioning 会话；不要显示、打印或落盘。授权脚本自身对 `MYSQL_DATABASE`、`MYSQL_USER`、`MYSQL_API_USER`、`MYSQL_API_PASSWORD` 优先读取进程环境，缺项才回退到根 `.env`，Compose 解析还需同一 shell 提供 writer/root 密码。安装可选依赖并启动服务：
 
 ```powershell
 Copy-Item .env.example .env
@@ -100,7 +100,7 @@ python -m project_health.storage.mysql_cli import `
 .\scripts\provision_mysql_readonly.ps1
 ```
 
-完成授权后，显式设置 `API_DATA_BACKEND=mysql` 再启动 API；reader 的 `MYSQL_API_USER`/`MYSQL_API_PASSWORD` 缺失时会报未配置，不会回退到 writer。MySQL 仅绑定本机 `127.0.0.1:3307`。关闭服务使用 `docker compose -f docker-compose.mysql.yml stop` 并保留 named volume；不要使用 `down -v` 或 `prune`。重复导入不会覆盖数据库内容；同一身份出现不同内容会报告冲突。根 `.env` 会被 API 进程加载，因此进程环境中仍可能包含 writer/root 秘密；新配置只隔离数据库会话权限。详细规则见 [API 模块说明](src/project_health/api/README.md)。
+完成授权后，显式设置 `API_DATA_BACKEND=mysql` 再启动 API；reader 的 `MYSQL_API_USER`/`MYSQL_API_PASSWORD` 缺失时会报未配置，不会回退到 writer。每次重新启用 API 都应在受控会话生成新的临时 `MYSQL_API_PASSWORD`、重新运行授权脚本重设账号密码，再让 API child 只接收 `MYSQL_HOST`、`MYSQL_PORT`、`MYSQL_DATABASE`、`MYSQL_API_USER`、`MYSQL_API_PASSWORD`，不传入 `MYSQL_USER`、`MYSQL_PASSWORD` 或 `MYSQL_ROOT_PASSWORD`。本次验收密码已在进程结束时清除，不能复用。共享根 `.env` 若仍存有 writer/root 秘密，python-dotenv 仍可能将其加载到 API 进程；因此需让这些秘密只存在于 provisioning 进程且不落盘。数据库会话权限隔离不自动等于进程秘密隔离。MySQL 仅绑定本机 `127.0.0.1:3307`。关闭服务用 Compose `stop` 保留 named volume；不要使用 `down -v` 或 `prune`。重复导入不会覆盖数据库内容；同一身份出现不同内容会报告冲突。详细规则见 [API 模块说明](src/project_health/api/README.md)。
 
 ### 启动前端看板
 

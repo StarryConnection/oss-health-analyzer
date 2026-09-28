@@ -7,16 +7,20 @@
 - `scripts/provision_mysql_readonly.ps1` 只接受当前本地 Unix socket/named-pipe Docker endpoint、唯一且健康运行的 MySQL 服务及 loopback published port。初始检查要求 `log_raw` 关闭、mandatory roles 为空且 API 账号无 default/assigned roles；角色污染、远程 endpoint 或其他 preflight 状态失败时拒绝收敛。
 - 脚本真实执行会 CREATE/ALTER API 账号并重设密码、REVOKE 该账号现有直接权限和 GRANT OPTION，设置无默认角色，之后只授予 `curated_runs`、`curated_metrics`、`curated_health`、`aggregate_reports` 的 SELECT；最终 `SHOW GRANTS` 与角色状态逐项核对。不改 schema、不碰 `schema_migrations`、不启动/停止服务、不 import/migrate。
 - 写权限收敛会变更账户状态，必须在有明确授权的本地单管理员维护窗口执行；最终 grants 检查不是与外部管理员操作原子化，窗口内不应并发管理该账户。共享根 `.env` 仍可能加载进 API 进程环境，故是数据库会话权限隔离而非进程秘密隔离。
-- 当前代码提交 `1191f31`、脚本提交 `a918e3f`；定向验证 16 passed，fake Docker 脚本测试 27 passed。尚无真实 MySQL grants/API 对照验收，计划 44 未完成。
-- 计划 32/41/43 的 MySQL 等价性/安全边界结果作为历史快照保留；这些结果不证明新 reader 配置或真实 grants。
+- 代码提交 `1191f31`、`a918e3f`、`a1ecffd` 分别实现凭据分离、授权脚本、脚本四项配置进程环境优先且 `.env` 后备。脚本专项 30 passed；MySQL 定向 46 passed + 2 条既有弃用警告；当前全量 282 passed + 2 条既有弃用警告（41.21 秒）。
+- 真实授权在本地 `desktop-linux` named-pipe endpoint 上使用既有容器 `dbbec946dc0c` (`mysql:8.4.11`)、loopback `127.0.0.1:3307`、卷 `project-health-mysql_mysql_data`，schema version 1。没有执行 init/import/migration。
+- 最终 grants 共 5 项：USAGE 和四张 API 表 SELECT；`CURRENT_ROLE=NONE`。四表 SELECT 成功，`schema_migrations SELECT`、零行 UPDATE/DELETE/INSERT SELECT 与 CREATE TEMPORARY TABLE 五项越权探针全拒绝。10 个固定 API 请求与文件后端相等，metrics 返回 6 行，响应 SHA-256 为 `2fed3a409bafa7efb8722e38a2a2f851e72352d64cd0f656cfa597b10cd1acd6`；Hive 报告不属于副本且未纳入对照。
+- 授权前后四表计数及数据/结构哈希不变，完整数值见[交付验收记录](docs/experiments/delivery_acceptance_2026-09-27.md)。服务已停止、卷保留、3307 无监听。
+- 本次随机 reader 密码仅存在于 provisioning 进程，未显示、未落盘并已清除，不能复用。无盘 provisioning 会话需从安全来源注入六项 `MYSQL_DATABASE`、`MYSQL_USER`、`MYSQL_PASSWORD`、`MYSQL_API_USER`、`MYSQL_API_PASSWORD`、`MYSQL_ROOT_PASSWORD`；脚本自身优先读取其中四项（`MYSQL_DATABASE`、`MYSQL_USER`、`MYSQL_API_USER`、`MYSQL_API_PASSWORD`），Compose 解析还需 writer/root 密码。未来每次启用 API 前，先提供新的临时 reader 密码并重跑脚本重设账号密码；API child 只接收 `MYSQL_HOST`、`MYSQL_PORT`、`MYSQL_DATABASE`、`MYSQL_API_USER`、`MYSQL_API_PASSWORD`，不继承 writer/root。共享根 `.env` 若仍保存这些秘密，Python dotenv 可能重新加载；这是受控数据库会话/子进程边界，不是通用进程秘密隔离。
+- 计划 32/41/43 的 MySQL 结果作为旧共享账户 API 查询历史快照保留，不作为计划 44 新 reader 授权证据。
 
 # 计划 36：Hive v2 在线查询边界
 
 - 前端开放查询必须与 API 的完整准入一致：v2 schema、status success、`comparison.mismatch_count == 0` 且 `comparison.source_hashes_unchanged == true`；只检查报告状态会让 UI 接受 API 最终拒绝的报告。该条件现已在 Vue 面板提前执行并解释拒绝原因。
 - `stop_hive_query.ps1` 执行 base + overlay Compose 的 `stop`，会停止整个 Hive 查询栈而非仅网关；脚本 synopsis 已修正为准确描述，named volumes 保留。
 - Compose 合并配置必须查看具体端口记录；PowerShell 对 `$null` 执行 `@(...).Count` 会得到 1，可能制造“有一个宿主机端口”的误报。逐项结果确认 HiveServer2 无 published ports，唯一宿主机端口是 `127.0.0.1:18765` 网关。
-- 当前离线验证已通过，但 Docker Engine CLI 读取 `C:\Users\StarryConnection\.docker\config.json` 被拒绝，Docker named pipe 也返回 permission denied；因此没有启动/停止容器或执行 Hive 查询。D 盘数据目录存在且可用约 168.64 GiB，不改变 Engine 权限。
-- 当前机器没有可用 `java`/`javac` 命令，也没有 Browser/Playwright/Puppeteer；Java 编译和浏览器视觉验收未完成，不以 Compose 解析或前端 build 冒充实跑验收。
+- 计划 36 首轮离线阶段因 Docker CLI/管道权限受限，没有启动容器或查询 Hive；后续授权环境已完成真实查询，本条仅保留为历史故障记录。
+- 同一历史阶段的 PATH 没有可用 `java`/`javac`，也没有浏览器自动化工具，故当时未做 Java 编译和页面验收；后续真实 Java/Hive 与 Chrome CDP 验收已覆盖该缺口。
 - 计划 35 的 `/api/v1/reports/hive` 与详情接口只返回本地 Hive 验证报告摘要；在线月度查询必须另设接口，不应把“验证报告已可看”误写成“API 已能查 Hive 表”。
 - v2 报告通过 `data_access.get_hive_report("v2", report_id)` 校验后，可从公开的 `experiment_summaries`、`repository_summaries` 得到成功报告、实验窗口、合法仓库及 source_run_id；查询身份必须完全匹配此清单，不能从客户端任意构造 Hive 分区。
 - 既有 `project_health_v2.monthly_metrics` 的分区键为 `attempt_id + experiment_id`；表另有 `repo`、`source_run_id`、`period`、`period_start`、`period_end` 和 13 个指标字段。查询范围须绑定报告 attempt 与实验 ID，并逐行核验 repo/run identity。
@@ -54,9 +58,9 @@
 - 七个 Hive 外部表全部按 `attempt_id` 和 `experiment_year` 分区，每个新 attempt 写独立 HDFS 路径并显式注册分区；JSON/JSONL 与 Python curated 仍是权威数据，Hive 是隔离 SQL 验证副本。
 - Compose 使用专属项目名、网络与 named volumes，不发布端口，不引用既有 Hadoop/Spark/MySQL 卷。凭据只从 `docker/hive/.env` 提供，根 `.env` 不读取；驱动 JAR 被忽略，不提交。
 - 该拓扑没有 YARN，因此 Hive 查询明确采用 `mapreduce.framework.name=local` 和 `hive.execution.engine=mr`；不把配置或结果描述为 Tez/YARN 或生产集群。
-- Docker 数据位置检测优先读取 Desktop `diskImageLocation`/`diskImagePath` 设置；设置不可读时才回退到注册的 WSL Docker 发行版路径。必须确认是 D 盘并留有至少 12 GB，再允许拉取镜像。用户提供 Docker Desktop 截图确认路径 `D:\Docker\wsl\DockerDesktopWSL`；本次复查为 Linux Engine 29.6.1、D 盘剩余 168.74 GiB。
+- Docker 数据位置检测优先读取 Desktop `diskImageLocation`/`diskImagePath` 设置；设置不可读时才回退到注册的 WSL Docker 发行版路径。必须确认位于 D 盘并留有至少 12 GB，再允许拉取镜像。用户通过 Docker Desktop 截图确认活动数据位于 D 盘；本次复查为 Linux Engine 29.6.1、D 盘剩余 168.74 GiB。
 - 容器失败后仅对本计划 Compose project 执行 `stop`；保留 named volumes 与 HDFS attempt，不调用 `down -v`、prune 或数据格式化。
-- 初次 Docker 存储预检时，设置文件和 WSL 注册信息因访问控制无法读取，所以当时没有拉取镜像或创建卷；之后用户截图明确确认 Docker Desktop 数据路径位于 `D:\Docker\wsl\DockerDesktopWSL`，当前磁盘和 Engine 门槛已满足。
+- 初次 Docker 存储预检时，设置文件和 WSL 注册信息因访问控制无法读取，所以当时没有拉取镜像或创建卷；之后用户截图明确确认 Docker Desktop 数据位于 D 盘，当前磁盘和 Engine 门槛已满足。
 - 首个真实 Hive 尝试已复用本计划独立 named volumes 和固定镜像，完成 10 个运行数据上传、七表创建与分区注册；查询时 HiveServer2 报告 `fs.defaultFS=file:///`，造成 Hive 临时路径创建失败。单设 `HADOOP_CONF_DIR` 后运行时仍为 `file:///`。
 - 已核对 Hive 官方 4.2.1 Docker 入口脚本：入口先用镜像模板生成 `/opt/hive/conf` 配置，之后才读取 `HIVE_CUSTOM_CONF_DIR` 并将自定义文件链接进 Hive 配置目录。当前 Compose 将服务配置目录只读挂载到 `/hive_custom_conf`；运行时已验证 `core-site.xml` 被正确链接，`fs.defaultFS=hdfs://namenode:8020`。
 - 两次最初的只读 Beeline 配置探测未上传数据，分别暴露出终端参数遗漏和配置目录被覆盖问题；后续按项目脚本参数复测确认配置已生效。
@@ -79,7 +83,7 @@
 
 ## 计划 32 实际验收结果
 
-- Docker Engine 可连接，Docker Desktop WSL 数据发行版登记路径位于 `D:\Docker\wsl\DockerDesktopWSL\main`；D 盘约有 174.12 GB 可用空间。MySQL 容器使用固定镜像 `mysql:8.4.11`，服务已停止，named volume 保留。
+- Docker Engine 可连接，Docker Desktop WSL 数据发行版登记在 D 盘；D 盘约有 174.12 GB 可用空间。MySQL 容器使用固定镜像 `mysql:8.4.11`，服务已停止，named volume 保留。
 - Connector/Python 9.7.0 仅安装到当前用户 Python 环境；`requirements.txt` 仍不包含该可选依赖。
 - Schema 版本 1 初始化成功；15 个 curated 运行与 9 份有效聚合报告成功导入，后续重复导入均返回 unchanged。2 份历史实验 JSON 未通过当前报告 schema，按 invalid_source 独立隔离；文件后端也不会把它们列为有效报告。
 - 对比 114 个文件/MySQL API 响应，所有状态码和 JSON 内容一致。覆盖运行列表、summary、metrics 全量和月份筛选、baseline/calibrated 健康度、实验/标注报告列表与详情。

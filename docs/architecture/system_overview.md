@@ -31,7 +31,7 @@ Hive v2 monthly_metrics
 Java 查询网关（127.0.0.1:18765） → FastAPI → Vue Hive 活动面板
 ```
 
-MySQL 分支是可选查询副本；本地 JSON/JSONL 文件仍为权威源。schema 初始化和导入使用 writer `MYSQL_USER`/`MYSQL_PASSWORD`；API 会话只使用 `MYSQL_API_USER`/`MYSQL_API_PASSWORD`，reader 凭据缺失时不回退到 writer。`scripts/provision_mysql_readonly.ps1` 只对已健康运行且 loopback-only 的本地服务显式将 reader 收敛到四张 API 表的 `SELECT` 权限；不启动/停止服务、不初始化/导入/migrate、不授权 `schema_migrations` 或整库。既有 named volume 不会因 Compose 环境变量自动取得 reader 授权。该脚本会创建/修改账号、重设密码、撤销其直接权限并重新授权，因此真实执行需明确授权与单管理员维护窗口；远程 endpoint、`log_raw`、mandatory roles 或角色污染均 fail closed。根 `.env` 仍可能被 API 进程加载，其中的 writer/root 秘密仍在同一进程环境内；这是数据库会话权限隔离，不是进程秘密隔离。默认 `API_DATA_BACKEND=files` 保持原行为。计划 32/41/43 的 MySQL 验收仍是历史快照，不证明新 reader 已获真实数据库授权或通过 API 对照；计划 44 当前代码和 fake Docker 测试已通过，真实 MySQL 授权/API 对照仍待验收。
+MySQL 分支是可选查询副本；本地 JSON/JSONL 文件仍为权威源。schema 初始化和导入使用 writer `MYSQL_USER`/`MYSQL_PASSWORD`；API 会话只使用 `MYSQL_API_USER`/`MYSQL_API_PASSWORD`，reader 凭据缺失时不回退到 writer。计划 44 已通过本地真实 MySQL 授权和 10 个固定 API 请求对照：最终 grants 仅含 `USAGE` 与四张 API 表的 `SELECT`，五项越权探针均被拒绝，数据/结构哈希前后不变。授权脚本只对已健康运行且 loopback-only 的本地服务收敛权限；不启动/停止服务、不初始化/导入/migrate、不授权 `schema_migrations` 或整库。既有 named volume 不会因 Compose 环境变量自动取得 reader 授权。脚本会创建/修改账号、重设密码、撤销其直接权限并重新授权，因此真实执行需明确授权与单管理员维护窗口；远程 endpoint、`log_raw`、mandatory roles 或角色污染均 fail closed。授权脚本自身对 `MYSQL_DATABASE`、`MYSQL_USER`、`MYSQL_API_USER`、`MYSQL_API_PASSWORD` 四项优先读进程环境，缺失时回退到根 `.env`；无盘 provisioning shell 仍须从安全来源提供这四项及 `MYSQL_PASSWORD`、`MYSQL_ROOT_PASSWORD` 共六项供 Compose 解析。未来每次启用 API 前都要提供新的临时 reader 密码并重跑脚本重设账号密码；不要复用已清除的验收密码。默认 `API_DATA_BACKEND=files` 保持原行为；计划 32/41/43 的 MySQL 结果仍是旧共享账户查询历史快照。
 
 可选 Hive SQL 分支以成功实验报告作为唯一运行清单，从对应 `processed` 和 `curated` 目录生成不含 `raw` 的暂存副本，再写入 Hadoop 3.4.1 HDFS 和 Hive 4.2.1 外部表。v1 保留固定年度 cohort 和 `attempt_id + experiment_year` 分区；v2 使用独立的 `project_health_v2` 数据库、`/project-health/hive-v2` 路径和 `attempt_id + experiment_id` 分区，支持多报告、动态仓库集合和部分月份窗口。两版本使用 Postgres Metastore、内部网络和 Hive 专属命名卷，与 Spark/HDFS、MySQL 隔离。Hive 校验报告继续由本地 JSON 只读呈现；另外，只有成功且 13 项校验无差异的 v2 报告可授权一条可选固定月度查询。FastAPI 将查询参数绑定到报告中的 attempt、experiment、仓库和 source run，再调用仅发布在 loopback 的 Java 网关；网关只允许固定 `monthly_metrics` SELECT，不接受任意 SQL。查询功能默认关闭，服务需要用户显式启动/停止；HiveServer2 仍不发布宿主机端口。该路径只返回月度活动指标，不触发写入或健康度重算，也不替代 Python 指标结果。实际校验范围见[Hive 验证记录](../experiments/hive_validation.md)。
 
@@ -80,8 +80,8 @@ MySQL 分支是可选查询副本；本地 JSON/JSONL 文件仍为权威源。sc
 - API 对数据根目录和文件名做校验，文件缺失或损坏以 HTTP 状态返回；读取不触发隐式重算。
 - 输出模块拒绝覆盖已存在的运行/报告，实验数据路径由 `.gitignore` 排除。
 - MySQL 映射端口和 Hive 查询网关只绑定 `127.0.0.1`；HiveServer2、Metastore、HDFS、Spark/HDFS 服务不发布宿主机端口，Hive 和 Spark/HDFS 使用各自的内部网络/专用卷。在线查询开关默认关闭。
-- MySQL API 会话仅采用 `MYSQL_API_*` reader 凭据且不回退；reader 授权脚本会修改账号与直接权限，必须由获授权管理员在单管理员窗口显式运行。API 进程加载共享根 `.env`，可能仍有 writer/root 秘密，因此权限分离限于数据库会话。
+- MySQL API 会话仅采用 `MYSQL_API_*` reader 凭据且不回退；reader 授权脚本会修改账号与直接权限，必须由获授权管理员在单管理员窗口显式运行。本次验收通过受控进程让 API child 只接收 `MYSQL_HOST`、`MYSQL_PORT`、`MYSQL_DATABASE`、`MYSQL_API_USER`、`MYSQL_API_PASSWORD`，不继承 writer/root；共享根 `.env` 仍可能被 Python dotenv 加载，数据库会话权限隔离不自动等于进程秘密隔离。每次再次启用 API 前需生成新的临时 reader 密码并重跑授权脚本，已清除的验收密码不可复用。
 - HDFS/Spark 验证、样本和限制见 [Spark/HDFS 验证记录](../experiments/spark_hdfs_validation.md)；不应将单机结果表述为多机或生产部署。
 - Hive 需要显式运行独立编排脚本，Docker 数据盘和空间预检未通过时不得拉镜像或创建卷；当前固定样例已通过单机 SQL/一致性验收。停止服务保留其专用 named volumes，严禁 `down -v`、prune 或格式化既有卷。单用户演示拓扑的 `hive.server2.enable.doAs=false` 不是生产安全配置。
 - Hive 查询开关默认关闭；API 只向 `127.0.0.1:18765` 发固定参数请求，网关不接受原始 SQL。启动与停止由使用者显式操作，API 不具备 Docker 控制职责。
-- 当前验收状态：计划 40 的普通 Python 看板真实浏览器交互已通过；Hive v2 Java 网关、FastAPI 代理、真实月度查询及 Vue 成功态页面也已通过。计划 32/41/43 的 MySQL 记录是旧 reader 分离前的历史快照。计划 44 的代码提交 `1191f31`、授权脚本提交 `a918e3f` 和离线/fake Docker 定向结果已记录，真实 MySQL 授权与 API 对照仍待验收。完整范围见[最终交付验收状态](../experiments/delivery_acceptance_2026-09-27.md)。
+- 当前验收状态：计划 40 的普通 Python 看板真实浏览器交互已通过；Hive v2 Java 网关、FastAPI 代理、真实月度查询及 Vue 成功态页面也已通过。计划 32/41/43 的 MySQL 记录是旧共享账户 API 查询历史快照。计划 44 通过实际 grants 检查、五项负向权限探针和 10 项 API 等价对照，代码提交 `1191f31`、`a918e3f`、`a1ecffd`，完整证据见[最终交付验收状态](../experiments/delivery_acceptance_2026-09-27.md)。
