@@ -11,7 +11,7 @@ import os
 from collections.abc import Mapping
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, Literal
 
 from dotenv import load_dotenv
 
@@ -70,12 +70,18 @@ _SCHEMA = (
 )
 
 
-def _connect() -> Any:
+def _connect(access: Literal["writer", "reader"]) -> Any:
     load_dotenv(Path.cwd() / ".env", override=False)
     host = os.getenv("MYSQL_HOST", "127.0.0.1").strip()
     database = os.getenv("MYSQL_DATABASE", "").strip()
-    user = os.getenv("MYSQL_USER", "").strip()
-    password = os.getenv("MYSQL_PASSWORD", "")
+    if access == "writer":
+        user = os.getenv("MYSQL_USER", "").strip()
+        password = os.getenv("MYSQL_PASSWORD", "")
+    elif access == "reader":
+        user = os.getenv("MYSQL_API_USER", "").strip()
+        password = os.getenv("MYSQL_API_PASSWORD", "")
+    else:
+        raise MySQLStoreError("MySQL access mode is invalid")
     try:
         port = int(os.getenv("MYSQL_PORT", "3307"))
     except ValueError as exc:
@@ -99,8 +105,8 @@ def _connect() -> Any:
 
 
 @contextmanager
-def _connection() -> Iterator[Any]:
-    connection = _connect()
+def _connection(access: Literal["writer", "reader"]) -> Iterator[Any]:
+    connection = _connect(access)
     try:
         yield connection
     finally:
@@ -136,7 +142,7 @@ def initialize_schema() -> int:
     """Apply the current idempotent schema migration and return its version."""
 
     try:
-        with _connection() as connection:
+        with _connection("writer") as connection:
             cursor = connection.cursor()
             cursor.execute(
                 """CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -169,7 +175,7 @@ def check_connection() -> None:
     """Fail early if MySQL is not reachable or configured."""
 
     try:
-        with _connection() as connection:
+        with _connection("writer") as connection:
             cursor = connection.cursor()
             cursor.execute("SELECT 1")
             cursor.fetchone()
@@ -184,7 +190,7 @@ def check_schema() -> None:
     """Require the schema to be initialized explicitly before data import."""
 
     try:
-        with _connection() as connection:
+        with _connection("writer") as connection:
             cursor = connection.cursor()
             cursor.execute("SELECT MAX(version) FROM schema_migrations")
             row = cursor.fetchone()
@@ -209,7 +215,7 @@ def save_run(
     """Insert a complete curated run or report an idempotent/conflict result."""
 
     try:
-        with _connection() as connection:
+        with _connection("writer") as connection:
             cursor = connection.cursor()
             cursor.execute(
                 "SELECT fingerprint FROM curated_runs WHERE repo=%s AND source_run_id=%s",
@@ -262,7 +268,7 @@ def save_report(
     if report_type not in {"experiments", "annotations"}:
         raise ValueError("invalid report type")
     try:
-        with _connection() as connection:
+        with _connection("writer") as connection:
             cursor = connection.cursor()
             cursor.execute(
                 "SELECT fingerprint FROM aggregate_reports WHERE report_type=%s AND report_id=%s",
@@ -302,7 +308,7 @@ def save_report(
 def _fetch_run(owner: str, repo: str, run_id: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     full_repo = f"{owner}/{repo}"
     try:
-        with _connection() as connection:
+        with _connection("reader") as connection:
             cursor = connection.cursor()
             cursor.execute(
                 "SELECT summary_json FROM curated_runs WHERE repo=%s AND source_run_id=%s",
@@ -368,7 +374,7 @@ def _validate_run_documents(
 
 def list_runs() -> list[dict[str, Any]]:
     try:
-        with _connection() as connection:
+        with _connection("reader") as connection:
             cursor = connection.cursor()
             cursor.execute(
                 """SELECT r.repo, r.source_run_id, r.summary_json, r.health_available,
@@ -447,7 +453,7 @@ def get_health(
     _validate_run_request(owner, repo, run_id)
     summary, rows = _fetch_run(owner, repo, run_id)
     try:
-        with _connection() as connection:
+        with _connection("reader") as connection:
             cursor = connection.cursor()
             cursor.execute(
                 """SELECT health_json FROM curated_health
@@ -476,7 +482,7 @@ def get_health(
 def list_reports(report_type: str) -> list[dict[str, Any]]:
     _validate_report_type(report_type)
     try:
-        with _connection() as connection:
+        with _connection("reader") as connection:
             cursor = connection.cursor()
             cursor.execute(
                 """SELECT list_json FROM aggregate_reports
@@ -505,7 +511,7 @@ def get_report(report_type: str, report_id: str) -> dict[str, Any]:
     _validate_report_type(report_type)
     reports._validate_report_id(report_id)
     try:
-        with _connection() as connection:
+        with _connection("reader") as connection:
             cursor = connection.cursor()
             cursor.execute(
                 """SELECT payload_json FROM aggregate_reports

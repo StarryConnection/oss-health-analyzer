@@ -1,15 +1,30 @@
 from __future__ import annotations
 
+import sys
+from types import ModuleType
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
+from project_health.api import curated
 from project_health.api.main import app
 from project_health.storage import mysql_store
 
 
 client = TestClient(app)
+
+
+def _install_connector(
+    monkeypatch: pytest.MonkeyPatch,
+    connect: Any,
+) -> None:
+    mysql_module = ModuleType("mysql")
+    connector_module = ModuleType("mysql.connector")
+    connector_module.connect = connect  # type: ignore[attr-defined]
+    mysql_module.connector = connector_module  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "mysql", mysql_module)
+    monkeypatch.setitem(sys.modules, "mysql.connector", connector_module)
 
 
 def test_mysql_backend_routes_all_read_endpoints_without_changing_shapes(
@@ -131,6 +146,138 @@ def test_mysql_unavailable_is_generic_503_but_liveness_remains_available(
     assert "private" not in response.text
     assert liveness.status_code == 200
     assert liveness.json() == {"status": "ok"}
+
+
+def test_mysql_api_query_uses_dedicated_reader_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for key, value in {
+        "API_DATA_BACKEND": "mysql",
+        "MYSQL_HOST": "db.example.test",
+        "MYSQL_PORT": "3307",
+        "MYSQL_DATABASE": "health",
+        "MYSQL_USER": "writer-account",
+        "MYSQL_PASSWORD": "writer-secret",
+        "MYSQL_API_USER": "reader-account",
+        "MYSQL_API_PASSWORD": "reader-secret",
+    }.items():
+        monkeypatch.setenv(key, value)
+
+    calls: list[dict[str, Any]] = []
+
+    class EmptyCursor:
+        def execute(self, statement: str, params: Any = None) -> None:
+            pass
+
+        def fetchall(self) -> list[Any]:
+            return []
+
+        def close(self) -> None:
+            pass
+
+    class EmptyConnection:
+        def cursor(self) -> EmptyCursor:
+            return EmptyCursor()
+
+        def close(self) -> None:
+            pass
+
+    def connect(**kwargs: Any) -> EmptyConnection:
+        calls.append(kwargs)
+        return EmptyConnection()
+
+    _install_connector(monkeypatch, connect)
+
+    response = client.get("/api/v1/runs")
+
+    assert response.status_code == 200
+    assert response.json() == {"items": []}
+    assert len(calls) == 1
+    assert calls[0]["user"] == "reader-account"
+    assert calls[0]["password"] == "reader-secret"
+
+
+def test_files_backend_does_not_require_or_open_mysql(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("API_DATA_BACKEND", "files")
+    for key in (
+        "MYSQL_HOST",
+        "MYSQL_DATABASE",
+        "MYSQL_USER",
+        "MYSQL_PASSWORD",
+        "MYSQL_API_USER",
+        "MYSQL_API_PASSWORD",
+    ):
+        monkeypatch.setenv(key, "")
+    monkeypatch.setattr(curated, "list_runs", lambda: [])
+
+    calls: list[dict[str, Any]] = []
+    _install_connector(monkeypatch, lambda **kwargs: calls.append(kwargs))
+
+    response = client.get("/api/v1/runs")
+
+    assert response.status_code == 200
+    assert response.json() == {"items": []}
+    assert calls == []
+
+
+@pytest.mark.parametrize("missing", ["MYSQL_API_USER", "MYSQL_API_PASSWORD"])
+def test_mysql_api_missing_reader_credential_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+    missing: str,
+) -> None:
+    for key, value in {
+        "API_DATA_BACKEND": "mysql",
+        "MYSQL_HOST": "db.example.test",
+        "MYSQL_PORT": "3307",
+        "MYSQL_DATABASE": "health",
+        "MYSQL_USER": "writer-account",
+        "MYSQL_PASSWORD": "writer-secret",
+        "MYSQL_API_USER": "reader-account",
+        "MYSQL_API_PASSWORD": "reader-secret",
+    }.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv(missing, "")
+
+    calls: list[dict[str, Any]] = []
+    _install_connector(monkeypatch, lambda **kwargs: calls.append(kwargs))
+
+    response = client.get("/api/v1/runs")
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "MySQL query backend unavailable"}
+    assert calls == []
+
+
+def test_mysql_connector_failure_is_sanitized_in_response_and_logs(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    for key, value in {
+        "API_DATA_BACKEND": "mysql",
+        "MYSQL_HOST": "db.example.test",
+        "MYSQL_PORT": "3307",
+        "MYSQL_DATABASE": "health",
+        "MYSQL_USER": "writer-account",
+        "MYSQL_PASSWORD": "writer-secret",
+        "MYSQL_API_USER": "reader-account",
+        "MYSQL_API_PASSWORD": "reader-secret",
+    }.items():
+        monkeypatch.setenv(key, value)
+
+    def connect(**kwargs: Any) -> Any:
+        raise RuntimeError("driver detail with reader-secret writer-secret")
+
+    _install_connector(monkeypatch, connect)
+
+    response = client.get("/api/v1/runs")
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "MySQL query backend unavailable"}
+    for secret in ("reader-secret", "writer-secret"):
+        assert secret not in response.text
+        assert secret not in caplog.text
 
 
 def test_invalid_backend_configuration_is_not_silently_treated_as_files(

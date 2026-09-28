@@ -2,12 +2,26 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import sys
+from types import ModuleType
 from typing import Any
 
 import pytest
 
 from project_health.api import curated, reports
 from project_health.storage import importer, mysql_store
+
+
+def _install_connector(
+    monkeypatch: pytest.MonkeyPatch,
+    connect: Any,
+) -> None:
+    mysql_module = ModuleType("mysql")
+    connector_module = ModuleType("mysql.connector")
+    connector_module.connect = connect  # type: ignore[attr-defined]
+    mysql_module.connector = connector_module  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "mysql", mysql_module)
+    monkeypatch.setitem(sys.modules, "mysql.connector", connector_module)
 
 
 def _summary(repo: str = "example/project", run_id: str = "run-001") -> dict[str, Any]:
@@ -264,12 +278,85 @@ def test_schema_migration_is_versioned_and_idempotent(
             pass
 
     database: dict[str, Any] = {"version": None, "tables": []}
-    monkeypatch.setattr(mysql_store, "_connect", lambda: FakeConnection(database))
+    monkeypatch.setattr(mysql_store, "_connect", lambda access: FakeConnection(database))
 
     assert mysql_store.initialize_schema() == 1
     assert mysql_store.initialize_schema() == 1
     assert database["version"] == 1
     assert len(database["tables"]) == 10
+
+
+def test_schema_and_import_use_writer_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for key, value in {
+        "MYSQL_HOST": "db.example.test",
+        "MYSQL_PORT": "3307",
+        "MYSQL_DATABASE": "health",
+        "MYSQL_USER": "writer-account",
+        "MYSQL_PASSWORD": "writer-secret",
+        "MYSQL_API_USER": "reader-account",
+        "MYSQL_API_PASSWORD": "reader-secret",
+    }.items():
+        monkeypatch.setenv(key, value)
+
+    connections: list[dict[str, Any]] = []
+    database: dict[str, Any] = {"version": None, "runs": {}}
+
+    class FakeCursor:
+        def __init__(self) -> None:
+            self.result: tuple[Any, ...] | None = None
+
+        def execute(self, statement: str, params: Any = None) -> None:
+            if statement.startswith("SELECT MAX(version)"):
+                version = database["version"]
+                self.result = (version,) if version is not None else None
+            elif statement.startswith("INSERT INTO schema_migrations"):
+                database["version"] = params[0]
+            elif statement.startswith("SELECT fingerprint FROM curated_runs"):
+                self.result = None
+            elif statement.startswith("INSERT INTO curated_runs"):
+                database["runs"][(params[0], params[1])] = params[3]
+
+        def fetchone(self) -> tuple[Any, ...] | None:
+            return self.result
+
+        def close(self) -> None:
+            pass
+
+    class FakeConnection:
+        def cursor(self) -> FakeCursor:
+            return FakeCursor()
+
+        def commit(self) -> None:
+            pass
+
+        def rollback(self) -> None:
+            pass
+
+        def close(self) -> None:
+            pass
+
+    def connect(**kwargs: Any) -> FakeConnection:
+        connections.append(kwargs)
+        return FakeConnection()
+
+    _install_connector(monkeypatch, connect)
+
+    assert mysql_store.initialize_schema() == 1
+    assert mysql_store.save_run(
+        repo="example/project",
+        run_id="run-001",
+        summary=_summary(),
+        metrics=[_metric()],
+        health={},
+        fingerprint="a" * 64,
+    ) == "imported"
+
+    assert len(connections) == 2
+    assert all(call["user"] == "writer-account" for call in connections)
+    assert all(call["password"] == "writer-secret" for call in connections)
+    assert database["runs"] == {("example/project", "run-001"): "a" * 64}
 
 
 def test_run_import_commit_is_atomic_and_conflicts_never_replace(
@@ -322,7 +409,7 @@ def test_run_import_commit_is_atomic_and_conflicts_never_replace(
         def close(self) -> None:
             pass
 
-    monkeypatch.setattr(mysql_store, "_connect", FakeConnection)
+    monkeypatch.setattr(mysql_store, "_connect", lambda access: FakeConnection())
     values = {
         "repo": "example/project",
         "run_id": "run-001",
@@ -373,7 +460,7 @@ def test_missing_database_objects_raise_existing_api_errors(
         def close(self) -> None:
             pass
 
-    monkeypatch.setattr(mysql_store, "_connect", EmptyConnection)
+    monkeypatch.setattr(mysql_store, "_connect", lambda access: EmptyConnection())
     with pytest.raises(curated.CuratedDataError) as missing_run:
         mysql_store._fetch_run("example", "project", "run-001")
     assert missing_run.value.status_code == 404
@@ -414,7 +501,7 @@ def test_corrupt_mysql_json_is_mapped_to_existing_api_errors(
         def close(self) -> None:
             pass
 
-    monkeypatch.setattr(mysql_store, "_connect", CorruptConnection)
+    monkeypatch.setattr(mysql_store, "_connect", lambda access: CorruptConnection())
     with pytest.raises(reports.ReportDataError) as invalid_list:
         mysql_store.list_reports("experiments")
     assert invalid_list.value.status_code == 500
