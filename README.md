@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-项目第二阶段正在实施，目标是把现有采集、分析和只读看板整合为本地应用工作台与统一 CLI。计划 46–52 已完成范围契约、共享编排服务、统一 CLI、持久化串行任务运行器、默认关闭的本地控制 API、Vue 新增分析向导，以及任务/数据/诊断工作台。单端口启动器与桌面壳仍在后续计划中。完整计划见[第二阶段实施方案](docs/stage2_local_studio.md)。
+项目第二阶段正在实施，目标是把现有采集、分析和只读看板整合为本地应用工作台与统一 CLI。计划 46–53 已完成范围契约、共享编排服务、统一 CLI、持久化串行任务运行器、默认关闭的本地控制 API、Vue 新增分析向导、任务/数据/诊断工作台，以及单端口本地应用启动器。Windows 桌面壳与阶段集成收口仍在后续计划中。完整计划见[第二阶段实施方案](docs/stage2_local_studio.md)。
 
 已实现并验证的主要能力：
 
@@ -15,6 +15,7 @@
 - 共享应用编排服务与统一 CLI，可对 GitHub URL/仓库标识执行纯本地预检，复用现有批量采集与流水线完成端到端分析，或处理已有本地批次。
 - 本地持久化任务队列与单执行器：任务状态原子保存到被 Git 忽略的 `data/runtime/jobs/`，支持重启中断收敛、失败仓库重试和安全边界取消；任务文件不保存 Token、原始响应或绝对路径。
 - 本地应用控制 API：普通 `project_health.api.main:app` 仍只有查询能力；应用工厂显式注入运行时后才注册预检和任务控制路由，并要求随机会话令牌、精确 loopback Host/Origin 与严格请求 schema。
+- 单端口本地应用：`python -m project_health app` 只绑定 `127.0.0.1`，在同一端口提供 Vue 生产页面、查询 API 与受保护的任务控制；运行时不需要 Vite 或 Node.js。
 - FastAPI 聚合数据只读接口，以及 Vue 3 + ECharts 本地分析看板（含 Hive v1/v2 校验报告摘要）。
 - Vue 顶部提供数据看板、新增分析、本地工作台和分类使用说明。工作台按任务中心、数据资料库、设置与诊断分类：已有运行直接来自 `/api/v1/runs`，诊断只显示固定能力布尔值，任务读取和操作只在受保护的应用会话中启用。新增分析页接受 GitHub URL 或 `owner/repo`、完整月份预设与自定义日期；打开和填写页面不会自动联网，只有应用模式下的最终确认才创建任务。普通 Uvicorn + Vite 仍以只读提示阻止提交。
 - 可选 Docker Standalone Spark + 单节点 HDFS parity；已完成五仓库双年度既有运行批量对比，以及单运行 Spark 物化和 API 下游读取验证。
@@ -35,7 +36,7 @@
 |---|---|---|
 | 采集与处理 | Python、GitHub REST API、JSONL | 已实现本地流程 |
 | 指标与健康度 | Python 标准库 | 已实现；候选模型不自动调参 |
-| 服务 | FastAPI、Uvicorn | 默认只读；应用运行时可显式注入受保护控制路由 |
+| 服务 | FastAPI、Uvicorn | 默认入口只读；单端口应用显式注入受保护控制路由并提供 Vue 构建 |
 | 本地任务 | 原子 JSON、单工作线程、系统文件锁 | 已实现；仅显式入队和执行，不含定时调度 |
 | 可视化 | Vue 3、Vite、ECharts | 本地看板 |
 | 可选大数据 | PySpark、Spark Standalone、Hadoop HDFS | parity 与单运行物化已做单机验证 |
@@ -69,6 +70,29 @@ Hive 是另一条显式离线 SQL 分析分支。Hive v1 保留计划 33 的固�
 Hive v2 月度活动面板是独立于 Python 主看板的可选只读入口：API 默认关闭 `HIVE_QUERY_ENABLED`，启用后仍只接受经成功校验报告授权的实验、仓库和月份；Java 网关固定查询 `project_health_v2.monthly_metrics`，宿主机只绑定 `127.0.0.1:18765`，HiveServer2 不发布宿主机端口。显式启停命令及当前在线查询栈的实跑状态见[Hive 验证记录](docs/experiments/hive_validation.md)。面板展示 13 项月度活动字段及两个仓库的可选对比，不展示或推算健康度。
 
 ## 快速开始
+
+### 推荐：启动本地应用
+
+第一次使用先安装 Python 与前端依赖并生成生产构建：
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+Set-Location frontend
+npm ci
+npm run build
+Set-Location ..
+```
+
+之后从仓库根目录启动单端口工作台：
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m project_health app
+```
+
+默认地址为 <http://127.0.0.1:8765>，服务就绪后会打开系统浏览器。可用 `--no-open` 禁止自动打开，或用 `--port 18766` 选择另一个本地端口。启动器拒绝非 `127.0.0.1` 地址；缺少 `frontend/dist` 时会提示先执行 `npm run build`。查看页面、诊断和预检都不会访问 GitHub，只有在“确认执行”后创建任务才可能联网。按 Ctrl+C 退出时只收尾当前应用进程及其激活的任务运行器。
 
 ### 统一 CLI
 

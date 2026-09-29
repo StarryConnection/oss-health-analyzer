@@ -43,6 +43,9 @@ npm run dev
 # 启动只读 API
 python -m uvicorn project_health.api.main:app --host 127.0.0.1 --port 8000
 
+# 启动已构建的单端口本地应用
+python -m project_health app --no-open
+
 # 测试与语法检查
 python -m pytest -q tests
 python -m compileall -q src tests
@@ -54,6 +57,7 @@ python -m project_health analyze --help
 python -m project_health batch --help
 python -m project_health jobs --help
 python -m project_health retry --help
+python -m project_health app --help
 python -m project_health.ingestion.cli --help
 python -m project_health.processing.cli --help
 python -m project_health.analytics.cli --help
@@ -90,7 +94,7 @@ Copy-Item .env.example .env
 
 ## 本地任务调试
 
-任务只能由显式命令或受保护的应用控制请求创建。当前面向用户的应用启动器仍待计划 53；以下 CLI 查看操作不会自动联网：
+任务只能由显式命令或受保护的应用控制请求创建。面向用户的入口为 `python -m project_health app`；它要求先在 `frontend/` 执行 `npm run build`，只绑定 `127.0.0.1`，运行时不需要 Vite。以下 CLI 查看操作不会自动联网：
 
 ```powershell
 # 纯本地入队
@@ -118,12 +122,14 @@ python -m project_health retry <job-id>
 
 ## 控制 API 开发边界
 
-`python -m uvicorn project_health.api.main:app ...` 始终启动只读 API。当前 Vue “新增分析”页会在该模式显示只读提示，本地完成输入校验且不会发出控制请求。控制模式不能由环境变量打开，只能由本地应用入口在同一进程构造 `JobStore`、`SerialJobRunner`、`ControlRuntime` 后调用 `create_app(runtime)`。启动器必须：
+`python -m uvicorn project_health.api.main:app ...` 始终启动只读 API。Vue “新增分析”页会在该模式显示只读提示，本地完成输入校验且不会发出控制请求。控制模式不能由环境变量打开，只能由 `python -m project_health app` 在同一进程构造 `JobStore`、`SerialJobRunner`、`ControlRuntime` 后调用 `create_app(runtime)`。当前启动器：
 
-- 使用 `ControlRuntime.create(...)` 生成本次进程的随机会话令牌，不写入磁盘、命令行、响应或日志；
+- 使用 `ControlRuntime.create(...)` 生成本次进程的随机会话令牌，不写入磁盘、命令行、API 响应或日志；
 - 只传入实际 loopback 监听地址对应的精确 Host 与 Origin，且使用单 worker；
-- 将会话令牌只注入本次本地前端会话的 `X-Project-Health-Session` 头；
+- 只在返回的非缓存 HTML meta 中注入会话令牌，由前端在同源控制请求的 `X-Project-Health-Session` 头携带；不改写构建文件、URL 或 localStorage；
 - 在退出时让 FastAPI lifespan 停止本启动器激活的 runner，不管理其他 Uvicorn、Vite、Docker 或数据库进程。
+
+启动器使用一次真实 socket bind 判断端口占用，不先探测后绑定，不自动换端口，也不连接或停止既有服务。静态资源只来自 `frontend/dist`，SPA 回退仅处理页面 `GET/HEAD`；未知 API 保持 404，已有 API 的错误方法保持 405。缺少构建、端口占用或启动失败时只输出安全提示且不会打开浏览器。
 
 控制 API 的 GET 可省略 Origin，但只接受白名单 Host 和有效会话令牌；POST 还要求白名单 Origin。不要添加 `allow_origins=["*"]` 或把控制路由注册到默认模块级 app。预检不联网、不写任务；只有通过认证、输入和 GitHub 凭据检查的创建/重试请求才会启动 runner。
 

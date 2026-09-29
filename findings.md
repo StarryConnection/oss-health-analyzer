@@ -2,6 +2,10 @@
 
 ## 第二阶段：本地应用工作台与统一 CLI
 
+- 单端口入口应先 bind 一次真实 loopback socket，再把同一 socket 交给 Uvicorn，避免“先探测空闲、后启动”竞态；端口占用时明确失败，不能自动连接、换端口或停止既有服务。
+- Vue 构建中的 session meta 保持空值。启动器只在当前 HTML 响应中注入随机令牌并设置 `Cache-Control: no-store`；浏览器再把它放入同源控制请求头。这样构建产物、URL、localStorage、任务状态和日志都不保存令牌。
+- SPA 兜底只注册 `GET/HEAD`。若兜底声明所有方法，会把已有只读 API 的错误方法从原有 405 覆盖为 404；限制方法后同时保留页面路由与 API 语义。
+- 页面读取、能力查询和预检均不应激活任务执行器。真实单端口验收确认 runner 保持 idle；联网任务必须来自有凭据且经用户最终确认的创建或重试请求。
 - 现有 `ingestion.batch.run_batch` 已提供串行仓库采集、批次 manifest、仓库级失败隔离和新 UTC 目录；现有 `pipeline.run_batch_pipeline` 已完整覆盖标准化、指标与两个健康度模型。第二阶段应增加共享编排层，不复制这些业务逻辑。
 - 当前 FastAPI 明确是只读边界。任务控制接口必须由应用启动器显式启用并增加 loopback、Host/Origin 和随机会话保护；普通 `uvicorn project_health.api.main:app` 继续只读。
 - 正式应用可让 FastAPI 提供 Vue 生产构建，从而将运行时收敛为单端口且不要求 Node/Vite；开发态继续使用现有双服务热更新。

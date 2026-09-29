@@ -60,6 +60,7 @@ def write_project_layout(root: Path) -> None:
         ["jobs", "run-next", "--help"],
         ["jobs", "cancel", "--help"],
         ["retry", "--help"],
+        ["app", "--help"],
     ],
 )
 def test_unified_help_is_available(arguments: list[str]) -> None:
@@ -553,3 +554,147 @@ def test_enqueue_rejects_dry_run_combination(
     )
     assert code == 2
     assert "cannot be combined" in capsys.readouterr().err
+
+
+def test_app_uses_loopback_defaults_and_opens_browser(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, int, bool, Path]] = []
+    monkeypatch.setattr(
+        cli_module,
+        "run_local_application",
+        lambda *, host, port, open_browser, project_root: calls.append(
+            (host, port, open_browser, project_root)
+        ),
+    )
+
+    assert main(["app"]) == 0
+    assert calls == [
+        (cli_module.DEFAULT_APP_HOST, cli_module.DEFAULT_APP_PORT, True, Path.cwd())
+    ]
+
+
+def test_app_accepts_explicit_loopback_port_and_no_open(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, int, bool, Path]] = []
+    monkeypatch.setattr(
+        cli_module,
+        "run_local_application",
+        lambda *, host, port, open_browser, project_root: calls.append(
+            (host, port, open_browser, project_root)
+        ),
+    )
+
+    assert main(["app", "--host", "127.0.0.1", "--port", "43123", "--no-open"]) == 0
+    assert calls == [("127.0.0.1", 43123, False, Path.cwd())]
+
+
+@pytest.mark.parametrize("host", ["localhost", "0.0.0.0", "https://private.example"])
+def test_app_rejects_non_loopback_hosts_without_echoing_input(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    host: str,
+) -> None:
+    monkeypatch.setattr(
+        cli_module,
+        "run_local_application",
+        lambda **kwargs: (_ for _ in ()).throw(AssertionError("must not start")),
+    )
+
+    with pytest.raises(SystemExit) as error:
+        main(["app", "--host", host])
+
+    assert error.value.code == 2
+    assert host not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("port", ["1", "1023", "65536"])
+def test_app_rejects_invalid_ports_without_echoing_input(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    port: str,
+) -> None:
+    monkeypatch.setattr(
+        cli_module,
+        "run_local_application",
+        lambda **kwargs: (_ for _ in ()).throw(AssertionError("must not start")),
+    )
+
+    with pytest.raises(SystemExit) as error:
+        main(["app", "--port", port])
+
+    assert error.value.code == 2
+    assert "port must be an integer from 1024 to 65535" in capsys.readouterr().err
+
+
+def test_app_does_not_echo_malformed_port_input(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    value = "C:\\private\\token-value"
+    monkeypatch.setattr(
+        cli_module,
+        "run_local_application",
+        lambda **kwargs: (_ for _ in ()).throw(AssertionError("must not start")),
+    )
+
+    with pytest.raises(SystemExit) as error:
+        main(["app", "--port", value])
+
+    assert error.value.code == 2
+    assert value not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("code", "exit_code", "safe_message"),
+    [
+        ("frontend_resources_missing", 2, "Frontend resources are missing."),
+        ("port_in_use", 1, "The local application port is already in use."),
+        ("server_start_failed", 1, "The local application failed to start."),
+    ],
+)
+def test_app_reports_local_app_safe_errors(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    code: str,
+    exit_code: int,
+    safe_message: str,
+) -> None:
+    secret = "token-private"
+    error = cli_module.LocalAppError(safe_message, exit_code=exit_code, code=code)
+    error.__cause__ = RuntimeError(f"{secret} {tmp_path}")
+    monkeypatch.setattr(
+        cli_module,
+        "run_local_application",
+        lambda **kwargs: (_ for _ in ()).throw(error),
+    )
+
+    assert main(["app"]) == exit_code
+    stderr = capsys.readouterr().err
+    assert stderr == f"{safe_message}\n"
+    assert secret not in stderr
+    assert str(tmp_path) not in stderr
+
+
+@pytest.mark.parametrize("error_type", [OSError, RuntimeError, ValueError])
+def test_app_hides_unclassified_startup_error_details(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    error_type: type[Exception],
+) -> None:
+    secret = "token-private"
+    error = error_type(f"{secret} {tmp_path}")
+    monkeypatch.setattr(
+        cli_module,
+        "run_local_application",
+        lambda **kwargs: (_ for _ in ()).throw(error),
+    )
+
+    assert main(["app"]) == 1
+    stderr = capsys.readouterr().err
+    assert stderr == "Local application failed to start.\n"
+    assert secret not in stderr
+    assert str(tmp_path) not in stderr

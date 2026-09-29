@@ -1,6 +1,6 @@
 # FastAPI 本地查询接口
 
-本目录提供面向本地开发的查询 API。默认模块级入口 `project_health.api.main:app` 仍是只读服务：从 `data/curated` 读取已有的 `summary.json`、`metrics.jsonl`、健康度文件，并从 `data/reports` 读取聚合实验报告；也可显式切换到 MySQL 查询已导入的同一批 API 可见内容。只有后续本地应用启动器显式调用应用工厂并注入 `ControlRuntime` 时，才会注册受保护的任务控制接口。普通 Uvicorn 命令不会因环境变量自动进入控制模式。
+本目录提供本地查询 API。默认模块级入口 `project_health.api.main:app` 仍是只读服务：从 `data/curated` 读取已有的 `summary.json`、`metrics.jsonl`、健康度文件，并从 `data/reports` 读取聚合实验报告；也可显式切换到 MySQL 查询已导入的同一批 API 可见内容。只有 `python -m project_health app` 显式调用应用工厂并注入 `ControlRuntime` 时，才会注册受保护的任务控制接口。普通 Uvicorn 命令不会因环境变量自动进入控制模式。
 
 ## 数据根目录
 
@@ -94,7 +94,20 @@ $env:PYTHONPATH = "src"
 python -m uvicorn project_health.api.main:app --host 127.0.0.1 --port 8000
 ```
 
-以上入口只注册查询路由，不访问 GitHub、不创建任务、不启动任务执行器。面向用户的单端口应用启动命令将在计划 53 提供；在该入口完成前，不应把控制运行时作为公网服务或用多 worker Uvicorn 启动。
+以上入口只注册查询路由，不访问 GitHub、不创建任务、不启动任务执行器。控制运行时不能通过环境变量开启，也不应作为公网服务或用多 worker Uvicorn 启动。
+
+面向用户的单端口入口需要已有 Vue 生产构建：
+
+```powershell
+Set-Location frontend
+npm ci
+npm run build
+Set-Location ..
+$env:PYTHONPATH = "src"
+python -m project_health app
+```
+
+默认只监听 `127.0.0.1:8765`，可用 `--no-open` 禁止打开浏览器，或用 `--port` 选择 1024–65535 内的本地端口。该入口在同一 Uvicorn worker 中提供 Vue 静态资源、SPA 页面回退、查询 API 和控制 API；运行时不需要 Vite/Node。它仍是本机单用户入口，不应绑定公网地址或放在反向代理后使用。
 
 ## 接口
 

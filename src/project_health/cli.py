@@ -32,6 +32,12 @@ from .application.jobs import (
 )
 from .ingestion.batch import BatchConfigError, load_batch_config
 from .ingestion.sanitization import sanitize_error_message
+from .local_app import (
+    DEFAULT_APP_HOST,
+    DEFAULT_APP_PORT,
+    LocalAppError,
+    run_local_application,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -123,6 +129,29 @@ def build_parser() -> argparse.ArgumentParser:
     retry.add_argument("job_id")
     retry.add_argument("--json", action="store_true", help="print machine-readable JSON")
     retry.set_defaults(handler=_retry_command)
+
+    app = subparsers.add_parser("app", help="run the local project health web application")
+    app.add_argument(
+        "--host",
+        type=_parse_app_host,
+        default=_parse_app_host(DEFAULT_APP_HOST),
+        metavar="HOST",
+        help="loopback address (only 127.0.0.1 is allowed)",
+    )
+    app.add_argument(
+        "--port",
+        type=_parse_app_port,
+        default=_parse_app_port(str(DEFAULT_APP_PORT)),
+        metavar="PORT",
+        help="local application port (1024 to 65535)",
+    )
+    app.add_argument(
+        "--no-open",
+        dest="open_browser",
+        action="store_false",
+        help="do not open the default browser",
+    )
+    app.set_defaults(handler=_app_command, open_browser=True)
     return parser
 
 
@@ -328,6 +357,23 @@ def _retry_command(args: argparse.Namespace) -> int:
     return 0
 
 
+def _app_command(args: argparse.Namespace) -> int:
+    try:
+        run_local_application(
+            host=args.host,
+            port=args.port,
+            open_browser=args.open_browser,
+            project_root=Path.cwd(),
+        )
+    except LocalAppError as exc:
+        print(exc.safe_message, file=sys.stderr)
+        return exc.exit_code
+    except (OSError, RuntimeError, ValueError):
+        print("Local application failed to start.", file=sys.stderr)
+        return 1
+    return 0
+
+
 def _enqueue_plan(plan: AnalysisPlan, *, as_json: bool) -> int:
     try:
         record = JobStore().create(plan)
@@ -400,6 +446,24 @@ def _safe_error_message(message: str) -> str:
             str((root / "data").resolve()),
         ),
     )
+
+
+def _parse_app_host(value: str) -> str:
+    if value != "127.0.0.1":
+        raise argparse.ArgumentTypeError("host must be 127.0.0.1")
+    return value
+
+
+def _parse_app_port(value: str) -> int:
+    try:
+        port = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("port must be an integer from 1024 to 65535") from exc
+    if not 1024 <= port <= 65535:
+        raise argparse.ArgumentTypeError("port must be an integer from 1024 to 65535")
+    return port
+
+
 def _input_error(message: str) -> int:
     print(f"Input error: {message}", file=sys.stderr)
     return 2

@@ -20,6 +20,11 @@ health.json / health-calibrated.json
       ├── FastAPI 只读查询 API
       └── Vue + ECharts 本地看板
 
+frontend/dist + FastAPI 应用工厂
+      │ python -m project_health app（仅 127.0.0.1）
+      ▼
+单端口 Vue 页面 + 查询 API + 受保护控制 API
+
 data/curated + 脱敏 data/reports
       │ 显式导入（可选）
       ▼
@@ -42,13 +47,13 @@ MySQL 分支是可选查询副本；本地 JSON/JSONL 文件仍为权威源。sc
 | 模块 | 职责 | 当前边界 |
 |---|---|---|
 | `application` | 规范化仓库输入，组合现有批量采集与 raw-to-health 流水线，并提供持久任务状态与单执行器 | 公开状态不含 Token、原始响应和绝对路径；不负责 HTTP 或桌面窗口 |
-| 统一 CLI | 通过 `python -m project_health` 提供诊断、分析、纯本地入队、任务查看/取消/重试和显式队首执行 | dry-run、入队、查看与重试不加载凭据或访问网络；旧模块 CLI 保持兼容 |
+| 统一 CLI | 通过 `python -m project_health` 提供诊断、分析、纯本地入队、任务查看/取消/重试、显式队首执行和单端口应用启动 | dry-run、入队、查看与重试不加载凭据或访问网络；`app` 只绑定 loopback；旧模块 CLI 保持兼容 |
 | `ingestion` | GitHub REST API 采集 Commit、Issue、Pull Request、Contributor、Release，保存原始 JSONL 和 manifest | 当前指标不需要 GH Archive；数据源范围见[决策记录](../experiments/data_sources.md) |
 | `processing` | 校验成功采集运行，标准化时间与字段，在单次运行内去重并记录异常 | 使用本地 Python，不依赖集群 |
 | `analytics` | 月度指标、健康度、场景评估、实验/标注评估和论文材料导出 | baseline-v1 为默认，calibrated-v1 为候选 |
 | `pipeline` | 按批次 manifest 串行处理仓库并隔离单仓库阶段失败 | 本地文件流水线 |
-| `api` | 默认安全读取 curated 运行、实验/标注/Hive 报告，并可选代理固定 Hive v2 月度查询；应用工厂可显式加入任务控制 router | 模块级 app 只读；控制模式要求进程内随机令牌和精确 loopback Host/Origin，当前用户启动器尚待计划 53 |
-| `frontend` | 通过 API 展示运行、月份指标、模型比较、实验/标注摘要、Hive 验证状态和 Hive 活动数据 | Vue/Vite/ECharts 本地开发；不直连数据库 |
+| `api` | 默认安全读取 curated 运行、实验/标注/Hive 报告，并可选代理固定 Hive v2 月度查询；应用工厂可显式加入任务控制 router 和 Vue 构建 | 模块级 app 只读；单端口入口要求进程内随机令牌和精确 loopback Host/Origin |
+| `frontend` | 通过 API 展示运行、月份指标、模型比较、实验/标注摘要、Hive 验证状态和 Hive 活动数据 | 开发态使用 Vue/Vite；应用态由 FastAPI 提供构建；不直连数据库 |
 | `bigdata` | Spark 指标一致性验证、批次验证和可选独立物化 | 单机验证，不是生产集群 |
 | `storage` | 以 writer 显式导入 API 可见数据；API 以独立 reader 提供 MySQL 查询 | 可选 Connector；reader 数据库权限需由显式授权脚本收敛；不写 raw/processed |
 | Hive 外部表 | 从成功实验报告建立标准化活动与月度指标 SQL 表；v1 固定年度、v2 动态 experiment_id | 单独本地教学拓扑；v2 月度表可经本机固定只读网关查询；不作为权威源 |
@@ -82,6 +87,7 @@ MySQL 分支是可选查询副本；本地 JSON/JSONL 文件仍为权威源。sc
 - 应用编排预检不读取 Token、不访问 GitHub 且不创建输出；正式在线分析继续只从进程环境读取 `GITHUB_TOKEN`。本地批次分析按安全 batch ID 限制在 raw 根目录内。
 - CLI 的任务创建、列表、详情、取消和重试均为本地状态操作，只有显式 `jobs run-next` 才可能加载 `.env` 并访问 GitHub。应用控制模式的预检、列表、详情和 `/health` 同样无执行副作用；认证后的创建或重试 POST 是明确联网操作，会在凭据和输入校验通过后惰性启动串行 runner。系统文件锁保证共享任一分析输出根时只有一个任务执行器；遗留 `running` 状态在执行器下次启动时收敛为 `interrupted`，不会自动重试。
 - 普通 `project_health.api.main:app` 不注册控制路由，环境变量不能开启。显式控制运行时要求至少 32 字符的随机会话令牌、精确 loopback Host/Origin 白名单、POST Origin 和严格无路径请求 schema；不启用宽泛 CORS，422 响应不回显输入。
+- `python -m project_health app` 固定绑定 `127.0.0.1`，单 worker 提供 `frontend/dist`、SPA 页面回退和 API。会话令牌只注入 `Cache-Control: no-store` 的内存 HTML，不写构建文件、URL、localStorage、任务文件或日志；静态路径不能逃出构建目录，API 404/405 语义不被 SPA 回退吞掉。
 - 排队任务可立即取消；运行中取消在采集前、采集完成后或进入本地流水线前的安全边界生效。正在进行的单个 HTTP 请求和本地流水线阶段不被强制终止，继续受既有超时和错误隔离控制。
 - GitHub REST 分页只跟随配置 API 同源的 `Link: rel=next` 和重定向；非同源目标会被拒绝，避免 Authorization 头被带出当前 API 主机；采集错误字段和 CLI 错误输出会脱敏 Token、URL 和本机路径。
 - API 对数据根目录和文件名做校验，文件缺失或损坏以 HTTP 状态返回；读取不触发隐式重算。
