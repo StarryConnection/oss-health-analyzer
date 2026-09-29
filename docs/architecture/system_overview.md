@@ -41,6 +41,7 @@ MySQL 分支是可选查询副本；本地 JSON/JSONL 文件仍为权威源。sc
 
 | 模块 | 职责 | 当前边界 |
 |---|---|---|
+| `application` | 规范化仓库输入、执行纯本地预检，并组合现有批量采集与 raw-to-health 流水线 | 同步共享服务；不负责 HTTP、后台任务或桌面窗口；公开结果不含 Token 和绝对路径 |
 | `ingestion` | GitHub REST API 采集 Commit、Issue、Pull Request、Contributor、Release，保存原始 JSONL 和 manifest | 当前指标不需要 GH Archive；数据源范围见[决策记录](../experiments/data_sources.md) |
 | `processing` | 校验成功采集运行，标准化时间与字段，在单次运行内去重并记录异常 | 使用本地 Python，不依赖集群 |
 | `analytics` | 月度指标、健康度、场景评估、实验/标注评估和论文材料导出 | baseline-v1 为默认，calibrated-v1 为候选 |
@@ -76,6 +77,7 @@ MySQL 分支是可选查询副本；本地 JSON/JSONL 文件仍为权威源。sc
 ## 运行与安全边界
 
 - GitHub Token 只从环境变量读取；API 与前端不读取 Token。
+- 应用编排预检不读取 Token、不访问 GitHub 且不创建输出；正式在线分析继续只从进程环境读取 `GITHUB_TOKEN`。本地批次分析按安全 batch ID 限制在 raw 根目录内。
 - GitHub REST 分页只跟随配置 API 同源的 `Link: rel=next` 和重定向；非同源目标会被拒绝，避免 Authorization 头被带出当前 API 主机；采集错误字段和 CLI 错误输出会脱敏 Token、URL 和本机路径。
 - API 对数据根目录和文件名做校验，文件缺失或损坏以 HTTP 状态返回；读取不触发隐式重算。
 - 输出模块拒绝覆盖已存在的运行/报告，实验数据路径由 `.gitignore` 排除。

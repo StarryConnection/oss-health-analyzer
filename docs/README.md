@@ -21,6 +21,7 @@
 
 模块详细操作说明与代码放在一起，便于维护：
 
+- [本地应用共享编排](../src/project_health/application/README.md)
 - [GitHub 数据采集](../src/project_health/ingestion/README.md)
 - [数据标准化](../src/project_health/processing/README.md)
 - [指标、健康度与实验工具](../src/project_health/analytics/README.md)

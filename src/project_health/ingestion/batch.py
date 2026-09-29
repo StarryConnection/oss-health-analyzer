@@ -121,6 +121,15 @@ def run_batch(
     """Run all configured repositories serially and return the batch directory."""
 
     config = load_batch_config(config_file)
+    return run_batch_config(config, output_dir)
+
+
+def run_batch_config(
+    config: BatchConfig,
+    output_dir: Path = Path("data/raw"),
+) -> Path:
+    """Run one already validated batch configuration."""
+
     token = os.getenv("GITHUB_TOKEN")
     if not token or not token.strip():
         raise BatchCollectionError("GITHUB_TOKEN is not configured")

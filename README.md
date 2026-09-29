@@ -12,6 +12,7 @@
 - 本地 Python 标准化、单次运行去重、异常统计和 UTC 窗口边界处理。
 - 13 项月度活动指标、`baseline-v1` 与候选 `calibrated-v1` 健康度评分。
 - 多仓库采集、本地批量流水线、实验与人工参考标签评估、跨年度论文材料导出和离线审计。
+- 共享应用编排服务，可对 GitHub URL/仓库标识执行纯本地预检，复用现有批量采集与流水线完成端到端分析，或处理已有本地批次；统一 CLI 和应用面板仍按第二阶段后续计划实施。
 - FastAPI 聚合数据只读接口，以及 Vue 3 + ECharts 本地分析看板（含 Hive v1/v2 校验报告摘要）。
 - Vue 顶部内置分类使用说明，覆盖本地启动、看板操作、指标与数据边界、可选能力和常见问题；说明页只展示文档，不触发采集、计算或服务操作。
 - 可选 Docker Standalone Spark + 单节点 HDFS parity；已完成五仓库双年度既有运行批量对比，以及单运行 Spark 物化和 API 下游读取验证。
@@ -147,7 +148,7 @@ Issue/PR 关闭和合并只统计落入本次采集窗口的动作；Issue/PR �
 - [最终交付验收状态](docs/experiments/delivery_acceptance_2026-09-27.md)
 - [论文辅助资料](docs/thesis/README.md)
 - [历史项目记录](docs/history/README.md)
-- [采集模块](src/project_health/ingestion/README.md) · [处理模块](src/project_health/processing/README.md) · [分析模块](src/project_health/analytics/README.md) · [API 模块](src/project_health/api/README.md) · [大数据模块](src/project_health/bigdata/README.md) · [前端模块](frontend/README.md)
+- [应用编排](src/project_health/application/README.md) · [采集模块](src/project_health/ingestion/README.md) · [处理模块](src/project_health/processing/README.md) · [分析模块](src/project_health/analytics/README.md) · [API 模块](src/project_health/api/README.md) · [大数据模块](src/project_health/bigdata/README.md) · [前端模块](frontend/README.md)
 
 ## 关键目录树
 
@@ -176,6 +177,7 @@ Issue/PR 关闭和合并只统计落入本次采集窗口的动作；Issue/PR �
 ├── scripts/                        # Spark/HDFS、Hive 装载与查询栈脚本
 ├── src/project_health/             # Python 应用包
 │   ├── analytics/                  # 月度指标、健康度、实验和材料导出
+│   ├── application/                # CLI/本地应用共享编排服务
 │   ├── api/                        # FastAPI 查询接口
 │   ├── bigdata/                    # Spark parity/物化适配
 │   ├── ingestion/                  # GitHub 采集
