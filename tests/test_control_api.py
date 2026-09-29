@@ -482,6 +482,11 @@ def test_create_list_show_and_pagination_are_consistent(
         headers=read_headers(),
         params={"offset": 1, "limit": 1, "status": "queued"},
     )
+    newest = client.get(
+        "/api/v1/control/jobs",
+        headers=read_headers(),
+        params={"limit": 1, "order": "desc"},
+    )
     detail = client.get(
         f"/api/v1/control/jobs/{first.json()['job_id']}",
         headers=read_headers(),
@@ -499,6 +504,8 @@ def test_create_list_show_and_pagination_are_consistent(
     assert page.json()["offset"] == 1
     assert page.json()["limit"] == 1
     assert page.json()["items"][0]["job_id"] == second.json()["job_id"]
+    assert newest.status_code == 200
+    assert newest.json()["items"][0]["job_id"] == second.json()["job_id"]
     assert detail.status_code == 200
     assert detail.json() == first.json()
 

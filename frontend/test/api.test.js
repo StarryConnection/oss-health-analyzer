@@ -3,10 +3,13 @@ import { afterEach, test } from "node:test";
 
 import {
   ApiError,
+  cancelControlJob,
   createRepositoryAnalysisJob,
+  fetchRecentControlJobs,
   hasControlSession,
   isSameOriginControlBase,
-  preflightRepositoryAnalysis
+  preflightRepositoryAnalysis,
+  retryControlJob
 } from "../src/api.js";
 
 
@@ -101,6 +104,66 @@ test("successful task creation returns the real API job projection", async () =>
   assert.deepEqual(JSON.parse(captured.options.body), samplePayload());
   assert.equal(result.job_id, "job-001");
   assert.equal(result.status, "queued");
+});
+
+
+test("recent task loading requests one newest-first page", async () => {
+  const calls = [];
+  globalThis.document = documentWithSession(SESSION_VALUE);
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return jsonResponse({ items: [{ job_id: "recent" }], total: 125, offset: 0, limit: 100 });
+  };
+
+  const result = await fetchRecentControlJobs();
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "/api/v1/control/jobs?offset=0&limit=100&order=desc");
+  assert.equal(calls[0].options.headers["X-Project-Health-Session"], SESSION_VALUE);
+  assert.deepEqual(result.items, [{ job_id: "recent" }]);
+});
+
+
+test("recent task loading keeps empty and exact-size lists to one request", async () => {
+  globalThis.document = documentWithSession(SESSION_VALUE);
+
+  for (const total of [0, 100]) {
+    const calls = [];
+    globalThis.fetch = async (url, options) => {
+      calls.push({ url, options });
+      return jsonResponse({ items: [], total, offset: 0, limit: 100 });
+    };
+
+    const result = await fetchRecentControlJobs();
+
+    assert.equal(calls.length, 1, `total ${total}`);
+    assert.equal(calls[0].url, "/api/v1/control/jobs?offset=0&limit=100&order=desc");
+    assert.equal(result.total, total);
+  }
+});
+
+
+test("retry and cancel use explicit protected task actions", async () => {
+  const calls = [];
+  globalThis.document = documentWithSession(SESSION_VALUE);
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return jsonResponse({ job_id: "job-001", status: "queued" });
+  };
+
+  await retryControlJob("job-001");
+  await cancelControlJob("job-001");
+
+  assert.deepEqual(calls.map((call) => call.url), [
+    "/api/v1/control/jobs/job-001/retry",
+    "/api/v1/control/jobs/job-001/cancel"
+  ]);
+  assert.ok(calls.every((call) => call.options.method === "POST"));
+  assert.ok(
+    calls.every(
+      (call) => call.options.headers["X-Project-Health-Session"] === SESSION_VALUE
+    )
+  );
 });
 
 

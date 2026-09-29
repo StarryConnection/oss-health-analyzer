@@ -318,12 +318,14 @@
           <div>
             <strong>分析任务已创建</strong>
             <p>任务 ID：<code>{{ createdJob.job_id }}</code></p>
-            <p>当前状态：{{ jobStatusLabel(createdJob.status) }}。可以返回看板；任务状态中心将在下一计划接入。</p>
+            <p>当前状态：{{ jobStatusLabel(createdJob.status) }}。任务中心会从本地状态文件持续恢复进度。</p>
           </div>
         </div>
         <div class="analysis-actions">
           <button class="secondary-button" type="button" @click="resetWizard">继续新增</button>
-          <button class="primary-button" type="button" @click="emit('show-dashboard')">返回数据看板</button>
+          <button class="primary-button" type="button" @click="emit('show-workspace', createdJob)">
+            查看任务中心
+          </button>
         </div>
       </template>
 
@@ -391,7 +393,7 @@ import {
   validateAnalysisDraft
 } from "../analysisWizard.js";
 
-const emit = defineEmits(["show-dashboard", "job-created"]);
+const emit = defineEmits(["show-dashboard", "show-workspace", "job-created"]);
 const steps = [
   { number: 1, label: "数据来源" },
   { number: 2, label: "仓库与窗口" },

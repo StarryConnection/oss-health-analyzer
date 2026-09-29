@@ -277,12 +277,15 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
         status_filter: Annotated[JobStatus | None, Query(alias="status")] = None,
         offset: Annotated[int, Query(ge=0)] = 0,
         limit: Annotated[int, Query(ge=1, le=100)] = 50,
+        order: Annotated[Literal["asc", "desc"], Query()] = "asc",
     ) -> JobListResponse:
         try:
             records = runtime.runner.store.list(status=status_filter)
         except (JobStateError, JobStoreError) as exc:
             raise _storage_unavailable() from exc
         total = len(records)
+        if order == "desc":
+            records = list(reversed(records))
         return JobListResponse(
             items=[_job_response(record) for record in records[offset : offset + limit]],
             total=total,

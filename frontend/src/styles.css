@@ -136,7 +136,7 @@ select:disabled {
 
 .view-switcher {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
   padding: 4px;
   border: 1px solid var(--line);
@@ -3140,7 +3140,7 @@ tbody tr {
 @media (max-width: 620px) {
   .view-switcher {
     overflow-x: auto;
-    grid-template-columns: repeat(3, minmax(104px, 1fr));
+    grid-template-columns: repeat(4, minmax(104px, 1fr));
   }
 
   .analysis-hero {
@@ -3183,5 +3183,591 @@ tbody tr {
 
   .analysis-actions button {
     width: 100%;
+  }
+}
+
+.workspace-panel {
+  display: grid;
+  gap: 16px;
+}
+
+.workspace-hero,
+.workspace-section-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 22px;
+}
+
+.workspace-hero {
+  padding: 24px 26px;
+}
+
+.workspace-hero > div,
+.workspace-section-heading > div {
+  min-width: 0;
+}
+
+.workspace-hero p:last-child,
+.workspace-section-heading p:last-child {
+  max-width: 820px;
+  margin: 7px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.workspace-hero code,
+.workspace-section code {
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--field-bg);
+  color: var(--ink);
+  font: 0.92em Consolas, "Cascadia Code", monospace;
+}
+
+.workspace-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 7px;
+}
+
+.workspace-tabs button {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  min-height: 54px;
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+}
+
+.workspace-tabs button:hover,
+.workspace-tabs button.active {
+  background: rgba(0, 120, 212, 0.1);
+  color: var(--blue);
+}
+
+.workspace-tabs span {
+  color: var(--soft-muted);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+
+.workspace-tabs strong {
+  font-size: 12px;
+}
+
+.workspace-section {
+  display: grid;
+  gap: 18px;
+  min-height: 470px;
+  padding: 25px 26px;
+}
+
+.workspace-section-heading code {
+  white-space: nowrap;
+}
+
+.workspace-state-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface);
+}
+
+.workspace-state-card.warning {
+  border-color: rgba(229, 165, 43, 0.34);
+  background: rgba(229, 165, 43, 0.08);
+}
+
+.workspace-state-card.error,
+.workspace-inline-alert {
+  border-color: rgba(217, 94, 89, 0.34);
+  background: rgba(217, 94, 89, 0.08);
+}
+
+.workspace-state-card.empty {
+  border-style: dashed;
+}
+
+.workspace-state-card strong {
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.workspace-state-card p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.workspace-state-card .compact {
+  margin-top: 11px;
+}
+
+.secondary-button.compact {
+  min-height: 30px;
+  padding: 5px 9px;
+  font-size: 9px;
+}
+
+.workspace-task-summary,
+.workspace-run-summary,
+.workspace-diagnostic-grid,
+.workspace-capability-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.workspace-task-summary article,
+.workspace-run-summary article,
+.workspace-diagnostic-grid article,
+.workspace-capability-grid article {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+}
+
+.workspace-task-summary span,
+.workspace-run-summary span,
+.workspace-diagnostic-grid span,
+.workspace-capability-grid span {
+  color: var(--soft-muted);
+  font-size: 9px;
+}
+
+.workspace-task-summary strong,
+.workspace-run-summary strong,
+.workspace-diagnostic-grid strong,
+.workspace-capability-grid strong {
+  color: var(--ink);
+  font-size: 17px;
+}
+
+.workspace-diagnostic-grid small {
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.workspace-inline-alert,
+.workspace-inline-success {
+  padding: 10px 12px;
+  border: 1px solid;
+  border-radius: 9px;
+  color: var(--red);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.workspace-inline-success {
+  border-color: rgba(21, 155, 155, 0.3);
+  background: rgba(21, 155, 155, 0.08);
+  color: var(--teal);
+}
+
+.workspace-job-list {
+  display: grid;
+  gap: 10px;
+}
+
+.workspace-job-card {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface);
+}
+
+.workspace-job-card.highlighted {
+  border-color: rgba(0, 120, 212, 0.45);
+  box-shadow: 0 0 0 3px rgba(0, 120, 212, 0.08);
+}
+
+.workspace-job-toggle {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  min-width: 0;
+  padding: 14px 15px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+}
+
+.workspace-job-toggle:hover {
+  background: rgba(0, 120, 212, 0.04);
+}
+
+.workspace-status-pill {
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: var(--field-bg);
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.workspace-status-pill.status-running,
+.workspace-status-pill.status-queued {
+  background: rgba(0, 120, 212, 0.1);
+  color: var(--blue);
+}
+
+.workspace-status-pill.status-success {
+  background: rgba(21, 155, 155, 0.12);
+  color: var(--teal);
+}
+
+.workspace-status-pill.status-partial_failure {
+  background: rgba(229, 165, 43, 0.14);
+  color: var(--amber);
+}
+
+.workspace-status-pill.status-failed,
+.workspace-status-pill.status-interrupted,
+.workspace-status-pill.status-cancelled {
+  background: rgba(217, 94, 89, 0.1);
+  color: var(--red);
+}
+
+.workspace-job-main {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.workspace-job-main strong {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-job-main small,
+.workspace-job-count {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.workspace-chevron {
+  color: var(--soft-muted);
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+
+.workspace-chevron.open {
+  transform: rotate(180deg);
+}
+
+.workspace-job-detail {
+  display: grid;
+  gap: 14px;
+  padding: 15px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-strong);
+}
+
+.workspace-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.workspace-detail-grid > div {
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+}
+
+.workspace-detail-grid dt {
+  color: var(--soft-muted);
+  font-size: 8px;
+}
+
+.workspace-detail-grid dd {
+  margin: 5px 0 0;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 10px;
+}
+
+.workspace-job-note,
+.workspace-boundary-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--blue);
+  border-radius: 4px 8px 8px 4px;
+  background: rgba(0, 120, 212, 0.06);
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.workspace-job-note.warning {
+  border-color: var(--amber);
+  background: rgba(229, 165, 43, 0.08);
+}
+
+.workspace-job-note.error {
+  border-color: var(--red);
+  background: rgba(217, 94, 89, 0.08);
+}
+
+.workspace-result-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.workspace-result-summary > span {
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.workspace-result-list {
+  display: grid;
+  gap: 7px;
+}
+
+.workspace-result-list > article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+}
+
+.workspace-result-list strong {
+  color: var(--ink);
+  font-size: 10px;
+}
+
+.workspace-result-list small,
+.workspace-result-list p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.workspace-job-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.workspace-search {
+  max-width: 440px;
+}
+
+.workspace-run-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.workspace-run-card {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface);
+}
+
+.workspace-run-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.workspace-run-heading > div {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+
+.workspace-run-heading strong {
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.workspace-run-heading code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-run-heading > span,
+.workspace-directory-list strong {
+  padding: 4px 7px;
+  border-radius: 999px;
+  font-size: 8px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.workspace-run-heading > span.available,
+.workspace-directory-list strong.available {
+  background: rgba(21, 155, 155, 0.12);
+  color: var(--teal);
+}
+
+.workspace-run-heading > span.missing,
+.workspace-directory-list strong.missing {
+  background: rgba(126, 147, 172, 0.12);
+  color: var(--muted);
+}
+
+.workspace-run-card dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  margin: 0;
+}
+
+.workspace-run-card dt {
+  color: var(--soft-muted);
+  font-size: 8px;
+}
+
+.workspace-run-card dd {
+  margin: 4px 0 0;
+  color: var(--ink);
+  font-size: 10px;
+}
+
+.workspace-run-card .primary-button {
+  justify-self: end;
+}
+
+.workspace-diagnostic-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.workspace-diagnostic-grid strong,
+.workspace-capability-grid strong {
+  font-size: 13px;
+}
+
+.workspace-directory-list {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.workspace-directory-list article {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+}
+
+.workspace-directory-list span {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+@media (max-width: 900px) {
+  .workspace-task-summary,
+  .workspace-run-summary,
+  .workspace-capability-grid,
+  .workspace-detail-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .workspace-directory-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 620px) {
+  .workspace-hero,
+  .workspace-section-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .workspace-hero,
+  .workspace-section {
+    padding: 20px 14px;
+  }
+
+  .workspace-hero .primary-button,
+  .workspace-section-heading .secondary-button {
+    width: 100%;
+  }
+
+  .workspace-tabs {
+    overflow-x: auto;
+    grid-template-columns: repeat(3, minmax(132px, 1fr));
+  }
+
+  .workspace-task-summary,
+  .workspace-run-summary,
+  .workspace-diagnostic-grid,
+  .workspace-capability-grid,
+  .workspace-detail-grid,
+  .workspace-run-grid,
+  .workspace-directory-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace-job-toggle {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .workspace-job-count {
+    display: none;
+  }
+
+  .workspace-result-list > article {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace-result-list .secondary-button,
+  .workspace-job-actions button,
+  .workspace-run-card .primary-button {
+    width: 100%;
+  }
+
+  .workspace-job-actions {
+    flex-direction: column;
   }
 }

@@ -192,6 +192,24 @@ export function fetchControlCapabilities() {
   return requestControlJson("/capabilities");
 }
 
+export function fetchControlJobs({ status = "", offset = 0, limit = 100, order = "" } = {}) {
+  const params = new URLSearchParams({
+    offset: String(offset),
+    limit: String(limit)
+  });
+  if (status) {
+    params.set("status", status);
+  }
+  if (order) {
+    params.set("order", order);
+  }
+  return requestControlJson("/jobs?" + params.toString());
+}
+
+export async function fetchRecentControlJobs(limit = 100) {
+  return fetchControlJobs({ offset: 0, limit, order: "desc" });
+}
+
 export function preflightRepositoryAnalysis(payload) {
   return requestControlJson("/preflight", {
     method: "POST",
@@ -203,6 +221,18 @@ export function createRepositoryAnalysisJob(payload) {
   return requestControlJson("/jobs", {
     method: "POST",
     payload
+  });
+}
+
+export function retryControlJob(jobId) {
+  return requestControlJson(`/jobs/${encodeURIComponent(jobId)}/retry`, {
+    method: "POST"
+  });
+}
+
+export function cancelControlJob(jobId) {
+  return requestControlJson(`/jobs/${encodeURIComponent(jobId)}/cancel`, {
+    method: "POST"
   });
 }
 

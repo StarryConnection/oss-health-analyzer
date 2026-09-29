@@ -28,6 +28,14 @@
           </button>
           <button
             type="button"
+            :class="{ active: activeView === 'workspace' }"
+            :aria-current="activeView === 'workspace' ? 'page' : undefined"
+            @click="setActiveView('workspace')"
+          >
+            本地工作台
+          </button>
+          <button
+            type="button"
             :class="{ active: activeView === 'guide' }"
             :aria-current="activeView === 'guide' ? 'page' : undefined"
             @click="setActiveView('guide')"
@@ -38,10 +46,8 @@
         <div class="read-only-badge">
           <span class="lock-mark">▣</span>
           <div>
-            <strong>{{ activeView === "analysis" ? "显式本地任务" : "本地只读数据" }}</strong>
-            <small>
-              {{ activeView === "analysis" ? "最终确认后才访问 GitHub" : "数据来自本地文件 · 不写入源数据" }}
-            </small>
+            <strong>{{ activeViewInfo.title }}</strong>
+            <small>{{ activeViewInfo.detail }}</small>
           </div>
         </div>
         <label class="theme-control">
@@ -485,12 +491,24 @@
       <AnalysisWizard
         v-else-if="activeView === 'analysis'"
         @show-dashboard="setActiveView('dashboard')"
+        @job-created="rememberCreatedJob"
+        @show-workspace="showJobInWorkspace"
       />
-      <UsageGuide v-else @show-dashboard="setActiveView('dashboard')" />
+      <WorkspacePanel
+        v-else-if="activeView === 'workspace'"
+        :runs="runs"
+        :runs-loading="loadingRuns"
+        :runs-error="runsListError"
+        :focus-job-id="focusJobId"
+        @show-analysis="setActiveView('analysis')"
+        @open-run="openRunFromWorkspace"
+        @retry-runs="loadRuns"
+      />
+      <UsageGuide v-else-if="activeView === 'guide'" @show-dashboard="setActiveView('dashboard')" />
     </main>
 
     <footer class="footer">
-      <span>看板保持只读；新增分析仅在最终确认后由本地后端访问 GitHub API。</span>
+      <span>看板与资料库保持只读；新增或重试任务仅在明确操作后访问 GitHub API。</span>
       <span>毕业设计 · 开源软件项目活跃度与健康度趋势评估</span>
     </footer>
   </div>
@@ -505,6 +523,7 @@ import FluentSelect from "./components/FluentSelect.vue";
 import HiveActivityPanel from "./components/HiveActivityPanel.vue";
 import HiveWarehousePanel from "./components/HiveWarehousePanel.vue";
 import UsageGuide from "./components/UsageGuide.vue";
+import WorkspacePanel from "./components/WorkspacePanel.vue";
 import {
   ApiError,
   fetchAnnotationReport,
@@ -519,6 +538,7 @@ import {
   fetchSummary
 } from "./api.js";
 
+const VIEW_IDS = new Set(["dashboard", "analysis", "workspace", "guide"]);
 const runs = ref([]);
 const selectedKey = ref("");
 const startPeriod = ref("");
@@ -530,7 +550,8 @@ const pickerStartPeriod = ref("");
 const pickerEndPeriod = ref("");
 const calendarStartIndex = ref(0);
 const themePreference = ref("system");
-const activeView = ref("dashboard");
+const activeView = ref(readViewFromHash());
+const focusJobId = ref("");
 const systemPrefersDark = ref(false);
 const summary = ref(null);
 const metrics = ref(null);
@@ -553,6 +574,7 @@ const hiveReportsLoading = ref(false);
 const hiveReportLoading = ref(false);
 const reportsLoading = computed(() => reportsListLoading.value || reportsDetailLoading.value);
 const globalError = ref("");
+const runsListError = ref("");
 const healthError = ref("");
 const calibratedHealthError = ref("");
 const reportsError = ref("");
@@ -587,6 +609,12 @@ const activeTheme = computed(() => {
   }
   return systemPrefersDark.value ? "dark" : "light";
 });
+const activeViewInfo = computed(() => ({
+  dashboard: { title: "本地只读数据", detail: "数据来自本地文件 · 不写入源数据" },
+  analysis: { title: "显式本地任务", detail: "最终确认后才访问 GitHub" },
+  workspace: { title: "本地应用状态", detail: "任务、数据与诊断集中查看" },
+  guide: { title: "内置使用说明", detail: "查看操作方法与数据边界" }
+}[activeView.value] || { title: "本地只读数据", detail: "不写入源数据" }));
 
 const PERIOD_MONTH_PAGE_SIZE = 12;
 const periodPickerDisabled = computed(
@@ -1040,11 +1068,58 @@ function handleDocumentKeydown(event) {
 }
 
 function setActiveView(view) {
+  if (!VIEW_IDS.has(view)) {
+    return;
+  }
   activeView.value = view;
   closePeriodPicker();
   if (typeof window !== "undefined") {
+    window.history.replaceState(null, "", `#${view}`);
     window.scrollTo({ top: 0, behavior: "auto" });
   }
+}
+
+function readViewFromHash() {
+  if (typeof window === "undefined") {
+    return "dashboard";
+  }
+  const view = window.location.hash.replace(/^#/, "");
+  return VIEW_IDS.has(view) ? view : "dashboard";
+}
+
+function handleHashChange() {
+  activeView.value = readViewFromHash();
+  closePeriodPicker();
+}
+
+function rememberCreatedJob(job) {
+  focusJobId.value = String(job?.job_id || "");
+}
+
+function showJobInWorkspace(job) {
+  rememberCreatedJob(job);
+  setActiveView("workspace");
+}
+
+async function openRunFromWorkspace(run) {
+  const key = runKey(run);
+  if (!runs.value.some((item) => runKey(item) === key)) {
+    await loadRuns({ preferredKey: key, loadSelection: false });
+    if (runsListError.value) {
+      return;
+    }
+  }
+  if (!runs.value.some((item) => runKey(item) === key)) {
+    runsListError.value = "选中的运行尚未出现在数据资料库中，请稍后刷新。";
+    return;
+  }
+  selectedKey.value = key;
+  startPeriod.value = "";
+  endPeriod.value = "";
+  filterError.value = "";
+  availablePeriods.value = [];
+  setActiveView("dashboard");
+  void loadDetails();
 }
 
 function readThemePreference() {
@@ -1216,9 +1291,10 @@ function calibratedHealthErrorMessage(error) {
   return error?.message || "候选模型结果读取失败。";
 }
 
-async function loadRuns() {
+async function loadRuns({ preferredKey = "", loadSelection = true } = {}) {
   const requestId = ++runRequestSerial;
   loadingRuns.value = true;
+  runsListError.value = "";
   globalError.value = "";
   try {
     const response = await fetchRuns();
@@ -1230,14 +1306,20 @@ async function loadRuns() {
     }
     runs.value = response.items;
     if (runs.value.length) {
-      selectedKey.value = runKey(runs.value[0]);
-      void loadDetails();
+      const candidateKey = preferredKey || selectedKey.value;
+      selectedKey.value = runs.value.some((item) => runKey(item) === candidateKey)
+        ? candidateKey
+        : runKey(runs.value[0]);
+      if (loadSelection) {
+        void loadDetails();
+      }
     } else {
       selectedKey.value = "";
     }
   } catch (error) {
     if (requestId === runRequestSerial) {
-      globalError.value = error?.message || "运行列表读取失败。";
+      runsListError.value = error?.message || "运行列表读取失败。";
+      globalError.value = runsListError.value;
       runs.value = [];
       selectedKey.value = "";
     }
@@ -1520,6 +1602,7 @@ onMounted(() => {
   }
   document.addEventListener("click", handleDocumentClick);
   document.addEventListener("keydown", handleDocumentKeydown);
+  window.addEventListener("hashchange", handleHashChange);
   loadRuns();
   loadReports();
   void loadHiveReports();
@@ -1531,6 +1614,7 @@ onBeforeUnmount(() => {
   if (typeof document !== "undefined") {
     document.removeEventListener("click", handleDocumentClick);
     document.removeEventListener("keydown", handleDocumentKeydown);
+    window.removeEventListener("hashchange", handleHashChange);
   }
   if (!systemMediaQuery) {
     return;
