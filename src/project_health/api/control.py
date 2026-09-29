@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import os
+from pathlib import Path
 import secrets
 import threading
 from typing import Annotated, Literal
@@ -12,8 +13,10 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field, StrictStr
 
+from project_health import __version__
 from project_health.application import (
     AnalysisPlan,
+    AnalysisPaths,
     AnalysisRequestError,
     JOB_STATUSES,
     RETRYABLE_JOB_STATUSES,
@@ -211,7 +214,9 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
 
     @router.get("/capabilities", response_model=dict[str, object])
     def capabilities() -> dict[str, object]:
+        paths = getattr(runtime.runner, "paths", AnalysisPaths())
         return {
+            "app_version": __version__,
             "control_enabled": True,
             "credential_configured": runtime.credential_configured,
             "network_checked": False,
@@ -229,6 +234,13 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
                 "repository_count": 50,
                 "per_page": 100,
                 "max_pages": 1000,
+            },
+            "directories": {
+                "job_state": _directory_available(runtime.runner.store.root),
+                "raw": _directory_available(paths.raw_root),
+                "processed": _directory_available(paths.processed_root),
+                "curated": _directory_available(paths.curated_root),
+                "reports": _directory_available(paths.reports_root),
             },
         }
 
@@ -400,6 +412,13 @@ def _storage_unavailable() -> HTTPException:
             "message": "local job state is unavailable",
         },
     )
+
+
+def _directory_available(path: Path) -> bool:
+    candidate = Path(path)
+    while not candidate.exists() and candidate != candidate.parent:
+        candidate = candidate.parent
+    return candidate.is_dir() and os.access(candidate, os.R_OK | os.W_OK)
 
 
 def _normalize_host(value: str) -> str:

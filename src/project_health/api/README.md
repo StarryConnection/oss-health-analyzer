@@ -129,6 +129,8 @@ POST /api/v1/control/jobs/{job_id}/cancel
 
 控制运行时只存在于当前进程内。启动器必须通过 `ControlRuntime.create(...)` 生成随机会话令牌，并注入本次监听地址对应的精确 Host 和 Origin 白名单。每个控制请求都必须在 `X-Project-Health-Session` 请求头携带令牌；POST 还必须携带允许的 `Origin`。实现不安装 CORS 中间件，外部 Origin 和 OPTIONS 预检不会得到授权。令牌不会出现在能力响应、任务文件、错误或日志中。
 
+能力响应只返回应用版本、控制/凭据/执行器布尔状态、串行执行方式、操作与输入上限，以及 `job_state`、`raw`、`processed`、`curated`、`reports` 五个固定输出类别的可用性布尔值。目录可用性表示目标目录或其最近既有父目录可供本地读写；响应不包含目录路径、环境变量值或凭据。
+
 预检和任务创建只接受 `repositories`、`since`、`until`、`per_page`、`max_pages`。仓库数最多 50，`per_page` 为 1–100，`max_pages` 为 1–1000；额外的命令、SQL 或路径字段会被拒绝，422 响应只返回字段位置和错误类型，不回显请求值。预检不会联网或写任务；无 `GITHUB_TOKEN` 时返回 `blocked`。创建和重试在凭据可用且请求通过校验后才惰性启动串行执行器，属于明确的联网操作；页面查询、能力、列表、详情和 `/health` 不启动执行器。
 
 任务响应是 `data/runtime/jobs/` 中公开状态的安全投影，包含规范化请求、阶段、结果和脱敏错误，不包含输出根、Token 或原始 GitHub 响应。列表支持 `status`、`offset` 和 `limit`，其中 `limit` 最大 100。重试创建新任务，不改写原记录；取消沿用安全阶段边界语义。

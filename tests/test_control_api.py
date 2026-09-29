@@ -30,8 +30,9 @@ ORIGIN = "http://127.0.0.1:8765"
 
 
 class FakeRunner:
-    def __init__(self, store: JobStore) -> None:
+    def __init__(self, store: JobStore, paths: AnalysisPaths | None = None) -> None:
         self.store = store
+        self.paths = paths or AnalysisPaths()
         self.running = False
         self.start_count = 0
         self.stop_count = 0
@@ -76,7 +77,15 @@ def control_context(
         id_factory=lambda: f"job-{next(counter):03d}",
         clock=lambda: datetime(2026, 9, 29, tzinfo=timezone.utc),
     )
-    runner = FakeRunner(store)
+    runner = FakeRunner(
+        store,
+        AnalysisPaths(
+            raw_root=tmp_path / "data" / "raw",
+            processed_root=tmp_path / "data" / "processed",
+            curated_root=tmp_path / "data" / "curated",
+            reports_root=tmp_path / "data" / "reports" / "batch_pipeline",
+        ),
+    )
     runtime = ControlRuntime(
         runner=runner,  # type: ignore[arg-type]
         session_token=SESSION_TOKEN,
@@ -168,7 +177,7 @@ def test_capabilities_exposes_only_bounded_runtime_facts(
     control_context: Any,
     monkeypatch: Any,
 ) -> None:
-    client, _, runner, _ = control_context
+    client, _, runner, store = control_context
     monkeypatch.setenv("GITHUB_TOKEN", "credential-value-must-not-be-returned")
 
     response = client.get(
@@ -178,6 +187,7 @@ def test_capabilities_exposes_only_bounded_runtime_facts(
 
     assert response.status_code == 200
     payload = response.json()
+    assert payload["app_version"] == "0.1.0"
     assert payload["control_enabled"] is True
     assert payload["credential_configured"] is True
     assert payload["network_checked"] is False
@@ -188,9 +198,42 @@ def test_capabilities_exposes_only_bounded_runtime_facts(
         "per_page": 100,
         "max_pages": 1000,
     }
+    assert payload["directories"] == {
+        "job_state": True,
+        "raw": True,
+        "processed": True,
+        "curated": True,
+        "reports": True,
+    }
     serialized = json.dumps(payload)
     assert SESSION_TOKEN not in serialized
     assert "credential-value-must-not-be-returned" not in serialized
+    assert str(store.root) not in serialized
+    assert runner.start_count == 0
+
+
+def test_capabilities_reports_unavailable_directories_without_paths(
+    control_context: Any,
+    monkeypatch: Any,
+) -> None:
+    client, _, runner, store = control_context
+    monkeypatch.setattr("project_health.api.control.os.access", lambda *_: False)
+
+    response = client.get(
+        "/api/v1/control/capabilities",
+        headers=read_headers(),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["directories"] == {
+        "job_state": False,
+        "raw": False,
+        "processed": False,
+        "curated": False,
+        "reports": False,
+    }
+    serialized = json.dumps(response.json())
+    assert str(store.root) not in serialized
     assert runner.start_count == 0
 
 
