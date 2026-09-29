@@ -1,9 +1,15 @@
-"""FastAPI entry point for the local read-only query service."""
+"""FastAPI factories for the read-only API and optional local app control."""
 
-from fastapi import FastAPI
-from fastapi import HTTPException
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import APIRouter, FastAPI, HTTPException, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from .control import ControlRuntime, create_control_router
 from .curated import CuratedDataError
 from .data_access import (
     get_annotation_report,
@@ -97,14 +103,10 @@ class HiveReportListItem(BaseModel):
 class HiveReportListResponse(BaseModel):
     items: list[HiveReportListItem]
 
-app = FastAPI(
-    title="Open Source Project Health API",
-    version="0.1.0",
-    description="Local development API for project activity and health analysis.",
-)
+read_router = APIRouter()
 
 
-@app.get("/health", tags=["system"])
+@read_router.get("/health", tags=["system"])
 def health_check() -> dict[str, str]:
     """Return a lightweight readiness response."""
 
@@ -119,7 +121,7 @@ def _handle_report_error(error: ReportDataError) -> HTTPException:
     return HTTPException(status_code=error.status_code, detail=error.detail)
 
 
-@app.get("/api/v1/runs", response_model=RunListResponse, tags=["curated"])
+@read_router.get("/api/v1/runs", response_model=RunListResponse, tags=["curated"])
 def curated_runs() -> RunListResponse:
     """List complete curated metric runs."""
 
@@ -129,7 +131,7 @@ def curated_runs() -> RunListResponse:
         raise _handle_curated_error(exc) from exc
 
 
-@app.get(
+@read_router.get(
     "/api/v1/reports/experiments",
     response_model=ExperimentReportListResponse,
     tags=["reports"],
@@ -143,7 +145,7 @@ def experiment_reports() -> ExperimentReportListResponse:
         raise _handle_report_error(exc) from exc
 
 
-@app.get(
+@read_router.get(
     "/api/v1/reports/experiments/{report_id}",
     response_model=dict[str, object],
     tags=["reports"],
@@ -157,7 +159,7 @@ def experiment_report(report_id: str) -> dict[str, object]:
         raise _handle_report_error(exc) from exc
 
 
-@app.get(
+@read_router.get(
     "/api/v1/reports/annotations",
     response_model=AnnotationReportListResponse,
     tags=["reports"],
@@ -171,7 +173,7 @@ def annotation_reports() -> AnnotationReportListResponse:
         raise _handle_report_error(exc) from exc
 
 
-@app.get(
+@read_router.get(
     "/api/v1/reports/annotations/{report_id}",
     response_model=dict[str, object],
     tags=["reports"],
@@ -185,7 +187,7 @@ def annotation_report(report_id: str) -> dict[str, object]:
         raise _handle_report_error(exc) from exc
 
 
-@app.get(
+@read_router.get(
     "/api/v1/reports/hive",
     response_model=HiveReportListResponse,
     tags=["reports"],
@@ -199,7 +201,7 @@ def hive_reports() -> HiveReportListResponse:
         raise _handle_report_error(exc) from exc
 
 
-@app.get(
+@read_router.get(
     "/api/v1/reports/hive/{version}/{report_id}",
     response_model=dict[str, object],
     tags=["reports"],
@@ -213,7 +215,7 @@ def hive_report(version: str, report_id: str) -> dict[str, object]:
         raise _handle_report_error(exc) from exc
 
 
-@app.get(
+@read_router.get(
     "/api/v1/hive/monthly-metrics",
     response_model=dict[str, object],
     tags=["hive"],
@@ -241,7 +243,7 @@ def hive_monthly_metrics(
         raise _handle_report_error(exc) from exc
 
 
-@app.get(
+@read_router.get(
     "/api/v1/projects/{owner}/{repo}/runs/{run_id}/summary",
     response_model=dict[str, object],
     tags=["curated"],
@@ -255,7 +257,7 @@ def curated_summary(owner: str, repo: str, run_id: str) -> dict[str, object]:
         raise _handle_curated_error(exc) from exc
 
 
-@app.get(
+@read_router.get(
     "/api/v1/projects/{owner}/{repo}/runs/{run_id}/metrics",
     response_model=MetricsResponse,
     tags=["curated"],
@@ -277,7 +279,7 @@ def curated_metrics(
         raise _handle_curated_error(exc) from exc
 
 
-@app.get(
+@read_router.get(
     "/api/v1/projects/{owner}/{repo}/runs/{run_id}/health",
     response_model=dict[str, object],
     tags=["curated"],
@@ -296,3 +298,58 @@ def curated_health(
         return get_health(owner, repo, run_id, start_period, end_period, model)
     except CuratedDataError as exc:
         raise _handle_curated_error(exc) from exc
+
+
+def create_app(control_runtime: ControlRuntime | None = None) -> FastAPI:
+    """Create the API, registering mutating routes only for an app runtime."""
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        try:
+            yield
+        finally:
+            if control_runtime is not None:
+                control_runtime.stop()
+
+    application = FastAPI(
+        title="Open Source Project Health API",
+        version="0.1.0",
+        description="Local development API for project activity and health analysis.",
+        lifespan=lifespan,
+    )
+    application.include_router(read_router)
+    if control_runtime is not None:
+        application.include_router(create_control_router(control_runtime))
+        application.add_exception_handler(
+            RequestValidationError,
+            _control_validation_error_handler,
+        )
+    return application
+
+
+async def _control_validation_error_handler(
+    request: Request,
+    error: RequestValidationError,
+) -> JSONResponse:
+    if not request.url.path.startswith("/api/v1/control"):
+        return await request_validation_exception_handler(request, error)
+    fields = [
+        {
+            "location": [str(value) for value in item.get("loc", ())],
+            "type": str(item.get("type", "validation_error")),
+        }
+        for item in error.errors()
+    ]
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": {
+                "code": "invalid_request",
+                "message": "request validation failed",
+                "fields": fields,
+            }
+        },
+    )
+
+
+app = create_app()

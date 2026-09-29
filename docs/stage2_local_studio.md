@@ -120,7 +120,7 @@
 
 ### 计划 50：默认关闭的本地控制 API
 
-状态：待实施。
+状态：已完成（2026-09-29）。
 
 范围：
 
@@ -148,6 +148,8 @@ POST /api/v1/control/jobs/{job_id}/cancel
 - 会话令牌、Host、Origin、方法和请求 schema 的正反向测试通过。
 - 非法仓库、日期、任务 ID 和路径逃逸全部被拒绝。
 - API 错误保持脱敏，`/health` 不触发任务或外部访问。
+
+完成记录：将原只读端点收敛到 `APIRouter`，新增 `create_app(control_runtime=None)` 应用工厂；模块级 `project_health.api.main:app` 继续不注册任何控制路由。显式控制运行时提供能力、纯本地预检、任务创建、分页列表、详情、重试和取消接口，并以进程内随机会话令牌、精确 loopback Host/Origin 白名单和无宽泛 CORS 的同源策略保护。POST 缺少允许的 Origin 会被拒绝，请求体禁止额外字段，仅接受最多 50 个仓库、ISO 日期、`per_page` 1–100 和 `max_pages` 1–1000；422 响应不回显输入。无 `GITHUB_TOKEN` 时预检返回 blocked，创建/重试不会启动执行器；只有认证后的显式创建或重试才激活后台串行 runner。默认 `/health` 不构造任务存储、不启动执行器或访问外部服务。控制 API 专项 44 项通过，其中包含真实 `SerialJobRunner` 离线适配；当前全量 Python 测试为 400 passed、2 条既有依赖弃用警告。
 
 ### 计划 51：Vue 工作台导航与新增分析向导
 

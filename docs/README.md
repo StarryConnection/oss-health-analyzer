@@ -25,7 +25,7 @@
 - [GitHub 数据采集](../src/project_health/ingestion/README.md)
 - [数据标准化](../src/project_health/processing/README.md)
 - [指标、健康度与实验工具](../src/project_health/analytics/README.md)
-- [FastAPI 查询接口与可选 MySQL 查询后端](../src/project_health/api/README.md)
+- [FastAPI 查询接口、可选 MySQL 后端与默认关闭的本地控制模式](../src/project_health/api/README.md)
 - [Spark/HDFS 适配与物化](../src/project_health/bigdata/README.md)
 - [Vue + ECharts 看板](../frontend/README.md)
 

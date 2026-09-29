@@ -47,7 +47,7 @@ MySQL 分支是可选查询副本；本地 JSON/JSONL 文件仍为权威源。sc
 | `processing` | 校验成功采集运行，标准化时间与字段，在单次运行内去重并记录异常 | 使用本地 Python，不依赖集群 |
 | `analytics` | 月度指标、健康度、场景评估、实验/标注评估和论文材料导出 | baseline-v1 为默认，calibrated-v1 为候选 |
 | `pipeline` | 按批次 manifest 串行处理仓库并隔离单仓库阶段失败 | 本地文件流水线 |
-| `api` | 安全读取 curated 运行、实验/标注/Hive 报告，并可选代理固定 Hive v2 月度查询 | curated/实验/标注可选 MySQL；Hive 报告始终读取本地 JSON；Hive SQL 查询需显式启用 loopback 网关；无写接口 |
+| `api` | 默认安全读取 curated 运行、实验/标注/Hive 报告，并可选代理固定 Hive v2 月度查询；应用工厂可显式加入任务控制 router | 模块级 app 只读；控制模式要求进程内随机令牌和精确 loopback Host/Origin，当前用户启动器尚待计划 53 |
 | `frontend` | 通过 API 展示运行、月份指标、模型比较、实验/标注摘要、Hive 验证状态和 Hive 活动数据 | Vue/Vite/ECharts 本地开发；不直连数据库 |
 | `bigdata` | Spark 指标一致性验证、批次验证和可选独立物化 | 单机验证，不是生产集群 |
 | `storage` | 以 writer 显式导入 API 可见数据；API 以独立 reader 提供 MySQL 查询 | 可选 Connector；reader 数据库权限需由显式授权脚本收敛；不写 raw/processed |
@@ -78,9 +78,10 @@ MySQL 分支是可选查询副本；本地 JSON/JSONL 文件仍为权威源。sc
 
 ## 运行与安全边界
 
-- GitHub Token 只从环境变量读取；API 与前端不读取 Token。
+- GitHub Token 只从环境变量读取；查询 API 与前端不读取 Token。控制 API 只判断应用进程是否已配置，不接收或返回 Token。
 - 应用编排预检不读取 Token、不访问 GitHub 且不创建输出；正式在线分析继续只从进程环境读取 `GITHUB_TOKEN`。本地批次分析按安全 batch ID 限制在 raw 根目录内。
-- 任务创建、列表、详情、取消和重试均为本地状态操作；只有显式执行队首任务才可能加载 `.env` 并访问 GitHub。系统文件锁保证同一运行时目录只有一个任务执行器；遗留 `running` 状态在下次启动时收敛为 `interrupted`，不会自动重跑。
+- CLI 的任务创建、列表、详情、取消和重试均为本地状态操作，只有显式 `jobs run-next` 才可能加载 `.env` 并访问 GitHub。应用控制模式的预检、列表、详情和 `/health` 同样无执行副作用；认证后的创建或重试 POST 是明确联网操作，会在凭据和输入校验通过后惰性启动串行 runner。系统文件锁保证共享任一分析输出根时只有一个任务执行器；遗留 `running` 状态在执行器下次启动时收敛为 `interrupted`，不会自动重试。
+- 普通 `project_health.api.main:app` 不注册控制路由，环境变量不能开启。显式控制运行时要求至少 32 字符的随机会话令牌、精确 loopback Host/Origin 白名单、POST Origin 和严格无路径请求 schema；不启用宽泛 CORS，422 响应不回显输入。
 - 排队任务可立即取消；运行中取消在采集前、采集完成后或进入本地流水线前的安全边界生效。正在进行的单个 HTTP 请求和本地流水线阶段不被强制终止，继续受既有超时和错误隔离控制。
 - GitHub REST 分页只跟随配置 API 同源的 `Link: rel=next` 和重定向；非同源目标会被拒绝，避免 Authorization 头被带出当前 API 主机；采集错误字段和 CLI 错误输出会脱敏 Token、URL 和本机路径。
 - API 对数据根目录和文件名做校验，文件缺失或损坏以 HTTP 状态返回；读取不触发隐式重算。

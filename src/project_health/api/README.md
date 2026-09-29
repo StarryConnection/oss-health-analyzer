@@ -1,6 +1,6 @@
 # FastAPI 本地查询接口
 
-本目录提供面向本地开发的只读 API。默认从 `data/curated` 读取已有的 `summary.json`、`metrics.jsonl`、健康度文件，以及从 `data/reports` 读取聚合实验报告。可显式切换到 MySQL 查询已导入的同一批 API 可见内容；API 本身始终不提供写入，不会访问 GitHub，也不会在请求期间导入或重算数据。
+本目录提供面向本地开发的查询 API。默认模块级入口 `project_health.api.main:app` 仍是只读服务：从 `data/curated` 读取已有的 `summary.json`、`metrics.jsonl`、健康度文件，并从 `data/reports` 读取聚合实验报告；也可显式切换到 MySQL 查询已导入的同一批 API 可见内容。只有后续本地应用启动器显式调用应用工厂并注入 `ControlRuntime` 时，才会注册受保护的任务控制接口。普通 Uvicorn 命令不会因环境变量自动进入控制模式。
 
 ## 数据根目录
 
@@ -94,6 +94,8 @@ $env:PYTHONPATH = "src"
 python -m uvicorn project_health.api.main:app --host 127.0.0.1 --port 8000
 ```
 
+以上入口只注册查询路由，不访问 GitHub、不创建任务、不启动任务执行器。面向用户的单端口应用启动命令将在计划 53 提供；在该入口完成前，不应把控制运行时作为公网服务或用多 worker Uvicorn 启动。
+
 ## 接口
 
 ```text
@@ -110,6 +112,26 @@ GET /api/v1/reports/hive
 GET /api/v1/reports/hive/{version}/{report_id}
 GET /api/v1/hive/monthly-metrics
 ```
+
+### 本地应用控制模式（默认关闭）
+
+`create_app(control_runtime)` 供本地应用启动器组合以下路由；`create_app()` 和模块级 `app` 均不包含它们：
+
+```text
+GET  /api/v1/control/capabilities
+POST /api/v1/control/preflight
+POST /api/v1/control/jobs
+GET  /api/v1/control/jobs?status=&offset=&limit=
+GET  /api/v1/control/jobs/{job_id}
+POST /api/v1/control/jobs/{job_id}/retry
+POST /api/v1/control/jobs/{job_id}/cancel
+```
+
+控制运行时只存在于当前进程内。启动器必须通过 `ControlRuntime.create(...)` 生成随机会话令牌，并注入本次监听地址对应的精确 Host 和 Origin 白名单。每个控制请求都必须在 `X-Project-Health-Session` 请求头携带令牌；POST 还必须携带允许的 `Origin`。实现不安装 CORS 中间件，外部 Origin 和 OPTIONS 预检不会得到授权。令牌不会出现在能力响应、任务文件、错误或日志中。
+
+预检和任务创建只接受 `repositories`、`since`、`until`、`per_page`、`max_pages`。仓库数最多 50，`per_page` 为 1–100，`max_pages` 为 1–1000；额外的命令、SQL 或路径字段会被拒绝，422 响应只返回字段位置和错误类型，不回显请求值。预检不会联网或写任务；无 `GITHUB_TOKEN` 时返回 `blocked`。创建和重试在凭据可用且请求通过校验后才惰性启动串行执行器，属于明确的联网操作；页面查询、能力、列表、详情和 `/health` 不启动执行器。
+
+任务响应是 `data/runtime/jobs/` 中公开状态的安全投影，包含规范化请求、阶段、结果和脱敏错误，不包含输出根、Token 或原始 GitHub 响应。列表支持 `status`、`offset` 和 `limit`，其中 `limit` 最大 100。重试创建新任务，不改写原记录；取消沿用安全阶段边界语义。
 
 `/api/v1/runs` 返回完整指标运行的仓库、运行 ID、时间范围、月份数量和 `health_available`。
 
@@ -164,5 +186,5 @@ Hive SQL 数据仍为本地离线分析副本。由操作者显式执行 `script
 - JSON 损坏或结果结构不一致返回 500；
 - 路由参数只允许安全文件名字符，路径始终限制在 `CURATED_DATA_ROOT` 内；
 - 报告路径只允许安全 JSON 文件名，并限制在 `REPORTS_ROOT` 内；
-- API 不提供写接口，不接受 Token，不把本地绝对路径返回给客户端。
+- 默认模块级 API 不提供写接口或任务控制；显式应用模式仅接受进程内会话令牌请求头，不接收或返回 GitHub Token，也不把本地绝对路径返回给客户端。
 - MySQL 是可选的追加式查询副本，不替代 JSON/JSONL 权威文件；Hive 的 SQL 数据仍独立于 API，只有已有的本地验证报告通过只读查询端点向看板展示。

@@ -89,7 +89,7 @@ Copy-Item .env.example .env
 
 ## 本地任务调试
 
-任务只能由显式命令或后续应用控制接口创建。以下操作不会在查看任务时自动联网：
+任务只能由显式命令或受保护的应用控制请求创建。当前面向用户的应用启动器仍待计划 53；以下 CLI 查看操作不会自动联网：
 
 ```powershell
 # 纯本地入队
@@ -114,6 +114,17 @@ python -m project_health retry <job-id>
 ```
 
 进程异常退出后，下一次启动执行器会把遗留 `running` 任务标为 `interrupted`，不会自动重跑。采集中的单个 HTTP 请求和本地流水线阶段不会被强制终止；取消请求会等待安全边界。
+
+## 控制 API 开发边界
+
+`python -m uvicorn project_health.api.main:app ...` 始终启动只读 API。控制模式不能由环境变量打开，只能由本地应用入口在同一进程构造 `JobStore`、`SerialJobRunner`、`ControlRuntime` 后调用 `create_app(runtime)`。启动器必须：
+
+- 使用 `ControlRuntime.create(...)` 生成本次进程的随机会话令牌，不写入磁盘、命令行、响应或日志；
+- 只传入实际 loopback 监听地址对应的精确 Host 与 Origin，且使用单 worker；
+- 将会话令牌只注入本次本地前端会话的 `X-Project-Health-Session` 头；
+- 在退出时让 FastAPI lifespan 停止本启动器激活的 runner，不管理其他 Uvicorn、Vite、Docker 或数据库进程。
+
+控制 API 的 GET 可省略 Origin，但只接受白名单 Host 和有效会话令牌；POST 还要求白名单 Origin。不要添加 `allow_origins=["*"]` 或把控制路由注册到默认模块级 app。预检不联网、不写任务；只有通过认证、输入和 GitHub 凭据检查的创建/重试请求才会启动 runner。
 
 ## 开发与提交约定
 

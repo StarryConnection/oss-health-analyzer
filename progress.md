@@ -34,6 +34,17 @@
 - 定向测试 `tests/test_unified_cli.py tests/test_application_jobs.py tests/test_application_analysis.py`：74 passed。全量 `python -m pytest -q tests`：356 passed、2 条既有依赖弃用警告；`python -m compileall -q src tests` 通过。
 - 下一步：计划 50，默认关闭并受本机会话保护的控制 API。
 
+## 2026-09-29：计划 50 默认关闭的本地控制 API 完成
+
+- 将现有查询端点绑定到只读 `APIRouter`，增加 `create_app(control_runtime=None)`；普通 `project_health.api.main:app` 和其 OpenAPI 不包含控制路由，环境变量不能切换模式，既有 Uvicorn 启动方式保持兼容。
+- 新增能力、预检、创建任务、分页列表、详情、重试和取消接口。预检不联网、不写任务；无 GitHub 凭据时返回 blocked，创建和重试明确拒绝且不启动 runner。
+- `ControlRuntime.create` 为每次进程生成随机会话令牌并隐藏 repr。控制请求要求精确 loopback Host、有效 `X-Project-Health-Session`；POST 还必须匹配 Origin。没有加入 CORS 中间件，外源 OPTIONS 不获得授权。
+- 请求 schema 禁止额外字段，只接受仓库、日期和分页参数；控制层将单任务限制为最多 50 个仓库、`per_page <= 100`、`max_pages <= 1000`。422 响应不回显提交值，任务存储错误只返回通用信息，非法及编码路径逃逸不能进入状态目录。
+- runner 采用惰性激活：只有认证后的显式创建或重试在凭据和输入通过后才启动；`/health`、能力、预检、列表和详情不会执行任务。应用 lifespan 只停止本运行时实际激活的 runner。
+- 前置架构、安全与测试契约子代理结果已用于设计，并据安全审查建议补上 `max_pages` 与仓库数上限。实现后缺陷、安全和测试复核子代理因额度上限未执行；未自动使用重置卡，改由本地逐项审查和负向测试完成。
+- `tests/test_control_api.py`：44 passed，包含真实 `SerialJobRunner` 的离线 HTTP 适配。全量 `python -m pytest -q tests`：400 passed、2 条既有第三方弃用警告；`compileall`、默认 OpenAPI 只读冒烟、diff 和敏感信息检查均通过。
+- 下一步：计划 51，Vue 工作台导航与新增分析向导。
+
 ## 2026-09-28：第二阶段立项与计划 46 完成
 
 - 用户确认把“本地应用工作台 + 统一 CLI”方案列为项目第二阶段，并要求拆成小计划持续实施到完成落地。
