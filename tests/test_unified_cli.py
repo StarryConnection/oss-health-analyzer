@@ -7,7 +7,12 @@ from typing import Any
 import pytest
 
 from project_health import cli as cli_module
-from project_health.application import AnalysisItemResult, AnalysisResult
+from project_health.application import (
+    AnalysisItemResult,
+    AnalysisResult,
+    JobStore,
+    preflight_analysis,
+)
 from project_health.cli import main
 
 
@@ -42,7 +47,21 @@ def write_project_layout(root: Path) -> None:
     (root / "frontend" / "package.json").write_text("{}", encoding="utf-8")
 
 
-@pytest.mark.parametrize("arguments", [["--help"], ["doctor", "--help"], ["analyze", "--help"], ["batch", "--help"]])
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["--help"],
+        ["doctor", "--help"],
+        ["analyze", "--help"],
+        ["batch", "--help"],
+        ["jobs", "--help"],
+        ["jobs", "list", "--help"],
+        ["jobs", "show", "--help"],
+        ["jobs", "run-next", "--help"],
+        ["jobs", "cancel", "--help"],
+        ["retry", "--help"],
+    ],
+)
 def test_unified_help_is_available(arguments: list[str]) -> None:
     with pytest.raises(SystemExit) as error:
         main(arguments)
@@ -310,3 +329,227 @@ def test_runtime_error_redacts_token_url_and_workspace(
     assert str(tmp_path) not in error
     assert "[REDACTED]" in error
     assert "[URL]" in error
+
+
+def test_analyze_enqueue_persists_job_without_env_network_or_outputs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        cli_module,
+        "load_dotenv",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("must not load env")),
+    )
+    monkeypatch.setattr(
+        cli_module,
+        "run_analysis",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("must not run")),
+    )
+
+    code = main(
+        [
+            "analyze",
+            "--repo",
+            "https://github.com/fastapi/fastapi",
+            "--since",
+            "2026-01-01",
+            "--until",
+            "2026-01-31",
+            "--enqueue",
+            "--json",
+        ]
+    )
+
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert payload["status"] == "queued"
+    assert payload["request"]["repositories"] == ["fastapi/fastapi"]
+    assert len(list((tmp_path / "data" / "runtime" / "jobs").glob("*.json"))) == 1
+    assert not (tmp_path / "data" / "raw").exists()
+
+
+def test_batch_enqueue_preserves_config_without_running_analysis(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    config = tmp_path / "batch.json"
+    config.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "since": "2026-01-01",
+                "until": "2026-02-28",
+                "per_page": 50,
+                "max_pages": 20,
+                "repositories": ["one/repo", "two/repo"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        cli_module,
+        "load_dotenv",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("must not load env")),
+    )
+    monkeypatch.setattr(
+        cli_module,
+        "run_analysis",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("must not run")),
+    )
+
+    assert main(["batch", "--config", str(config), "--enqueue", "--json"]) == 0
+
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["status"] == "queued"
+    assert payload["request"] == {
+        "repositories": ["one/repo", "two/repo"],
+        "repository_count": 2,
+        "since": "2026-01-01",
+        "until": "2026-02-28",
+        "per_page": 50,
+        "max_pages": 20,
+    }
+    assert not (tmp_path / "data" / "raw").exists()
+
+
+def test_jobs_list_show_and_cancel_are_local_operations(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    plan = preflight_analysis("fastapi/fastapi", "2026-01-01", "2026-01-31")
+    created = JobStore().create(plan)
+
+    assert main(["jobs", "list", "--status", "queued", "--json"]) == 0
+    listed = json.loads(capsys.readouterr().out)
+    assert listed["count"] == 1
+    assert listed["jobs"][0]["job_id"] == created.job_id
+
+    assert main(["jobs", "show", created.job_id, "--json"]) == 0
+    shown = json.loads(capsys.readouterr().out)
+    assert shown["status"] == "queued"
+
+    assert main(["jobs", "cancel", created.job_id, "--json"]) == 0
+    cancelled = json.loads(capsys.readouterr().out)
+    assert cancelled["status"] == "cancelled"
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["jobs", "show", "../escape"],
+        ["jobs", "cancel", "../escape"],
+        ["retry", "../escape"],
+    ],
+)
+def test_job_commands_treat_unsafe_identity_as_input_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    arguments: list[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    assert main(arguments) == 2
+    assert "job ID is invalid" in capsys.readouterr().err
+
+
+def test_jobs_run_next_loads_env_only_for_a_claimed_job(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    loaded: list[Path] = []
+    monkeypatch.setattr(
+        cli_module,
+        "load_dotenv",
+        lambda path, override: loaded.append(path),
+    )
+    monkeypatch.setattr(cli_module, "run_analysis", lambda *args, **kwargs: result())
+
+    assert main(["jobs", "run-next", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"status": "idle", "job": None}
+    assert loaded == []
+
+    JobStore().create(
+        preflight_analysis("fastapi/fastapi", "2026-01-01", "2026-01-31")
+    )
+    assert main(["jobs", "run-next", "--json"]) == 0
+    completed = json.loads(capsys.readouterr().out)
+    assert completed["status"] == "success"
+    assert loaded == [tmp_path / ".env"]
+
+
+def test_retry_command_queues_only_failed_repositories(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    store = JobStore()
+    original = store.create(
+        preflight_analysis(
+            ["one/repo", "two/repo"], "2026-01-01", "2026-01-31"
+        )
+    )
+    store.claim_next()
+    partial = AnalysisResult(
+        batch_id="batch-001",
+        report_id="batch-001",
+        status="partial_failure",
+        collection_status="failed",
+        repository_count=2,
+        success_count=1,
+        failure_count=1,
+        items=(
+            AnalysisItemResult(
+                repo="one/repo",
+                source_run_id="run-001",
+                status="success",
+                stages=(("processing", "success"),),
+                errors=(),
+            ),
+            AnalysisItemResult(
+                repo="two/repo",
+                source_run_id=None,
+                status="failed",
+                stages=(("processing", "skipped"),),
+                errors=(),
+            ),
+        ),
+    )
+    store.complete(original.job_id, partial)
+
+    assert main(["retry", original.job_id, "--json"]) == 0
+
+    retry = json.loads(capsys.readouterr().out)
+    assert retry["status"] == "queued"
+    assert retry["retry_of"] == original.job_id
+    assert retry["request"]["repositories"] == ["two/repo"]
+    assert store.get(original.job_id).status == "partial_failure"
+
+
+def test_enqueue_rejects_dry_run_combination(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code = main(
+        [
+            "analyze",
+            "--repo",
+            "fastapi/fastapi",
+            "--since",
+            "2026-01-01",
+            "--until",
+            "2026-01-31",
+            "--dry-run",
+            "--enqueue",
+        ]
+    )
+    assert code == 2
+    assert "cannot be combined" in capsys.readouterr().err

@@ -7,6 +7,8 @@
 ```python
 from project_health.application import (
     AnalysisPaths,
+    JobStore,
+    SerialJobRunner,
     preflight_analysis,
     run_analysis,
     run_existing_batch,
@@ -17,6 +19,8 @@ from project_health.application import (
 - `run_analysis(...)`：从进程环境读取既有采集模块要求的 `GITHUB_TOKEN`，串行执行批量采集，再执行标准化、指标和两个健康度模型。
 - `run_existing_batch(batch_id, ...)`：只处理 `data/raw/batches/<batch-id>/manifest.json` 对应的既有本地批次，不访问 GitHub，也不需要 Token。
 - `AnalysisResult.to_dict()`：只公开批次/报告 ID、仓库、运行 ID、阶段状态和脱敏错误，不包含 Token 或本机绝对路径。
+- `JobStore`：在 `data/runtime/jobs/` 原子保存 schema v1 任务状态，提供列表、恢复、取消和失败仓库重试。
+- `SerialJobRunner`：通过系统文件锁保持单执行器，可前台运行一个任务或由后续应用生命周期启动单工作线程。
 
 输出根默认保持现有约定：
 
@@ -55,6 +59,17 @@ python -m project_health analyze --batch-id <batch-id>
 
 # 批量配置校验或执行
 python -m project_health batch --config config/repositories.example.json --dry-run
+
+# 纯本地入队、查看和显式执行
+python -m project_health analyze `
+  --repo fastapi/fastapi `
+  --since 2025-01-01 `
+  --until 2025-12-31 `
+  --enqueue
+python -m project_health jobs list
+python -m project_health jobs run-next
+python -m project_health jobs cancel <job-id>
+python -m project_health retry <job-id>
 ```
 
 加 `--json` 可取得不包含秘密和绝对路径的机器可读结果。旧模块 CLI 继续可用。
@@ -64,5 +79,8 @@ python -m project_health batch --config config/repositories.example.json --dry-r
 - 本模块不保存或接收命令行 Token；正式采集沿用 `GITHUB_TOKEN` 进程环境变量。
 - GitHub URL 仅接受无账号、端口、查询参数和片段的 `https://github.com/<owner>/<repo>`。
 - 本地批次只接受安全 batch ID，并将 manifest 路径限制在配置的 raw 根目录内。
-- 本模块是同步业务服务，不负责后台线程、任务持久化、HTTP、浏览器或桌面窗口；这些能力由后续计划独立实现。
+- 任务文件不保存 Token、GitHub 原始响应或绝对路径；顶层异常和逐仓库错误在写入前再次脱敏。
+- `jobs list/show/cancel`、`retry` 和 `--enqueue` 都不访问 GitHub；只有正式分析或显式 `jobs run-next` 会执行在线采集。
+- 运行中取消只在安全阶段边界检查，不强制中断活动 HTTP 请求或正在运行的本地流水线阶段。
+- 本模块不提供 HTTP、浏览器或桌面窗口；这些能力由后续计划独立实现。
 - 13 项指标、时间窗口、健康度模型和文件权威来源均沿用现有模块语义。

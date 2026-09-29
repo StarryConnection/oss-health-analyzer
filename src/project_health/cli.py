@@ -13,11 +13,22 @@ from dotenv import load_dotenv
 
 from . import __version__
 from .application import (
+    AnalysisPlan,
     AnalysisRequestError,
     AnalysisResult,
     preflight_analysis,
     run_analysis,
     run_existing_batch,
+)
+from .application.jobs import (
+    JOB_STATUSES,
+    JobNotFoundError,
+    JobRecord,
+    JobStateError,
+    JobStore,
+    JobStoreError,
+    RunnerBusyError,
+    SerialJobRunner,
 )
 from .ingestion.batch import BatchConfigError, load_batch_config
 from .ingestion.sanitization import sanitize_error_message
@@ -54,6 +65,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="validate an online repository request without credentials, network, or writes",
     )
+    analyze.add_argument(
+        "--enqueue",
+        action="store_true",
+        help="save a validated online request as a queued local job without running it",
+    )
     analyze.add_argument("--json", action="store_true", help="print machine-readable JSON")
     analyze.set_defaults(handler=_analyze_command)
 
@@ -67,8 +83,46 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="validate configuration without credentials, network, or writes",
     )
+    batch.add_argument(
+        "--enqueue",
+        action="store_true",
+        help="save the validated batch as a queued local job without running it",
+    )
     batch.add_argument("--json", action="store_true", help="print machine-readable JSON")
     batch.set_defaults(handler=_batch_command)
+
+    jobs = subparsers.add_parser("jobs", help="inspect and operate persistent local jobs")
+    job_commands = jobs.add_subparsers(dest="jobs_command", required=True)
+
+    jobs_list = job_commands.add_parser("list", help="list local jobs")
+    jobs_list.add_argument("--status", choices=sorted(JOB_STATUSES), help="filter by status")
+    jobs_list.add_argument("--json", action="store_true", help="print machine-readable JSON")
+    jobs_list.set_defaults(handler=_jobs_list_command)
+
+    jobs_show = job_commands.add_parser("show", help="show one local job")
+    jobs_show.add_argument("job_id")
+    jobs_show.add_argument("--json", action="store_true", help="print machine-readable JSON")
+    jobs_show.set_defaults(handler=_jobs_show_command)
+
+    jobs_run = job_commands.add_parser(
+        "run-next",
+        help="explicitly run the oldest queued job in the foreground",
+    )
+    jobs_run.add_argument("--json", action="store_true", help="print machine-readable JSON")
+    jobs_run.set_defaults(handler=_jobs_run_next_command)
+
+    jobs_cancel = job_commands.add_parser("cancel", help="request safe cancellation")
+    jobs_cancel.add_argument("job_id")
+    jobs_cancel.add_argument("--json", action="store_true", help="print machine-readable JSON")
+    jobs_cancel.set_defaults(handler=_jobs_cancel_command)
+
+    retry = subparsers.add_parser(
+        "retry",
+        help="create a new queued job for failed repositories",
+    )
+    retry.add_argument("job_id")
+    retry.add_argument("--json", action="store_true", help="print machine-readable JSON")
+    retry.set_defaults(handler=_retry_command)
     return parser
 
 
@@ -118,9 +172,9 @@ def _doctor_command(args: argparse.Namespace) -> int:
 
 def _analyze_command(args: argparse.Namespace) -> int:
     if args.batch_id is not None:
-        if args.since or args.until or args.dry_run:
+        if args.since or args.until or args.dry_run or args.enqueue:
             return _input_error(
-                "--batch-id cannot be combined with --since, --until, or --dry-run"
+                "--batch-id cannot be combined with --since, --until, --dry-run, or --enqueue"
             )
         try:
             result = run_existing_batch(args.batch_id)
@@ -143,12 +197,16 @@ def _analyze_command(args: argparse.Namespace) -> int:
     except AnalysisRequestError as exc:
         return _input_error(str(exc))
 
+    if args.dry_run and args.enqueue:
+        return _input_error("--dry-run cannot be combined with --enqueue")
     if args.dry_run:
         _print_payload(
             {"status": "ready", "network_checked": False, "plan": plan.to_dict()},
             as_json=args.json,
         )
         return 0
+    if args.enqueue:
+        return _enqueue_plan(plan, as_json=args.json)
 
     load_dotenv(Path.cwd() / ".env", override=False)
     try:
@@ -173,12 +231,16 @@ def _batch_command(args: argparse.Namespace) -> int:
     except BatchConfigError as exc:
         return _input_error(_safe_error_message(str(exc)))
 
+    if args.dry_run and args.enqueue:
+        return _input_error("--dry-run cannot be combined with --enqueue")
     if args.dry_run:
         _print_payload(
             {"status": "ready", "network_checked": False, "plan": plan.to_dict()},
             as_json=args.json,
         )
         return 0
+    if args.enqueue:
+        return _enqueue_plan(plan, as_json=args.json)
 
     load_dotenv(Path.cwd() / ".env", override=False)
     try:
@@ -188,9 +250,110 @@ def _batch_command(args: argparse.Namespace) -> int:
     return _finish_result(result, as_json=args.json)
 
 
+def _jobs_list_command(args: argparse.Namespace) -> int:
+    try:
+        records = JobStore().list(status=args.status)
+    except JobStoreError as exc:
+        return _runtime_error(exc)
+    payload = {"count": len(records), "jobs": [record.to_dict() for record in records]}
+    if args.json:
+        _print_payload(payload, as_json=True)
+    elif records:
+        for record in records:
+            _print_job(record)
+    else:
+        print("No local jobs.")
+    return 0
+
+
+def _jobs_show_command(args: argparse.Namespace) -> int:
+    try:
+        record = JobStore().get(args.job_id)
+    except (JobNotFoundError, JobStateError) as exc:
+        return _input_error(str(exc))
+    except JobStoreError as exc:
+        return _runtime_error(exc)
+    _print_job_record(record, as_json=args.json)
+    return 0
+
+
+def _jobs_run_next_command(args: argparse.Namespace) -> int:
+    def execute(
+        record: JobRecord,
+        cancel_check: Callable[[], bool],
+        stage_callback: Callable[[str], None],
+    ) -> AnalysisResult:
+        load_dotenv(Path.cwd() / ".env", override=False)
+        return run_analysis(
+            record.plan,
+            cancel_check=cancel_check,
+            stage_callback=stage_callback,
+        )
+
+    try:
+        record = SerialJobRunner(JobStore(), executor=execute).run_next()
+    except RunnerBusyError as exc:
+        return _runtime_error(exc)
+    except JobStoreError as exc:
+        return _runtime_error(exc)
+    if record is None:
+        if args.json:
+            _print_payload({"status": "idle", "job": None}, as_json=True)
+        else:
+            print("No queued jobs.")
+        return 0
+    _print_job_record(record, as_json=args.json)
+    return 0 if record.status == "success" else 1
+
+
+def _jobs_cancel_command(args: argparse.Namespace) -> int:
+    try:
+        record = JobStore().request_cancel(args.job_id)
+    except (JobNotFoundError, JobStateError) as exc:
+        return _input_error(str(exc))
+    except JobStoreError as exc:
+        return _runtime_error(exc)
+    _print_job_record(record, as_json=args.json)
+    return 0
+
+
+def _retry_command(args: argparse.Namespace) -> int:
+    try:
+        record = JobStore().retry(args.job_id)
+    except (JobNotFoundError, JobStateError) as exc:
+        return _input_error(str(exc))
+    except JobStoreError as exc:
+        return _runtime_error(exc)
+    _print_job_record(record, as_json=args.json)
+    return 0
+
+
+def _enqueue_plan(plan: AnalysisPlan, *, as_json: bool) -> int:
+    try:
+        record = JobStore().create(plan)
+    except JobStoreError as exc:
+        return _runtime_error(exc)
+    _print_job_record(record, as_json=as_json)
+    return 0
+
+
 def _finish_result(result: AnalysisResult, *, as_json: bool) -> int:
     _print_payload(result.to_dict(), as_json=as_json)
     return 0 if result.status == "success" else 1
+
+
+def _print_job_record(record: JobRecord, *, as_json: bool) -> None:
+    if as_json:
+        _print_payload(record.to_dict(), as_json=True)
+    else:
+        _print_job(record)
+
+
+def _print_job(record: JobRecord) -> None:
+    print(
+        f"Job {record.job_id}: {record.status} "
+        f"({len(record.plan.repositories)} repositories, stage {record.current_stage})"
+    )
 
 
 def _print_payload(payload: dict[str, Any], *, as_json: bool) -> None:

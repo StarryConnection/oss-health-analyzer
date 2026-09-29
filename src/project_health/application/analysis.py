@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 import json
@@ -25,6 +25,10 @@ _SAFE_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 
 class AnalysisRequestError(ValueError):
     """Raised when a local analysis request is invalid."""
+
+
+class AnalysisCancelled(RuntimeError):
+    """Raised when an analysis is cancelled at a safe stage boundary."""
 
 
 @dataclass(frozen=True)
@@ -215,14 +219,20 @@ def run_analysis(
     *,
     paths: AnalysisPaths | None = None,
     model_config: Path | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+    stage_callback: Callable[[str], None] | None = None,
 ) -> AnalysisResult:
     """Collect and process one validated batch into dashboard-ready results."""
 
     selected_paths = paths or AnalysisPaths()
+    _check_cancelled(cancel_check)
+    _emit_stage(stage_callback, "collection")
     batch_dir = run_batch_config(plan.to_batch_config(), selected_paths.raw_root)
     batch_id = batch_dir.name
     manifest_file = batch_dir / "manifest.json"
     report_file = selected_paths.reports_root / f"{batch_id}.json"
+    _check_cancelled(cancel_check)
+    _emit_stage(stage_callback, "pipeline")
     report_path = run_batch_pipeline(
         manifest_file,
         raw_root=selected_paths.raw_root,
@@ -241,6 +251,8 @@ def run_existing_batch(
     *,
     paths: AnalysisPaths | None = None,
     model_config: Path | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+    stage_callback: Callable[[str], None] | None = None,
 ) -> AnalysisResult:
     """Process one known local collection batch without GitHub access."""
 
@@ -259,6 +271,8 @@ def run_existing_batch(
         raise AnalysisRequestError("local batch does not exist")
 
     report_file = selected_paths.reports_root / f"{batch_id}.json"
+    _check_cancelled(cancel_check)
+    _emit_stage(stage_callback, "pipeline")
     report_path = run_batch_pipeline(
         manifest_file,
         raw_root=selected_paths.raw_root,
@@ -270,6 +284,16 @@ def run_existing_batch(
     manifest = _read_object(manifest_file, "batch manifest")
     report = _read_object(report_path, "pipeline report")
     return _build_result(manifest, report, report_path)
+
+
+def _check_cancelled(cancel_check: Callable[[], bool] | None) -> None:
+    if cancel_check is not None and cancel_check():
+        raise AnalysisCancelled("analysis cancelled at a safe stage boundary")
+
+
+def _emit_stage(stage_callback: Callable[[str], None] | None, stage: str) -> None:
+    if stage_callback is not None:
+        stage_callback(stage)
 
 
 def _read_object(path: Path, label: str) -> Mapping[str, Any]:

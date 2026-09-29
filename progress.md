@@ -20,6 +20,20 @@
 - `jobs`/`retry` 在计划 49 接入持久任务运行器后加入，`app` 在计划 53 接入单端口启动器后加入，避免暴露无实际能力的占位命令。
 - 下一步：计划 49，本地任务状态与串行运行器。
 
+## 2026-09-29：计划 49 本地任务状态与串行运行器完成
+
+- 新增 `project_health.application.jobs`：每个任务使用 `data/runtime/jobs/<job-id>.json` 原子保存，schema 校验任务身份、规范化请求、状态、时间、阶段、结果和错误；运行时目录已加入 Git 忽略，仅保留说明文件。
+- 状态覆盖 `queued`、`running`、`success`、`partial_failure`、`failed`、`interrupted` 和 `cancelled`。启动恢复只把遗留 `running` 标为 `interrupted`，不自动重跑；重试始终创建新任务并保留原任务和数据。
+- `SerialJobRunner` 使用单工作线程和跨进程系统文件锁，避免同一工作区有两个领取者。任务错误在持久化前再次脱敏，不保存 Token、GitHub 原始响应或绝对路径。
+- 统一 CLI 增加 `analyze/batch --enqueue`、`jobs list/show/run-next/cancel` 和 `retry`。入队、查看、取消、重试均不加载 `.env` 或访问 GitHub；只有显式 `jobs run-next` 领取到任务后才加载本地环境并执行。
+- 取消在采集前、采集完成后和流水线开始前响应；活动请求和已进入的本地阶段不会被强制终止。部分失败只重试失败仓库，顶层失败/中断/取消在无逐仓库结果时重试原请求。
+- 子代理只读设计审查确认复用现有应用编排与逐仓库结果是最小可靠路径，并指出必须增加运行器排他锁和 `data/runtime` 忽略规则；两项均已落实。后续只读缺陷审查另行记录。
+- 缺陷复核指出并已修复三项边界：取消检查与阶段切换竞态、不同任务目录共享同一分析输出时的执行器锁范围、非法 job ID 的 CLI 退出码。对应回归测试已加入。
+- 测试审查补充了跨进程输出锁、活动采集期间的延迟取消、中断任务重试和批量入队四个边界；现已用离线回归覆盖。执行器会对 raw、processed、curated、reports 四个输出根分别持锁，任一根共享都会拒绝第二个 runner。
+- 相同系统时钟刻度下的新任务会在状态锁内分配严格递增的创建时间，FIFO 不依赖随机 job ID 的字典序。
+- 定向测试 `tests/test_unified_cli.py tests/test_application_jobs.py tests/test_application_analysis.py`：74 passed。全量 `python -m pytest -q tests`：356 passed、2 条既有依赖弃用警告；`python -m compileall -q src tests` 通过。
+- 下一步：计划 50，默认关闭并受本机会话保护的控制 API。
+
 ## 2026-09-28：第二阶段立项与计划 46 完成
 
 - 用户确认把“本地应用工作台 + 统一 CLI”方案列为项目第二阶段，并要求拆成小计划持续实施到完成落地。

@@ -51,6 +51,8 @@ python -m project_health --help
 python -m project_health doctor --help
 python -m project_health analyze --help
 python -m project_health batch --help
+python -m project_health jobs --help
+python -m project_health retry --help
 python -m project_health.ingestion.cli --help
 python -m project_health.processing.cli --help
 python -m project_health.analytics.cli --help
@@ -66,6 +68,7 @@ python -m project_health.bigdata.hive_warehouse_cli --help
 - 仅在需要本地配置时复制 `.env.example` 为 `.env`；再在本机填写 `GITHUB_TOKEN`、MySQL 密码或显式 Hive 查询开关。普通文件 API 不需要凭据。可选 Hive 初次装载脚本会在 Docker 预检后为 `docker/hive/.env` 生成随机本地密码；不要把该文件复制进根 `.env`、提交或粘贴到命令行。Hive 在线查询只复用既有凭据，不自动修改。
 - Token、密码和私有地址不得放进命令行参数、代码、文档、日志或测试数据。
 - `data/raw/`、`data/processed/`、`data/curated/`、`data/spark-curated/` 和 `data/reports/` 用于本地结果，生成内容不应提交。
+- `data/runtime/jobs/` 保存应用任务状态并被 Git 忽略。每个任务使用原子 JSON，只含规范化请求、公开结果和脱敏错误；不要把 Token、原始 GitHub 响应或绝对路径加入任务 schema。任务执行器通过本地系统文件锁保持单实例，另一个执行器会明确失败。
 - GitHub 分页只接受配置 API 同源的 `Link: rel=next` 和重定向；单仓与批次错误会对 Token、URL 和本机路径做脱敏。原始采集目录仍应视为本地数据。
 - MySQL 是可选查询副本；默认文件后端无需安装 Connector/Python。schema 初始化/导入使用 `MYSQL_USER`/`MYSQL_PASSWORD`，API 只使用 `MYSQL_API_USER`/`MYSQL_API_PASSWORD`；reader 配置缺失时不会回退到 writer。既有 named volume 不会因 Compose 环境变量自动授权 reader。授权脚本对 `MYSQL_DATABASE`、`MYSQL_USER`、`MYSQL_API_USER`、`MYSQL_API_PASSWORD` 优先读取当前进程环境，缺项再从根 `.env` 读取；无盘运行时，Compose 解析还要求同一 provisioning 进程提供 `MYSQL_PASSWORD` 与 `MYSQL_ROOT_PASSWORD`。
 - `scripts/provision_mysql_readonly.ps1` 只对已运行健康、loopback-only 的本地 MySQL 显式创建/修改 API 账号、重设密码、撤销其直接权限，并授予四张 API 表的 `SELECT`；不启动/停止服务、不做 init/import/migration、不授予 `schema_migrations` 或整库。远程 endpoint、`log_raw`、mandatory roles、API 账号角色污染或不健康服务都会 fail closed。该脚本会变更数据库账号和权限，真实运行需明确授权与单管理员维护窗口。
@@ -83,6 +86,34 @@ Copy-Item .env.example .env
 ```
 
 仅配置所需服务的变量。`docker/hive/.env` 是独立凭据文件，由首次 Hive 仓库脚本生成；不要从根 `.env` 复制或覆盖它。
+
+## 本地任务调试
+
+任务只能由显式命令或后续应用控制接口创建。以下操作不会在查看任务时自动联网：
+
+```powershell
+# 纯本地入队
+python -m project_health analyze `
+  --repo owner/repository `
+  --since 2025-01-01 `
+  --until 2025-12-31 `
+  --enqueue
+
+# 纯本地查看
+python -m project_health jobs list
+python -m project_health jobs show <job-id>
+
+# 显式执行最早的 queued 任务；此命令才可能访问 GitHub
+python -m project_health jobs run-next
+
+# 排队任务立即取消；运行中任务在下一个安全阶段边界响应
+python -m project_health jobs cancel <job-id>
+
+# 为失败仓库创建新的 queued 任务，原任务和输出保持不变
+python -m project_health retry <job-id>
+```
+
+进程异常退出后，下一次启动执行器会把遗留 `running` 任务标为 `interrupted`，不会自动重跑。采集中的单个 HTTP 请求和本地流水线阶段不会被强制终止；取消请求会等待安全边界。
 
 ## 开发与提交约定
 

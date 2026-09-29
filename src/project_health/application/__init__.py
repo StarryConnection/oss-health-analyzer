@@ -1,6 +1,7 @@
 """Shared application services used by local UI and command-line adapters."""
 
 from .analysis import (
+    AnalysisCancelled,
     AnalysisError,
     AnalysisItemResult,
     AnalysisPaths,
@@ -12,8 +13,22 @@ from .analysis import (
     run_analysis,
     run_existing_batch,
 )
+from .jobs import (
+    JOB_STATUSES,
+    RETRYABLE_JOB_STATUSES,
+    TERMINAL_JOB_STATUSES,
+    JobError,
+    JobNotFoundError,
+    JobRecord,
+    JobStateError,
+    JobStore,
+    JobStoreError,
+    RunnerBusyError,
+    SerialJobRunner,
+)
 
 __all__ = [
+    "AnalysisCancelled",
     "AnalysisError",
     "AnalysisItemResult",
     "AnalysisPaths",
@@ -24,4 +39,15 @@ __all__ = [
     "preflight_analysis",
     "run_analysis",
     "run_existing_batch",
+    "JOB_STATUSES",
+    "RETRYABLE_JOB_STATUSES",
+    "TERMINAL_JOB_STATUSES",
+    "JobError",
+    "JobNotFoundError",
+    "JobRecord",
+    "JobStateError",
+    "JobStore",
+    "JobStoreError",
+    "RunnerBusyError",
+    "SerialJobRunner",
 ]

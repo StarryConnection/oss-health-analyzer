@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-项目第二阶段正在实施，目标是把现有采集、分析和只读看板整合为本地应用工作台与统一 CLI。计划 46–48 已完成范围契约、共享编排服务和统一 CLI；后台任务、控制 API 与新增仓库页面尚未交付。完整计划见[第二阶段实施方案](docs/stage2_local_studio.md)。
+项目第二阶段正在实施，目标是把现有采集、分析和只读看板整合为本地应用工作台与统一 CLI。计划 46–49 已完成范围契约、共享编排服务、统一 CLI 和持久化串行任务运行器；控制 API 与新增仓库页面尚未交付。完整计划见[第二阶段实施方案](docs/stage2_local_studio.md)。
 
 已实现并验证的主要能力：
 
@@ -12,7 +12,8 @@
 - 本地 Python 标准化、单次运行去重、异常统计和 UTC 窗口边界处理。
 - 13 项月度活动指标、`baseline-v1` 与候选 `calibrated-v1` 健康度评分。
 - 多仓库采集、本地批量流水线、实验与人工参考标签评估、跨年度论文材料导出和离线审计。
-- 共享应用编排服务，可对 GitHub URL/仓库标识执行纯本地预检，复用现有批量采集与流水线完成端到端分析，或处理已有本地批次；统一 CLI 和应用面板仍按第二阶段后续计划实施。
+- 共享应用编排服务与统一 CLI，可对 GitHub URL/仓库标识执行纯本地预检，复用现有批量采集与流水线完成端到端分析，或处理已有本地批次。
+- 本地持久化任务队列与单执行器：任务状态原子保存到被 Git 忽略的 `data/runtime/jobs/`，支持重启中断收敛、失败仓库重试和安全边界取消；任务文件不保存 Token、原始响应或绝对路径。
 - FastAPI 聚合数据只读接口，以及 Vue 3 + ECharts 本地分析看板（含 Hive v1/v2 校验报告摘要）。
 - Vue 顶部内置分类使用说明，覆盖本地启动、看板操作、指标与数据边界、可选能力和常见问题；说明页只展示文档，不触发采集、计算或服务操作。
 - 可选 Docker Standalone Spark + 单节点 HDFS parity；已完成五仓库双年度既有运行批量对比，以及单运行 Spark 物化和 API 下游读取验证。
@@ -34,6 +35,7 @@
 | 采集与处理 | Python、GitHub REST API、JSONL | 已实现本地流程 |
 | 指标与健康度 | Python 标准库 | 已实现；候选模型不自动调参 |
 | 服务 | FastAPI、Uvicorn | 本地只读 API |
+| 本地任务 | 原子 JSON、单工作线程、系统文件锁 | 已实现；仅显式入队和执行，不含定时调度 |
 | 可视化 | Vue 3、Vite、ECharts | 本地看板 |
 | 可选大数据 | PySpark、Spark Standalone、Hadoop HDFS | parity 与单运行物化已做单机验证 |
 | 可选查询副本 | MySQL 8.4 | 已完成本地单机导入与 API 对照验证 |
@@ -82,6 +84,20 @@ python -m project_health analyze `
 ```
 
 移除 `--dry-run` 才会开始正式采集；正式采集要求当前进程或本地根 `.env` 已配置 `GITHUB_TOKEN`。Token 不接受命令行参数。批量入口为 `python -m project_health batch --config <配置文件>`，`--json` 提供机器可读安全结果。旧模块 CLI 继续保留。
+
+也可先纯本地入队，再显式执行队首任务：
+
+```powershell
+python -m project_health analyze `
+  --repo fastapi/fastapi `
+  --since 2025-01-01 `
+  --until 2025-12-31 `
+  --enqueue
+python -m project_health jobs list
+python -m project_health jobs run-next
+```
+
+`--enqueue` 只写本地任务状态，不读取 `.env`、不访问 GitHub。`jobs run-next` 才会为已领取的任务加载本地环境并执行；`jobs cancel <job-id>` 请求安全取消，`retry <job-id>` 会创建新任务且不改写原任务或历史数据。
 
 ### 启动后端 API
 
