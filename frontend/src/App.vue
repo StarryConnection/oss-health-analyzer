@@ -20,6 +20,14 @@
           </button>
           <button
             type="button"
+            :class="{ active: activeView === 'analysis' }"
+            :aria-current="activeView === 'analysis' ? 'page' : undefined"
+            @click="setActiveView('analysis')"
+          >
+            新增分析
+          </button>
+          <button
+            type="button"
             :class="{ active: activeView === 'guide' }"
             :aria-current="activeView === 'guide' ? 'page' : undefined"
             @click="setActiveView('guide')"
@@ -30,8 +38,10 @@
         <div class="read-only-badge">
           <span class="lock-mark">▣</span>
           <div>
-            <strong>本地只读数据</strong>
-            <small>数据来自本地文件 · 不写入源数据</small>
+            <strong>{{ activeView === "analysis" ? "显式本地任务" : "本地只读数据" }}</strong>
+            <small>
+              {{ activeView === "analysis" ? "最终确认后才访问 GitHub" : "数据来自本地文件 · 不写入源数据" }}
+            </small>
           </div>
         </div>
         <label class="theme-control">
@@ -472,11 +482,15 @@
       <HiveActivityPanel :report="hiveReport" :theme="activeTheme" />
       </template>
 
+      <AnalysisWizard
+        v-else-if="activeView === 'analysis'"
+        @show-dashboard="setActiveView('dashboard')"
+      />
       <UsageGuide v-else @show-dashboard="setActiveView('dashboard')" />
     </main>
 
     <footer class="footer">
-      <span>本页面为本地只读数据分析演示，不访问 GitHub 或其他外部服务。</span>
+      <span>看板保持只读；新增分析仅在最终确认后由本地后端访问 GitHub API。</span>
       <span>毕业设计 · 开源软件项目活跃度与健康度趋势评估</span>
     </footer>
   </div>
@@ -484,6 +498,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import AnalysisWizard from "./components/AnalysisWizard.vue";
 import ChartPanel from "./components/ChartPanel.vue";
 import ExperimentPanel from "./components/ExperimentPanel.vue";
 import FluentSelect from "./components/FluentSelect.vue";

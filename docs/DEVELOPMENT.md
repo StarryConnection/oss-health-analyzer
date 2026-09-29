@@ -31,6 +31,7 @@ export PYTHONPATH=src
 ```powershell
 cd frontend
 npm ci
+npm test
 npm run dev
 ```
 
@@ -117,7 +118,7 @@ python -m project_health retry <job-id>
 
 ## 控制 API 开发边界
 
-`python -m uvicorn project_health.api.main:app ...` 始终启动只读 API。控制模式不能由环境变量打开，只能由本地应用入口在同一进程构造 `JobStore`、`SerialJobRunner`、`ControlRuntime` 后调用 `create_app(runtime)`。启动器必须：
+`python -m uvicorn project_health.api.main:app ...` 始终启动只读 API。当前 Vue “新增分析”页会在该模式显示只读提示，本地完成输入校验且不会发出控制请求。控制模式不能由环境变量打开，只能由本地应用入口在同一进程构造 `JobStore`、`SerialJobRunner`、`ControlRuntime` 后调用 `create_app(runtime)`。启动器必须：
 
 - 使用 `ControlRuntime.create(...)` 生成本次进程的随机会话令牌，不写入磁盘、命令行、响应或日志；
 - 只传入实际 loopback 监听地址对应的精确 Host 与 Origin，且使用单 worker；

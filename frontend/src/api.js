@@ -1,24 +1,33 @@
-const API_BASE_URL = String(import.meta.env.VITE_API_BASE_URL || "/api/v1").replace(/\/$/, "");
+const API_BASE_URL = String(import.meta.env?.VITE_API_BASE_URL || "/api/v1").replace(/\/$/, "");
 const REQUEST_TIMEOUT_MS = 10000;
 const HIVE_QUERY_TIMEOUT_MS = 20000;
+const CONTROL_SESSION_META = "project-health-session";
+const CONTROL_SESSION_HEADER = "X-Project-Health-Session";
 
 export class ApiError extends Error {
-  constructor(message, status = 0) {
+  constructor(message, status = 0, code = "") {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code;
   }
 }
 
-async function requestJson(path, timeoutMs = REQUEST_TIMEOUT_MS) {
+async function requestJson(
+  path,
+  { timeoutMs = REQUEST_TIMEOUT_MS, method = "GET", headers = {}, body } = {}
+) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   let response;
   try {
     response = await fetch(API_BASE_URL + path, {
+      method,
       headers: {
-        Accept: "application/json"
+        Accept: "application/json",
+        ...headers
       },
+      body,
       signal: controller.signal
     });
 
@@ -36,11 +45,15 @@ async function requestJson(path, timeoutMs = REQUEST_TIMEOUT_MS) {
     }
 
     if (!response.ok) {
-      const detail =
-        payload && typeof payload.detail === "string"
-          ? payload.detail
-          : "本地 API 请求失败（HTTP " + response.status + "）。";
-      throw new ApiError(detail, response.status);
+      const detail = payload?.detail;
+      const message =
+        typeof detail === "string"
+          ? detail
+          : typeof detail?.message === "string"
+            ? detail.message
+            : "本地 API 请求失败（HTTP " + response.status + "）。";
+      const code = typeof detail?.code === "string" ? detail.code : "";
+      throw new ApiError(message, response.status, code);
     }
 
     return payload;
@@ -166,5 +179,79 @@ export function fetchHiveMonthlyMetrics({
   if (comparisonRepo) {
     params.set("comparison_repo", comparisonRepo);
   }
-  return requestJson("/hive/monthly-metrics?" + params.toString(), HIVE_QUERY_TIMEOUT_MS);
+  return requestJson("/hive/monthly-metrics?" + params.toString(), {
+    timeoutMs: HIVE_QUERY_TIMEOUT_MS
+  });
+}
+
+export function hasControlSession() {
+  return Boolean(readControlSessionToken());
+}
+
+export function fetchControlCapabilities() {
+  return requestControlJson("/capabilities");
+}
+
+export function preflightRepositoryAnalysis(payload) {
+  return requestControlJson("/preflight", {
+    method: "POST",
+    payload
+  });
+}
+
+export function createRepositoryAnalysisJob(payload) {
+  return requestControlJson("/jobs", {
+    method: "POST",
+    payload
+  });
+}
+
+async function requestControlJson(path, { method = "GET", payload } = {}) {
+  if (!isSameOriginControlBase()) {
+    throw new ApiError(
+      "本地控制 API 必须与当前页面同源。请检查前端 API 地址配置。",
+      0,
+      "control_origin_mismatch"
+    );
+  }
+  const sessionToken = readControlSessionToken();
+  if (!sessionToken) {
+    throw new ApiError(
+      "当前服务以只读模式运行。请使用本地应用模式启动后再新增分析。",
+      0,
+      "control_unavailable"
+    );
+  }
+  const headers = {
+    [CONTROL_SESSION_HEADER]: sessionToken
+  };
+  let body;
+  if (payload !== undefined) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(payload);
+  }
+  return requestJson("/control" + path, { method, headers, body });
+}
+
+export function isSameOriginControlBase(
+  baseUrl = API_BASE_URL,
+  pageUrl = typeof window !== "undefined" ? window.location?.href : ""
+) {
+  const candidate = String(baseUrl || "").trim();
+  if (!candidate || !pageUrl) {
+    return Boolean(candidate) && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(candidate) && !candidate.startsWith("//");
+  }
+  try {
+    return new URL(candidate, pageUrl).origin === new URL(pageUrl).origin;
+  } catch {
+    return false;
+  }
+}
+
+function readControlSessionToken() {
+  if (typeof document === "undefined") {
+    return "";
+  }
+  const element = document.querySelector(`meta[name="${CONTROL_SESSION_META}"]`);
+  return String(element?.getAttribute("content") || "").trim();
 }
