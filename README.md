@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+项目第二阶段已经立项，目标是把现有采集、分析和只读看板整合为本地应用工作台与统一 CLI。第二阶段按计划 46–55 逐项实施；当前只完成范围和验收契约，应用控制与新增仓库分析尚未交付。完整计划见[第二阶段实施方案](docs/stage2_local_studio.md)。
+
 已实现并验证的主要能力：
 
 - GitHub REST API 采集 Commit、Issue、Pull Request、Contributor、Release，输出 JSONL 与采集 manifest。

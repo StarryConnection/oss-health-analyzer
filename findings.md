@@ -1,5 +1,13 @@
 # 当前实施发现
 
+## 第二阶段：本地应用工作台与统一 CLI
+
+- 现有 `ingestion.batch.run_batch` 已提供串行仓库采集、批次 manifest、仓库级失败隔离和新 UTC 目录；现有 `pipeline.run_batch_pipeline` 已完整覆盖标准化、指标与两个健康度模型。第二阶段应增加共享编排层，不复制这些业务逻辑。
+- 当前 FastAPI 明确是只读边界。任务控制接口必须由应用启动器显式启用并增加 loopback、Host/Origin 和随机会话保护；普通 `uvicorn project_health.api.main:app` 继续只读。
+- 正式应用可让 FastAPI 提供 Vue 生产构建，从而将运行时收敛为单端口且不要求 Node/Vite；开发态继续使用现有双服务热更新。
+- “导入仓库”在产品文案中应称为“新增仓库分析”或“从 GitHub 采集活动元数据”，避免让用户误以为会执行 `git clone`。
+- 本地任务第一版使用串行执行和原子 JSON 状态即可；不引入 Redis、Celery、消息中间件或隐式调度。
+
 ## 计划 45：前端内置使用说明
 
 - 前端是无路由的单页结构；用一个 `activeView` 状态和独立 `UsageGuide.vue` 即可完成看板/说明切换，不需要引入 `vue-router`、Markdown 解析器或新接口。
