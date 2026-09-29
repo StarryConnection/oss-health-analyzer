@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-项目第二阶段已经立项，目标是把现有采集、分析和只读看板整合为本地应用工作台与统一 CLI。第二阶段按计划 46–55 逐项实施；当前只完成范围和验收契约，应用控制与新增仓库分析尚未交付。完整计划见[第二阶段实施方案](docs/stage2_local_studio.md)。
+项目第二阶段正在实施，目标是把现有采集、分析和只读看板整合为本地应用工作台与统一 CLI。计划 46–48 已完成范围契约、共享编排服务和统一 CLI；后台任务、控制 API 与新增仓库页面尚未交付。完整计划见[第二阶段实施方案](docs/stage2_local_studio.md)。
 
 已实现并验证的主要能力：
 
@@ -66,6 +66,22 @@ Hive 是另一条显式离线 SQL 分析分支。Hive v1 保留计划 33 的固�
 Hive v2 月度活动面板是独立于 Python 主看板的可选只读入口：API 默认关闭 `HIVE_QUERY_ENABLED`，启用后仍只接受经成功校验报告授权的实验、仓库和月份；Java 网关固定查询 `project_health_v2.monthly_metrics`，宿主机只绑定 `127.0.0.1:18765`，HiveServer2 不发布宿主机端口。显式启停命令及当前在线查询栈的实跑状态见[Hive 验证记录](docs/experiments/hive_validation.md)。面板展示 13 项月度活动字段及两个仓库的可选对比，不展示或推算健康度。
 
 ## 快速开始
+
+### 统一 CLI
+
+在项目根目录完成 Python 依赖安装并设置 `PYTHONPATH=src` 后，可以先运行不联网的本地诊断和输入预检：
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m project_health doctor
+python -m project_health analyze `
+  --repo https://github.com/fastapi/fastapi `
+  --since 2025-01-01 `
+  --until 2025-12-31 `
+  --dry-run
+```
+
+移除 `--dry-run` 才会开始正式采集；正式采集要求当前进程或本地根 `.env` 已配置 `GITHUB_TOKEN`。Token 不接受命令行参数。批量入口为 `python -m project_health batch --config <配置文件>`，`--json` 提供机器可读安全结果。旧模块 CLI 继续保留。
 
 ### 启动后端 API
 

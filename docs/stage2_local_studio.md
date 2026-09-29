@@ -79,12 +79,12 @@
 
 ### 计划 48：统一 CLI
 
-状态：待实施。
+状态：已完成。
 
 范围：
 
 - 增加 `python -m project_health` 统一入口。
-- 首批子命令为 `doctor`、`analyze`、`batch`、`jobs`、`retry` 和 `app`。
+- 本计划先交付 `doctor`、`analyze` 和 `batch`；`jobs`/`retry` 随计划 49 的真实任务运行器接入，`app` 随计划 53 的真实启动器接入。
 - `analyze` 与 `batch` 调用计划 47 的共享编排服务。
 - `doctor` 只做本地环境与目录检查；外部连接检查必须由显式选项开启。
 - 旧模块 CLI 继续保留，文档标注统一入口为普通用户推荐路径。
@@ -94,6 +94,8 @@
 - 所有子命令 `--help` 可运行且退出码稳定。
 - 单仓与批量离线测试验证参数、退出码、错误脱敏和输出身份。
 - CLI 不打印 Token，不把 Token 放入进程参数或任务文件。
+
+完成记录：新增 `python -m project_health` 入口与版本信息。`doctor` 只检查当前源工作区、可写数据父目录和当前进程 Token 状态；`analyze` 支持在线仓库、纯本地 dry-run 和安全 batch ID；`batch` 复用现有配置 schema。在线命令只在预检通过后加载本地 `.env`，Token 仍不接受命令行参数。CLI 定向测试与共享编排相关测试共 75 项通过；当前全量 Python 测试为 324 passed、2 条既有依赖弃用警告。
 
 ### 计划 49：本地任务状态与串行运行器
 

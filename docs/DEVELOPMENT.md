@@ -47,6 +47,10 @@ python -m pytest -q tests
 python -m compileall -q src tests
 
 # 查看各命令参数
+python -m project_health --help
+python -m project_health doctor --help
+python -m project_health analyze --help
+python -m project_health batch --help
 python -m project_health.ingestion.cli --help
 python -m project_health.processing.cli --help
 python -m project_health.analytics.cli --help
