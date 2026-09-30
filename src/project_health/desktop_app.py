@@ -26,6 +26,8 @@ from project_health import local_app
 DEFAULT_DESKTOP_PORT = 8766
 _HOST = local_app.DEFAULT_APP_HOST
 _SERVER_START_TIMEOUT = 30.0
+_WEBVIEW_INIT_TIMEOUT_SECONDS = 30.0
+_WEBVIEW_INIT_POLL_INTERVAL_MS = 250
 _NULL_STREAMS: list[object] = []
 _LOGGER = logging.getLogger(__name__)
 Notifier = Callable[[str, str], None]
@@ -82,6 +84,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         server, thread, listeners = service
         url = _app_url(args.port)
+        webview_notices: list[tuple[str, str]] = []
+        window_started = True
         try:
             if args.browser:
                 if not webbrowser.open(url, new=2):
@@ -97,10 +101,18 @@ def main(argv: list[str] | None = None) -> int:
                 )
             else:
                 assert webview is not None
-                if not _run_window(webview, url, args.port, notify):
-                    return 1
+                window_started = _run_window(
+                    webview,
+                    url,
+                    args.port,
+                    lambda title, message: webview_notices.append((title, message)),
+                )
         finally:
             _stop_server(server, thread, listeners)
+        for notice in webview_notices:
+            notify(*notice)
+        if not window_started:
+            return 1
         return 0
     except local_app.LocalAppError as exc:
         notify("Project Health Studio", exc.safe_message)
@@ -288,8 +300,16 @@ def _configure_webview(webview) -> None:
     settings["SHOW_DEFAULT_MENUS"] = False
 
 
+def _new_webview_initialization_timer():
+    from System.Windows.Forms import Timer
+
+    return Timer()
+
+
 def _run_window(webview, url: str, port: int, notify: Notifier) -> bool:
     failures: list[str] = []
+    timers: list[object] = []
+    subscriptions: list[tuple[object, str, Callable[..., None]]] = []
     window = webview.create_window(
         "Project Health Studio",
         url=url,
@@ -304,25 +324,56 @@ def _run_window(webview, url: str, port: int, notify: Notifier) -> bool:
         notify("Project Health Studio", "无法创建桌面窗口。")
         return False
 
+    initialization_started = time.monotonic()
+
     def install_guards() -> None:
         try:
             native = window.native
             control = native.webview
+            initialization = {"ready": False, "failed": False, "reported": False}
+            timer = _new_webview_initialization_timer()
+            timer.Interval = _WEBVIEW_INIT_POLL_INTERVAL_MS
+            timers.append(timer)
+
+            def close_for_initialization_failure(code: str) -> None:
+                if initialization["reported"]:
+                    return
+                initialization["reported"] = True
+                failures.append(code)
+                timer.Stop()
+                native.Close()
 
             def on_navigation_start(_sender, args) -> None:
                 allowed = _allowed_navigation(str(args.Uri), port)
                 args.Cancel = not allowed
 
             def on_core_initialized(_sender, args) -> None:
-                if not args.IsSuccess:
-                    failures.append("webview_runtime")
-                    native.Close()
+                if args.IsSuccess:
+                    initialization["ready"] = True
+                else:
+                    initialization["failed"] = True
 
-            # pywebview 6.2.1 calls this event after constructing the WinForms
-            # window and before showing it, so handlers are installed before its
-            # first page navigation.
+            def check_initialization(_sender, _args) -> None:
+                if getattr(native, "IsDisposed", False):
+                    timer.Stop()
+                    return
+                if initialization["ready"] or control.CoreWebView2 is not None:
+                    timer.Stop()
+                    return
+                if initialization["failed"]:
+                    close_for_initialization_failure("webview_runtime")
+                elif time.monotonic() - initialization_started >= _WEBVIEW_INIT_TIMEOUT_SECONDS:
+                    close_for_initialization_failure("webview_init_timeout")
+
             control.NavigationStarting += on_navigation_start
+            subscriptions.append((control, "NavigationStarting", on_navigation_start))
             control.CoreWebView2InitializationCompleted += on_core_initialized
+            subscriptions.append(
+                (control, "CoreWebView2InitializationCompleted", on_core_initialized)
+            )
+            timer.Tick += check_initialization
+            subscriptions.append((timer, "Tick", check_initialization))
+            timer.Start()
         except Exception as exc:
             failures.append("navigation_policy")
             try:
@@ -345,12 +396,37 @@ def _run_window(webview, url: str, port: int, notify: Notifier) -> bool:
             "ProjectHealthStudio.exe --browser 使用浏览器应用模式；本程序不会自动下载组件。",
         )
         return False
+    finally:
+        for timer in timers:
+            try:
+                timer.Stop()
+            except Exception:
+                pass
+        for owner, event_name, callback in subscriptions:
+            try:
+                getattr(owner, event_name).__isub__(callback)
+            except Exception:
+                pass
+        for timer in timers:
+            try:
+                timer.Dispose()
+            except Exception:
+                pass
+        subscriptions.clear()
+        timers.clear()
     if failures:
         if failures[-1] == "webview_runtime":
             notify(
                 "Project Health Studio",
                 "WebView2 初始化失败。请安装 Microsoft Edge WebView2 Runtime，"
                 "或运行 ProjectHealthStudio.exe --browser 使用浏览器应用模式；"
+                "本程序不会自动下载组件。",
+            )
+        elif failures[-1] == "webview_init_timeout":
+            notify(
+                "Project Health Studio",
+                "WebView2 桌面视图未能在 30 秒内完成初始化，应用已停止。"
+                "请稍后重试，或运行 ProjectHealthStudio.exe --browser 使用浏览器应用模式；"
                 "本程序不会自动下载组件。",
             )
         else:
