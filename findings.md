@@ -2,6 +2,9 @@
 
 ## 第二阶段：本地应用工作台与统一 CLI
 
+- 本轮 CUA inventory 返回实际 IAB browser ID `2`，按该 ID 创建/关闭隐藏空白标签成功。后续子代理应使用当次 inventory 返回的 ID；此编号只描述本次会话，不作为永久配置。Edge extension 的 fetch 错误仍存在，IAB 基础能力通过尚不能证明任何任务状态页面或桌面故障场景通过。
+- 后续补验会话中两次完整 inventory 未列出 IAB，标准创建入口再次返回 `Browser is not available: iab`，说明该基础能力没有持续到实际验收。Plan52 子代理未启动服务或创建任务，四态页面证据仍待补；应记录这次实际能力变化，不能沿用前轮 browser ID 或把空白标签成功视作页面通过。
+- 当前 CUA 的原生接口明确禁用，旧 Sky 目标识别停止限制仍有效。pywebview 6.2.1 和微软 SDK 支持独立子进程的 Runtime 路径配置，指向缺少 Runtime 文件的目录可作为真实初始化失败的待验证方案；本轮未执行，不代表系统没有安装 Runtime。微软文档见 [CoreWebView2Environment.CreateAsync](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2environment.createasync?view=webview2-dotnet-1.0.3856.49)。
 - CLI 修复仅在 `_app_command` 捕获 `KeyboardInterrupt`，输出固定提示并返回 130；定向 48 项及全量 466 项通过，C3 真实 Ctrl+C 的完整收尾与安全输出也已证实。当前冻结桌面包不包含该 CLI 模块，文件哈希与最终默认 native 实机验收版本一致，因此本次改动不要求重新打包。源码帮助命令需要已安装包或显式 `PYTHONPATH=src`，当前开发环境采用后者。
 - 实际 Ctrl+C 的 C2 已完成 server shutdown/lifespan，却在统一 CLI 边界继续打印 KeyboardInterrupt traceback。`_app_command` 只捕获 Exception 派生运行错误，未处理 BaseException 派生的 KeyboardInterrupt；应在该 handler 输出固定提示并返回 130，保留正常清理和现有错误退出语义。C1 API 返回成功不代表目标实际收到事件；在父控制器创建 child 前明确恢复 Ctrl+C 属性可消除继承状态的测试不确定性，但无法据此断言首轮失败原因。
 - 逐项完成审计当时发现两项已声明完成的验收证据不足：任务状态映射单测无法证明 running/interrupted/cancelled 的真实页面呈现；Windows Ctrl+Break 运行记录支持 graceful shutdown，但无法严格证明计划要求的 Ctrl+C 输入。审计当时未发现对应实现的可复现缺陷；后续 C2 实机证据暴露上述 CLI 中断输出问题，已修复并由 C3 复验。Plan52 补验包含 queued/running/interrupted/cancelled 四态，仍因 IAB 不可用没有页面证据。
