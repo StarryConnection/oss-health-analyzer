@@ -371,6 +371,9 @@ def _app_command(args: argparse.Namespace) -> int:
     except (OSError, RuntimeError, ValueError):
         print("Local application failed to start.", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print("Local application stopped by Ctrl+C.", file=sys.stderr)
+        return 130
     return 0
 
 

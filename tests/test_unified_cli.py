@@ -698,3 +698,25 @@ def test_app_hides_unclassified_startup_error_details(
     assert stderr == "Local application failed to start.\n"
     assert secret not in stderr
     assert str(tmp_path) not in stderr
+
+
+def test_app_reports_keyboard_interrupt_safely(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    secret = "token-private"
+    error = KeyboardInterrupt(f"{secret} {tmp_path}")
+    monkeypatch.setattr(
+        cli_module,
+        "run_local_application",
+        lambda **kwargs: (_ for _ in ()).throw(error),
+    )
+
+    assert main(["app"]) == 130
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "Local application stopped by Ctrl+C.\n"
+    assert "Traceback" not in captured.err
+    assert secret not in captured.err
+    assert str(tmp_path) not in captured.err
