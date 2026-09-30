@@ -474,6 +474,23 @@ class SerialJobRunner:
         finally:
             lease.release()
 
+    def recover_running_if_idle(self) -> bool:
+        """Recover stale running jobs only while this runner lease is available."""
+
+        with self._worker_lock:
+            if self.is_running:
+                return False
+            lease = _FileLockSet(self.runner_lock_paths, blocking=False)
+            try:
+                lease.acquire()
+            except OSError:
+                return False
+            try:
+                self.store.recover_running()
+            finally:
+                lease.release()
+            return True
+
     def start(self) -> None:
         with self._worker_lock:
             if self.is_running:

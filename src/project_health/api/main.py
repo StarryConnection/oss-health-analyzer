@@ -307,6 +307,10 @@ def create_app(control_runtime: ControlRuntime | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         try:
+            if control_runtime is not None:
+                await asyncio.to_thread(
+                    control_runtime.runner.recover_running_if_idle
+                )
             yield
         finally:
             if control_runtime is not None:

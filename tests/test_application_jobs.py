@@ -213,6 +213,127 @@ def test_recovery_marks_only_running_jobs_interrupted(tmp_path: Path) -> None:
     assert recovery_store.get(running.job_id).status == "interrupted"
 
 
+def test_idle_runner_recovery_uses_lease_and_preserves_queued_jobs(
+    tmp_path: Path,
+) -> None:
+    store = JobStore(
+        tmp_path / "jobs",
+        id_factory=ids("job-stale", "job-queued"),
+    )
+    plan = preflight_analysis("one/repo", "2026-01-01", "2026-01-31")
+    stale = store.create(plan)
+    queued = store.create(plan)
+    assert store.claim_next().job_id == stale.job_id
+    runner = SerialJobRunner(store, paths=analysis_paths(tmp_path / "outputs"))
+
+    assert runner.recover_running_if_idle() is True
+
+    assert runner.is_running is False
+    assert store.get(stale.job_id).status == "interrupted"
+    assert store.get(queued.job_id).status == "queued"
+
+
+def test_recovery_skips_when_another_same_root_runner_holds_lease(
+    tmp_path: Path,
+) -> None:
+    store = JobStore(tmp_path / "jobs", id_factory=ids("job-active"))
+    store.create(preflight_analysis("one/repo", "2026-01-01", "2026-01-31"))
+    entered = threading.Event()
+    release = threading.Event()
+
+    def blocking(
+        record: JobRecord,
+        cancel_check: Callable[[], bool],
+        stage_callback: Callable[[str], None],
+    ) -> AnalysisResult:
+        entered.set()
+        if not release.wait(3):
+            raise AssertionError("active runner was not released")
+        return make_result([(record.plan.repositories[0], "success")])
+
+    paths = analysis_paths(tmp_path / "shared-outputs")
+    active_runner = SerialJobRunner(store, executor=blocking, paths=paths)
+    recovery_runner = SerialJobRunner(store, paths=paths)
+    active_runner.start()
+    try:
+        assert entered.wait(2)
+        assert store.get("job-active").status == "running"
+
+        assert recovery_runner.recover_running_if_idle() is False
+        assert store.get("job-active").status == "running"
+    finally:
+        release.set()
+        active_runner.stop(wait=True, timeout=3)
+
+    assert store.get("job-active").status == "success"
+
+
+def test_runner_start_waits_for_same_instance_recovery(tmp_path: Path) -> None:
+    store = JobStore(
+        tmp_path / "jobs",
+        id_factory=ids("job-stale", "job-queued"),
+    )
+    plan = preflight_analysis("one/repo", "2026-01-01", "2026-01-31")
+    stale = store.create(plan)
+    queued = store.create(plan)
+    assert store.claim_next().job_id == stale.job_id
+    recovery_entered = threading.Event()
+    allow_recovery = threading.Event()
+    execution_entered = threading.Event()
+    release_execution = threading.Event()
+    recover = store.recover_running
+
+    def slow_recover() -> list[JobRecord]:
+        recovery_entered.set()
+        if not allow_recovery.wait(2):
+            raise AssertionError("recovery was not released")
+        return recover()
+
+    store.recover_running = slow_recover  # type: ignore[method-assign]
+
+    def execute(
+        record: JobRecord,
+        cancel_check: Callable[[], bool],
+        stage_callback: Callable[[str], None],
+    ) -> AnalysisResult:
+        assert store.get(stale.job_id).status == "interrupted"
+        execution_entered.set()
+        if not release_execution.wait(3):
+            raise AssertionError("queued execution was not released")
+        return make_result([(record.plan.repositories[0], "success")])
+
+    runner = SerialJobRunner(
+        store,
+        executor=execute,
+        paths=analysis_paths(tmp_path / "outputs"),
+    )
+    recovery_result: list[bool] = []
+    recovery_thread = threading.Thread(
+        target=lambda: recovery_result.append(runner.recover_running_if_idle())
+    )
+    recovery_thread.start()
+    assert recovery_entered.wait(2)
+    start_thread = threading.Thread(target=runner.start)
+    start_thread.start()
+    try:
+        assert not execution_entered.wait(0.1)
+        assert store.get(stale.job_id).status == "running"
+        allow_recovery.set()
+        assert execution_entered.wait(2)
+    finally:
+        allow_recovery.set()
+        release_execution.set()
+        recovery_thread.join(2)
+        start_thread.join(2)
+        runner.stop(wait=True, timeout=2)
+
+    assert not recovery_thread.is_alive()
+    assert not start_thread.is_alive()
+    assert recovery_result == [True]
+    assert store.get(stale.job_id).status == "interrupted"
+    assert store.get(queued.job_id).status == "success"
+
+
 def test_fifo_order_is_stable_when_clock_values_are_equal(tmp_path: Path) -> None:
     fixed = datetime(2026, 1, 1, tzinfo=timezone.utc)
     store = JobStore(

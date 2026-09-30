@@ -43,6 +43,7 @@ class FakeRunner:
         self.submit_count = 0
         self.retry_count = 0
         self.cancel_count = 0
+        self.recovery_count = 0
 
     @property
     def is_running(self) -> bool:
@@ -51,6 +52,10 @@ class FakeRunner:
     def start(self) -> None:
         self.start_count += 1
         self.running = True
+
+    def recover_running_if_idle(self) -> bool:
+        self.recovery_count += 1
+        return False
 
     def stop(self, *, wait: bool = True, timeout: float | None = None) -> None:
         assert wait is True
@@ -742,6 +747,65 @@ def test_app_shutdown_stops_an_activated_runner(
 
     with pytest.raises(RunnerBusyError, match="runner is stopping"):
         runtime.ensure_runner_started()
+
+
+def test_app_startup_recovers_stale_jobs_without_credentials(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    store = JobStore(
+        tmp_path / "runtime" / "jobs",
+        id_factory=iter(("job-stale", "job-queued")).__next__,
+    )
+    plan = preflight_analysis("one/repo", "2026-01-01", "2026-01-31")
+    stale = store.create(plan)
+    queued = store.create(plan)
+    assert store.claim_next().job_id == stale.job_id
+    runner = SerialJobRunner(
+        store,
+        paths=AnalysisPaths(
+            raw_root=tmp_path / "data" / "raw",
+            processed_root=tmp_path / "data" / "processed",
+            curated_root=tmp_path / "data" / "curated",
+            reports_root=tmp_path / "data" / "reports" / "batch_pipeline",
+        ),
+    )
+    runtime = ControlRuntime(
+        runner=runner,
+        session_token=SESSION_TOKEN,
+        allowed_hosts=frozenset({"127.0.0.1:8765"}),
+        allowed_origins=frozenset({ORIGIN}),
+    )
+
+    with TestClient(create_app(runtime), base_url=BASE_URL) as client:
+        capabilities = client.get(
+            "/api/v1/control/capabilities",
+            headers=read_headers(),
+        )
+        jobs = client.get("/api/v1/control/jobs", headers=read_headers())
+        rejected_create = client.post(
+            "/api/v1/control/jobs",
+            headers=write_headers(),
+            json=analysis_payload(),
+        )
+
+        assert capabilities.status_code == 200
+        assert capabilities.json()["credential_configured"] is False
+        assert capabilities.json()["runner_active"] is False
+        assert jobs.status_code == 200
+        assert {
+            item["job_id"]: item["status"] for item in jobs.json()["items"]
+        } == {
+            stale.job_id: "interrupted",
+            queued.job_id: "queued",
+        }
+        assert rejected_create.status_code == 409
+        assert rejected_create.json()["detail"]["code"] == "credential_missing"
+
+    assert runner.is_running is False
+    assert store.get(stale.job_id).status == "interrupted"
+    assert store.get(queued.job_id).status == "queued"
 
 
 def test_app_shutdown_waits_for_active_job_without_blocking_lifespan_loop(
