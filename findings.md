@@ -2,7 +2,9 @@
 
 ## 第二阶段：本地应用工作台与统一 CLI
 
-- 逐项完成审计发现两项已声明完成的验收证据不足：任务状态映射单测无法证明 running/interrupted/cancelled 的真实页面呈现；Windows Ctrl+Break 运行记录支持 graceful shutdown，但无法严格证明计划要求的 Ctrl+C 输入。对应实现暂无可复现缺陷，应补做实际验证并保留原有通过证据，不重复开发。
+- CLI 修复仅在 `_app_command` 捕获 `KeyboardInterrupt`，输出固定提示并返回 130；定向 48 项及全量 466 项通过，C3 真实 Ctrl+C 的完整收尾与安全输出也已证实。当前冻结桌面包不包含该 CLI 模块，文件哈希与最终默认 native 实机验收版本一致，因此本次改动不要求重新打包。源码帮助命令需要已安装包或显式 `PYTHONPATH=src`，当前开发环境采用后者。
+- 实际 Ctrl+C 的 C2 已完成 server shutdown/lifespan，却在统一 CLI 边界继续打印 KeyboardInterrupt traceback。`_app_command` 只捕获 Exception 派生运行错误，未处理 BaseException 派生的 KeyboardInterrupt；应在该 handler 输出固定提示并返回 130，保留正常清理和现有错误退出语义。C1 API 返回成功不代表目标实际收到事件；在父控制器创建 child 前明确恢复 Ctrl+C 属性可消除继承状态的测试不确定性，但无法据此断言首轮失败原因。
+- 逐项完成审计当时发现两项已声明完成的验收证据不足：任务状态映射单测无法证明 running/interrupted/cancelled 的真实页面呈现；Windows Ctrl+Break 运行记录支持 graceful shutdown，但无法严格证明计划要求的 Ctrl+C 输入。审计当时未发现对应实现的可复现缺陷；后续 C2 实机证据暴露上述 CLI 中断输出问题，已修复并由 C3 复验。Plan52 补验包含 queued/running/interrupted/cancelled 四态，仍因 IAB 不可用没有页面证据。
 - 计划 54 审计确认指定 `project_root` 的写入路径和文件查询路径分裂：runner 使用指定根，curated/reports 默认读取当前目录。桌面实例需要按应用绑定读取根，不能靠全局 `chdir` 或修改环境变量影响其他实例。
 - 原控制运行时关闭只等待 runner 10 秒；较长活动采集阶段可能在服务 lifespan 结束后继续持锁。桌面关闭必须等待受控 runner 到安全阶段边界并释放锁，不能将超时当作成功退出。
 - 冻结版资源与用户数据应分开：前端与只读 health_models 配置进入 bundle，数据和本地凭据留在显式工作区或默认 `%LOCALAPPDATA%/ProjectHealth`；不得从任意启动目录读取 `.env`。

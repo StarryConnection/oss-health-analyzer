@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-第二阶段把现有采集、分析和只读看板整合为本地应用工作台与统一 CLI。计划 46–53 已完成范围契约、共享编排服务、统一 CLI、持久化串行任务运行器、默认关闭的本地控制 API、Vue 新增分析向导、任务/数据/诊断工作台和单端口本地应用启动器。计划 54 的默认 native Windows EXE 流程已完成真实预检、离线任务、看板跳转和关闭验收；`--browser` 回退页面/确认退出交互及 WebView2 缺失故障场景尚未通过真实验收。计划 55 的各项检查与 fixture 清理已有记录，仍待回退场景和最终文档收口。构建和自动测试不代替真实窗口验证；最新证据见[第二阶段实施方案](docs/stage2_local_studio.md)及[阶段验收记录](docs/experiments/stage2_acceptance_2026-09-30.md)。
+第二阶段把现有采集、分析和只读看板整合为本地应用工作台与统一 CLI。计划 46–53 的实现均已完成；计划 52 的 `queued`、`running`、`interrupted`、`cancelled` 四种任务状态仍缺真实页面呈现证据。计划 53 的源码应用真实 Ctrl+C 收尾（C3）已通过，CLI 中断修复单独提交为 `a13f670`。计划 54 的默认 native Windows EXE 流程已完成真实预检、离线任务、看板跳转和关闭验收；`--browser` 回退页面/确认退出交互及 WebView2 缺失故障场景尚未通过真实验收。本轮已同步阶段验收文档；整体交付仍待计划 52 和 54 的真实验收门槛，之后再更新最终完成结论。真实 GitHub 采集仍以取得明确授权为前置条件。构建和自动测试不代替真实窗口验证；最新证据见[第二阶段实施方案](docs/stage2_local_studio.md)、[阶段验收记录](docs/experiments/stage2_acceptance_2026-09-30.md)、[Plan53 Ctrl+C 验收](docs/experiments/plan53_ctrlc_2026-09-30.md)及[完成审计](docs/experiments/stage2_completion_audit_2026-09-30.md)。
 
 已实现并验证的主要能力：
 
@@ -96,7 +96,7 @@ $env:PYTHONPATH = "src"
 python -m project_health app
 ```
 
-默认地址为 <http://127.0.0.1:8765>，服务就绪后会打开系统浏览器；可用 `--no-open` 禁止自动打开，或用 `--port 18766` 选择另一个本地端口。源码模式必须从仓库根目录启动，并在该目录检查 `.env` 与写入 `data/`。桌面 EXE 默认端口为 `8766`，可用 `--project-root` 或 `PROJECT_HEALTH_HOME` 改变它的数据根目录；两种入口的参数与数据目录说明见[桌面版说明](docs/windows_desktop.md)。
+默认地址为 <http://127.0.0.1:8765>，服务就绪后会打开系统浏览器；可用 `--no-open` 禁止自动打开，或用 `--port 18766` 选择另一个本地端口。正常按 Ctrl+C 会完成 Uvicorn lifespan 收尾、释放端口，CLI 以 `130` 退出并在 stderr 写出 `Local application stopped by Ctrl+C.`；Uvicorn 正常 shutdown 日志也会写入 stderr。该行为已在源码应用的真实 Windows C3 复验中通过，详见[Plan53 Ctrl+C 验收](docs/experiments/plan53_ctrlc_2026-09-30.md)。源码模式必须从仓库根目录启动，并在该目录检查 `.env` 与写入 `data/`。桌面 EXE 默认端口为 `8766`，可用 `--project-root` 或 `PROJECT_HEALTH_HOME` 改变它的数据根目录；两种入口的参数与数据目录说明见[桌面版说明](docs/windows_desktop.md)。
 
 在工作台中，先查看 Token 是否已配置，再输入 GitHub URL 或 `owner/repo` 并选择完整月份窗口。点击“运行前检查”只做本地校验，不访问 GitHub、不创建任务或写数据。只有继续确认并点击“创建分析任务”才会启动可能联网的采集；之后在任务中心查看进度，完成后从数据资料库打开对应看板。CLI 仍保留给批量配置、显式队首执行和脚本化工作；MySQL、Spark/HDFS 与 Hive 是独立可选链路，不会随工作台自动启动。
 

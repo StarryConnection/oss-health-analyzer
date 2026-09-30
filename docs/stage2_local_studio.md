@@ -174,7 +174,7 @@ POST /api/v1/control/jobs/{job_id}/cancel
 
 ### 计划 52：任务中心、数据仓库与设置诊断
 
-状态：实现已完成；`running`、`interrupted`、`cancelled` 三种任务状态的真实页面呈现正在补证。
+状态：实现与自动契约已完成；`queued`、`running`、`interrupted`、`cancelled` 四种状态仍缺真实页面呈现证据。
 
 范围：
 
@@ -194,11 +194,11 @@ POST /api/v1/control/jobs/{job_id}/cancel
 
 前端离线测试 21 项通过，生产构建通过；当时全量 Python 测试 401 项通过并保留 2 条既有依赖弃用警告。真实 Codex in-app browser 已验证只读任务提示、7 仓库/15 运行的资料库汇总、搜索和看板跳转、诊断边界、hash 刷新恢复及 390 × 844 窄屏；页面无整体横向溢出，console warning/error 为 0。普通 Vite 页面没有控制会话，因此七种任务状态与操作由纯函数、请求封装和后端契约测试覆盖；计划 53 已进一步验证真实同源任务空态、能力诊断和刷新恢复，实际任务创建/取消/重试仍保持离线测试边界。
 
-逐项完成审计确认任务状态实现及自动化契约已覆盖，但 `running`、`interrupted`、`cancelled` 尚无真实页面呈现记录；状态标签单测不替代该页面门槛。当前正在补充这三种状态的受控 UI 证据，详见[第二阶段完成审计](experiments/stage2_completion_audit_2026-09-30.md)。
+原逐项审计记录当时未找到 `running`、`interrupted`、`cancelled` 的真实页面呈现；本轮把 `queued` 也纳入缺证据项。受控复验尝试以正确的 `cua.createBrowserTab('iab', <本地地址>, { visible: false })` 打开本地 8769 页面，但返回 `Browser is not available: iab`；`getState()` 返回 `nodeRepl.fetch request failed`。没有进入任务页面、创建任务或采集数据，也没有截图；因此四种状态均仍未获得真实页面呈现证据，自动契约测试不能代替页面验收。详细限制见[Plan52 状态补验记录](experiments/plan52_task_states_2026-09-30.md)和[第二阶段完成审计](experiments/stage2_completion_audit_2026-09-30.md)。
 
 ### 计划 53：单端口应用启动器
 
-状态：实现已完成；计划指定的真实 Ctrl+C 输入与收尾正在补证。
+状态：实现与真实 Ctrl+C 收尾已完成验收（C3）。
 
 范围：
 
@@ -219,7 +219,11 @@ POST /api/v1/control/jobs/{job_id}/cancel
 
 定向测试为 104 passed、1 个 Windows 符号链接能力跳过；最终全量 `tests/` 为 429 passed、1 skipped，前端 21 passed，compileall 与生产构建通过。真实 `127.0.0.1:8765` 验证了首页、静态资源、健康检查、15 个已有运行、控制能力和纯本地预检均为 200；缺少会话为 401，错误 Host/Origin 为 403，未知 API 为 404，读取与预检后 runner 仍未启动。真实浏览器验证任务空态、诊断、hash 刷新恢复、桌面与 390 × 844 无整页横向溢出，console warning/error 为 0；未创建任务或访问 GitHub。重复实例明确失败。自动 Windows control-break 验证 Uvicorn 完成 lifespan 关闭并释放端口；本轮 PTY 无法传递 Ctrl+C 字节，因此在复核进程身份、参数、父子关系和监听后只停止本轮 Python 进程。`8765` 最终无监听，既有 `8000/5173` 服务保持 200。
 
-逐项完成审计确认启动器实现、端口释放和 Ctrl+Break 收尾已有证据，但计划条目要求的实际 Ctrl+C 路径尚未验证；Ctrl+Break 记录不能替代该输入条件。当前正在补充真正 Ctrl+C 的受控收尾证据，详见[第二阶段完成审计](experiments/stage2_completion_audit_2026-09-30.md)。
+原逐项审计时，实际 Ctrl+C 路径尚未验证，只有 Ctrl+Break 收尾记录；Ctrl+Break 不能替代该输入条件。其后 C3 已完成真实 Ctrl+C 复验，见[Plan53 Ctrl+C 验收记录](experiments/plan53_ctrlc_2026-09-30.md)。
+
+后续 C1 事件 API 返回成功但未执行 shutdown，不足以证明信号已送达；C2 的 `GenerateConsoleCtrlEvent(0, 0)` 触发 Uvicorn 完整 shutdown 并释放端口，却暴露原始 `KeyboardInterrupt` traceback 和退出码 `3221225786`。C1 的具体成因未被证明。提交 `a13f670 fix(cli): handle local app interruption cleanly` 在 `cli._app_command` 捕获 `KeyboardInterrupt`，在 stderr 输出 CLI 提示行 `Local application stopped by Ctrl+C.` 并返回 130；Uvicorn 正常 shutdown 日志也写入 stderr，定向测试 `48 passed`。
+
+C3 在 Python `3.12.10` / Uvicorn `0.52.4` 上运行 `python -m project_health app --no-open --port 18866`，对真实应用只做本机只读 HTTP 检查，没有创建任务或采集。门禁确认 console 中仅有本轮 helper/app 后发送一次 `GenerateConsoleCtrlEvent(CTRL_C_EVENT=0, process_group_id=0)`；API 返回 true，应用以 `130` 退出。Uvicorn `Shutting down`、`Application shutdown complete`、`Finished server process` 各一次，CLI 提示一次；合并 stdout/stderr 中 `Traceback`、`KeyboardInterrupt`、`CancelledError` 和绝对 Windows 路径命中均为 0。helper/app 均已退出，`127.0.0.1:18866` 无监听，隔离 `data/` 仍为 0 个文件、事件前后摘要一致，隔离根无 `.env`。详细过程和早先两轮边界见[Plan53 Ctrl+C 验收记录](experiments/plan53_ctrlc_2026-09-30.md)。
 
 ### 计划 54：Windows 桌面程序
 
@@ -243,9 +247,13 @@ POST /api/v1/control/jobs/{job_id}/cancel
 
 最终归档 EXE 已完成默认 native 的纯本地预检、明确创建合成离线任务、查看六个月指标/健康度与 X 关闭收尾；fixture 预检请求数为零，生成输出保留。`--browser` 只确认原生提示出现，页面/确认退出未验；目标进程、fixture 与端口清理已完成。WebView2 缺失故障模拟仍待完成后，才能将本计划整体标为完成。
 
+归档 EXE SHA-256 仍为 `803f2b38ceb853652b2f21b86dd8f879ee0243dba3063d9a60db2667846ad0cd`。本轮 CLI 源码修复不改变该 EXE：静态 PYZ 检查未发现 `project_health.cli` 模块，因此无需重建；原 EXE 默认 native 实测仅对该归档版本成立。`--browser` 页面/确认退出与 WebView2 缺失场景仍是本计划的开放门槛。
+
 ### 计划 55：第二阶段集成验收与交付收口
 
-状态：进行中；Python/前端检查、离线 fixture 浏览器链路、最终 EXE 默认 native 路径和资源清理均有实际通过证据；桌面回退 UI/故障场景仍未验收。
+状态：进行中；最新 Python 自动回归和此前前端/fixture/native EXE 验收均有证据。本轮文档已同步；整体交付仍待计划 52、54 的真实验收门槛，验收后再更新最终完成结论。真实 GitHub 采集仍以取得明确授权为前置条件。
+
+2026-09-30 最新自动回归：根目录 `python -m pytest -q` 为 466 passed、1 skipped、2 warnings，51.03 秒；`python -m compileall -q src scripts tests` 退出码 0；原验收中的 12 条 CLI `--help` 命令在临时设置 `PYTHONPATH=src` 后 12/12 通过。此开发环境没有安装 src-layout 包，未设置 `PYTHONPATH` 的裸 `python -m project_health --help` 返回 `No module named project_health`；没有安装包或改动环境，因此不把裸命令写作已通过验证。源码使用方式见根 README 的 `PYTHONPATH=src` 前置设置。全量回归不代替 Plan52 页面或 Plan54 桌面交互门槛；Plan53 的真实 C3 证据见其专项报告。
 
 范围：
 

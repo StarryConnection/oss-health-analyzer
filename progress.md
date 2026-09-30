@@ -2,7 +2,13 @@
 
 ## 2026-09-30：计划 54/55 验收推进
 
-- 完成审计子代理对当前 HEAD `2627cf4` 的计划 46–55 范围、验收和跨计划约束逐条核对，新增完成审计报告；未发现新的实现缺陷。审计补充发现计划 52 的 running/interrupted/cancelled 真实页面呈现、计划 53 的明确 Ctrl+C 收尾缺少充分证据，已恢复对应验收待补状态，并分别分派独立子代理补验，保留原有已通过实现、测试和运行记录。新检查不操作已被工具要求停止的 Edge 目标。
+- 本轮 README、实施方案、阶段验收和完成审计已同步 C3 与最新回归，原历史快照保留；新增 Ctrl+C 专项报告与三份规划记录共 8 个 Markdown 文件。限定常见 GitHub Token、私钥标记和实际用户目录格式的扫描命中为 0，`git diff --check` 通过；验收生成数据、辅助脚本、日志与 EXE 均继续被忽略。整体剩余必要门槛为 Plan52 四态真实页面及 Plan54 回退/Runtime 故障实测，Plan55 等待这两项，真实 GitHub 采集仍受明确授权前置约束。
+- Plan53 C3 真正 `GenerateConsoleCtrlEvent(0, 0)` 触发正常 Uvicorn/FastAPI lifespan，退出 130；CLI 固定提示一次，合并 app/helper 日志的 traceback、异常名和 Windows 绝对路径命中均为 0。子代理最终核实自有 app/helper 均退出、18866 无监听，隔离 data 前后均为 0 个文件且元信息摘要一致。CLI 修复单独提交为 `a13f670`，仅含 `cli.py` 与 `test_unified_cli.py`；Plan53 验收恢复完成。
+- CLI 的 Ctrl+C 边界修复已通过 48 项定向测试；最新根目录全量回归为 466 passed、1 skipped、2 warnings（51.03 秒），`compileall src scripts tests` 退出 0。原验收 12 条帮助命令在临时 `PYTHONPATH=src` 下 12/12 通过；本开发环境未安装 src-layout 包，裸入口返回模块缺失，不把环境前提省略成无条件可运行。回归后的 C3 实机 Ctrl+C 结果见上方补充。
+- 子代理只读检查当前 EXE 的 PYZ 模块表，确认不包含 `project_health.cli`；EXE 哈希仍为 `803F2B38CEB853652B2F21B86DD8F879EE0243DBA3063D9A60DB2667846AD0CD`。本次源码 CLI 修复不改变已验收桌面包，无需因此重建；没有启动或解包 EXE。
+- Plan52 新独立实例已启动并确认仅 loopback、源请求全零；文档规定的新建 IAB 标签页入口仍返回 `Browser is not available: iab`，没有页面、任务或采集证据。子代理精确停止自有 app/fixture、确认端口释放并保留隔离根，单项阻断记录提交为 `3efa1db`；真实任务状态呈现仍未验收。
+- Plan53 C1 的 Ctrl+C API 调用成功但未证实递送；清理旧实例后，C2 在 Popen 前显式恢复 controller 的 Ctrl+C 处理属性，实际 `CTRL_C_EVENT=0` 触发完整 Uvicorn/FastAPI shutdown/lifespan。C2 随后输出原始 asyncio KeyboardInterrupt traceback，暴露 CLI 中断边界没有固定安全提示的新行为；已由只读子代理定位到 `_app_command` 并派 worker 最小修复/测试。C2 的关闭已核实进程和端口释放；C1 原因仍未直接证明，不以辅助脚本前置修正推断业务缺陷。
+- 完成审计子代理对审计基线 `2627cf4` 的计划 46–55 范围、验收和跨计划约束逐条核对，新增完成审计报告；审计时未发现新的实现缺陷。审计补充发现计划 52 的 running/interrupted/cancelled 真实页面呈现、计划 53 的明确 Ctrl+C 收尾缺少充分证据，随后恢复对应验收待补状态，并分别分派独立子代理补验，保留原有已通过实现、测试和运行记录。后续 C2/C3 发现及修复结果见上方记录。新检查不操作已被工具要求停止的 Edge 目标。
 - 桌面入口与共享运行时修复已完成：单个应用固定自己的 curated/reports 根目录，打包程序显式使用内置健康度模型配置，关闭时等待自有任务在既有安全边界释放锁。
 - 独立只读子代理复核指定变更，未发现额外可复现缺陷。实际构建/运行检查随后发现并修复 Windows 平台环境变量误判和 source `--help` 打开模态提示框两项入口问题。
 - 桌面入口修复后、窄屏 CSS 修复前的中间 Windows EXE 已构建，版本 0.1.0、GUI subsystem、18,118,303 字节，SHA-256 为 `4C153918BF382EC0487AC3A1CDF88C37B928C33DF48306F6198CF051981BB255`。子代理静态核对 119 个 CArchive 项与 847 个 PYZ 模块，确认 WebView2、pythonnet、前端和模型配置资源齐备；该版本随后由下述最终构建替代。当时真实 GUI、离线完整任务、浏览器应用和退出收尾仍待子代理验收，未以构建成功宣称页面通过。

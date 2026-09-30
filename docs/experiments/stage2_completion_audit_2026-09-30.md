@@ -142,3 +142,30 @@
 - 写报告前：HEAD `2627cf4`，分支 `master`，工作树干净；`docs/stage2_local_studio.md` SHA-256 为 `101073469B17DD171344CA642767508B350B23E8D95542C1B7576F89FBCC70F7`。
 - 本报告是唯一新增文件；未修改、暂存或提交其他文件。
 - 写入后需运行 `git diff --check` 并检查状态；本报告不把这些检查表述为全项目测试。
+
+## 后续补充审计（2026-09-30）
+
+本节记录原审计之后收到的补验和回归证据。前文 `465 passed`、计划 52 三态缺证据、计划 53 尚无实际 Ctrl+C 路径，以及“没有发现可断定的新实现级缺陷”，均保留为原审计时点的判断，不回写成后续结果。
+
+### 更新后的计划状态
+
+| 计划 | 当前判定 | 更新后的证据结论 |
+| --- | --- | --- |
+| 52 任务/资料库/诊断 | 实现及自动契约已证实；四种状态的真实页面证据不足 | 后续正确调用 in-app browser 仍因 `Browser is not available: iab` 无法进入页面；`getState()` 返回 `nodeRepl.fetch request failed`。`queued`、`running`、`interrupted`、`cancelled` 均未获得本轮真实页面呈现证据，未创建任务或采集数据。 |
+| 53 单端口应用 | C3 真实 Ctrl+C 收尾已通过 | C1 API 返回成功但未 shutdown，不证明信号已送达；C2 有完整 Uvicorn shutdown/端口释放，但暴露 traceback 和 `3221225786` 退出码。修复后 C3 仅向隔离 console 的本轮 helper/app 发送一次真实 Ctrl+C，确认退出 `130`、lifespan 完成、无 traceback/取消异常/绝对 Windows 路径，两个进程退出且端口释放。CLI 修复与测试单独提交 `a13f670`。 |
+| 54 Windows 桌面程序 | 默认 native 流程已通过；未完成 | `--browser` 页面/确认退出和 WebView2 Runtime 缺失故障场景仍未验收。归档 EXE 的单个 PYZ 未包含 `project_health.cli`，CLI 源码改动不影响现有 EXE；SHA-256 仍是 `803f2b38ceb853652b2f21b86dd8f879ee0243dba3063d9a60db2667846ad0cd`，无需因本次 CLI 改动重建。 |
+| 55 集成验收与交付收口 | 自动回归与本轮文档已同步；待 52/54 真实门槛 | 最新 Python/编译/CLI help 结果见下节。计划 52、54 真实验收通过后再更新最终完成结论；真实 GitHub 采集仍以明确授权为前置条件。 |
+
+### 后续补验与自动回归
+
+- Plan52 的正确 IAB 调用返回 `Browser is not available: iab`，`getState()` 为 `nodeRepl.fetch request failed`；没有截图、任务、采集或用户数据。四个状态仍缺真实页面证据，专项记录为[Plan52 状态补验记录](plan52_task_states_2026-09-30.md)。
+- Plan53 的 C1 根因没有足够证据确认。C2 的完整 Uvicorn shutdown 与端口释放证明服务层完成收尾，但旧 CLI 仍打印 traceback 且以 `3221225786` 退出。CLI 修复在 stderr 加入提示行 `Local application stopped by Ctrl+C.` 并返回 `130`；Uvicorn 正常 shutdown 日志也写入 stderr，目标测试 `48 passed`。修复和测试单独提交为 `a13f670 fix(cli): handle local app interruption cleanly`。
+- C3 在 Python `3.12.10` / Uvicorn `0.52.4` 上运行 `python -m project_health app --no-open --port 18866`，只做本机只读 HTTP 检查，没有创建任务、采集或改数据。身份/启动时刻门禁通过后，唯一一次 `GenerateConsoleCtrlEvent(CTRL_C_EVENT=0, process_group_id=0)` 返回 true，目标 console 只含本轮 helper/app；应用以 `130` 退出。`Shutting down`、`Application shutdown complete`、`Finished server process` 和 CLI 提示均各出现一次；`Traceback`、`KeyboardInterrupt`、`CancelledError`、绝对 Windows 路径命中均为 0。helper/app 均退出，`18866` 无监听，隔离数据文件数前后为 0 且摘要未变，隔离根无 `.env`。C3 通过，完整轮次与门禁证据见[Plan53 Ctrl+C 验收报告](plan53_ctrlc_2026-09-30.md)。
+- 根目录 `python -m pytest -q`：`466 passed`、`1 skipped`、`2 warnings`，`51.03s`。
+- `python -m compileall -q src scripts tests`：退出码 `0`。
+- 原记录的 12 条 CLI `--help` 命令在临时 `PYTHONPATH=src` 下 `12/12` 通过。当前环境没有安装 src-layout 包；不设置 `PYTHONPATH` 时裸 `python -m project_health --help` 得到 `No module named project_health`。没有安装软件包或修改环境，裸命令不列为通过证据。
+- 最终 EXE 只读静态扫描确认单个 PYZ 中无 `project_health.cli` 模块。CLI 源码修复不进入当前 EXE，原默认 native 实测仍引用原归档版本和哈希；静态扫描也不替代待验收的真实 `--browser` 和 WebView2 缺失场景。
+
+### 当前完成门槛
+
+第二阶段整体仍未完成。计划 52 需真实展示 `queued`、`running`、`interrupted`、`cancelled`；计划 53 的 C3 Ctrl+C 门槛已通过。计划 54/55 仍需 `--browser` 页面及确认退出和 WebView2 缺失的真实故障路径。真实 GitHub live 按原授权边界未执行。自动测试、源代码修复和 EXE 默认 native 通过均不替代这些剩余门槛。
