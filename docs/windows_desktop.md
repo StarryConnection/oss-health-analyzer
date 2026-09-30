@@ -2,6 +2,14 @@
 
 Windows 桌面版用 pywebview 显示本地工作台，并在同一进程内启动 loopback-only FastAPI 服务。它不需要 Vite 或 Node.js 才能运行；Node.js 只用于开发与构建前端。
 
+## 当前验收候选
+
+2026-10-01 的独立验收候选位于 `dist\windows-stage2-20261001\ProjectHealthStudio.exe`，版本 0.1.0，SHA-256：`DB5AFD06035EDB545E540D067B1574C486FE26CC27019F6BC3D70382C5AF97F5`。该候选包含桌面 WebView2 初始化失败安全收尾（提交 `d3f0980`）和使用说明修订（提交 `e988849`）。
+
+原 `dist\windows\ProjectHealthStudio.exe` 是未覆盖的 9 月 30 日旧包；它与候选文件名和版本号相同，但 SHA-256 为 `803F2B38CEB853652B2F21B86DD8F879EE0243DBA3063D9A60DB2667846AD0CD`。两者默认使用同一个 `%LOCALAPPDATA%\ProjectHealth` 数据根。切换前请先正常关闭旧程序，再启动候选，以免两个实例争用默认端口 8766；已保存的数据仍位于原默认数据根。
+
+Plan54 的逐项实机证据、截图 SHA-256 和未完成边界记录在[桌面回退验收记录](experiments/plan54_desktop_fallback_2026-10-01.md)。
+
 ## 构建环境
 
 - Windows x64、Python 3.12 和 Node.js/npm。
@@ -23,7 +31,7 @@ Pop-Location
 .\scripts\build_desktop.ps1
 ```
 
-构建完成后，单文件程序位于 `dist\windows\ProjectHealthStudio.exe`。前端产物生成到 `frontend\dist`，PyInstaller 工作文件放在 `build\pyinstaller`；这些目录已由 Git 忽略。`--clean` 只清理 PyInstaller 的构建缓存和该工作目录，不触碰用户数据目录。
+常规构建脚本默认将单文件程序写到 `dist\windows\ProjectHealthStudio.exe`。前端产物生成到 `frontend\dist`，PyInstaller 工作文件放在 `build\pyinstaller`；这些目录已由 Git 忽略。`--clean` 只清理 PyInstaller 的构建缓存和该工作目录，不触碰用户数据目录。若需要保留当前验收候选，应先确认原目标未被正在运行的实例使用，再使用独立的 dist/work 路径手动构建。
 
 构建脚本只执行本地 `npm run build` 和 `python -m PyInstaller`。它会在构建期间临时将 `VITE_API_BASE_URL` 设为空，使 Vue 使用相对的 `/api/v1` 地址；这样页面与本地服务保持同源。无论构建成功或失败，脚本都会恢复当前 PowerShell 进程原有的环境变量值，不改写 `frontend/.env`。
 
@@ -36,11 +44,24 @@ python -m PyInstaller --clean --noconfirm `
   .\packaging\project_health_desktop.spec
 ```
 
-spec 会从其所在的 `packaging` 目录定位仓库，不依赖当前目录来解析资源。程序内置前端 `frontend/dist` 和健康度模型配置 `config/health_models.json`；PyInstaller 的 pywebview hook 会另外收集 Windows WebView 后端需要的运行资源。`.env`、用户 `data/`、`.git/`、测试、`node_modules/` 不作为项目数据加入 spec。
+spec 会从其所在的 `packaging` 目录定位仓库，不依赖当前目录来解析资源。程序内置前端 `frontend/dist` 和健康度模型配置 `config/health_models.json`；PyInstaller 的 pywebview hook 会另外收集 Windows WebView 后端需要的运行资源。`.env`、用户 `data/`、`.git/`、测试、`node_modules/` 不作为项目数据加入 spec。构建当前验收候选时，使用单独目标目录，例如：
+
+```powershell
+python -m PyInstaller --clean --noconfirm `
+  --distpath .\dist\windows-stage2-20261001 `
+  --workpath .\build\pyinstaller-stage2-20261001 `
+  .\packaging\project_health_desktop.spec
+```
 
 ## 运行与数据目录
 
-双击 `ProjectHealthStudio.exe` 启动桌面窗口。服务默认绑定 `127.0.0.1:8766`，不会监听局域网地址；默认数据根目录为：
+启动当前验收候选：
+
+```powershell
+& '.\dist\windows-stage2-20261001\ProjectHealthStudio.exe'
+```
+
+服务默认绑定 `127.0.0.1:8766`，不会监听局域网地址；默认数据根目录为：
 
 ```text
 %LOCALAPPDATA%\ProjectHealth
@@ -52,10 +73,10 @@ spec 会从其所在的 `packaging` 目录定位仓库，不依赖当前目录�
 
 ```powershell
 $env:PROJECT_HEALTH_HOME = 'D:\ProjectHealthData'
-& '.\dist\windows\ProjectHealthStudio.exe'
+& '.\dist\windows-stage2-20261001\ProjectHealthStudio.exe'
 
 # 单次覆盖环境变量指定的目录
-& '.\dist\windows\ProjectHealthStudio.exe' --project-root 'E:\ProjectHealthWorkspace'
+& '.\dist\windows-stage2-20261001\ProjectHealthStudio.exe' --project-root 'E:\ProjectHealthWorkspace'
 ```
 
 可用 `--port` 指定另一个本机端口；程序不会因为端口占用而接管其他进程或自动改端口。
@@ -72,7 +93,7 @@ $env:PROJECT_HEALTH_HOME = 'D:\ProjectHealthData'
 $secret = Read-Host 'GitHub token' -AsSecureString
 $env:GITHUB_TOKEN = [System.Net.NetworkCredential]::new('', $secret).Password
 try {
-  Start-Process -FilePath '.\dist\windows\ProjectHealthStudio.exe' -PassThru -Wait | Out-Null
+  Start-Process -FilePath '.\dist\windows-stage2-20261001\ProjectHealthStudio.exe' -PassThru -Wait | Out-Null
 }
 finally {
   [Environment]::SetEnvironmentVariable('GITHUB_TOKEN', $null, 'Process')
@@ -86,7 +107,7 @@ finally {
 WebView2 Runtime 缺失或初始化失败时，程序会显示原生提示并说明如何启动浏览器模式。也可以显式运行：
 
 ```powershell
-& '.\dist\windows\ProjectHealthStudio.exe' --browser
+& '.\dist\windows-stage2-20261001\ProjectHealthStudio.exe' --browser
 ```
 
 浏览器模式复用相同的本地服务、端口和数据目录，不加载 pywebview。使用完先关闭浏览器页面，再确认原生提示框；确认后程序才停止自己启动的本地服务。
@@ -95,4 +116,4 @@ WebView2 Runtime 缺失或初始化失败时，程序会显示原生提示并说
 
 桌面程序包需要在真实 Windows EXE 上验证启动、健康度模型读取、预检、离线样例任务、页面跳转和关闭收尾。仅有 spec 配置测试或 PyInstaller 构建成功，不代表 WebView2 窗口已完成真实 GUI 验收；真实运行结果应记录在计划 54/55 的验收记录中。
 
-最终 EXE 默认 native 路径已通过真实预检、离线任务、结果/看板跳转及 X 关闭收尾验收。`--browser` 模式的原生提示已出现，但由于 Computer Use 无法确认 Edge 目标且要求停止操作，回退页面与提示框确认退出未验；desktop fixture 与目标端口已完成精确清理。计划 54/55 的整体状态和逐项证据以[阶段验收记录](experiments/stage2_acceptance_2026-09-30.md)为准。
+当前候选的原生离线完整链及 `--browser` 实际页面、提示确认和自然退出已通过。使用不存在的隔离 Runtime 路径后，真实 SDK 初始化异常、30 秒安全提示及提示前停服已复现；最终原生故障提示确认/自然退出仍未通过，因为受控候选窗口未被 Sky 返回为可操作目标。不要把 watchdog 或人工清理记作正常关闭；准确范围见[Plan54 桌面回退验收记录](experiments/plan54_desktop_fallback_2026-10-01.md)。
