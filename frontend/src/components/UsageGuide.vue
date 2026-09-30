@@ -5,7 +5,7 @@
         <p class="guide-kicker">使用说明</p>
         <h2 id="usage-guide-title">从本地数据到月度趋势</h2>
         <p class="guide-intro">
-          Windows 用户可直接启动桌面程序；源码用户可运行单端口本地应用。工作台先在本地检查输入与 Token 状态，只有明确创建任务后才会访问 GitHub。
+          Windows 用户可直接启动桌面程序；源码用户可运行单端口本地应用。运行前检查不会联网或写任务；确认创建分析任务，或在任务中心明确重试失败任务后，任务才会访问 GitHub。
         </p>
       </div>
       <button class="return-button" type="button" @click="emit('show-dashboard')">
@@ -84,7 +84,7 @@ python -m project_health app</code></pre>
 
             <div class="notice-card">
               <strong>先检查，再明确开始</strong>
-              <p>在“新增分析”里查看 Token 是否已配置，输入仓库并选择完整月份窗口，再执行纯本地“运行前检查”。检查不会联网或写任务；只有继续确认并点击“创建分析任务”后才会访问 GitHub。随后在任务中心查看进度，完成后可从数据资料库打开看板。Token 可从启动进程环境读取；桌面版也可从所选数据根目录的 `.env` 加载，切勿把它填入命令行参数。</p>
+              <p>在“新增分析”里查看 Token 是否已配置，输入仓库并选择完整月份窗口，再执行纯本地“运行前检查”。运行前检查不会联网或写任务；确认创建分析任务，或在任务中心明确重试失败任务后，任务才会访问 GitHub。随后在任务中心查看进度，完成后可从数据资料库打开看板。Token 可从启动进程环境读取；桌面版也可从所选数据根目录的 `.env` 加载，切勿把它填入命令行参数。</p>
             </div>
           </template>
 
@@ -97,7 +97,7 @@ python -m project_health app</code></pre>
             <div class="action-list">
               <article class="action-item">
                 <span class="action-mark">01</span>
-                <div><h4>新增分析与任务中心</h4><p>输入 GitHub URL 或 <code>owner/repo</code>，选择完整月份窗口，运行本地预检，再明确创建任务。任务中心显示队列、阶段、逐仓库结果和脱敏错误；运行中取消会在安全边界生效。</p></div>
+                <div><h4>新增分析与任务中心</h4><p>输入 GitHub URL 或 <code>owner/repo</code>，选择完整月份窗口，运行本地预检，再明确创建任务。任务中心显示队列、阶段、逐仓库结果和脱敏错误；失败任务重试会创建新任务并联网，运行中取消会在安全边界生效。</p></div>
               </article>
               <article class="action-item">
                 <span class="action-mark">02</span>
