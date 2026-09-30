@@ -110,6 +110,7 @@ class ControlRuntime:
         init=False,
         repr=False,
     )
+    _stopping: bool = field(default=False, init=False, repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.session_token, str) or len(self.session_token) < 32:
@@ -149,13 +150,16 @@ class ControlRuntime:
         """Start the worker only after an authenticated explicit run action."""
 
         with self._activation_lock:
+            if self._stopping:
+                raise RunnerBusyError("local job runner is stopping")
             if not self.runner.is_running:
                 self.runner.start()
 
     def stop(self) -> None:
         with self._activation_lock:
+            self._stopping = True
             if self.runner.is_running:
-                self.runner.stop(wait=True, timeout=10.0)
+                self.runner.stop(wait=True, timeout=None)
 
 
 def create_control_router(runtime: ControlRuntime) -> APIRouter:

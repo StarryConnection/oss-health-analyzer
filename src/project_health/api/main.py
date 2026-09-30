@@ -1,5 +1,6 @@
 """FastAPI factories for the read-only API and optional local app control."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -309,7 +310,7 @@ def create_app(control_runtime: ControlRuntime | None = None) -> FastAPI:
             yield
         finally:
             if control_runtime is not None:
-                control_runtime.stop()
+                await asyncio.to_thread(control_runtime.stop)
 
     application = FastAPI(
         title="Open Source Project Health API",

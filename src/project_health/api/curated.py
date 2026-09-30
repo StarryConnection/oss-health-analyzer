@@ -15,6 +15,8 @@ from dotenv import load_dotenv
 
 from project_health.analytics.health import select_health_periods
 
+from .context import current_project_root
+
 
 _SAFE_COMPONENT = re.compile(r"^[A-Za-z0-9_.-]+$")
 _PERIOD_PATTERN = re.compile(r"^(\d{4})-(\d{2})$")
@@ -145,6 +147,9 @@ def get_health(
 
 
 def _curated_root() -> Path:
+    project_root = current_project_root()
+    if project_root is not None:
+        return project_root / "data" / "curated"
     load_dotenv(Path.cwd() / ".env", override=False)
     configured = os.getenv("CURATED_DATA_ROOT", "").strip() or "data/curated"
     return Path(configured).expanduser()

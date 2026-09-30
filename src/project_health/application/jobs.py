@@ -435,6 +435,8 @@ class SerialJobRunner:
         self.runner_lock_paths = _analysis_runner_lock_paths(self.paths)
         self._stop_event = threading.Event()
         self._wake_event = threading.Event()
+        self._worker_lock = threading.Lock()
+        self._active_job_id: str | None = None
         self._thread: threading.Thread | None = None
         self._runner_lease: _FileLockSet | None = None
 
@@ -473,39 +475,46 @@ class SerialJobRunner:
             lease.release()
 
     def start(self) -> None:
-        if self.is_running:
-            return
-        lease = _FileLockSet(self.runner_lock_paths, blocking=False)
-        try:
-            lease.acquire()
-        except OSError as exc:
-            raise RunnerBusyError("another local job runner is active") from exc
-        self._runner_lease = lease
-        try:
-            self.store.recover_running()
-        except BaseException:
-            lease.release()
-            self._runner_lease = None
-            raise
-        self._stop_event.clear()
-        self._thread = threading.Thread(
-            target=self._worker_loop,
-            name="project-health-job-runner",
-            daemon=True,
-        )
-        self._thread.start()
+        with self._worker_lock:
+            if self.is_running:
+                return
+            lease = _FileLockSet(self.runner_lock_paths, blocking=False)
+            try:
+                lease.acquire()
+            except OSError as exc:
+                raise RunnerBusyError("another local job runner is active") from exc
+            self._runner_lease = lease
+            try:
+                self.store.recover_running()
+            except BaseException:
+                lease.release()
+                self._runner_lease = None
+                raise
+            self._stop_event.clear()
+            self._thread = threading.Thread(
+                target=self._worker_loop,
+                name="project-health-job-runner",
+                daemon=True,
+            )
+            self._thread.start()
 
     def stop(self, *, wait: bool = True, timeout: float | None = None) -> None:
-        self._stop_event.set()
-        self._wake_event.set()
-        thread = self._thread
-        if wait and thread is not None:
-            thread.join(timeout)
+        with self._worker_lock:
+            self._stop_event.set()
+            self._wake_event.set()
+            thread = self._thread
+            active_job_id = self._active_job_id
+        try:
+            if active_job_id is not None:
+                self.store.request_cancel(active_job_id)
+        finally:
+            if wait and thread is not None:
+                thread.join(timeout)
 
     def _worker_loop(self) -> None:
         try:
             while not self._stop_event.is_set():
-                record = self._run_claimed_job()
+                record = self._run_claimed_job(worker=True)
                 if record is None:
                     self._wake_event.wait(self.poll_interval)
                     self._wake_event.clear()
@@ -514,8 +523,13 @@ class SerialJobRunner:
                 self._runner_lease.release()
                 self._runner_lease = None
 
-    def _run_claimed_job(self) -> JobRecord | None:
-        record = self.store.claim_next()
+    def _run_claimed_job(self, *, worker: bool = False) -> JobRecord | None:
+        with self._worker_lock:
+            if worker and self._stop_event.is_set():
+                return None
+            record = self.store.claim_next()
+            if worker and record is not None:
+                self._active_job_id = record.job_id
         if record is None:
             return None
 
@@ -540,6 +554,11 @@ class SerialJobRunner:
                 error_type=type(exc).__name__,
                 message=self._sanitize_error(str(exc)),
             )
+        finally:
+            if worker:
+                with self._worker_lock:
+                    if self._active_job_id == record.job_id:
+                        self._active_job_id = None
 
     def _execute_analysis(
         self,

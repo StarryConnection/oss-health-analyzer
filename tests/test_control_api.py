@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import threading
 import time
 from typing import Any
 
@@ -21,6 +23,7 @@ from project_health.application import (
     JobStore,
     RunnerBusyError,
     SerialJobRunner,
+    preflight_analysis,
 )
 
 
@@ -36,6 +39,7 @@ class FakeRunner:
         self.running = False
         self.start_count = 0
         self.stop_count = 0
+        self.stop_timeout: float | None = 10.0
         self.submit_count = 0
         self.retry_count = 0
         self.cancel_count = 0
@@ -50,7 +54,7 @@ class FakeRunner:
 
     def stop(self, *, wait: bool = True, timeout: float | None = None) -> None:
         assert wait is True
-        assert timeout == 10.0
+        self.stop_timeout = timeout
         self.stop_count += 1
         self.running = False
 
@@ -734,6 +738,103 @@ def test_app_shutdown_stops_an_activated_runner(
 
     assert runner.is_running is False
     assert runner.stop_count == 1
+    assert runner.stop_timeout is None
+
+    with pytest.raises(RunnerBusyError, match="runner is stopping"):
+        runtime.ensure_runner_started()
+
+
+def test_app_shutdown_waits_for_active_job_without_blocking_lifespan_loop(
+    tmp_path: Path,
+) -> None:
+    job_ids = iter(("job-shutdown-active", "job-shutdown-queued"))
+    store = JobStore(tmp_path / "jobs", id_factory=lambda: next(job_ids))
+    active = store.create(
+        preflight_analysis(
+            "one/repo", "2026-01-01", "2026-01-31", per_page=50, max_pages=20
+        )
+    )
+    queued = store.create(
+        preflight_analysis(
+            "two/repo", "2026-01-01", "2026-01-31", per_page=50, max_pages=20
+        )
+    )
+    collection_started = threading.Event()
+    release_collection = threading.Event()
+
+    def execute(
+        record: JobRecord,
+        cancel_check: Any,
+        stage_callback: Any,
+    ) -> AnalysisResult:
+        stage_callback("collection")
+        collection_started.set()
+        if not release_collection.wait(5):
+            raise AssertionError("collection was not released")
+        stage_callback("pipeline")
+        return AnalysisResult(
+            batch_id="batch-001",
+            report_id="batch-001",
+            status="success",
+            collection_status="success",
+            repository_count=1,
+            success_count=1,
+            failure_count=0,
+            items=(
+                AnalysisItemResult(
+                    repo=record.plan.repositories[0],
+                    source_run_id="run-001",
+                    status="success",
+                    stages=(("processing", "success"),),
+                    errors=(),
+                ),
+            ),
+        )
+
+    runner = SerialJobRunner(
+        store,
+        executor=execute,
+        paths=AnalysisPaths(
+            raw_root=tmp_path / "raw",
+            processed_root=tmp_path / "processed",
+            curated_root=tmp_path / "curated",
+            reports_root=tmp_path / "reports",
+        ),
+        poll_interval=0.01,
+    )
+    runtime = ControlRuntime(
+        runner=runner,
+        session_token=SESSION_TOKEN,
+        allowed_hosts=frozenset({"127.0.0.1:8765"}),
+        allowed_origins=frozenset({ORIGIN}),
+    )
+    app = create_app(runtime)
+
+    async def exercise_lifespan() -> None:
+        lifespan = app.router.lifespan_context(app)
+        await lifespan.__aenter__()
+        runner.start()
+        assert await asyncio.to_thread(collection_started.wait, 2)
+        shutdown = asyncio.create_task(lifespan.__aexit__(None, None, None))
+        try:
+            await asyncio.wait_for(asyncio.sleep(0.01), timeout=0.2)
+            deadline = time.monotonic() + 2
+            while not store.get(active.job_id).cancel_requested:
+                assert time.monotonic() < deadline
+                await asyncio.sleep(0.01)
+            assert not shutdown.done()
+            release_collection.set()
+            await asyncio.wait_for(shutdown, timeout=2)
+        finally:
+            release_collection.set()
+            if not shutdown.done():
+                await shutdown
+
+    asyncio.run(exercise_lifespan())
+
+    assert store.get(active.job_id).status == "cancelled"
+    assert store.get(queued.job_id).status == "queued"
+    assert runner.is_running is False
 
 
 def test_control_api_runs_through_the_real_serial_runner(

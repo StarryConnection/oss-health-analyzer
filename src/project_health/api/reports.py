@@ -13,6 +13,8 @@ from typing import Any
 
 from dotenv import load_dotenv
 
+from .context import current_project_root
+
 
 _SAFE_REPORT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.json$")
 _SAFE_IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
@@ -229,6 +231,9 @@ def _validate_report_id(report_id: str) -> None:
 
 
 def _reports_root() -> Path:
+    project_root = current_project_root()
+    if project_root is not None:
+        return project_root / "data" / "reports"
     load_dotenv(Path.cwd() / ".env", override=False)
     configured = os.getenv("REPORTS_ROOT", "").strip() or "data/reports"
     return Path(configured).expanduser()

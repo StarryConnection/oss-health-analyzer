@@ -278,6 +278,83 @@ def test_background_runner_is_fifo_and_never_overlaps_jobs(tmp_path: Path) -> No
     assert runner.is_running is False
 
 
+def test_runner_stop_cancels_active_job_and_releases_lease_before_return(
+    tmp_path: Path,
+) -> None:
+    store = JobStore(
+        tmp_path / "jobs",
+        id_factory=ids("job-active", "job-queued"),
+    )
+    plan = preflight_analysis("one/repo", "2026-01-01", "2026-01-31")
+    active = store.create(plan)
+    queued = store.create(plan)
+    collection_started = threading.Event()
+    release_collection = threading.Event()
+    stop_started = threading.Event()
+    stop_finished = threading.Event()
+    stages: list[str] = []
+
+    def execute(
+        record: JobRecord,
+        cancel_check: Callable[[], bool],
+        stage_callback: Callable[[str], None],
+    ) -> AnalysisResult:
+        stage_callback("collection")
+        stages.append("collection")
+        collection_started.set()
+        if not release_collection.wait(5):
+            raise AssertionError("collection was not released")
+        stage_callback("pipeline")
+        stages.append("pipeline")
+        return make_result([(record.plan.repositories[0], "success")])
+
+    runner = SerialJobRunner(
+        store,
+        executor=execute,
+        paths=analysis_paths(tmp_path / "outputs"),
+        poll_interval=0.01,
+    )
+    runner.start()
+    try:
+        assert collection_started.wait(2)
+
+        def stop_runner() -> None:
+            stop_started.set()
+            runner.stop(wait=True, timeout=None)
+            stop_finished.set()
+
+        stop_thread = threading.Thread(target=stop_runner)
+        stop_thread.start()
+        assert stop_started.wait(2)
+        wait_until(lambda: store.get(active.job_id).cancel_requested)
+
+        assert not stop_finished.is_set()
+        assert store.get(active.job_id).status == "running"
+        assert store.get(queued.job_id).status == "queued"
+
+        release_collection.set()
+        stop_thread.join(3)
+        assert not stop_thread.is_alive()
+        assert stop_finished.is_set()
+    finally:
+        release_collection.set()
+        runner.stop(wait=True, timeout=3)
+
+    assert store.get(active.job_id).status == "cancelled"
+    assert store.get(queued.job_id).status == "queued"
+    assert stages == ["collection"]
+    assert runner.is_running is False
+
+    next_runner = SerialJobRunner(
+        store,
+        executor=lambda record, *_: make_result(
+            [(record.plan.repositories[0], "success")]
+        ),
+        paths=analysis_paths(tmp_path / "outputs"),
+    )
+    assert next_runner.run_next().job_id == queued.job_id
+
+
 def test_partial_failure_retry_contains_only_failed_repositories(tmp_path: Path) -> None:
     store = JobStore(
         tmp_path / "jobs",

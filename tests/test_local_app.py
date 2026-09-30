@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import socket
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -29,6 +30,37 @@ def frontend_dist(tmp_path: Path) -> Path:
     )
     (assets / "app.js").write_text("window.ready = true", encoding="utf-8")
     return dist
+
+
+def test_local_application_passes_optional_model_config_to_runner(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dist = frontend_dist(tmp_path)
+    model_config = tmp_path / "config" / "health_models.json"
+    seen: list[dict[str, Any]] = []
+    serial_runner = local_app.SerialJobRunner
+
+    def capture_model_config(*args: Any, **kwargs: Any) -> Any:
+        seen.append(kwargs)
+        return serial_runner(*args, **kwargs)
+
+    monkeypatch.setattr(local_app, "SerialJobRunner", capture_model_config)
+    monkeypatch.chdir(tmp_path)
+    local_app._create_local_application(
+        dist,
+        host="127.0.0.1",
+        port=18760,
+        project_root=tmp_path,
+        model_config=model_config,
+    )
+    local_app.create_local_application(dist, port=18761, model_config=model_config)
+
+    assert [item["model_config"] for item in seen] == [model_config, model_config]
+    assert all(
+        item["paths"].curated_root == tmp_path / "data" / "curated"
+        for item in seen
+    )
 
 
 def test_local_application_serves_index_assets_and_existing_apis(

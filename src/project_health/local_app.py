@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 import uvicorn
 
 from project_health.api.control import ControlRuntime
+from project_health.api.context import ProjectRootMiddleware
 from project_health.api.main import create_app
 from project_health.application import AnalysisPaths, JobStore, SerialJobRunner
 
@@ -53,6 +54,7 @@ def create_local_application(
     frontend_dist: str | Path,
     host: str = DEFAULT_APP_HOST,
     port: int = DEFAULT_APP_PORT,
+    model_config: Path | None = None,
 ) -> FastAPI:
     """Build the local UI and existing read/control APIs on one FastAPI app."""
 
@@ -61,6 +63,7 @@ def create_local_application(
         host=host,
         port=port,
         project_root=Path.cwd(),
+        model_config=model_config,
     )
 
 
@@ -70,6 +73,7 @@ def _create_local_application(
     host: str,
     port: int,
     project_root: Path,
+    model_config: Path | None = None,
 ) -> FastAPI:
     _validate_host_port(host, port)
     dist = Path(frontend_dist).resolve()
@@ -109,6 +113,7 @@ def _create_local_application(
         runner = SerialJobRunner(
             JobStore(root / "data" / "runtime" / "jobs"),
             paths=paths,
+            model_config=model_config,
         )
         authority = _format_authority(host, port)
         runtime = ControlRuntime.create(
@@ -124,6 +129,7 @@ def _create_local_application(
         ) from exc
 
     application = create_app(runtime)
+    application.add_middleware(ProjectRootMiddleware, project_root=root)
     application.mount(
         "/assets",
         StaticFiles(directory=str(assets_path)),
@@ -164,6 +170,7 @@ def run_local_application(
     port: int = DEFAULT_APP_PORT,
     open_browser: bool = True,
     project_root: str | Path | None = None,
+    model_config: Path | None = None,
 ) -> None:
     """Load local credentials, then serve the dashboard until shutdown."""
 
@@ -176,6 +183,7 @@ def run_local_application(
         host=host,
         port=port,
         project_root=root,
+        model_config=model_config,
     )
     listeners = _bind_listeners(host, port)
     try:
