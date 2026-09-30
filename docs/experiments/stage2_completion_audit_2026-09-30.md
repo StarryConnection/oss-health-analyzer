@@ -169,3 +169,18 @@
 ### 当前完成门槛
 
 第二阶段整体仍未完成。计划 52 需真实展示 `queued`、`running`、`interrupted`、`cancelled`；计划 53 的 C3 Ctrl+C 门槛已通过。计划 54/55 仍需 `--browser` 页面及确认退出和 WebView2 缺失的真实故障路径。真实 GitHub live 按原授权边界未执行。自动测试、源代码修复和 EXE 默认 native 通过均不替代这些剩余门槛。
+
+## 当前状态补充（2026-10-01）
+
+本节更新 9 月 30 日审计之后的验收状态；上文表格及“尚未通过门槛”保留为审计当日的历史判断，不回写当时事实。
+
+| 计划 | 当前判定 | 最新证据 |
+| --- | --- | --- |
+| 52 任务中心、数据资料库与诊断 | 已完成验收 | 新增真实页面四态、UI 取消、重启恢复、刷新和 390×844 窄屏记录；错误计数为 0，凭据未配置且 queued worker 未启动，专项证据见[Plan52 报告](plan52_task_states_2026-10-01.md)。 |
+| 53 单端口应用 | 已完成验收 | C3 真实 Ctrl+C 关闭、退出码 130 和端口释放的既有专项证据保持有效。 |
+| 54 Windows 桌面程序 | SDK 确认退出待实机补验 | d3f0980 修复 WebView2 初始化失败后的提示与服务停机，31 项定向测试及独立复核通过。当前新包 dist/windows-stage2-20261001/ProjectHealthStudio.exe 为 18,119,852 bytes、SHA-256 DB5AFD06035EDB545E540D067B1574C486FE26CC27019F6BC3D70382C5AF97F5；旧包 dist/windows/ProjectHealthStudio.exe 为 18,118,557 bytes、SHA-256 803F2B38CEB853652B2F21B86DD8F879EE0243DBA3063D9A60DB2667846AD0CD。新候选 native 离线任务、browser 页面/原生提示确认退出已通过；SDK CreateAsync 异常、超时提示及服务安全停机已通过，唯一待补项是 SDK 提示下自然确认退出。最新同 SHA 候选启动后窗口工具未返回唯一目标；B 精确清理自有 PID 39580/40072，ExitCode=-1，8774 释放且旧用户程序仍受保护，此记录不算自然退出通过。见[Plan54 专项报告](plan54_desktop_fallback_2026-10-01.md)。 |
+| 55 集成验收与交付收口 | 进行中 | 最新源码 pytest 474 passed、1 skipped、2 warnings（49.42 秒）；compileall、12 条 CLI help、前端 21 项测试和生产构建通过。Plan54 新候选剩余真实门槛及总交付材料未完成前不关闭。 |
+
+最终全量 Python 测试在 source commit d3f0980 对应源码执行；后续 b395e4e 是 Plan52 报告/截图提交，没有源代码差异。pytest 使用空隔离 cwd、仓库 pytest.ini、进程级 PYTHONPATH=<repo>;<repo>\src，dotenv 未全局禁用、根 .env 未打开。详细命令和两条依赖弃用 warning 见[Plan55 回归报告](stage2_regression_2026-10-01.md)。
+
+新候选六个月 synthetic job、看板与标题栏关闭，以及 browser 页面/原生提示确认退出已通过；真实 SDK CreateAsync 异常、初始化超时说明和服务安全停机已通过。唯一待补项为 SDK 故障提示下用户确认后的自然退出及 8774 清理复核；最近一次窗口工具未返回唯一目标，B 精确清理 PID 39580/40072（ExitCode=-1），因此未通过。详情见[Plan54 阶段验收更新](stage2_acceptance_2026-09-30.md#plan54-candidate-sdk-fault)和[Plan54 专项报告](plan54_desktop_fallback_2026-10-01.md)。

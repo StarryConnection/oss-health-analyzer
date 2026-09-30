@@ -83,6 +83,7 @@ python scripts/serve_offline_github.py --port 18769
 
 服务初始归 desktop 管理，后在其确认未执行重启后由本验收任务接管。验收根为忽略的 `build/acceptance/plan55-browser-20260930`；其中无 `.env`，前端副本更新时仅复制/覆盖 `frontend/dist` 文件，保留旧静态 bundle 和 `data/`。最终 pair 为 app PID `10524`、fixture PID `3228`，父 PID `36912`，启动于 2026-09-30 15:54:30 +08，分别以 `python -m project_health app --no-open`、`python scripts/serve_offline_github.py --port 18769` 运行，监听分别归属 loopback 8765 和 18769。新 app `GET /` 返回 200，fixture dataset 标记 `synthetic=true`，启动后计数全零。
 
+<a id="browser-job-success"></a>
 初始预检使用 `fixture/studio-demo` 和固定窗口 `2026-03-01` 至 `2026-08-31`；预检前后五个源资源请求计数 delta=0。仅在明确点击创建后，成功 job `job-20260930t071033370794z-56ddc57c` 执行真实分析，run/batch `20260930T071033406097Z` 成功。看板展示 Mar–Aug 六行、13 个字段及 baseline/calibrated 两份 health；汇总 commit 6、PR merge 6、活跃贡献者峰值 1、contributor snapshot 3。首轮 fixture 状态中 `studio-demo` 五资源各收到 1 次请求。
 
 成功运行对应文件在 fixture 重启前后的 SHA-256 一致：
@@ -95,7 +96,14 @@ python scripts/serve_offline_github.py --port 18769
 
 进入数据资料库后显示仓库数 1、运行数 2、累计月份 12、健康度可用 2；初始成功运行边界为 `2026-03-01 ≤ data < 2026-09-01`。刷新页面后选中的运行与六行数据仍可查看。
 
-随后显式创建混合任务：`fixture/studio-demo` 完成、`fixture/unavailable` HTTP 404，job `job-20260930t072241720316z-513db3e6` 状态部分失败。点击“重试失败任务”实际创建了新 job `job-20260930t072615974024z-e50cc76f`，内容仅为 `fixture/unavailable`，结果失败 1、成功 0；错误为固定 HTTP 404。原部分失败任务和原成功任务均留在历史列表。创建混合任务后，`studio-demo` 每种资源累计 2 次；`unavailable` 仅 commits 资源 2 次（混合任务一次、失败集重试一次），其余资源均为 0。
+<a id="browser-job-partial-failure"></a>
+随后显式创建混合任务：fixture/studio-demo 完成、fixture/unavailable 返回 HTTP 404，job job-20260930t072241720316z-513db3e6 在任务中心页面显示部分失败。混合任务后 studio-demo 每种资源累计 2 次；unavailable 仅 commits 资源 1 次，其余资源均为 0。
+
+<a id="browser-job-retry"></a>
+在该部分失败任务上实际点击“重试失败任务”，页面新建 job job-20260930t072615974024z-e50cc76f，内容仅为 fixture/unavailable；这证明页面执行了重试动作，而不是由 API 契约或状态映射推断。
+
+<a id="browser-job-failed"></a>
+新建重试 job 在页面中以失败结果结束，失败 1、成功 0，错误为固定 HTTP 404。原部分失败任务和原成功任务均留在历史列表。重试后 unavailable 的 commits 累计 2 次（混合任务一次、失败集重试一次），其他资源均为 0；studio-demo 的五类资源仍各累计 2 次。
 
 CSS 修复期间成对重启了验收 app/fixture，并保持同一个隔离数据根。重启后 fixture 计数归零；重新载入页面后，任务中心仍显示总任务 3、成功 1、需处理 2、运行 0；资料库仍保留两条成功的 `fixture/studio-demo` run（共 12 月）。此后读取历史、切换月份、刷新页面未创建新任务；停止前 fixture 所有资源计数仍为 0。
 
@@ -177,3 +185,33 @@ Plan53 的 C3 真实 Ctrl+C 门槛已经通过。其余未通过门槛如下：
 1. **Plan52：** `queued`、`running`、`interrupted`、`cancelled` 四种任务状态仍无真实页面呈现证据。
 2. **Plan54/55：** `--browser` 实际页面和原生提示确认退出、WebView2 Runtime 缺失故障路径仍未实测；默认 native 路径已通过，不覆盖这两项门槛。
 3. **Plan55 外部条件：** 真实 GitHub 采集未获授权，仍未执行，不以离线 fixture 代替。
+
+## 本轮补充记录（2026-10-01）
+
+本节记录 2026-09-30 快照之后取得的新证据；前文仍保留其当时状态与结论。
+
+### Plan52：四态真实页面验收通过
+
+2026-10-01 在独立隔离 QA 根通过当前生产 Vue 页面和真实本地任务 runner 验收 queued、running、interrupted、cancelled，包含 UI 取消、重启恢复、刷新和 390×844 窄屏。页面 console/runtime/network 错误为 0，恢复后未配置凭据、未启动 queued worker；四态 job 记录、fixture 计数、七张截图和 app/fixture/Chrome/三个监听的清理证据见[Plan52 专项报告](plan52_task_states_2026-10-01.md)。因此，9 月 30 日所记 IAB 不可用导致没有真实页面证据的结论仍是当时准确状态，但已被本轮新页面证据补齐；Plan52 现已完成。
+
+### 最终源码离线回归
+
+源代码修复提交为 d3f0980；随后 b395e4e 只提交 Plan52 专项记录和截图，没有变更源代码。最终回归在 d3f0980 对应源码上，从新建的忽略 QA 空 cwd 执行，未全局禁用 dotenv，也未打开仓库根 .env；子进程继承配置名匹配项清理数为 0。全量 pytest 为 474 passed、1 skipped、2 warnings，49.42 秒，退出码 0。两条 warning 为 Starlette TestClient/httpx 弃用提示和 anyio BlockingPortal 别名弃用提示。初次隔离尝试因空 cwd 未将仓库根加到 sys.path，在导入 scripts.serve_offline_github 时退出 2；仅在该测试进程的 PYTHONPATH 追加仓库根和 src 后通过，没有改 pytest.ini 或业务代码。精确命令、日志位置和边界见[Plan55 回归报告](stage2_regression_2026-10-01.md)。
+
+同一 Python 源码上 compileall 退出码 0，统一 CLI 12 条帮助入口 12/12 退出码 0。随后修正 UsageGuide.vue 对联网时机的说明，明确显式创建分析任务和明确重试失败任务都会访问 GitHub；改后 npm test 21 passed、0 failed，退出码 0，同源 npm run build 退出码 0，Vite 6.4.3 转换 578 个模块，dist/assets/index-D0CVVN8Q.js 的 SHA-256 为 58bbc6808cd8ba6c80c56ba3010084181c8e4bc14158d76c682ec38a5b6159be，仍有大 chunk 提示。计划 54 的候选页面复验是否使用并核对该资源，以其最终专项报告为准。scripts 与 packaging 两个独立根下递归 AST 解析 9 个 PS1，错误数 0，没有执行脚本。计划 55 白名单模式扫描分类、Git 忽略规则与 diff 检查证据记录在回归报告。
+
+### Plan54：新候选实机验收更新（2026-10-01）
+
+当前验收候选为版本 0.1.0，入口位于 [dist/windows-stage2-20261001/ProjectHealthStudio.exe](../../dist/windows-stage2-20261001/ProjectHealthStudio.exe)，文件大小 18,119,852 bytes，SHA-256 为 DB5AFD06035EDB545E540D067B1574C486FE26CC27019F6BC3D70382C5AF97F5，基于前端源码/资源提交 e988849。仓库原有 [dist/windows/ProjectHealthStudio.exe](../../dist/windows/ProjectHealthStudio.exe) 是仍在运行的旧包，大小 18,118,557 bytes，SHA-256 为 803F2B38CEB853652B2F21B86DD8F879EE0243DBA3063D9A60DB2667846AD0CD；两者版本号相同，需用路径和哈希区分。
+
+当前候选的 native 离线链已完成：job job-20260930t190914413127z-eacd7cec 使用 2026-03 至 2026-08 的合成窗口，展示 13 项指标、baseline-v1/calibrated-v1 各 6 期，并成功跳转至看板。五类 fixture 资源各请求一次。末月合成结果为 57.33/60.37，页面显示 57.3 预警/60.4 稳定；这些分数只证明处理链路，不评价真实项目。标题栏关闭后精确候选进程数为 0、8774 监听为 0；fixture 已停止、18773 释放，QA 数据保留。逐文件输出 hash 与留存位置详见[Plan54 桌面回退与故障报告](plan54_desktop_fallback_2026-10-01.md)。
+
+<a id="plan54-candidate-browser-confirmed"></a>
+当前候选的 --browser 页面、使用说明和原生确认提示均已实际查看。2026-10-01 19:53:44Z，launcher PID 39716 仍在运行，候选进程 owner PID 32780，页面 HTTP 200。人工于 19:55:18.985Z 点击原生确认；19:55:20.185Z 已持有候选进程句柄并观察到自然退出，ExitCode=0，watchdog 未介入。退出后精确候选进程数为 0，8774 与 9235 均可独占绑定；Chrome helper PID 24216 仅在 finally 阶段精确清理，旧进程 PID 29376/40380 保持不动。截图：[浏览器使用说明](../assets/acceptance/plan54-candidate-browser-guide-2026-10-01.png)、[原生确认提示](../assets/acceptance/plan54-candidate-browser-prompt-2026-10-01.jpg)。
+
+<a id="plan54-candidate-sdk-fault"></a>
+独立端口 8774 的真实故障注入日志确认 WebView2 SDK CreateAsync 抛出 System.IO.FileNotFoundException，HRESULT 0x80070002。窗口没有因异步失败而白屏；30 秒 ready deadline 到期后显示诚实的初始化超时说明。提示显示期间，本地 HTTP 请求被拒绝且 8774 可独占绑定，表明应用服务已安全停机。该结果证明应用能处理初始化失败；它不证明系统物理上没有安装 Runtime。故障提示截图见[SDK 初始化失败提示](../assets/acceptance/plan54-candidate-sdk-init-failure-2026-10-01.jpg)。
+
+SDK 故障场景第一次尝试由 watchdog 清理，不能算作用户确认退出。2026-10-01 20:52:48.557Z 启动同 SHA-256 的唯一名候选副本后，49 秒时窗口清单仍未返回唯一目标；20:55:16Z B 精确清理自有 PID 39580/40072，ExitCode=-1，8774 已释放，旧用户程序继续保护。没有候选窗口，ExitCode=-1 不代表自然确认退出，因此 SDK 故障提示的确认关闭仍未验收。旧用户实例的 8766 始终受保护。
+
+使用新版前先关闭旧程序，再启动本轮新候选；两版都默认监听 127.0.0.1:8766，并使用 %LOCALAPPDATA%\ProjectHealth 数据根，不要同时运行，也不会自动迁移用户数据。真实 GitHub 采集未执行。

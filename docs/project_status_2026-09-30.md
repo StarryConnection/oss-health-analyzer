@@ -76,3 +76,7 @@ GH Archive 经现有数据源决策认定不是当前 13 项指标的必要输�
 - [Spark/HDFS 验证记录](experiments/spark_hdfs_validation.md)
 
 近期关键提交：`a13f670`（CLI Ctrl+C 收尾修复）、`0669128`（Windows 桌面壳）、`db6ae53`（单端口本地应用启动器）、`2f4cb29`（任务与数据工作台）。当前代码/文档快照 HEAD 为 `c4471ef`。
+
+## 2026-10-01 补充入口
+
+本报告保留为 2026-09-30 仓库快照，不回写当日结论。随后 Plan52 四态真实页面验收已完成；Plan54 当前 DB5 候选 dist/windows-stage2-20261001/ProjectHealthStudio.exe（18,119,852 bytes，SHA-256 DB5AFD06035EDB545E540D067B1574C486FE26CC27019F6BC3D70382C5AF97F5）已通过 native 六个月 synthetic job/看板/关闭和 browser 页面/原生确认退出；旧 dist/windows/ProjectHealthStudio.exe（18,118,557 bytes，SHA-256 803F2B38CEB853652B2F21B86DD8F879EE0243DBA3063D9A60DB2667846AD0CD）仍是独立旧包。SDK CreateAsync 失败提示与服务安全停机已通过，唯一待补项是 SDK 故障提示下自然确认退出。最新同 SHA 候选启动后窗口工具未返回唯一目标；B 精确清理自有 PID 39580/40072，ExitCode=-1，8774 释放且旧用户程序仍受保护，不算自然退出通过。新版正式启用前先关闭旧程序；两版共用 8766 和 ProjectHealth 数据根，不要同时运行。Plan55 最新源码回归为 474 passed、1 skipped、2 warnings。当前状态和逐项证据请查看[Plan54 桌面回退与故障报告](experiments/plan54_desktop_fallback_2026-10-01.md)、[阶段验收记录及本轮补充](experiments/stage2_acceptance_2026-09-30.md)、[Plan52 专项报告](experiments/plan52_task_states_2026-10-01.md)、[Plan55 回归报告](experiments/stage2_regression_2026-10-01.md)、[阶段实施方案](stage2_local_studio.md)、[完成审计补充](experiments/stage2_completion_audit_2026-09-30.md)和[第二阶段交付汇总](experiments/stage2_delivery_2026-10-01.md)。阶段交付尚未收口；请以这些 2026-10-01 证据为准，不把本报告原表格当作当前状态。

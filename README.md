@@ -4,7 +4,11 @@
 
 ## 当前状态
 
-第二阶段把现有采集、分析和只读看板整合为本地应用工作台与统一 CLI。计划 46–53 的实现均已完成；计划 52 的 `queued`、`running`、`interrupted`、`cancelled` 四种任务状态仍缺真实页面呈现证据。计划 53 的源码应用真实 Ctrl+C 收尾（C3）已通过，CLI 中断修复单独提交为 `a13f670`。计划 54 的默认 native Windows EXE 流程已完成真实预检、离线任务、看板跳转和关闭验收；`--browser` 回退页面/确认退出交互及 WebView2 缺失故障场景尚未通过真实验收。本轮已同步阶段验收文档；整体交付仍待计划 52 和 54 的真实验收门槛，之后再更新最终完成结论。真实 GitHub 采集仍以取得明确授权为前置条件。构建和自动测试不代替真实窗口验证；最新证据见[第二阶段实施方案](docs/stage2_local_studio.md)、[阶段验收记录](docs/experiments/stage2_acceptance_2026-09-30.md)、[Plan53 Ctrl+C 验收](docs/experiments/plan53_ctrlc_2026-09-30.md)及[完成审计](docs/experiments/stage2_completion_audit_2026-09-30.md)。
+截至 2026-10-01，第二阶段计划 46–53 已完成验收。Plan52 的 queued、running、interrupted、cancelled 页面证据见[Plan52 专项报告](docs/experiments/plan52_task_states_2026-10-01.md)，success、partial_failure、failed 和 retry 的历史页面记录见[阶段验收记录](docs/experiments/stage2_acceptance_2026-09-30.md)。Plan53 的真实 Ctrl+C 收尾（C3）也已通过。
+
+当前桌面候选位于 dist/windows-stage2-20261001/ProjectHealthStudio.exe。新候选的 native 六个月任务/看板/正常关闭和 browser 页面/人工确认退出均已通过；SDK 初始化失败提示与服务安全停机已通过，唯一剩余实机项是 SDK 故障提示下的确认退出复测；最近一次同 SHA 候选启动后窗口工具未返回唯一目标，B 精确清理自有进程，ExitCode=-1，不构成自然退出证据。旧程序和候选是两份独立包；具体路径、大小、SHA-256 与启动命令见下方 Windows 快速开始。未通过 SDK 补验前不把候选作为最终交付。证据见[Plan54 专项报告](docs/experiments/plan54_desktop_fallback_2026-10-01.md)和[阶段验收记录](docs/experiments/stage2_acceptance_2026-09-30.md#plan54-candidate-browser-confirmed)。
+
+Plan55 最新 Python 回归为 474 passed、1 skipped、2 warnings（49.42 秒）；compileall、12 条 CLI help、UsageGuide 修正后的前端 21 项测试和同源生产构建通过。自动回归的命令和边界见[回归报告](docs/experiments/stage2_regression_2026-10-01.md)。真实 GitHub 采集未执行；第二阶段当前结论见[阶段交付汇总](docs/experiments/stage2_delivery_2026-10-01.md)。
 
 已实现并验证的主要能力：
 
@@ -73,7 +77,15 @@ Hive v2 月度活动面板是独立于 Python 主看板的可选只读入口：A
 
 ### Windows：启动桌面程序
 
-构建或取得 `ProjectHealthStudio.exe` 后双击启动。程序默认只监听本机 `127.0.0.1:8766`，数据根目录为 `%LOCALAPPDATA%\ProjectHealth`，分析文件保存在该目录下的 `data\`。如果 WebView2 Runtime 缺失，程序会显示原生提示；安装 Runtime，或按[桌面版说明](docs/windows_desktop.md)使用 `--browser`。浏览器模式需要保持原生提示框打开，确认后程序才会关闭自己启动的服务。
+当前验收候选（补完 SDK 确认退出复测后启用）路径为 [dist/windows-stage2-20261001/ProjectHealthStudio.exe](dist/windows-stage2-20261001/ProjectHealthStudio.exe)，版本 0.1.0，18,119,852 bytes，SHA-256 DB5AFD06035EDB545E540D067B1574C486FE26CC27019F6BC3D70382C5AF97F5。旧版仍运行的路径是 dist/windows/ProjectHealthStudio.exe，大小 18,118,557 bytes，SHA-256 803F2B38CEB853652B2F21B86DD8F879EE0243DBA3063D9A60DB2667846AD0CD；两包版本号相同，用路径和哈希区分。
+
+候选正式启用前，先关闭旧程序，再启动新版；两者都默认监听 127.0.0.1:8766，使用相同的 %LOCALAPPDATA%\ProjectHealth 数据根，不要同时运行，也不会自动迁移用户数据。
+
+通过 SDK 故障提示确认退出复测后，启动命令为：
+
+    & '.\dist\windows-stage2-20261001\ProjectHealthStudio.exe'
+
+更细的浏览器回退步骤见[Windows 桌面版说明](docs/windows_desktop.md)。当前 Plan54 与 Plan55 状态及逐项证据见[阶段验收更新](docs/experiments/stage2_acceptance_2026-09-30.md#plan54-candidate-browser-confirmed)和[阶段交付汇总](docs/experiments/stage2_delivery_2026-10-01.md)。
 
 ### 从源码启动本地应用
 

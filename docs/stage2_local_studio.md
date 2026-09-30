@@ -174,7 +174,7 @@ POST /api/v1/control/jobs/{job_id}/cancel
 
 ### 计划 52：任务中心、数据仓库与设置诊断
 
-状态：实现与自动契约已完成；`queued`、`running`、`interrupted`、`cancelled` 四种状态仍缺真实页面呈现证据。
+状态：已完成真实页面验收。2026-10-01 的本地四态、重启恢复和窄屏证据见[Plan52 专项报告](experiments/plan52_task_states_2026-10-01.md)。
 
 范围：
 
@@ -192,9 +192,11 @@ POST /api/v1/control/jobs/{job_id}/cancel
 
 完成记录：顶部导航新增“本地工作台”，内部按“任务中心 / 数据资料库 / 设置与诊断”分类。任务中心直接读取持久化任务投影，覆盖全部七种状态、阶段、逐仓库结果、脱敏错误、安全取消和创建新任务式重试；仅在存在活动任务、当前标签可见且页面未进入后台时轮询。控制 API 保留默认 FIFO 顺序，并为任务中心提供显式倒序分页，任务超过 100 时仍可用单次请求取得最近一页。数据资料库直接复用 `/api/v1/runs`，支持搜索、真实汇总和看板跳转；新任务的运行尚未进入旧列表时会先重读列表再定位。诊断接口只返回版本、凭据是否配置、runner 状态、执行方式及五类固定目录可用布尔值，不返回秘密或路径。主视图使用 URL hash 恢复，任务数据仍从控制 API 重读，不写入浏览器存储。
 
-前端离线测试 21 项通过，生产构建通过；当时全量 Python 测试 401 项通过并保留 2 条既有依赖弃用警告。真实 Codex in-app browser 已验证只读任务提示、7 仓库/15 运行的资料库汇总、搜索和看板跳转、诊断边界、hash 刷新恢复及 390 × 844 窄屏；页面无整体横向溢出，console warning/error 为 0。普通 Vite 页面没有控制会话，因此七种任务状态与操作由纯函数、请求封装和后端契约测试覆盖；计划 53 已进一步验证真实同源任务空态、能力诊断和刷新恢复，实际任务创建/取消/重试仍保持离线测试边界。
+2026-09-30 历史快照：前端离线测试 21 项通过，生产构建通过；当时全量 Python 测试 401 项通过并保留 2 条既有依赖弃用警告。真实 Codex in-app browser 已验证只读任务提示、7 仓库/15 运行的资料库汇总、搜索和看板跳转、诊断边界、hash 刷新恢复及 390 × 844 窄屏；页面无整体横向溢出，console warning/error 为 0。普通 Vite 页面没有控制会话，因此七种任务状态与操作由纯函数、请求封装和后端契约测试覆盖；计划 53 已进一步验证真实同源任务空态、能力诊断和刷新恢复，实际任务创建/取消/重试仍保持离线测试边界。
 
-原逐项审计记录当时未找到 `running`、`interrupted`、`cancelled` 的真实页面呈现；本轮把 `queued` 也纳入缺证据项。受控复验尝试以正确的 `cua.createBrowserTab('iab', <本地地址>, { visible: false })` 打开本地 8769 页面，但返回 `Browser is not available: iab`；`getState()` 返回 `nodeRepl.fetch request failed`。没有进入任务页面、创建任务或采集数据，也没有截图；因此四种状态均仍未获得真实页面呈现证据，自动契约测试不能代替页面验收。详细限制见[Plan52 状态补验记录](experiments/plan52_task_states_2026-09-30.md)和[第二阶段完成审计](experiments/stage2_completion_audit_2026-09-30.md)。
+此前审计和 2026-09-30 的 IAB 不可用记录只描述当时的工具会话，当时没有进入页面，不能作为四态通过证据。随后在 2026-10-01 的独立 QA 根真实复验了四态、取消和重启恢复；七张截图、任务记录、请求计数及资源清理证据见[Plan52 专项报告](experiments/plan52_task_states_2026-10-01.md)。
+本轮页面 console/runtime/network 错误均为 0；390×844 视口没有横向溢出。恢复启动未配置凭据且没有启动 worker；本轮 app、fixture、Chrome 和三个专用监听均已清理。
+
 
 ### 计划 53：单端口应用启动器
 
@@ -227,7 +229,7 @@ C3 在 Python `3.12.10` / Uvicorn `0.52.4` 上运行 `python -m project_health a
 
 ### 计划 54：Windows 桌面程序
 
-状态：进行中；最终 EXE 默认 native 主路径已通过，`--browser` 页面/确认退出交互与 WebView2 缺失故障场景仍待验收。
+状态：SDK 故障提示下的自然确认退出待实机补验。旧归档 EXE 的完整默认 native 路径仍仅适用于旧包。当前候选为 dist/windows-stage2-20261001/ProjectHealthStudio.exe（18,119,852 bytes，SHA-256 DB5AFD06035EDB545E540D067B1574C486FE26CC27019F6BC3D70382C5AF97F5，前端基线 e988849）；旧 dist/windows/ProjectHealthStudio.exe 为 18,118,557 bytes、SHA-256 803F2B38CEB853652B2F21B86DD8F879EE0243DBA3063D9A60DB2667846AD0CD。新候选 native 六个月 job/看板/标题栏关闭与 browser 页面/确认退出已通过；SDK 初始化超时提示和服务安全停机已通过，唯一待补项是 SDK 故障提示下的自然确认退出。最新同 SHA 唯一名启动未获得唯一窗口，B 已清理自有进程（ExitCode=-1）并释放 8774；该清理不算自然退出。
 
 范围：
 
@@ -243,17 +245,21 @@ C3 在 Python `3.12.10` / Uvicorn `0.52.4` 上运行 `python -m project_health a
 - 检查应用日志、控制台、端口、子进程和生成文件；不包含 Token、用户绝对路径或未忽略数据。
 - 打包成功本身不替代真实程序页面验收。
 
-当前桌面入口为 `ProjectHealthStudio.exe`，默认监听 `127.0.0.1:8766`，默认数据根为 `%LOCALAPPDATA%\ProjectHealth`。源码入口 `python -m project_health app` 仍使用当前仓库目录并默认监听 `127.0.0.1:8765`。桌面 WebView2 不可用时可用 `--browser`，原生提示会保持打开直至确认退出。实现说明见[Windows 桌面版文档](windows_desktop.md)；真实 GUI 验收状态以[阶段验收记录](experiments/stage2_acceptance_2026-09-30.md)为准。
+当前源码桌面 CLI python -m project_health app 默认监听 127.0.0.1:8765；本轮桌面验收候选路径为 dist/windows-stage2-20261001/ProjectHealthStudio.exe，旧归档包为 dist/windows/ProjectHealthStudio.exe。两者默认监听 127.0.0.1:8766 并使用 %LOCALAPPDATA%\ProjectHealth 数据根。新版通过 SDK 故障提示确认退出复验并正式启用后，先关闭仍运行的旧 EXE 再运行新版；不要同时启动，数据不自动迁移。browser 模式步骤见[Windows 桌面版文档](windows_desktop.md)，实机结果见[Plan54 桌面回退与故障报告](experiments/plan54_desktop_fallback_2026-10-01.md)、[阶段验收更新](experiments/stage2_acceptance_2026-09-30.md#plan54-candidate-browser-confirmed)。
 
-最终归档 EXE 已完成默认 native 的纯本地预检、明确创建合成离线任务、查看六个月指标/健康度与 X 关闭收尾；fixture 预检请求数为零，生成输出保留。`--browser` 只确认原生提示出现，页面/确认退出未验；目标进程、fixture 与端口清理已完成。WebView2 缺失故障模拟仍待完成后，才能将本计划整体标为完成。
+2026-09-30 历史快照（仅对应旧归档 EXE，SHA-256 803f2b38ceb853652b2f21b86dd8f879ee0243dba3063d9a60db2667846ad0cd）：旧归档 EXE 当时通过默认 native 的纯本地预检、明确创建合成离线任务、查看六个月指标/健康度与 X 关闭收尾；fixture 预检请求数为零，生成输出保留。该版本只确认 browser 原生提示出现，页面/确认退出未验；WebView2 故障模拟未验。其目标进程、fixture 与端口清理已完成。
 
-归档 EXE SHA-256 仍为 `803f2b38ceb853652b2f21b86dd8f879ee0243dba3063d9a60db2667846ad0cd`。本轮 CLI 源码修复不改变该 EXE：静态 PYZ 检查未发现 `project_health.cli` 模块，因此无需重建；原 EXE 默认 native 实测仅对该归档版本成立。`--browser` 页面/确认退出与 WebView2 缺失场景仍是本计划的开放门槛。
+2026-09-30 历史快照补充：旧归档 EXE SHA-256 为 803f2b38ceb853652b2f21b86dd8f879ee0243dba3063d9a60db2667846ad0cd。此前 CLI 源码修复不改变旧包：静态 PYZ 检查未发现 project_health.cli 模块，因此无需因该 CLI 改动重建。该 EXE 的 native 实测只适用于旧包；browser 页面/确认退出和 WebView2 故障场景在当时仍未验收。
+2026-10-01 更新：真实 SDK 故障注入日志确认 WebView2 SDK CreateAsync 抛出 System.IO.FileNotFoundException（HRESULT 0x80070002）；30 秒 ready deadline 显示初始化超时说明，提示期间本地服务已停，HTTP 请求被拒绝且 8774 可独占绑定。该结果不表示系统物理缺少 Runtime。SDK 首轮退出由 watchdog 清理，不能作为用户确认退出证据；2026-10-01 20:52:48.557Z 启动同 SHA-256 的唯一名候选副本后，49 秒时窗口清单仍未返回唯一目标；20:55:16Z B 精确清理自有 PID 39580/40072，ExitCode=-1，8774 已释放，旧用户程序继续保护。没有候选窗口，ExitCode=-1 不代表自然确认退出，因此 SDK 故障提示的确认关闭仍未验收。新候选 browser 人工确认退出另已通过：19:55:18.985Z 点击后候选于 19:55:20.185Z 自然退出，ExitCode=0、watchdog 未介入，8774/9235 可独占绑定。旧候选 CF670B63239EEBB413F0F6A7467A1D6429EBAFF916E3B8FCB41AB91A9238D2FE 使用旧 UsageGuide bundle，不能作为新包证据；新版候选入口 dist/windows-stage2-20261001/ProjectHealthStudio.exe，旧包 dist/windows/ProjectHealthStudio.exe，具体哈希与区分见[Plan54 桌面回退与故障报告](experiments/plan54_desktop_fallback_2026-10-01.md)、[阶段验收更新](experiments/stage2_acceptance_2026-09-30.md#plan54-candidate-browser-confirmed)。本轮两个 0.1.0 包都使用默认 8766 和 %LOCALAPPDATA%\ProjectHealth 数据根；启用新版前先关旧程序，不要同时启动，也不自动迁移数据。合成分数仅验证本地 fixture 链路。
 
 ### 计划 55：第二阶段集成验收与交付收口
 
-状态：进行中；最新 Python 自动回归和此前前端/fixture/native EXE 验收均有证据。本轮文档已同步；整体交付仍待计划 52、54 的真实验收门槛，验收后再更新最终完成结论。真实 GitHub 采集仍以取得明确授权为前置条件。
+状态：离线自动回归已通过，整体交付仍进行中。Plan52 四态真实页面已通过；Plan54 新候选的 native 与 browser 页面/确认退出已通过，SDK 故障提示与服务安全停机已通过，唯一待补项为 SDK 故障提示下自然确认退出及进程/端口复核；最新同 SHA 候选尝试因窗口工具未返回唯一目标，由 B 精确清理（ExitCode=-1），不算通过。真实 GitHub 采集未获授权，按原边界未执行。
 
-2026-09-30 最新自动回归：根目录 `python -m pytest -q` 为 466 passed、1 skipped、2 warnings，51.03 秒；`python -m compileall -q src scripts tests` 退出码 0；原验收中的 12 条 CLI `--help` 命令在临时设置 `PYTHONPATH=src` 后 12/12 通过。此开发环境没有安装 src-layout 包，未设置 `PYTHONPATH` 的裸 `python -m project_health --help` 返回 `No module named project_health`；没有安装包或改动环境，因此不把裸命令写作已通过验证。源码使用方式见根 README 的 `PYTHONPATH=src` 前置设置。全量回归不代替 Plan52 页面或 Plan54 桌面交互门槛；Plan53 的真实 C3 证据见其专项报告。
+2026-09-30 历史回归快照（以下结果仅对应当时源码）：根目录 `python -m pytest -q` 为 466 passed、1 skipped、2 warnings，51.03 秒；`python -m compileall -q src scripts tests` 退出码 0；原验收中的 12 条 CLI `--help` 命令在临时设置 `PYTHONPATH=src` 后 12/12 通过。此开发环境没有安装 src-layout 包，未设置 `PYTHONPATH` 的裸 `python -m project_health --help` 返回 `No module named project_health`；没有安装包或改动环境，因此不把裸命令写作已通过验证。源码使用方式见根 README 的 `PYTHONPATH=src` 前置设置。全量回归不代替 Plan52 页面或 Plan54 桌面交互门槛；Plan53 的真实 C3 证据见其专项报告。
+
+2026-10-01 最终源码回归：source commit d3f0980（其后 b395e4e 只提交 Plan52 文档/截图，未改源码）。从忽略的空 QA cwd 使用仓库 pytest.ini 与进程级 PYTHONPATH=<repo>;<repo>\src 运行全量测试：474 passed、1 skipped、2 warnings，49.42 秒；测试没有全局禁用 dotenv，仓库根 .env 未打开。compileall 退出 0，12 条 CLI help 12/12 退出 0。完整命令、初次隔离导入路径失败及修正记录见[计划 55 回归报告](experiments/stage2_regression_2026-10-01.md)。随后 UsageGuide.vue 已明确说明显式重试失败任务也会联网；npm test 为 21 passed，重新执行的同源生产构建通过，当前 bundle SHA-256 与计划 54 候选后续页面复验见回归报告。
+
 
 范围：
 
