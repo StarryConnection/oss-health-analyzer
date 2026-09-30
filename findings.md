@@ -2,6 +2,10 @@
 
 ## 第二阶段：本地应用工作台与统一 CLI
 
+- 2026-10-01 开工核对：最新提交 `196a391` 仅补充进展文档；计划 46–51、53 已验收，52 四态页面与 54 回退/Runtime 场景仍待证据，55 等待它们后最终收口。
+- 本轮 Browser 插件及 browser 技能未列出；页面子代理按 frontend-testing-debugging 的 absent 路径检查已有隔离 Chrome CDP/Playwright 工具。此前 Sky/Edge 目标识别停止仍须遵守；新验收只控制自己创建且身份明确的本地目标，不访问私用浏览器或规避当前工具拒绝。
+- 既有 EXE 默认数据根独立于源码目录。前一使用支持已接入两个真实 2024 年分析运行；没有修改来源文件或代码，不能据此将剩余任务四态、桌面回退或 WebView2 故障门槛视为通过。
+
 - 本轮 CUA inventory 返回实际 IAB browser ID `2`，按该 ID 创建/关闭隐藏空白标签成功。后续子代理应使用当次 inventory 返回的 ID；此编号只描述本次会话，不作为永久配置。Edge extension 的 fetch 错误仍存在，IAB 基础能力通过尚不能证明任何任务状态页面或桌面故障场景通过。
 - 后续补验会话中两次完整 inventory 未列出 IAB，标准创建入口再次返回 `Browser is not available: iab`，说明该基础能力没有持续到实际验收。Plan52 子代理未启动服务或创建任务，四态页面证据仍待补；应记录这次实际能力变化，不能沿用前轮 browser ID 或把空白标签成功视作页面通过。
 - 当前 CUA 的原生接口明确禁用，旧 Sky 目标识别停止限制仍有效。pywebview 6.2.1 和微软 SDK 支持独立子进程的 Runtime 路径配置，指向缺少 Runtime 文件的目录可作为真实初始化失败的待验证方案；本轮未执行，不代表系统没有安装 Runtime。微软文档见 [CoreWebView2Environment.CreateAsync](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2environment.createasync?view=webview2-dotnet-1.0.3856.49)。
