@@ -4,6 +4,8 @@
 
 浏览器、离线 fixture 与窄屏修复的原验收基线为提交 `8b34b49`。桌面实现随后通过 `0669128 feat(desktop): add Windows application shell` 纳入 Git；该提交仅包含 12 个桌面实现、测试、打包和使用说明文件。提交前后 `src/project_health/desktop_app.py` SHA-256 均为 `d62d56377b2e325dea3b420a6931d0d610b96bf1e09da51fdce0e2ffa4128866`，最终 EXE SHA-256 均为 `803f2b38ceb853652b2f21b86dd8f879ee0243dba3063d9a60db2667846ad0cd`。基于该基线，离线采集样例、源码和前端自动检查、浏览器端到端交互、390×844 响应式修复以及 EXE 静态归档核对均有记录。浏览器流程使用合成 GitHub 数据；没有连接真实 GitHub、Docker、数据库或其他外部服务。没有读取真实 `.env`、个人标注或用户数据。
 
+Plan52/53 实现已完成；逐项完成审计发现两项仍待补的验收证据：Plan52 的 `running`、`interrupted`、`cancelled` 三种任务状态尚无真实页面呈现记录，Plan53 有 Ctrl+Break 收尾但没有计划要求的实际 Ctrl+C 输入记录。相关补验已分派进行，结果返回前不将这两项验收门槛标为通过。逐项依据见[第二阶段完成审计](stage2_completion_audit_2026-09-30.md)。
+
 最终 EXE 的默认 native 工作路径已通过真实窗口验收；计划 54/55 尚未全部收口，因为 `--browser` 回退页面/确认退出交互及实际 WebView2 故障场景仍未通过验收。desktop 后续已精确停止其 app/fixture 进程并核实目标 listener 清空。此前首帧延迟已通过临时 child WebView2 诊断环境澄清：同一窗口随后加载完整工作台，相关本地资源请求返回 HTTP 200。该诊断实例正常关闭后，完整进程树、`8766` listener 与临时 CDP `46281` 均已释放；正式 EXE 默认关闭远程调试。完整默认入口证据见“原生桌面验收”；浏览器通过或归档检查不能替代剩余回退场景。
 
 浏览器端验收创建的应用与 fixture 只在 `127.0.0.1` 提供网页和合成 API。每次受控生命周期为这两个子进程生成并注入同一个临时随机合成凭据；值未进入参数、文件、消息或日志，启动 shell 随后清除了对应环境变量。浏览器端验收的 app/fixture 已按核实过的 PID、参数、父 PID、启动时间和端口精确停止，监听释放，隔离验收根中的合成数据与任务历史保留。后续 native EXE 使用 desktop 单独管理的 fixture；其 PID `2172` 和 conhost `40700` 也已精确停止，最终 `18769` listener 已释放。

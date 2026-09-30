@@ -174,7 +174,7 @@ POST /api/v1/control/jobs/{job_id}/cancel
 
 ### 计划 52：任务中心、数据仓库与设置诊断
 
-状态：已完成（2026-09-29）。
+状态：实现已完成；`running`、`interrupted`、`cancelled` 三种任务状态的真实页面呈现正在补证。
 
 范围：
 
@@ -194,9 +194,11 @@ POST /api/v1/control/jobs/{job_id}/cancel
 
 前端离线测试 21 项通过，生产构建通过；当时全量 Python 测试 401 项通过并保留 2 条既有依赖弃用警告。真实 Codex in-app browser 已验证只读任务提示、7 仓库/15 运行的资料库汇总、搜索和看板跳转、诊断边界、hash 刷新恢复及 390 × 844 窄屏；页面无整体横向溢出，console warning/error 为 0。普通 Vite 页面没有控制会话，因此七种任务状态与操作由纯函数、请求封装和后端契约测试覆盖；计划 53 已进一步验证真实同源任务空态、能力诊断和刷新恢复，实际任务创建/取消/重试仍保持离线测试边界。
 
+逐项完成审计确认任务状态实现及自动化契约已覆盖，但 `running`、`interrupted`、`cancelled` 尚无真实页面呈现记录；状态标签单测不替代该页面门槛。当前正在补充这三种状态的受控 UI 证据，详见[第二阶段完成审计](experiments/stage2_completion_audit_2026-09-30.md)。
+
 ### 计划 53：单端口应用启动器
 
-状态：已完成（2026-09-29）。
+状态：实现已完成；计划指定的真实 Ctrl+C 输入与收尾正在补证。
 
 范围：
 
@@ -216,6 +218,8 @@ POST /api/v1/control/jobs/{job_id}/cancel
 完成记录：新增 `project_health.local_app` 和统一 CLI 的 `app` 子命令。启动器先对 `127.0.0.1` 指定端口执行一次真实 bind，再把该 socket 交给单 worker Uvicorn；同一进程提供 Vue 生产资源、SPA `GET/HEAD` 回退、既有查询 API 和显式控制运行时。非 loopback 地址、1024 以下端口、缺失构建和端口占用均安全失败，不自动换端口或接管既有服务。随机会话令牌只注入 `Cache-Control: no-store` 的内存 HTML meta，构建文件保持不变；严格 Host、Origin 与 session 约束、静态路径边界、API 404/405、浏览器就绪后打开和 `--no-open` 均有回归测试。
 
 定向测试为 104 passed、1 个 Windows 符号链接能力跳过；最终全量 `tests/` 为 429 passed、1 skipped，前端 21 passed，compileall 与生产构建通过。真实 `127.0.0.1:8765` 验证了首页、静态资源、健康检查、15 个已有运行、控制能力和纯本地预检均为 200；缺少会话为 401，错误 Host/Origin 为 403，未知 API 为 404，读取与预检后 runner 仍未启动。真实浏览器验证任务空态、诊断、hash 刷新恢复、桌面与 390 × 844 无整页横向溢出，console warning/error 为 0；未创建任务或访问 GitHub。重复实例明确失败。自动 Windows control-break 验证 Uvicorn 完成 lifespan 关闭并释放端口；本轮 PTY 无法传递 Ctrl+C 字节，因此在复核进程身份、参数、父子关系和监听后只停止本轮 Python 进程。`8765` 最终无监听，既有 `8000/5173` 服务保持 200。
+
+逐项完成审计确认启动器实现、端口释放和 Ctrl+Break 收尾已有证据，但计划条目要求的实际 Ctrl+C 路径尚未验证；Ctrl+Break 记录不能替代该输入条件。当前正在补充真正 Ctrl+C 的受控收尾证据，详见[第二阶段完成审计](experiments/stage2_completion_audit_2026-09-30.md)。
 
 ### 计划 54：Windows 桌面程序
 

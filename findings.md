@@ -2,6 +2,7 @@
 
 ## 第二阶段：本地应用工作台与统一 CLI
 
+- 逐项完成审计发现两项已声明完成的验收证据不足：任务状态映射单测无法证明 running/interrupted/cancelled 的真实页面呈现；Windows Ctrl+Break 运行记录支持 graceful shutdown，但无法严格证明计划要求的 Ctrl+C 输入。对应实现暂无可复现缺陷，应补做实际验证并保留原有通过证据，不重复开发。
 - 计划 54 审计确认指定 `project_root` 的写入路径和文件查询路径分裂：runner 使用指定根，curated/reports 默认读取当前目录。桌面实例需要按应用绑定读取根，不能靠全局 `chdir` 或修改环境变量影响其他实例。
 - 原控制运行时关闭只等待 runner 10 秒；较长活动采集阶段可能在服务 lifespan 结束后继续持锁。桌面关闭必须等待受控 runner 到安全阶段边界并释放锁，不能将超时当作成功退出。
 - 冻结版资源与用户数据应分开：前端与只读 health_models 配置进入 bundle，数据和本地凭据留在显式工作区或默认 `%LOCALAPPDATA%/ProjectHealth`；不得从任意启动目录读取 `.env`。
