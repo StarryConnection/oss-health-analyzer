@@ -219,7 +219,7 @@ POST /api/v1/control/jobs/{job_id}/cancel
 
 ### 计划 54：Windows 桌面程序
 
-状态：待实施。
+状态：进行中；最终 EXE 默认 native 主路径已通过，`--browser` 页面/确认退出交互与 WebView2 缺失故障场景仍待验收。
 
 范围：
 
@@ -235,9 +235,13 @@ POST /api/v1/control/jobs/{job_id}/cancel
 - 检查应用日志、控制台、端口、子进程和生成文件；不包含 Token、用户绝对路径或未忽略数据。
 - 打包成功本身不替代真实程序页面验收。
 
+当前桌面入口为 `ProjectHealthStudio.exe`，默认监听 `127.0.0.1:8766`，默认数据根为 `%LOCALAPPDATA%\ProjectHealth`。源码入口 `python -m project_health app` 仍使用当前仓库目录并默认监听 `127.0.0.1:8765`。桌面 WebView2 不可用时可用 `--browser`，原生提示会保持打开直至确认退出。实现说明见[Windows 桌面版文档](windows_desktop.md)；真实 GUI 验收状态以[阶段验收记录](experiments/stage2_acceptance_2026-09-30.md)为准。
+
+最终归档 EXE 已完成默认 native 的纯本地预检、明确创建合成离线任务、查看六个月指标/健康度与 X 关闭收尾；fixture 预检请求数为零，生成输出保留。`--browser` 只确认原生提示出现，页面/确认退出未验；目标进程、fixture 与端口清理已完成。WebView2 缺失故障模拟仍待完成后，才能将本计划整体标为完成。
+
 ### 计划 55：第二阶段集成验收与交付收口
 
-状态：待实施。
+状态：进行中；Python/前端检查、离线 fixture 浏览器链路、最终 EXE 默认 native 路径和资源清理均有实际通过证据；桌面回退 UI/故障场景仍未验收。
 
 范围：
 

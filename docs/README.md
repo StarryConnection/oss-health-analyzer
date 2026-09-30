@@ -8,6 +8,8 @@
 - [开发手册](DEVELOPMENT.md)：环境配置、测试、敏感信息和提交约定。
 - [系统架构说明](architecture/system_overview.md)：模块职责、数据契约和实现边界。
 - [第二阶段：本地应用工作台与统一 CLI](stage2_local_studio.md)：计划 46–55 的范围、验收、安全边界和提交顺序。
+- [Windows 桌面版](windows_desktop.md)：打包、运行、凭据输入、数据根目录与 WebView2 浏览器模式。
+- [第二阶段集成验收记录](experiments/stage2_acceptance_2026-09-30.md)：计划 54/55 的最新验证证据与未验收项。
 
 ## 实验和论文支撑
 

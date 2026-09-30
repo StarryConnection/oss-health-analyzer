@@ -16,6 +16,8 @@ python -m project_health.ingestion.cli `
 
 正式采集要求 `GITHUB_TOKEN` 非空。单仓和批量 CLI 会加载仓库根目录的 `.env`；缺少 Token 时在创建客户端、写入输出或访问 GitHub 前失败。批量 `--dry-run` 只校验配置，不加载凭据或访问 GitHub。Token 不接受命令行参数。
 
+普通用户也可用统一 CLI 的 `python -m project_health analyze` 执行完整分析，或从 `python -m project_health app` 打开单端口工作台；Windows 桌面版入口、数据根和 Token 读取位置见[桌面版说明](../../../docs/windows_desktop.md)。桌面/源码工作台先显示凭据是否已配置，纯本地预检不联网，只有明确创建任务才会开始采集。以下 `project_health.ingestion.cli` 和 `batch_cli` 命令仍兼容，适合直接执行采集或脚本化使用。
+
 可选 `GITHUB_API_URL` 只允许不含凭据、查询参数或片段的 HTTPS API 根 URL；本机隔离测试可以使用 loopback HTTP。分页 `Link: rel=next`、API resource path 和 HTTP 重定向必须保持与此 URL 同源，避免将 Bearer Token 带到其他主机。失败 manifest 的错误字段和 CLI 错误会隐藏 Token、URL 与本机路径。成功/失败 manifest 仍将配置的 API 根地址作为来源元数据；自定义私有端点应只留在被 Git 忽略的本地运行目录，不能提交。原始采集 JSONL 同样是本地 Git 忽略数据。
 
 Issues 请求会把窗口起点作为 GitHub API 的 `since`（最后更新时间下限）发送，同时仍在本地按 `created_at` 严格过滤采集窗口。这样可以跳过与当前窗口无关的历史分页，而不会把旧 Issue 因为近期更新误计入窗口。
@@ -81,4 +83,4 @@ data/raw/
 - 每次单仓运行和批次都会使用新的 UTC 时间 ID。重新执行采集会重新请求配置中的全部仓库，不会续跑或按内容去重；已有运行和批次不会被覆盖。
 - 批次 manifest 的 `items[].run_directory` 指向该仓库本次运行目录。若仓库在运行目录创建前就失败，该字段不存在；目录创建后的采集失败会同时留下单仓 `status: failed` manifest，批次项包含该 run ID 和相对目录。
 - 失败运行中的已完成资源和 `.partial` 文件会保留供检查。不要手工改写 manifest 或复用该运行目录；重新采集会创建新 run ID。批量重跑会重新采集整个配置，不会只重试失败仓库。
-- 采集目前由用户显式运行，没有定时或后台任务。达到 `max_pages` 仍存在下一页时会明确失败，不会将截断结果标为成功。
+- 直接运行本模块 CLI 是显式前台采集，没有定时调度；本地工作台只有在用户明确创建分析任务后才由进程内串行 runner 在后台执行。达到 `max_pages` 仍存在下一页时会明确失败，不会将截断结果标为成功。

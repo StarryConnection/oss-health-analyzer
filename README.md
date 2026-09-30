@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-项目第二阶段正在实施，目标是把现有采集、分析和只读看板整合为本地应用工作台与统一 CLI。计划 46–53 已完成范围契约、共享编排服务、统一 CLI、持久化串行任务运行器、默认关闭的本地控制 API、Vue 新增分析向导、任务/数据/诊断工作台，以及单端口本地应用启动器。Windows 桌面壳与阶段集成收口仍在后续计划中。完整计划见[第二阶段实施方案](docs/stage2_local_studio.md)。
+第二阶段把现有采集、分析和只读看板整合为本地应用工作台与统一 CLI。计划 46–53 已完成范围契约、共享编排服务、统一 CLI、持久化串行任务运行器、默认关闭的本地控制 API、Vue 新增分析向导、任务/数据/诊断工作台和单端口本地应用启动器。计划 54 的默认 native Windows EXE 流程已完成真实预检、离线任务、看板跳转和关闭验收；`--browser` 回退页面/确认退出交互及 WebView2 缺失故障场景尚未通过真实验收。计划 55 的各项检查与 fixture 清理已有记录，仍待回退场景和最终文档收口。构建和自动测试不代替真实窗口验证；最新证据见[第二阶段实施方案](docs/stage2_local_studio.md)及[阶段验收记录](docs/experiments/stage2_acceptance_2026-09-30.md)。
 
 已实现并验证的主要能力：
 
@@ -25,7 +25,7 @@
 - Python `data/curated/` 是默认权威指标目录；Spark 产物隔离在 `data/spark-curated/`，需要显式切换 API 根目录才会被读取。
 - Spark/HDFS 仅完成固定数据上的单机验证，不是多机、生产部署或性能基准；健康度评分仍由 Python 计算。
 - 实验覆盖 5 个 Python 项目和 2024/2025 两个年度。2025 年有人工作为参考标签；结果始终为 `provisional: true`，不得当作最终模型结论。
-- MySQL 可作为可选查询副本。计划 44 已在本地 MySQL 8.4.11 完成 reader 授权和 API 对照验收：writer 与 API reader 凭据分离，五项越权探针均被拒绝，10 个固定 API 请求与文件后端完全一致；脚本专项 30 passed、MySQL 定向 46 passed、当前全量 pytest 282 passed。真实验收使用临时进程凭据，API child 未继承 writer/root；这不构成共享 `.env` 的自动秘密隔离。提交和证据见[API 说明](src/project_health/api/README.md)及[交付验收记录](docs/experiments/delivery_acceptance_2026-09-27.md)。
+- MySQL 可作为可选查询副本。计划 44 已在本地 MySQL 8.4.11 完成 reader 授权和 API 对照验收：writer 与 API reader 凭据分离，五项越权探针均被拒绝，10 个固定 API 请求与文件后端完全一致；当时脚本专项 30 passed、MySQL 定向 46 passed、全量 pytest 282 passed。真实验收使用临时进程凭据，API child 未继承 writer/root；这不构成共享 `.env` 的自动秘密隔离。提交和证据见[API 说明](src/project_health/api/README.md)及[交付验收记录](docs/experiments/delivery_acceptance_2026-09-27.md)。
 - Hive 本地 SQL 仓库已在隔离的单机拓扑完成指定样例验证：10 个运行、120 个月度记录和全部 13 项指标一致。Hive v2 可选只读查询栈已完成 Java 网关、FastAPI 代理、真实月度查询及 Vue 成功态页面验收；只查询成功且零差异的本地验证分区，不提供任意 SQL、不计算健康度，也不替代 Python 权威指标。真实页面选择两个仓库并显示 24 行、13 项指标、5 张汇总卡和 3 个图表，桌面与窄屏截图均已核对。查询栈和页面状态见[Hive 验证记录](docs/experiments/hive_validation.md)及[最终验收记录](docs/experiments/delivery_acceptance_2026-09-27.md)；本地单机结果不代表生产部署。当前指标不需要 GH Archive；数据源取舍见[决策记录](docs/experiments/data_sources.md)。定时采集和生产级多机部署尚未接入。
 - 普通 Python 看板、Hive v1/v2 验证报告面板和 Hive v2 月度活动面板均已完成真实浏览器交互验收；三个页面范围及各自数据来源分别记录，详见[前端说明](frontend/README.md)。
 - 当前月度指标不包含 Star/Fork、Issue 关闭率、积压量、首次响应时间或贡献者流失率。
@@ -71,9 +71,13 @@ Hive v2 月度活动面板是独立于 Python 主看板的可选只读入口：A
 
 ## 快速开始
 
-### 推荐：启动本地应用
+### Windows：启动桌面程序
 
-第一次使用先安装 Python 与前端依赖并生成生产构建：
+构建或取得 `ProjectHealthStudio.exe` 后双击启动。程序默认只监听本机 `127.0.0.1:8766`，数据根目录为 `%LOCALAPPDATA%\ProjectHealth`，分析文件保存在该目录下的 `data\`。如果 WebView2 Runtime 缺失，程序会显示原生提示；安装 Runtime，或按[桌面版说明](docs/windows_desktop.md)使用 `--browser`。浏览器模式需要保持原生提示框打开，确认后程序才会关闭自己启动的服务。
+
+### 从源码启动本地应用
+
+在仓库根目录启动。源码模式以当前工作目录作为数据根目录，并从该目录的 `.env` 加载本地配置；没有 `--project-root` 或 `PROJECT_HEALTH_HOME` 覆盖选项。第一次使用先安装 Python 依赖；如果 `frontend/dist` 尚未生成，再构建前端：
 
 ```powershell
 python -m venv .venv
@@ -85,14 +89,16 @@ npm run build
 Set-Location ..
 ```
 
-之后从仓库根目录启动单端口工作台：
+从仓库根目录启动单端口工作台：
 
 ```powershell
 $env:PYTHONPATH = "src"
 python -m project_health app
 ```
 
-默认地址为 <http://127.0.0.1:8765>，服务就绪后会打开系统浏览器。可用 `--no-open` 禁止自动打开，或用 `--port 18766` 选择另一个本地端口。启动器拒绝非 `127.0.0.1` 地址；缺少 `frontend/dist` 时会提示先执行 `npm run build`。查看页面、诊断和预检都不会访问 GitHub，只有在“确认执行”后创建任务才可能联网。按 Ctrl+C 退出时只收尾当前应用进程及其激活的任务运行器。
+默认地址为 <http://127.0.0.1:8765>，服务就绪后会打开系统浏览器；可用 `--no-open` 禁止自动打开，或用 `--port 18766` 选择另一个本地端口。源码模式必须从仓库根目录启动，并在该目录检查 `.env` 与写入 `data/`。桌面 EXE 默认端口为 `8766`，可用 `--project-root` 或 `PROJECT_HEALTH_HOME` 改变它的数据根目录；两种入口的参数与数据目录说明见[桌面版说明](docs/windows_desktop.md)。
+
+在工作台中，先查看 Token 是否已配置，再输入 GitHub URL 或 `owner/repo` 并选择完整月份窗口。点击“运行前检查”只做本地校验，不访问 GitHub、不创建任务或写数据。只有继续确认并点击“创建分析任务”才会启动可能联网的采集；之后在任务中心查看进度，完成后从数据资料库打开对应看板。CLI 仍保留给批量配置、显式队首执行和脚本化工作；MySQL、Spark/HDFS 与 Hive 是独立可选链路，不会随工作台自动启动。
 
 ### 统一 CLI
 
@@ -200,6 +206,8 @@ Issue/PR 关闭和合并只统计落入本次采集窗口的动作；Issue/PR �
 - [文档总索引](docs/README.md)
 - [开发手册](docs/DEVELOPMENT.md)
 - [系统架构与数据契约](docs/architecture/system_overview.md)
+- [Windows 桌面版构建、运行与数据目录](docs/windows_desktop.md)
+- [第二阶段集成验收记录](docs/experiments/stage2_acceptance_2026-09-30.md)
 - [真实实验复现与限制](docs/experiments/README.md)
 - [Spark/HDFS 实际验证范围](docs/experiments/spark_hdfs_validation.md)
 - [最终交付验收状态](docs/experiments/delivery_acceptance_2026-09-27.md)
@@ -231,6 +239,7 @@ Issue/PR 关闭和合并只统计落入本次采集窗口的动作；Issue/PR �
 │   ├── history/
 │   └── thesis/
 ├── frontend/                       # Vue、Vite、ECharts 看板
+├── packaging/                      # Windows PyInstaller spec 与版本资源
 ├── scripts/                        # Spark/HDFS、Hive 装载与查询栈脚本
 ├── src/project_health/             # Python 应用包
 │   ├── analytics/                  # 月度指标、健康度、实验和材料导出
@@ -245,6 +254,7 @@ Issue/PR 关闭和合并只统计落入本次采集窗口的动作；Issue/PR �
 ├── tests/                          # 离线 Python 测试
 ├── docker-compose.spark-hdfs.yml
 ├── requirements.txt                # 默认本地 Python 依赖
+├── requirements-desktop.txt        # 可选 Windows 桌面构建依赖
 ├── requirements-mysql.txt           # 可选 MySQL Connector/Python 依赖
 └── requirements-spark.txt          # 可选 PySpark 依赖
 ```
@@ -254,9 +264,12 @@ Issue/PR 关闭和合并只统计落入本次采集窗口的动作；Issue/PR �
 ## 测试
 
 ```powershell
-$env:PYTHONPATH = "src"
-python -m pytest -q tests
+python -m pytest -q
 python -m compileall -q src tests
+
+Set-Location frontend
+npm test
+Set-Location ..
 ```
 
-PySpark 和 Docker 不是运行普通 Python 测试、API 或前端所必需的。大数据验证前请阅读其模块安全说明。
+根目录 `pytest.ini` 已设置测试目录和 `src` 导入路径。第二阶段最终测试数量、前端构建和真实桌面验收结果以[阶段验收记录](docs/experiments/stage2_acceptance_2026-09-30.md)为准；不要把当前自动测试或 PyInstaller 构建当成真实 GUI 验收。PySpark 和 Docker 不是运行普通 Python 测试、API 或前端所必需的。大数据验证前请阅读其模块安全说明。

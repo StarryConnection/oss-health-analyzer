@@ -21,9 +21,15 @@ health.json / health-calibrated.json
       └── Vue + ECharts 本地看板
 
 frontend/dist + FastAPI 应用工厂
-      │ python -m project_health app（仅 127.0.0.1）
+      │ python -m project_health app（仅 127.0.0.1:8765）
       ▼
 单端口 Vue 页面 + 查询 API + 受保护控制 API
+
+ProjectHealthStudio.exe
+      │ pywebview 或 --browser（仅 127.0.0.1:8766）
+      ▼
+同一应用服务；用户数据根默认 %LOCALAPPDATA%/ProjectHealth
+打包模型配置从 EXE 资源读取，和可写 data/ 分离
 
 data/curated + 脱敏 data/reports
       │ 显式导入（可选）
@@ -35,6 +41,8 @@ Hive v2 monthly_metrics
       ▼
 Java 查询网关（127.0.0.1:18765） → FastAPI → Vue Hive 活动面板
 ```
+
+源码 `python -m project_health app` 以当前工作目录为项目根，从该目录加载 `.env`，并将运行数据写入其 `data/`；它没有 `--project-root` 或 `PROJECT_HEALTH_HOME` 覆盖项。桌面 EXE 的数据根优先级为 `--project-root`、`PROJECT_HEALTH_HOME`、`%LOCALAPPDATA%/ProjectHealth`。冻结程序从打包资源读取前端和 `config/health_models.json`，输出仍写入选定数据根的 `data/`，不会把可写用户数据放进 PyInstaller 解包目录。源码模式沿用仓库配置。桌面 WebView2 缺失时可显式用 `--browser`；浏览器模式的原生提示需保持打开，确认后才会收尾服务。
 
 MySQL 分支是可选查询副本；本地 JSON/JSONL 文件仍为权威源。schema 初始化和导入使用 writer `MYSQL_USER`/`MYSQL_PASSWORD`；API 会话只使用 `MYSQL_API_USER`/`MYSQL_API_PASSWORD`，reader 凭据缺失时不回退到 writer。计划 44 已通过本地真实 MySQL 授权和 10 个固定 API 请求对照：最终 grants 仅含 `USAGE` 与四张 API 表的 `SELECT`，五项越权探针均被拒绝，数据/结构哈希前后不变。授权脚本只对已健康运行且 loopback-only 的本地服务收敛权限；不启动/停止服务、不初始化/导入/migrate、不授权 `schema_migrations` 或整库。既有 named volume 不会因 Compose 环境变量自动取得 reader 授权。脚本会创建/修改账号、重设密码、撤销其直接权限并重新授权，因此真实执行需明确授权与单管理员维护窗口；远程 endpoint、`log_raw`、mandatory roles 或角色污染均 fail closed。授权脚本自身对 `MYSQL_DATABASE`、`MYSQL_USER`、`MYSQL_API_USER`、`MYSQL_API_PASSWORD` 四项优先读进程环境，缺失时回退到根 `.env`；无盘 provisioning shell 仍须从安全来源提供这四项及 `MYSQL_PASSWORD`、`MYSQL_ROOT_PASSWORD` 共六项供 Compose 解析。未来每次启用 API 前都要提供新的临时 reader 密码并重跑脚本重设账号密码；不要复用已清除的验收密码。默认 `API_DATA_BACKEND=files` 保持原行为；计划 32/41/43 的 MySQL 结果仍是旧共享账户查询历史快照。
 

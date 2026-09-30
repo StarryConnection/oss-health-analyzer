@@ -4,13 +4,17 @@
 
 ## 数据根目录
 
-默认读取仓库根目录下的 `data/curated`。可以在 `.env` 或系统环境变量中设置：
+独立启动模块级只读 API 时，默认读取当前工作目录下的 `data/curated`。可以在 `.env` 或系统环境变量中设置：
 
 ```env
 CURATED_DATA_ROOT=data/curated
 REPORTS_ROOT=data/reports
 API_DATA_BACKEND=files
 ```
+
+启动单端口应用时，文件 API 会按该应用选定的项目根目录解析请求路径：源码 `python -m project_health app` 使用当前工作目录，从该目录加载 `.env`，把数据写入其 `data/`，默认监听 `127.0.0.1:8765`；桌面 EXE 默认监听 `127.0.0.1:8766`，数据根优先级为 `--project-root`、`PROJECT_HEALTH_HOME`、`%LOCALAPPDATA%\ProjectHealth`，并从该根目录加载 `.env`。EXE 默认数据根下的任务状态位于 `data/runtime/jobs/`，原始、处理、指标和报告数据位于同一根下的 `data/`；冻结 EXE 的模型配置从打包资源读取，不会写入此数据目录。独立模块级 API 的 `CURATED_DATA_ROOT`、`REPORTS_ROOT` 仍按上面的环境配置工作。详见[Windows 桌面版说明](../../../docs/windows_desktop.md)。
+
+单端口工作台同样沿用 `API_DATA_BACKEND`，普通本地使用建议保持默认 `files`。显式选择 `mysql` 时，新任务仍写入本地文件；只有完成 MySQL 所需授权并单独导入该数据根的 curated 数据，MySQL 资料库和看板才会看到新运行，应用不会自动导入。
 
 `API_DATA_BACKEND` 只接受 `files` 或 `mysql`，默认 `files`。MySQL 模式通过本机环境配置连接：
 

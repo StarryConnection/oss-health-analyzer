@@ -1,0 +1,146 @@
+# Plan54/55 验收记录（2026-09-30）
+
+## 结论范围
+
+浏览器、离线 fixture 与窄屏修复的原验收基线为提交 `8b34b49`。桌面实现随后通过 `0669128 feat(desktop): add Windows application shell` 纳入 Git；该提交仅包含 12 个桌面实现、测试、打包和使用说明文件。提交前后 `src/project_health/desktop_app.py` SHA-256 均为 `d62d56377b2e325dea3b420a6931d0d610b96bf1e09da51fdce0e2ffa4128866`，最终 EXE SHA-256 均为 `803f2b38ceb853652b2f21b86dd8f879ee0243dba3063d9a60db2667846ad0cd`。基于该基线，离线采集样例、源码和前端自动检查、浏览器端到端交互、390×844 响应式修复以及 EXE 静态归档核对均有记录。浏览器流程使用合成 GitHub 数据；没有连接真实 GitHub、Docker、数据库或其他外部服务。没有读取真实 `.env`、个人标注或用户数据。
+
+最终 EXE 的默认 native 工作路径已通过真实窗口验收；计划 54/55 尚未全部收口，因为 `--browser` 回退页面/确认退出交互及实际 WebView2 故障场景仍未通过验收。desktop 后续已精确停止其 app/fixture 进程并核实目标 listener 清空。此前首帧延迟已通过临时 child WebView2 诊断环境澄清：同一窗口随后加载完整工作台，相关本地资源请求返回 HTTP 200。该诊断实例正常关闭后，完整进程树、`8766` listener 与临时 CDP `46281` 均已释放；正式 EXE 默认关闭远程调试。完整默认入口证据见“原生桌面验收”；浏览器通过或归档检查不能替代剩余回退场景。
+
+浏览器端验收创建的应用与 fixture 只在 `127.0.0.1` 提供网页和合成 API。每次受控生命周期为这两个子进程生成并注入同一个临时随机合成凭据；值未进入参数、文件、消息或日志，启动 shell 随后清除了对应环境变量。浏览器端验收的 app/fixture 已按核实过的 PID、参数、父 PID、启动时间和端口精确停止，监听释放，隔离验收根中的合成数据与任务历史保留。后续 native EXE 使用 desktop 单独管理的 fixture；其 PID `2172` 和 conhost `40700` 也已精确停止，最终 `18769` listener 已释放。
+
+## 自动检查
+
+| 检查 | 结果 |
+| --- | --- |
+| 根目录默认入口 `python -m pytest -q`（临时移除 `PYTHONPATH`） | 通过：465 passed、1 skipped、2 warnings、51.06s；与 `tests/` 定向收集一致 |
+| 唯一 skip | `tests/test_local_app.py` 的目录 symlink 场景；当前权限不支持创建目录 symlink |
+| Python warnings | Starlette `TestClient` 的 httpx 弃用警告、AnyIO `BlockingPortal` 别名弃用警告 |
+| 离线 fixture 定向测试 | `python -m pytest -q tests/test_offline_github_sample.py`：2 passed |
+| runtime/desktop 定向复验 | 79 passed、1 skipped、2 warnings，4.69s；其中 symlink skip 同上 |
+| Python 编译 | `python -m compileall -q src scripts tests`：退出码 0 |
+| 源码 CLI | 下方列出的 12 个 `--help` 命令均退出 0；不带子命令及无效 `jobs run` 的用法错误为预期行为 |
+| PowerShell AST | `scripts/` 与 `packaging/` 共解析 9 个 `.ps1`，0 个语法错误 |
+| 前端单测 | `frontend/` 执行 `npm test`：21 passed、0 failed |
+| 前端生产构建 | Vite 6.4.3，578 modules；浏览器验收 bundle 为 `index-kxklZr_I.js` 和 `index-DyjAa2TW.css`，构建成功。1.24 MB 主 JS chunk 触发 Vite 的 500 kB 建议 |
+| 差异格式 | `git diff --check` 无 whitespace error；Git 提示 `styles.css` 的 LF 在后续写入时可能转换为 CRLF |
+| 凭据/路径模式 | 28 个白名单源码/打包配置文件中凭据模式命中 0；路径检查的 3 个 `Home` 命中是按键文案，1 个 Windows 用户目录命中是示例占位符；实际私人目录路径命中 0。扫描排除真实 `.env`、`data/`、标注目录与忽略的构建产物 |
+| 生成文件忽略 | `.pytest_cache`、Python `__pycache__`、`frontend/node_modules`、`frontend/dist`、根 `dist/`、`build/` 均命中 `.gitignore` |
+
+根目录此前没有 pytest 配置；裸 pytest 曾尝试收集受保护的 `data/reports/thesis/` 生成目录，并因权限拒绝停止。新增 `pytest.ini` 将 `testpaths` 固定为 `tests` 并设置 `pythonpath = src`，默认 pytest 不再扫描该生成目录。运行时/离线工具及窄屏 CSS 各自独立提交：`010fb33`、`fb620eb`、`8b34b49`。本验收记录未提交。
+
+### 实际 CLI 帮助命令
+
+以下命令通过源码运行并退出 0：
+
+```text
+python -m project_health --help
+python -m project_health doctor --help
+python -m project_health analyze --help
+python -m project_health batch --help
+python -m project_health jobs --help
+python -m project_health jobs list --help
+python -m project_health jobs show --help
+python -m project_health jobs run-next --help
+python -m project_health jobs cancel --help
+python -m project_health retry --help
+python -m project_health app --help
+python -m project_health.desktop_app --help
+```
+
+源码桌面入口曾把 `--help` 送入原生通知；desktop worker 修正后，`python -m project_health.desktop_app --help` 实际退出码为 0，帮助写入控制台。另一次较早的帮助调用曾被中断；后续独立原生诊断实例的正常 X 关闭已核实进程树与 `8766`/临时 `46281` listener 释放，但不据此冒称已追踪到早期被中断调用的 PID。
+
+## 离线 GitHub 样例服务器
+
+[`scripts/serve_offline_github.py`](../../scripts/serve_offline_github.py) 是仅绑定 `127.0.0.1` 的合成 REST 数据源，端口必须显式传入且限制在 1024–65535。默认仓库为 `fixture/studio-demo`，覆盖 `2026-03-01` 至 `2026-08-31` 六个完整月份，资源形状对应现有 GitHub REST 采集器。每个完整仓库月度样例含 6 commits、6 issues、6 pulls、3 contributors、6 releases。`fixture/unavailable` 固定返回 404，不重定向真实 GitHub。
+
+fixture 只读取进程环境 `OFFLINE_GITHUB_TOKEN`，仅当 `Authorization` 与当前进程值匹配时返回合成资源；缺失或不匹配凭据安全失败。它不解析 `.env`，关闭请求日志，并对错误响应脱敏。只读 `/__fixture/status` 报告 dataset、边界、记录数和按仓库/资源累计的请求计数；读取 status 本身不增加计数。服务只提供数据源，不替换 `RepositoryCollector`、`GitHubClient`、Normalizer、指标/健康度计算或应用 API。
+
+集成测试 `python -m pytest -q tests/test_offline_github_sample.py` 两次调用真实 `run_analysis`，不 mock pipeline 或指标；结果验证包括：
+
+- 两次运行各写入 commits 6、issues 6、pull requests 6、contributors 3、releases 6；每次输出 2026-03 至 2026-08 共 6 行、每行 13 指标；
+- baseline 与 calibrated 两份 health 文件关联正确仓库、run ID 和月份范围；两次 `source_run_id` 不同；
+- `preflight_analysis` 时请求数为 0，缺少凭据返回 401，不可用仓库返回 404；
+- 临时 raw 根中预存文件的 SHA-256 前后不变，运行输出不含 fixture Authorization 值；socket 守卫拒绝非 loopback 连接。
+
+需要手动启动合成 fixture 时，可在受控 PowerShell 进程中执行以下命令。占位字符串必须换为本次临时合成值；不要使用真实 token：
+
+```powershell
+$env:OFFLINE_GITHUB_TOKEN = '<临时合成值>'
+$env:GITHUB_TOKEN = $env:OFFLINE_GITHUB_TOKEN
+$env:GITHUB_API_URL = 'http://127.0.0.1:18769'
+python scripts/serve_offline_github.py --port 18769
+```
+
+## 浏览器端到端验收
+
+### 环境与任务结果
+
+使用 Codex 隐藏式 in-app browser 操作实际本地页面；浏览器插件未提供，但现成 CUA/IAB 可用，因此没有安装依赖或使用真实浏览器账户。尝试将 IAB 设为可见时，子代理环境报告 `IAB visibility is not supported in a subagent thread`；随后使用隐藏 tab 完成全部交互。页面加载的生产资源来自冻结副本，CSS/JS 分别为 `index-DyjAa2TW.css`、`index-kxklZr_I.js`。
+
+服务初始归 desktop 管理，后在其确认未执行重启后由本验收任务接管。验收根为忽略的 `build/acceptance/plan55-browser-20260930`；其中无 `.env`，前端副本更新时仅复制/覆盖 `frontend/dist` 文件，保留旧静态 bundle 和 `data/`。最终 pair 为 app PID `10524`、fixture PID `3228`，父 PID `36912`，启动于 2026-09-30 15:54:30 +08，分别以 `python -m project_health app --no-open`、`python scripts/serve_offline_github.py --port 18769` 运行，监听分别归属 loopback 8765 和 18769。新 app `GET /` 返回 200，fixture dataset 标记 `synthetic=true`，启动后计数全零。
+
+初始预检使用 `fixture/studio-demo` 和固定窗口 `2026-03-01` 至 `2026-08-31`；预检前后五个源资源请求计数 delta=0。仅在明确点击创建后，成功 job `job-20260930t071033370794z-56ddc57c` 执行真实分析，run/batch `20260930T071033406097Z` 成功。看板展示 Mar–Aug 六行、13 个字段及 baseline/calibrated 两份 health；汇总 commit 6、PR merge 6、活跃贡献者峰值 1、contributor snapshot 3。首轮 fixture 状态中 `studio-demo` 五资源各收到 1 次请求。
+
+成功运行对应文件在 fixture 重启前后的 SHA-256 一致：
+
+| 合成输出 | SHA-256 |
+| --- | --- |
+| `metrics.jsonl` | `b10221fd865e85088b7285b72c355512cee690f8a49e69ff232f16ae19d9ed9a` |
+| `health.json` | `d72e7248fa82fd5222564523e5918d303f35aca95736684162abd403ecc26170` |
+| `health-calibrated.json` | `2ac8063badce48f9518b0f5bfb1c31f6063c003954573c2eef608c1c9907bd26` |
+
+进入数据资料库后显示仓库数 1、运行数 2、累计月份 12、健康度可用 2；初始成功运行边界为 `2026-03-01 ≤ data < 2026-09-01`。刷新页面后选中的运行与六行数据仍可查看。
+
+随后显式创建混合任务：`fixture/studio-demo` 完成、`fixture/unavailable` HTTP 404，job `job-20260930t072241720316z-513db3e6` 状态部分失败。点击“重试失败任务”实际创建了新 job `job-20260930t072615974024z-e50cc76f`，内容仅为 `fixture/unavailable`，结果失败 1、成功 0；错误为固定 HTTP 404。原部分失败任务和原成功任务均留在历史列表。创建混合任务后，`studio-demo` 每种资源累计 2 次；`unavailable` 仅 commits 资源 2 次（混合任务一次、失败集重试一次），其余资源均为 0。
+
+CSS 修复期间成对重启了验收 app/fixture，并保持同一个隔离数据根。重启后 fixture 计数归零；重新载入页面后，任务中心仍显示总任务 3、成功 1、需处理 2、运行 0；资料库仍保留两条成功的 `fixture/studio-demo` run（共 12 月）。此后读取历史、切换月份、刷新页面未创建新任务；停止前 fixture 所有资源计数仍为 0。
+
+### 响应式问题定位和修复
+
+修复前在 390×844 实际页面中，`documentElement/body.scrollWidth=401` 而可用 `clientWidth=375`，出现整页横向溢出。DOM bounding boxes 与 computed styles 显示：窄屏 `.controls-grid` 只可用 321px，但含 `FluentSelect` 的内部 auto grid track 受 `width:100%` 最小内容宽度影响达到约 375px，从 x≈26.7 延伸到 x≈401.3。`.table-wrap` 的 930px 内容已有 `overflow-x:auto`，属于宽表自身滚动；顶部 `.view-switcher` 也使用自身横向滚动，不是整页溢出的根因。
+
+第一轮只约束外层 grid 后，页面仍然是 401px；进一步检查发现 `.field` 内层 auto track 仍能撑开 `FluentSelect`。最终 CSS 在 `frontend/src/styles.css` 中限制窄屏控制网格为 `minmax(0,1fr)`，并让控制网格的 field 使用 `minmax(0,1fr)` 内轨和 `min-width:0`，宽表继续在自身容器内横滚。CSS 单文件提交为 `8b34b49`；最终资源重新 build 并复制到浏览器冻结副本后才进行通过性复测。
+
+| 视口/交互 | 结果 |
+| --- | --- |
+| 390×844 | `innerWidth=390`；因纵向 scrollbar，document/body `clientWidth=375` 且 `scrollWidth=375`，没有整页横溢。controls grid 与 field 均为 321px，右边界 x≈348 |
+| 月份选择器 | 弹层采用 fixed 定位，边界约 x=24.7..350、y=172..504，处于视口内；提供 2026-03 至 2026-08 六个月。选择 2026-05 与 2026-06 后看板实际变为 2 个月，重置筛选恢复 6 行 |
+| 移动图表 | 健康度趋势、社区活跃度、协作度和响应度四个 `.chart-panel` 均不超过列宽；滚动查看时图形已渲染 |
+| 移动宽表 | `.table-wrap` 宽 930px、client 349px、最大横滚约 581px；滚动到 `scrollLeft≈581` 可见 PR 合并率、Issue/PR 时长及 Release 等末尾列，页面 `scrollWidth` 仍为 375 |
+| 1280×720 | 桌面尺寸复位后 document/body `clientWidth=scrollWidth=1265`；四个图表位于双列布局且右边界不越过页面，宽表在桌面列宽内 |
+| 任务/资料库 | 刷新后的历史包含成功、混合部分失败和失败仓库重试三条任务；成功运行保留在资料库 |
+| 浏览器控制台 | 浏览器可见 `warn`/`error` 日志均为 0 |
+| 页面资源来源 | 检查到 2 个 loopback 静态资源和 1 个 data URI，外域资源元素 0。CUA 没有请求事件时间线，本记录不宣称完整网络抓包；源资源访问以 loopback fixture 计数核对 |
+
+浏览器截图通过 CUA 工具输出以内联图像呈现，覆盖窄屏首页、月份菜单、图表、可横滚明细表、桌面看板、资料库和任务中心；截图未保存为仓库文件，因此没有虚构本地截图路径。初次修复不完整的 401px 横溢状态也曾截图记录；最终复测截屏显示页面无整页横向滚动条，而导航栏与宽表保留各自的局部滚动条。
+
+### 清理
+
+关闭本轮创建的 in-app browser tab 后，按最终 PID/参数/父 PID/启动时间再次核实 app `10524` 与 fixture `3228`，且确认端口 8765/18769 分别归属它们、仅绑定 loopback、fixture 计数为零。随后仅停止这两个验收 PID；最终它们均退出，两个 listener 均释放，隔离数据根仍存在。没有停止 desktop 的 native 进程或服务。18769 已交回 desktop 继续 native offline 链路。
+
+## EXE 最终归档静态核对
+
+当前 EXE 为 desktop worker 2026-09-30 16:02:58 +08 构建：版本 0.1.0，18,118,557 bytes，SHA-256 `803f2b38ceb853652b2f21b86dd8f879ee0243dba3063d9a60db2667846ad0cd`；构建时 `src/project_health/desktop_app.py` SHA-256 为 `d62d56377b2e325dea3b420a6931d0d610b96bf1e09da51fdce0e2ffa4128866`。此前 EXE SHA `4c153918bf382ec0487ac3a1cdf88c37b928c33df48306f6198cf051981bb255` 是包含 source help/文案修复但早于 CSS 修复的中间构建，已由当前构建替代。
+
+对最终文件使用本地 PyInstaller CArchive/PYZ reader 静态扫描，没有解包到磁盘或启动 EXE：CArchive 119 项、1 个 PYZ、847 个 PYZ 模块、23,749 个递归 code objects、118 个 CArchive 资源项。以下必需资源和模块均存在：
+
+- `pythonnet/runtime/Python.Runtime.dll`；`webview/lib/Microsoft.Web.WebView2.Core.dll`、`webview/lib/Microsoft.Web.WebView2.WinForms.dll`；x64/x86 `WebBrowserInterop`；`webview/lib/runtimes/win-{x64,x86,arm64}/native/WebView2Loader.dll`；frontend index 和 `config/health_models.json`；最终 CSS/JS bundle。
+- PYZ 中 `webview.platforms.edgechromium`、`webview.platforms.winforms`、`pythonnet`、`clr`、`clr_loader` 均存在。DLL 相对路径与本机 pywebview/pythonnet 源码的加载布局相符；安装的官方 hooks 将资源收集到这些包内相对目录。
+- 在递归 `co_filename`、CArchive 资源和 EXE 原始字节中，精确项目构建路径及当前 `USERPROFILE` 前缀均命中 0。fixture 测试 AST 中提取的 1 个合成 token 字面量在 PYZ 代码和归档资源中均命中 0；进程环境中的临时浏览器 token 未读取或落盘。归档中 `.env`、secret/credential 命名项、`data/` 条目均为 0。
+
+这些是归档结构、内容和字符串的静态证据，不证明 native WebView 实际显示，也不替代下方记录的真实窗口和任务验收。
+
+## 默认 native 桌面路径已通过；回退路径进行中
+
+诊断实例在临时 child WebView2 环境下首帧显示有延迟，但同一窗口随后成功显示完整 dashboard，页面资源请求返回 HTTP 200。该诊断过程采用临时 CDP 端口 `46281`；正常 X 关闭后核实完整进程树退出，`8766` 与 `46281` listener 均释放。正式桌面配置的 `REMOTE_DEBUGGING_PORT` 为关闭状态，不把诊断端口作为日常运行入口。
+
+最终归档 EXE 在默认 native 模式打开真实窗口，归档版本 `0.1.0`，SHA-256 为 `803f2b38ceb853652b2f21b86dd8f879ee0243dba3063d9a60db2667846ad0cd`。UI/可访问性读取确认使用 `fixture/studio-demo` 与最近 6 个完整月（`2026-03` 至 `2026-08`）。纯本地预检前后 fixture 的五类 GitHub 源资源请求数均为 0；明确确认后创建 1 个任务，任务中心结果为 1 success、0 queued/running、0 needs-attention，批次成功 1、失败 0，随后五类源各收到 1 次请求。看板显示 6 行 × 13 项月度指标，baseline 与 calibrated 两份 health 各覆盖 6 个月且都有分数；“在看板查看”导航成功，趋势与明细均显示 6 个月，汇总 commit 为 6、PR 合并为 6、contributor 快照为 3。该运行保存在忽略目录 `build/acceptance/plan54-native-final-20260930-v2`；job、batch report、metrics、baseline health、calibrated health 的 SHA-256 依次为 `8efd96c1bea6e80a15c9c0ed7684204dc82eb0b72f780def48b39854aaca4e24`、`9d31671513ed6982c0535a5db0e6497e0ee84639004db74671ff4b8e48ab4ec7`、`420e6be3ed5d09b6c53e726e42006a7a423c2d14377c54e2c5da6072ba84ac58`、`8136f3a2d6bed4b5aeab9de97b16fe421d867fe987899084a928925f167e9f4c`、`641a2b1bd65f787c62b56c8714b33a74d240a2b66233c3830a4b05e94d6888c5`。health 两份分别为 6/6 periods scored。
+
+关闭 EXE 窗口后，UI 目标消失；PID `7612` 无存活进程或后代，`8766` 与临时 `46281` 均无监听，进程参数中远程调试标记计数为 0，已生成的数据仍保留。该结果覆盖默认 native 的真实预检、显式任务、结果查看/跳转与 X 关闭收尾。随后 `--browser` 模式以 PID `35952` 隔离启动并显示“浏览器应用运行中”的原生提示；Computer Use helper 无法确认当前 Edge 目标并要求停止后，desktop 未继续输入或改用其他工具，因此回退页面交互、提示框点击退出及 WebView2 故障视觉验收均未完成。PID `35952` 后已消失，`8766` 已释放，但由于无法观察提示框交互，不能证明该进程是由用户确认退出；desktop 最后核实 PID `7612/35952/2172/40700` 均无存活进程，`8766/18769/46281` 均无监听，native job 完成后 fixture 计数保持五资源各 1。WebView2 Runtime 缺失的实际故障分支未运行；桌面单测对提示、窗口失败清理和确认后的关闭逻辑有 fake 覆盖，但不替代真实 UI 验收。本节不把默认 native 主路径或源码测试替代为回退验收。
+
+## 未覆盖/待补
+
+- `--browser` 回退页面与提示框退出交互、WebView2 故障视觉验收未完成；Computer Use helper 要求停止目标不明的 Edge 操作后，desktop 没有改用其他工具绕过。随后 fallback 进程、fixture 与 `8766/18769/46281` listener 均已核实释放；这只证明资源清理完成，不证明用户确认退出路径通过。默认 native 主路径已通过。
+- 目录 symlink 测试因权限跳过；没有以管理员方式放宽权限重跑。
+- 真实 GitHub live 采集未获授权，因此没有连接真实 GitHub；本轮任务链路只使用合成 fixture。也没有运行 Docker、数据库/数仓、论文数据或个人标注流程。浏览器没有完整网络事件录制，只保留可见资源来源、console 与 fixture 计数证据。
+- 最终截图只以内联形式留在验收任务记录，没有写入仓库。

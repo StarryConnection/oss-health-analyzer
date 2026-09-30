@@ -2,9 +2,15 @@
 
 `frontend/` 是使用 Vue 3、Vite 和 ECharts 的本地单页应用。所有项目和实验数据都通过 FastAPI `/api/v1` 获取；浏览器不直接读取 `data/`，也不直接访问 GitHub。普通开发模式保持只读，单端口应用模式才启用受本机会话保护的任务操作。
 
-## 面向使用者：单端口应用
+## 面向使用者：Windows 桌面版
 
-先生成生产构建，再从仓库根目录启动：
+双击 `ProjectHealthStudio.exe` 即可打开工作台。默认只监听 `127.0.0.1:8766`，数据根为 `%LOCALAPPDATA%\ProjectHealth`；从启动菜单或 PowerShell 启动时可用 `--project-root` 指定根，也可通过 `PROJECT_HEALTH_HOME` 设置默认根。WebView2 Runtime 不可用时可按[桌面版说明](../docs/windows_desktop.md)选择 `--browser`；浏览器模式的原生提示需保持打开，确认后程序才关闭服务。
+
+普通流程是先检查 Token 状态，输入仓库并选择完整月窗口，运行纯本地预检，再明确创建任务；任务中心查看进度，完成后从数据资料库打开看板。打开页面或预检不会访问 GitHub。
+
+## 面向使用者：源码单端口应用
+
+从仓库根目录运行。若 `frontend/dist` 尚未构建，再生成生产构建；桌面与源码入口共用该前端：
 
 ```powershell
 Set-Location frontend
@@ -15,7 +21,7 @@ $env:PYTHONPATH = "src"
 python -m project_health app
 ```
 
-默认打开 <http://127.0.0.1:8765>。可追加 `--no-open` 或 `--port 18766`。运行期由 FastAPI 同端口提供页面、查询 API 和控制 API，不需要另行启动 Node.js、Vite 或第二个后端服务。会话令牌只存在于当前进程和返回的 HTML meta 中，不写入构建文件、URL 或 localStorage。
+默认打开 <http://127.0.0.1:8765>。可追加 `--no-open` 或 `--port 18766`。源码入口以当前目录为项目根，从该目录读取 `.env` 并将生成的 `data/` 写回该目录；它没有 `--project-root` 或 `PROJECT_HEALTH_HOME` 覆盖项。运行期由 FastAPI 同端口提供页面、查询 API 和控制 API，不需要另行启动 Node.js、Vite 或第二个后端服务。会话令牌只存在于当前进程和返回的 HTML meta 中，不写入构建文件、URL 或 localStorage。
 
 ## 前端开发：Vite + 只读 API
 
@@ -76,3 +82,7 @@ Hive v2 的 Java 网关、FastAPI 代理、实际查询链路和 Vue 成功态�
 新增分析向导已在 Codex in-app browser 中完成桌面与 390 × 844 交互验收：步骤切换、空仓库与反向日期错误、错误字段聚焦、完整月份预设及只读模式阻断均通过。计划 53 又以真实 `127.0.0.1:8765` 单端口页面验证了会话注入、同源控制能力、刷新恢复和诊断读取；页面无整体横向溢出，console warning/error 为 0。本次只执行纯本地预检，没有创建任务或访问 GitHub。
 
 本地工作台已用真实 `/api/v1/runs` 完成浏览器验收：资料库显示 7 个仓库、15 次运行、累计 230 个月份和 15 个健康度结果，搜索 `FASTAPI` 返回 2 个运行，并能跳到对应看板。普通 Vite 页面验证了只读边界；单端口页面验证了任务空态、应用版本、凭据状态、执行器未启动和五类目录可用性，且不显示路径或会话值。hash 刷新恢复和 390 × 844 布局均通过，无整页横向溢出或 console warning/error。任务成功、取消和重试仍由离线后端与请求封装测试覆盖；本次真实页面没有创建联网任务。
+
+计划 55 的浏览器端到端复核使用本机 loopback 合成 GitHub fixture，通过真实应用 API 执行成功、部分失败和失败仓库重试；看板显示六个月、13 项指标及两种健康度。390 × 844 与 1280 × 720 均无整页横向溢出，宽表在自身容器内滚动，预检前后 fixture 源资源请求数为 0，刷新后任务历史和成功数据仍保留，console warning/error 为 0。该记录是源码单端口应用上的合成离线浏览器验收，不是实时 GitHub 或最终 Windows EXE 验收；详见[阶段验收记录](../docs/experiments/stage2_acceptance_2026-09-30.md)。
+
+最终 Windows EXE 的默认 native 路径已真实验收预检、离线任务、六个月看板跳转和 X 关闭收尾；`--browser` 模式只确认原生提示出现，页面交互和提示框确认退出未能验收。Computer Use helper 要求停止无法确认目标的 Edge 操作后，未改用其他工具；进程与 fixture 清理已单独核实。本 README 上方的浏览器记录是源码单端口或历史 Hive 页面验收，不能替代这组 EXE 证据。计划 55 仍待回退 UI/故障场景及最终文档收口，详见[阶段验收记录](../docs/experiments/stage2_acceptance_2026-09-30.md)。

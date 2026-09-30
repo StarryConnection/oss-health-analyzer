@@ -26,7 +26,7 @@ python -m pip install -r requirements.txt
 export PYTHONPATH=src
 ```
 
-前端另需 Node.js/npm，依赖由 `frontend/package-lock.json` 锁定：
+前端另需 Node.js/npm，依赖由 `frontend/package-lock.json` 锁定。桌面 EXE 的构建依赖单独列在 `requirements-desktop.txt`，普通源码运行不需要它；构建步骤见 [Windows 桌面版说明](windows_desktop.md)。
 
 ```powershell
 cd frontend
@@ -37,7 +37,7 @@ npm run dev
 
 ## 常用本地命令
 
-从仓库根目录运行，先设置 `PYTHONPATH=src`。
+从仓库根目录运行，先设置 `PYTHONPATH=src`。源码本地应用使用当前目录作为项目根和数据根，读取该目录下的 `.env`，默认监听 `127.0.0.1:8765`；不会因 `PROJECT_HEALTH_HOME` 改变根目录。打包桌面程序默认监听 `127.0.0.1:8766`，数据根默认 `%LOCALAPPDATA%\ProjectHealth`，支持 `--project-root` 和 `PROJECT_HEALTH_HOME`，详见[桌面版说明](windows_desktop.md)。
 
 ```powershell
 # 启动只读 API
@@ -46,8 +46,8 @@ python -m uvicorn project_health.api.main:app --host 127.0.0.1 --port 8000
 # 启动已构建的单端口本地应用
 python -m project_health app --no-open
 
-# 测试与语法检查
-python -m pytest -q tests
+# 测试与语法检查（根目录 pytest.ini 配置 tests 与 src 导入路径）
+python -m pytest -q
 python -m compileall -q src tests
 
 # 查看各命令参数
