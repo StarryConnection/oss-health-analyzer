@@ -26,7 +26,7 @@
           页面只会在你完成运行前检查并点击“创建分析任务”后请求本地后端执行。
         </p>
         <p v-else>
-          可以查看和填写向导，但无法提交任务。请使用后续单端口应用入口启动；普通 Uvicorn + Vite 仍保持只读。
+          可以查看和填写向导，但无法提交任务。请启动 Windows 桌面程序或运行 <code>python -m project_health app</code>；普通 Uvicorn + Vite 仍保持只读。
         </p>
       </div>
     </div>

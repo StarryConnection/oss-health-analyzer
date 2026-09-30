@@ -5,7 +5,7 @@
         <p class="guide-kicker">使用说明</p>
         <h2 id="usage-guide-title">从本地数据到月度趋势</h2>
         <p class="guide-intro">
-          看板通过本地 API 读取已生成的汇总结果。可以先启动前后端，再按主题浏览功能和指标口径。
+          Windows 用户可直接启动桌面程序；源码用户可运行单端口本地应用。工作台先在本地检查输入与 Token 状态，只有明确创建任务后才会访问 GitHub。
         </p>
       </div>
       <button class="return-button" type="button" @click="emit('show-dashboard')">
@@ -51,39 +51,40 @@
             <div class="panel-heading">
               <p class="guide-kicker">LOCAL SETUP</p>
               <h3>快速开始</h3>
-              <p>在仓库根目录打开 PowerShell，先启动后端；保持它运行，再打开另一个终端启动前端。</p>
+              <p>普通使用从 Windows 桌面程序开始；没有打包程序时，可从仓库源码启动单端口工作台。</p>
             </div>
 
             <div class="command-card">
               <div class="command-heading">
                 <span class="command-dot" aria-hidden="true"></span>
-                <strong>后端 API · PowerShell</strong>
+                <strong>Windows 桌面版 · 推荐</strong>
               </div>
-              <pre><code>python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-$env:PYTHONPATH = "src"
-python -m uvicorn project_health.api.main:app --host 127.0.0.1 --port 8000</code></pre>
               <p class="command-note">
-                健康检查：<a href="http://127.0.0.1:8000/health" target="_blank" rel="noopener noreferrer">http://127.0.0.1:8000/health</a>
-                · 接口文档：<a href="http://127.0.0.1:8000/docs" target="_blank" rel="noopener noreferrer">http://127.0.0.1:8000/docs</a>
+                双击 <code>ProjectHealthStudio.exe</code>。桌面端只监听本机 <code>127.0.0.1:8766</code>，默认把数据保存在 <code>%LOCALAPPDATA%\ProjectHealth</code>。
+                如未安装 WebView2 Runtime，可按 <code>docs/windows_desktop.md</code> 使用 <code>--browser</code>；浏览器模式会保持原生提示框，直到你确认退出。
               </p>
             </div>
 
             <div class="command-card">
               <div class="command-heading">
                 <span class="command-dot teal" aria-hidden="true"></span>
-                <strong>前端看板 · 新终端</strong>
+                <strong>从源码运行 · PowerShell</strong>
               </div>
-              <pre><code>cd frontend
+              <pre><code># 在仓库根目录；frontend/dist 尚未生成时先构建
+Push-Location frontend
 npm ci
-npm run dev -- --host 127.0.0.1</code></pre>
-              <p class="command-note">打开 <a href="http://127.0.0.1:5173" target="_blank" rel="noopener noreferrer">http://127.0.0.1:5173</a>。Vite 会把 <code>/api</code> 请求转发到本机后端。</p>
+npm run build
+Pop-Location
+$env:PYTHONPATH = "src"
+python -m project_health app</code></pre>
+              <p class="command-note">
+                默认打开 <code>http://127.0.0.1:8765</code>。源码模式以当前仓库目录作为数据根目录，并从该目录的 <code>.env</code> 加载配置；可用 <code>--no-open</code> 关闭自动打开浏览器。
+              </p>
             </div>
 
             <div class="notice-card">
-              <strong>默认只读取现有结果</strong>
-              <p>前端不会自行采集或重算数据。API 默认读取本地已生成的结果；如果当前没有运行记录，看板会显示空状态。</p>
+              <strong>先检查，再明确开始</strong>
+              <p>在“新增分析”里查看 Token 是否已配置，输入仓库并选择完整月份窗口，再执行纯本地“运行前检查”。检查不会联网或写任务；只有继续确认并点击“创建分析任务”后才会访问 GitHub。随后在任务中心查看进度，完成后可从数据资料库打开看板。Token 可从启动进程环境读取；桌面版也可从所选数据根目录的 `.env` 加载，切勿把它填入命令行参数。</p>
             </div>
           </template>
 
@@ -96,15 +97,15 @@ npm run dev -- --host 127.0.0.1</code></pre>
             <div class="action-list">
               <article class="action-item">
                 <span class="action-mark">01</span>
-                <div><h4>选择运行与月份</h4><p>在“运行结果”选择本地运行，再选开始和结束月份。月份范围为闭区间，两端所选月份都会包含在结果中。</p></div>
+                <div><h4>新增分析与任务中心</h4><p>输入 GitHub URL 或 <code>owner/repo</code>，选择完整月份窗口，运行本地预检，再明确创建任务。任务中心显示队列、阶段、逐仓库结果和脱敏错误；运行中取消会在安全边界生效。</p></div>
               </article>
               <article class="action-item">
                 <span class="action-mark">02</span>
-                <div><h4>查看健康度与模型对比</h4><p>趋势和明细优先读取 baseline-v1；可在模型对比区查看 calibrated-v1 候选结果。健康度文件缺失时，活动指标仍可单独查看。</p></div>
+                <div><h4>数据资料库与看板</h4><p>资料库搜索本地已有的仓库运行；选中运行后打开看板，按闭区间月份查看活动指标、baseline-v1 健康度和 calibrated-v1 候选结果。健康度文件缺失不会触发重算。</p></div>
               </article>
               <article class="action-item">
                 <span class="action-mark">03</span>
-                <div><h4>浏览实验与标注报告</h4><p>报告面板可选择实验汇总和人工标注评估报告，查看覆盖情况、模型差异与评估摘要。</p></div>
+                <div><h4>浏览实验与标注报告</h4><p>报告面板可选择实验汇总和人工标注评估报告，查看覆盖情况、模型差异与评估摘要；个人标注理由和标注者信息不会显示。</p></div>
               </article>
               <article class="action-item">
                 <span class="action-mark">04</span>
@@ -204,7 +205,7 @@ python -m project_health.ingestion.cli `
               </details>
               <details class="faq-item">
                 <summary>API 请求失败如何处理？</summary>
-                <p>确认后端仍在运行，并可打开 <a href="http://127.0.0.1:8000/docs" target="_blank" rel="noopener noreferrer">http://127.0.0.1:8000/docs</a>。若 API 可访问但前端未恢复，重新读取页面；服务错误不会改写本地源数据。</p>
+                <p>确认单端口应用仍在运行：Windows 桌面版默认使用 <code>8766</code>，源码模式默认使用 <code>8765</code>。只有只读开发 API 使用 <code>8000</code>。若 API 可访问但页面未恢复，重新读取页面；服务错误不会改写本地源数据。</p>
               </details>
               <details class="faq-item">
                 <summary>为什么 Hive 月度查询不可用？</summary>
