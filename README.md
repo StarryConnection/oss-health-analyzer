@@ -6,7 +6,7 @@
 
 截至 2026-10-01，第二阶段计划 46–53 已完成验收。Plan52 的 queued、running、interrupted、cancelled 页面证据见[Plan52 专项报告](docs/experiments/plan52_task_states_2026-10-01.md)，success、partial_failure、failed 和 retry 的历史页面记录见[阶段验收记录](docs/experiments/stage2_acceptance_2026-09-30.md)。Plan53 的真实 Ctrl+C 收尾（C3）也已通过。
 
-当前桌面候选位于 dist/windows-stage2-20261001/ProjectHealthStudio.exe。新候选的 native 六个月任务/看板/正常关闭和 browser 页面/人工确认退出均已通过；SDK 初始化失败提示与服务安全停机已通过，唯一剩余实机项是 SDK 故障提示下的确认退出复测；最近一次同 SHA 候选启动后窗口工具未返回唯一目标，B 精确清理自有进程，ExitCode=-1，不构成自然退出证据。旧程序和候选是两份独立包；具体路径、大小、SHA-256 与启动命令见下方 Windows 快速开始。未通过 SDK 补验前不把候选作为最终交付。证据见[Plan54 专项报告](docs/experiments/plan54_desktop_fallback_2026-10-01.md)和[阶段验收记录](docs/experiments/stage2_acceptance_2026-09-30.md#plan54-candidate-browser-confirmed)。
+当前桌面候选位于 dist/windows-stage2-20261001/ProjectHealthStudio.exe。新候选的 native 六个月任务/看板/正常关闭和 browser 页面/人工确认退出均已通过；SDK 初始化失败提示与服务安全停机已通过。唯一剩余实机项是 SDK 故障提示下的用户确认退出及进程/端口复核。此前旧版关闭后的隔离复验中 Sky inventory 为 0 且没有点击；随后 04:27:22Z 人工协助轮未收到截图或用户确认回报。验收启动器的 watchdog 于 04:39:22Z 结束候选父进程 PID 20424 后，操作员按精确路径和启动时间清理残留 QA 子进程；04:42:58Z 候选进程数为 0 且 8774 可独占绑定。该 QA 超时清理不构成自然退出证据，也不说明用户看到了提示。旧程序和候选是两份独立包；具体路径、大小、SHA-256 与启动命令见下方 Windows 快速开始。未通过 SDK 补验前不把候选作为最终交付。证据见[Plan54 专项报告](docs/experiments/plan54_desktop_fallback_2026-10-01.md)和[阶段验收记录](docs/experiments/stage2_acceptance_2026-09-30.md#plan54-candidate-browser-confirmed)。
 
 Plan55 最新 Python 回归为 474 passed、1 skipped、2 warnings（49.42 秒）；compileall、12 条 CLI help、UsageGuide 修正后的前端 21 项测试和同源生产构建通过。自动回归的命令和边界见[回归报告](docs/experiments/stage2_regression_2026-10-01.md)。真实 GitHub 采集未执行；第二阶段当前结论见[阶段交付汇总](docs/experiments/stage2_delivery_2026-10-01.md)。
 

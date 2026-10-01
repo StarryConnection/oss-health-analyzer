@@ -2,7 +2,7 @@
 
 ## 当前结论
 
-本报告汇总 Plans46–55 的当前实现和验收证据。Python 回归源码基线为 d3f0980，前端使用说明修正文案提交为 e988849。计划 52 四态真实页面和计划 53 Ctrl+C 真实收尾已完成。计划 54 的 native 六个月合成任务/看板/正常关闭及新候选 browser 回退确认退出已通过；WebView2 SDK 初始化失败时的安全提示和服务停机已通过，最后的 SDK 故障提示人工确认退出仍未验收：最新同 SHA 候选启动后窗口工具未返回唯一目标，B 精确清理自有 PID 39580/40072（ExitCode=-1），不算自然退出，因此计划 54/55 暂不收口。真实 GitHub 采集未执行。
+本报告汇总 Plans46–55 的当前实现和验收证据。Python 回归源码基线为 d3f0980，前端使用说明修正文案提交为 e988849。计划 52 四态真实页面和计划 53 Ctrl+C 真实收尾已完成。计划 54 的 native 六个月合成任务/看板/正常关闭及新候选 browser 回退确认退出已通过；WebView2 SDK 初始化失败时的安全提示和服务停机已通过，最后的 SDK 故障提示人工确认退出仍未验收：此前旧版关闭后的隔离复验中 Sky inventory 为 0 且没有点击；04:27:22Z 人工协助轮未收到截图或用户确认回报。验收启动器的 watchdog 于 04:39:22Z 结束候选父进程后，操作员按精确路径和启动时间清理残留 QA 子进程；04:42:58Z 候选进程数为 0、8774 可独占绑定。该 QA 超时清理不算自然退出，也不证明用户看到提示，因此计划 54/55 暂不收口。真实 GitHub 采集未执行。
 
 ## Plans46–55 结果
 
@@ -16,7 +16,7 @@
 | 51 Vue 新增分析向导 | 已证实 | 桌面与窄屏页面证据见[阶段验收记录](stage2_acceptance_2026-09-30.md)；e988849 修正说明，明确只有用户创建分析任务或明确重试失败任务才会联网 |
 | 52 任务中心、数据资料库与诊断 | 已完成真实页面验收 | queued、running、interrupted、cancelled、取消、重启恢复、刷新及窄屏证据见[Plan52 专项报告](plan52_task_states_2026-10-01.md) |
 | 53 单端口应用启动器 | 已完成真实 Ctrl+C 收尾验收 | 实际 Ctrl+C、退出码 130、服务关闭和端口释放见[Plan53 报告](plan53_ctrlc_2026-09-30.md) |
-| 54 Windows 桌面程序 | SDK 提示确认退出待实机补验 | d3f0980 修复 WebView2 初始化失败后的提示与服务停机，31 项定向测试及独立复核通过。当前候选入口为 dist/windows-stage2-20261001/ProjectHealthStudio.exe，18,119,852 bytes，SHA-256 DB5AFD06035EDB545E540D067B1574C486FE26CC27019F6BC3D70382C5AF97F5；旧归档包 dist/windows/ProjectHealthStudio.exe 为 18,118,557 bytes、SHA-256 803F2B38CEB853652B2F21B86DD8F879EE0243DBA3063D9A60DB2667846AD0CD。新候选 native 六个月 job/看板/关闭和 browser 页面/人工确认退出均通过；独立 8774 SDK 故障的真实异常、安全提示与服务停机通过，仍待该提示下自然确认退出。最新尝试未返回唯一窗口，B 精确清理自有 PID 39580/40072（ExitCode=-1），8774 释放；合成分数只验证 fixture 链路。见[阶段验收更新](stage2_acceptance_2026-09-30.md#plan54-candidate-browser-confirmed)及[Plan54 桌面回退与故障报告](plan54_desktop_fallback_2026-10-01.md)。 |
+| 54 Windows 桌面程序 | SDK 提示确认退出待实机补验 | d3f0980 修复 WebView2 初始化失败后的提示与服务停机，31 项定向测试及独立复核通过。当前候选入口为 dist/windows-stage2-20261001/ProjectHealthStudio.exe，18,119,852 bytes，SHA-256 DB5AFD06035EDB545E540D067B1574C486FE26CC27019F6BC3D70382C5AF97F5；旧归档包 dist/windows/ProjectHealthStudio.exe 为 18,118,557 bytes、SHA-256 803F2B38CEB853652B2F21B86DD8F879EE0243DBA3063D9A60DB2667846AD0CD。新候选 native 六个月 job/看板/关闭和 browser 页面/人工确认退出均通过；独立 8774 SDK 故障的真实异常、安全提示与服务停机通过，仍待该提示下自然确认退出。此前旧版关闭后的隔离复验中 Sky inventory 为 0；04:27:22Z 人工协助轮未收到截图或用户确认回报。验收启动器的 watchdog 结束候选父进程后，操作员按精确路径和启动时间清理残留 QA 子进程，04:42:58Z 候选进程数为 0、8774 可独占绑定。该 QA 清理不构成自然退出证据，也不证明用户看到提示；合成分数只验证 fixture 链路。见[阶段验收更新](stage2_acceptance_2026-09-30.md#plan54-candidate-browser-confirmed)及[Plan54 桌面回退与故障报告](plan54_desktop_fallback_2026-10-01.md)。 |
 | 55 集成验收与交付收口 | 自动回归通过，交付结论等待 Plan54 | Python、编译、CLI、前端、PowerShell AST 和白名单扫描见[最终回归报告](stage2_regression_2026-10-01.md)；没有以自动检查替代桌面交互验收 |
 
 ## Plan52：页面状态和结果页面证据
@@ -61,7 +61,7 @@ Python 回归使用新建的空忽略 cwd、仓库 pytest.ini 和子进程 PYTHO
 - 新候选 native 六个月 synthetic job、看板、输出留存与标题栏正常关闭已通过；job 为 job-20260930t190914413127z-eacd7cec，窗口 2026-03 至 2026-08，13 项指标，baseline-v1/calibrated-v1 各 6 期，五类 fixture 资源各请求一次。末月合成分数 57.33/60.37，页面显示 57.3 预警/60.4 稳定。合成分数只验证链路，不评价真实项目。
 - 新候选 browser 使用说明、页面及原生提示人工确认退出已通过。人工点击后候选自然退出、ExitCode=0，watchdog 未介入；退出后精确进程数 0、8774/9235 可独占绑定，Chrome helper 仅被 finally 精确清理，旧进程受保护。
 - 真实 WebView2 SDK 故障记录确认 CreateAsync 抛出 FileNotFoundException / HRESULT 0x80070002；30 秒 ready deadline 显示初始化超时说明，提示期间服务已停止且 8774 可独占绑定。该验收不代表系统物理缺少 Runtime。首次 attempt 由 watchdog 清理，不作为用户确认退出证据。
-- **唯一未完成项：**同故障配置 SDK 提示的人工确认退出及随后精确验证候选进程退出、8774 释放；最近同 SHA 候选启动于 20:52:48Z；49 秒后清单仍无唯一窗口，20:55:16Z B 清理自有 PID 39580/40072，ExitCode=-1，8774 已释放。自然确认退出仍未通过。
+- **唯一未完成项：**同故障配置 SDK 提示的人工确认退出及随后精确验证候选进程退出、8774 释放；最近 SDK 人工协助轮于 04:27:22Z 启动，未收到截图或用户确认回报；验收启动器的 watchdog 结束候选父进程后，操作员按精确路径和启动时间清理残留 QA 子进程后，04:42:58Z 候选进程数为 0、8774 可独占绑定。该 QA 清理不代表产品自然退出，自然确认退出仍未通过。
 - 前述通过项与候选路径、hash、运行时钟和截图见[Plan54 阶段验收更新](stage2_acceptance_2026-09-30.md#plan54-candidate-browser-confirmed)及[Plan54 桌面回退与故障报告](plan54_desktop_fallback_2026-10-01.md)；SDK 安全故障证据见[SDK 故障段](stage2_acceptance_2026-09-30.md#plan54-candidate-sdk-fault)。
 
 上述唯一实机确认项通过前，不判定计划 54 或第二阶段整体交付完成。
@@ -74,7 +74,7 @@ MySQL 查询副本与 Hive 校验/只读查询属于既有可选历史链路；�
 
 ## 本轮提交记录
 
-以下列出当前已核对的独立提交。Plan54 实机记录、Windows 指南和六张截图由 B 验收，并由主代理按 8 文件范围提交为 d203d0a；SDK 故障提示下的自然确认退出仍待实机补验。阶段更早的 Plans46–55 实现提交清单保留在[完成审计](stage2_completion_audit_2026-09-30.md)。
+以下列出当前已核对的独立提交。Plan54 实机记录、Windows 指南和六张截图由 B 验收，并由主代理按 8 文件范围提交为 d203d0a；后续 SDK 人工协助复测记录由 B 验收，并由主代理提交为 63e8561。SDK 故障提示下的自然确认退出仍待实机补验。阶段更早的 Plans46–55 实现提交清单保留在[完成审计](stage2_completion_audit_2026-09-30.md)。
 
 | 提交 | 内容 |
 | --- | --- |
@@ -83,5 +83,6 @@ MySQL 查询副本与 Hive 校验/只读查询属于既有可选历史链路；�
 | b395e4e | Plan52 四态页面验收报告与七张截图 |
 | e988849 | 修正使用说明的显式重试联网语义 |
 | d203d0a | Plan54 实机验收记录、Windows 指南及六张截图（SDK 确认退出仍待验） |
+| 63e8561 | SDK 人工协助复测记录；自然确认退出仍未验收 |
 
 当前状态文档由主代理按独立范围整合提交；该提交不关闭 SDK 确认退出未验项。
