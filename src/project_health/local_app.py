@@ -129,6 +129,7 @@ def _create_local_application(
         ) from exc
 
     application = create_app(runtime)
+    application.state.control_runtime = runtime
     application.add_middleware(ProjectRootMiddleware, project_root=root)
     application.mount(
         "/assets",

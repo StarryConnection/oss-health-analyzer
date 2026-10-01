@@ -1,9 +1,12 @@
 from __future__ import annotations
 
-from pathlib import Path
+import json
+import os
 import socket
+import subprocess
 import sys
 import threading
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 from urllib.request import urlopen
@@ -11,6 +14,12 @@ from urllib.request import urlopen
 import pytest
 
 from project_health import desktop_app
+from project_health.api.control import (
+    ControlRuntime,
+    InvalidWorkspaceSelection,
+    WorkspaceBusyError,
+)
+from project_health.application import AnalysisPaths, JobStore, SerialJobRunner
 from project_health.local_app import LocalAppError
 
 
@@ -51,6 +60,20 @@ def test_data_root_precedence_and_frozen_default(tmp_path: Path) -> None:
         frozen=True,
     ) == (local_app_data / "ProjectHealth").resolve()
 
+    remembered = tmp_path / "remembered"
+    assert desktop_app._resolve_project_root(
+        None,
+        environ={"LOCALAPPDATA": str(local_app_data)},
+        remembered_root=remembered,
+        frozen=True,
+    ) == remembered.resolve()
+    assert desktop_app._resolve_project_root(
+        None,
+        environ={"PROJECT_HEALTH_HOME": str(configured)},
+        remembered_root=remembered,
+        frozen=True,
+    ) == configured.resolve()
+
 
 def test_source_data_root_uses_cwd_but_frozen_root_never_falls_back_to_cwd(
     tmp_path: Path,
@@ -72,6 +95,50 @@ def test_source_data_root_uses_cwd_but_frozen_root_never_falls_back_to_cwd(
             cwd=cwd,
         )
     assert error.value.code == "project_root_missing"
+
+
+def test_frozen_restart_requests_a_fresh_pyinstaller_onefile_environment(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    launches = []
+    original_environment = {"KEEP_VALUE": "before-dotenv"}
+    monkeypatch.setattr(
+        desktop_app.subprocess,
+        "Popen",
+        lambda command, **kwargs: launches.append((command, kwargs)),
+    )
+
+    assert desktop_app._spawn_desktop(
+        tmp_path,
+        8766,
+        original_environment,
+        frozen=True,
+    )
+
+    command, kwargs = launches[0]
+    assert command[1:] == ["--project-root", str(tmp_path), "--port", "8766"]
+    assert kwargs["env"]["KEEP_VALUE"] == "before-dotenv"
+    assert kwargs["env"]["PYINSTALLER_RESET_ENVIRONMENT"] == "1"
+    assert "PYINSTALLER_RESET_ENVIRONMENT" not in original_environment
+
+
+def test_remembered_workspace_preference_contains_only_nonsecret_root(
+    tmp_path: Path,
+) -> None:
+    local_app_data = tmp_path / "local-app-data"
+    root = tmp_path / "selected-workspace"
+    root.mkdir()
+    environ = {"LOCALAPPDATA": str(local_app_data)}
+
+    assert desktop_app._save_remembered_root(root, environ)
+    preference_path = desktop_app._workspace_preference_path(environ)
+    assert preference_path is not None
+    assert desktop_app._load_remembered_root(environ) == root.resolve()
+    assert json.loads(preference_path.read_text(encoding="utf-8")) == {
+        "schema_version": 1,
+        "workspace_root": str(root.resolve()),
+    }
 
 
 def test_frozen_start_keeps_user_data_and_bundled_resources_separate(
@@ -290,6 +357,9 @@ class _FakeWebView:
         self.window = SimpleNamespace(
             native=native,
             events=SimpleNamespace(before_show=_FakeEvent()),
+            get_current_url=lambda: self.create_args["url"],
+            create_file_dialog=lambda *_args, **_kwargs: None,
+            destroy=lambda: None,
         )
         return self.window
 
@@ -327,6 +397,242 @@ def _install_fake_initialization_timer(
     return timer
 
 
+def _desktop_bridge(tmp_path: Path, runtime, selected_path: Path | None = None):
+    webview = SimpleNamespace(FileDialog=SimpleNamespace(FOLDER=20))
+    selected = [str(selected_path)] if selected_path is not None else None
+    window = SimpleNamespace(
+        get_current_url=lambda: "http://127.0.0.1:8766/",
+        create_file_dialog=lambda *_args, **_kwargs: selected,
+        destroy=lambda: None,
+    )
+    session = desktop_app._DesktopSession(
+        original_environment={"LOCALAPPDATA": str(tmp_path / "local-app-data")}
+    )
+    bridge = desktop_app.DesktopBridge(
+        webview,
+        runtime,
+        8766,
+        tmp_path,
+        session,
+    )
+    bridge._bind_window(window)
+    return bridge, session, window
+
+
+def test_native_source_chooser_returns_only_a_windowless_opaque_ticket(
+    tmp_path: Path,
+) -> None:
+    selected = tmp_path / "curated-source"
+    selected.mkdir()
+    calls = []
+
+    class Runtime:
+        def register_curated_source(self, path):
+            calls.append(path)
+            return "opaque-source-ticket"
+
+    bridge, _session, window = _desktop_bridge(tmp_path, Runtime(), selected)
+
+    result = bridge.select_curated_source()
+
+    assert result == {"status": "selected", "selection_id": "opaque-source-ticket"}
+    assert calls == [selected]
+    assert str(selected) not in repr(result)
+    assert window.create_file_dialog
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires an isolated Windows directory junction")
+def test_native_junction_root_keeps_path_evidence_and_is_rejected_before_writes(
+    tmp_path: Path,
+) -> None:
+    outside = tmp_path / "outside-source"
+    outside.mkdir()
+    selected = tmp_path / "selected-junction"
+    result = subprocess.run(
+        f'mklink /J "{selected}" "{outside}"',
+        shell=True,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        pytest.skip("Windows could not create an isolated junction in the temp directory")
+
+    workspace = tmp_path / "workspace"
+    paths = AnalysisPaths(
+        raw_root=workspace / "data" / "raw",
+        processed_root=workspace / "data" / "processed",
+        curated_root=workspace / "data" / "curated",
+        reports_root=workspace / "data" / "reports" / "batch_pipeline",
+    )
+    control_runtime = ControlRuntime(
+        runner=SerialJobRunner(JobStore(workspace / "data" / "runtime" / "jobs"), paths=paths),
+        session_token="test-session-token-0123456789abcdef",
+        allowed_hosts=frozenset({"127.0.0.1:8766"}),
+        allowed_origins=frozenset({"http://127.0.0.1:8766"}),
+    )
+    before = sorted(path.relative_to(workspace) for path in workspace.rglob("*"))
+    registrations: list[tuple[str, Path]] = []
+
+    class RuntimeProxy:
+        def register_curated_source(self, path: Path) -> str:
+            registrations.append(("source", path))
+            return control_runtime.register_curated_source(path)
+
+        def register_workspace_selection(self, path: Path, *, window_key: str) -> str:
+            registrations.append(("workspace", path))
+            return control_runtime.register_workspace_selection(path, window_key)
+
+    bridge, _session, _window = _desktop_bridge(tmp_path, RuntimeProxy(), selected)
+
+    source_result = bridge.select_curated_source()
+    workspace_result = bridge.select_workspace()
+
+    assert source_result["status"] == "failed"
+    assert source_result["code"] == "selection_failed"
+    assert workspace_result["status"] == "failed"
+    assert workspace_result["code"] == "selection_failed"
+    assert registrations == [("source", selected), ("workspace", selected)]
+    assert control_runtime._curated_sources == {}
+    assert control_runtime._workspace_selections == {}
+    assert sorted(path.relative_to(workspace) for path in workspace.rglob("*")) == before
+    assert list(outside.iterdir()) == []
+
+
+def test_native_dialog_failure_is_not_reported_as_user_cancellation(
+    tmp_path: Path,
+) -> None:
+    class Runtime:
+        def register_curated_source(self, *_args, **_kwargs):
+            pytest.fail("a failed directory chooser must not register a ticket")
+
+    bridge, _session, window = _desktop_bridge(tmp_path, Runtime())
+
+    def fail_to_open(*_args, **_kwargs):
+        raise RuntimeError("private native dialog failure")
+
+    window.create_file_dialog = fail_to_open
+
+    result = bridge.select_curated_source()
+
+    assert result == {
+        "status": "failed",
+        "code": "native_dialog_failed",
+        "message": "无法打开系统目录选择器，请稍后重试。",
+    }
+
+
+def test_native_workspace_selection_and_activation_use_opaque_window_bound_ids(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    selected = tmp_path / "my-workspace"
+    selected.mkdir()
+    calls = []
+
+    class Runtime:
+        def register_workspace_selection(self, path, *, window_key):
+            calls.append(("select", path, window_key))
+            return "opaque-workspace-ticket"
+
+        def activate_workspace_if_idle(self, selection_id, *, window_key):
+            calls.append(("activate", selection_id, window_key))
+            raise WorkspaceBusyError("private runtime details")
+
+    bridge, session, _window = _desktop_bridge(tmp_path, Runtime(), selected)
+    close_requests = []
+    monkeypatch.setattr(bridge, "_schedule_window_close", lambda: close_requests.append(True))
+
+    selection = bridge.select_workspace()
+    activation = bridge.activate_workspace(selection["selection_id"])
+
+    assert selection == {
+        "status": "selected",
+        "selection_id": "opaque-workspace-ticket",
+        "name": "my-workspace",
+    }
+    assert str(selected) not in repr(selection)
+    assert activation == {
+        "status": "blocked",
+        "code": "workspace_busy",
+        "message": "当前仍有排队或运行中的任务；任务结束后可重试切换。",
+    }
+    assert calls[0][0:2] == ("select", selected.resolve())
+    assert calls[0][2] == calls[1][2] == bridge._window_key
+    assert calls[1][1] == "opaque-workspace-ticket"
+    assert session.restart_root is None
+    assert close_requests == []
+
+
+def test_expired_workspace_ticket_is_reported_as_resolve_and_requires_reselection(
+    tmp_path: Path,
+) -> None:
+    class Runtime:
+        def activate_workspace_if_idle(self, *_args, **_kwargs):
+            raise InvalidWorkspaceSelection("private path or ticket details")
+
+    bridge, session, _window = _desktop_bridge(tmp_path, Runtime())
+
+    result = bridge.activate_workspace("expired-ticket")
+
+    assert result == {
+        "status": "failed",
+        "code": "selection_not_found",
+        "message": "工作区选择已失效，请重新选择。",
+    }
+    assert session.restart_root is None
+
+
+def test_workspace_activation_requires_the_current_exact_app_origin(
+    tmp_path: Path,
+) -> None:
+    class Runtime:
+        def activate_workspace_if_idle(self, *_args, **_kwargs):
+            pytest.fail("a foreign-origin page must not activate a workspace")
+
+    bridge, _session, window = _desktop_bridge(tmp_path, Runtime())
+    window.get_current_url = lambda: "http://127.0.0.1:8765/"
+
+    result = bridge.activate_workspace("opaque-ticket")
+
+    assert result == {
+        "status": "failed",
+        "code": "unauthorized_origin",
+        "message": "请从本应用窗口操作。",
+    }
+
+
+def test_successful_workspace_activation_saves_then_requests_relaunch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    target = tmp_path / "next-workspace"
+    target.mkdir()
+    calls = []
+
+    class Runtime:
+        def activate_workspace_if_idle(self, selection_id, *, window_key):
+            calls.append((selection_id, window_key))
+            return target
+
+    bridge, session, _window = _desktop_bridge(tmp_path, Runtime())
+    close_requests = []
+    monkeypatch.setattr(bridge, "_schedule_window_close", lambda: close_requests.append(True))
+    monkeypatch.setattr(
+        desktop_app,
+        "_save_remembered_root",
+        lambda root, environ: calls.append((root, environ)) or True,
+    )
+
+    result = bridge.activate_workspace("opaque-ticket")
+
+    assert result["status"] == "restarting"
+    assert str(target) not in result["message"]
+    assert session.restart_root == target.resolve()
+    assert calls[0] == ("opaque-ticket", bridge._window_key)
+    assert calls[1][0] == target.resolve()
+    assert close_requests == [True]
+
+
 def test_webview_is_locked_down_and_uses_only_the_loopback_origin(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -347,7 +653,11 @@ def test_webview_is_locked_down_and_uses_only_the_loopback_origin(
         "REMOTE_DEBUGGING_PORT": None,
         "SHOW_DEFAULT_MENUS": False,
     }
-    assert webview.create_args["js_api"] is None
+    bridge = webview.create_args["js_api"]
+    assert isinstance(bridge, desktop_app.DesktopBridge)
+    assert {
+        name for name in dir(bridge) if not name.startswith("_")
+    } == {"activate_workspace", "select_curated_source", "select_workspace"}
     assert webview.create_args["url"] == "http://127.0.0.1:8766/"
     assert webview.start_args == {
         "gui": "edgechromium",
@@ -532,6 +842,61 @@ def test_main_stops_server_after_window_exit_or_webview_failure(
         assert timer.disposed is True
 
 
+def test_workspace_restart_waits_for_server_shutdown_and_uses_prel_dotenv_environment(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    old_root = tmp_path / "old-workspace"
+    new_root = tmp_path / "new-workspace"
+    old_root.mkdir()
+    new_root.mkdir()
+    events = []
+    monkeypatch.setenv("PLAN60_ORIGINAL_ENV_SENTINEL", "original")
+    monkeypatch.delenv("PLAN60_DOTENV_SENTINEL", raising=False)
+    monkeypatch.setattr(sys, "frozen", False, raising=False)
+    monkeypatch.setattr(
+        desktop_app,
+        "load_dotenv",
+        lambda *_args, **_kwargs: os.environ.__setitem__(
+            "PLAN60_DOTENV_SENTINEL", "must-not-inherit"
+        ),
+    )
+    monkeypatch.setattr(desktop_app, "_resolve_frontend_dist", lambda: tmp_path / "dist")
+    monkeypatch.setattr(desktop_app, "_import_webview", lambda: object())
+    monkeypatch.setattr(desktop_app, "_configure_webview", lambda *_args: None)
+    monkeypatch.setattr(
+        desktop_app,
+        "_start_server",
+        lambda *_args, **_kwargs: (object(), object(), []),
+    )
+
+    def close_window(*_args, session, **_kwargs):
+        session.restart_root = new_root
+        events.append("window-closed")
+        return True
+
+    def stop_server(*_args):
+        events.append("server-stopped-and-joined")
+
+    def spawn(root, port, environment, *, frozen):
+        events.append(("spawn", root, port, environment, frozen))
+        return True
+
+    monkeypatch.setattr(desktop_app, "_run_window", close_window)
+    monkeypatch.setattr(desktop_app, "_stop_server", stop_server)
+    monkeypatch.setattr(desktop_app, "_spawn_desktop", spawn)
+    monkeypatch.setattr(desktop_app, "_native_notifier", lambda *_args: None)
+
+    assert desktop_app.main(["--project-root", str(old_root)]) == 0
+
+    assert events[0] == "window-closed"
+    assert events[1] == "server-stopped-and-joined"
+    assert events[2][0:3] == ("spawn", new_root, desktop_app.DEFAULT_DESKTOP_PORT)
+    assert events[2][3]["PLAN60_ORIGINAL_ENV_SENTINEL"] == "original"
+    assert "PLAN60_DOTENV_SENTINEL" not in events[2][3]
+    assert events[2][4] is False
+
+
 def test_browser_fallback_holds_server_until_user_confirms_exit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -614,6 +979,7 @@ def test_desktop_server_serves_and_releases_only_its_bound_port(tmp_path: Path) 
 
     try:
         assert thread.daemon is False
+        assert server.config.app.state.control_runtime is not None
         with urlopen(desktop_app._app_url(port), timeout=5) as response:
             assert response.status == 200
             assert b"project-health-session" in response.read()

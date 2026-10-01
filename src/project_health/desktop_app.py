@@ -5,11 +5,15 @@ from __future__ import annotations
 import argparse
 import asyncio
 import ctypes
+import json
 import logging
 import os
+from dataclasses import dataclass
 from pathlib import Path
 import queue
+import secrets
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -29,6 +33,7 @@ _SERVER_START_TIMEOUT = 30.0
 _WEBVIEW_INIT_TIMEOUT_SECONDS = 30.0
 _WEBVIEW_INIT_POLL_INTERVAL_MS = 250
 _NULL_STREAMS: list[object] = []
+_DIALOG_ERROR = object()
 _LOGGER = logging.getLogger(__name__)
 Notifier = Callable[[str, str], None]
 
@@ -58,7 +63,18 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         local_app._validate_host_port(_HOST, args.port)
-        root = _resolve_project_root(args.project_root)
+        original_environment = dict(os.environ)
+        remembered_root = None
+        if (
+            args.project_root is None
+            and not original_environment.get("PROJECT_HEALTH_HOME", "").strip()
+        ):
+            remembered_root = _load_remembered_root(original_environment)
+        root = _resolve_project_root(
+            args.project_root,
+            environ=original_environment,
+            remembered_root=remembered_root,
+        )
         frozen = bool(getattr(sys, "frozen", False))
         frontend_dist = _resolve_frontend_dist()
         model_config = _resolve_model_config(frozen)
@@ -83,6 +99,7 @@ def main(argv: list[str] | None = None) -> int:
             model_config=model_config,
         )
         server, thread, listeners = service
+        desktop_session = _DesktopSession(original_environment=original_environment)
         url = _app_url(args.port)
         webview_notices: list[tuple[str, str]] = []
         window_started = True
@@ -106,9 +123,37 @@ def main(argv: list[str] | None = None) -> int:
                     url,
                     args.port,
                     lambda title, message: webview_notices.append((title, message)),
+                    runtime=_server_control_runtime(server),
+                    project_root=root,
+                    session=desktop_session,
                 )
         finally:
             _stop_server(server, thread, listeners)
+        if desktop_session.restart_root is not None:
+            if _spawn_desktop(
+                desktop_session.restart_root,
+                args.port,
+                desktop_session.original_environment,
+                frozen=frozen,
+            ):
+                return 0
+            notify(
+                "Project Health Studio",
+                "无法重新打开所选工作区。正在尝试恢复原工作区。",
+            )
+            _save_remembered_root(root, desktop_session.original_environment)
+            if _spawn_desktop(
+                root,
+                args.port,
+                desktop_session.original_environment,
+                frozen=frozen,
+            ):
+                return 1
+            notify(
+                "Project Health Studio",
+                "桌面应用无法重新启动。请从原启动方式再次打开应用。",
+            )
+            return 1
         for notice in webview_notices:
             notify(*notice)
         if not window_started:
@@ -173,6 +218,7 @@ def _resolve_project_root(
     explicit_root: str | Path | None,
     *,
     environ: Mapping[str, str] | None = None,
+    remembered_root: str | Path | None = None,
     frozen: bool | None = None,
     cwd: Path | None = None,
 ) -> Path:
@@ -190,6 +236,8 @@ def _resolve_project_root(
         candidate = Path(value)
     elif env.get("PROJECT_HEALTH_HOME", "").strip():
         candidate = Path(env["PROJECT_HEALTH_HOME"].strip())
+    elif remembered_root is not None:
+        candidate = Path(remembered_root)
     elif is_frozen:
         local_app_data = env.get("LOCALAPPDATA", "").strip()
         if not local_app_data:
@@ -208,6 +256,306 @@ def _resolve_project_root(
             "无法解析项目数据目录。",
             code="invalid_project_root",
         ) from exc
+
+
+def _workspace_preference_path(environ: Mapping[str, str] | None = None) -> Path | None:
+    env = os.environ if environ is None else environ
+    local_app_data = env.get("LOCALAPPDATA", "").strip()
+    if not local_app_data:
+        return None
+    return Path(local_app_data).expanduser() / "ProjectHealthStudio" / "workspace.json"
+
+
+def _load_remembered_root(environ: Mapping[str, str] | None = None) -> Path | None:
+    preference_path = _workspace_preference_path(environ)
+    if preference_path is None:
+        return None
+    try:
+        if preference_path.stat().st_size > 4096:
+            return None
+        preference = json.loads(preference_path.read_text(encoding="utf-8"))
+        if not isinstance(preference, dict) or preference.get("schema_version") != 1:
+            return None
+        root_value = preference.get("workspace_root")
+        if not isinstance(root_value, str) or not root_value.strip():
+            return None
+        root = Path(root_value).expanduser().resolve(strict=True)
+        return root if root.is_dir() else None
+    except (OSError, RuntimeError, ValueError, UnicodeError, json.JSONDecodeError):
+        return None
+
+
+def _save_remembered_root(root: str | Path, environ: Mapping[str, str]) -> bool:
+    preference_path = _workspace_preference_path(environ)
+    if preference_path is None:
+        return False
+    try:
+        resolved_root = Path(root).expanduser().resolve(strict=True)
+        if not resolved_root.is_dir():
+            return False
+        preference_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary_path = preference_path.with_name(
+            f"workspace.{secrets.token_hex(6)}.tmp"
+        )
+        try:
+            temporary_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "workspace_root": str(resolved_root),
+                    },
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                ),
+                encoding="utf-8",
+            )
+            os.replace(temporary_path, preference_path)
+        finally:
+            try:
+                temporary_path.unlink()
+            except FileNotFoundError:
+                pass
+        return True
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+@dataclass
+class _DesktopSession:
+    original_environment: dict[str, str]
+    restart_root: Path | None = None
+
+
+def _server_control_runtime(server: object):
+    app = getattr(getattr(server, "config", None), "app", None)
+    return getattr(getattr(app, "state", None), "control_runtime", None)
+
+
+def _spawn_desktop(
+    project_root: Path,
+    port: int,
+    original_environment: Mapping[str, str],
+    *,
+    frozen: bool,
+) -> bool:
+    """Open a fresh process with the pre-dotenv environment snapshot."""
+
+    environment = dict(original_environment)
+    command = [sys.executable]
+    working_directory: str | None = None
+    if frozen:
+        environment["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+        command.extend(["--project-root", str(project_root)])
+    else:
+        source_root = Path(__file__).resolve().parents[1]
+        existing_python_path = environment.get("PYTHONPATH", "")
+        environment["PYTHONPATH"] = os.pathsep.join(
+            part
+            for part in (str(source_root), existing_python_path)
+            if part
+        )
+        working_directory = str(source_root.parent)
+        command.extend(
+            ["-m", "project_health.desktop_app", "--project-root", str(project_root)]
+        )
+    command.extend(["--port", str(port)])
+    try:
+        subprocess.Popen(
+            command,
+            cwd=working_directory,
+            env=environment,
+            close_fds=True,
+        )
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+class DesktopBridge:
+    """Narrow native chooser bridge; all paths stay in the desktop process."""
+
+    def __init__(
+        self,
+        webview,
+        runtime,
+        port: int,
+        project_root: Path,
+        session: _DesktopSession,
+    ) -> None:
+        self._webview = webview
+        self._runtime = runtime
+        self._port = port
+        self._project_root = project_root
+        self._session = session
+        self._window = None
+        self._window_key = secrets.token_urlsafe(24)
+        self._close_timer = None
+
+    def _bind_window(self, window) -> None:
+        self._window = window
+
+    def select_curated_source(self) -> dict[str, str]:
+        if not self._authorized_window():
+            return self._failed("unauthorized_origin", "请从本应用窗口操作。")
+        if self._runtime is None:
+            return self._failed("bridge_unavailable", "当前应用实例不支持原生目录选择。")
+        selected = self._choose_directory()
+        if selected is _DIALOG_ERROR:
+            return self._failed("native_dialog_failed", "无法打开系统目录选择器，请稍后重试。")
+        if selected is None:
+            return {"status": "cancelled"}
+        try:
+            selection_id = self._runtime.register_curated_source(selected)
+        except Exception:
+            return self._failed("selection_failed", "无法登记所选来源，请重新选择。")
+        return {"status": "selected", "selection_id": selection_id}
+
+    def select_workspace(self) -> dict[str, str]:
+        if not self._authorized_window():
+            return self._failed("unauthorized_origin", "请从本应用窗口操作。")
+        if self._runtime is None:
+            return self._failed("bridge_unavailable", "当前应用实例不支持工作区切换。")
+        selected = self._choose_directory()
+        if selected is _DIALOG_ERROR:
+            return self._failed("native_dialog_failed", "无法打开系统目录选择器，请稍后重试。")
+        if selected is None:
+            return {"status": "cancelled"}
+        try:
+            selection_id = self._runtime.register_workspace_selection(
+                selected,
+                window_key=self._window_key,
+            )
+        except Exception:
+            return self._failed("selection_failed", "无法登记所选工作区，请重新选择。")
+        return {
+            "status": "selected",
+            "selection_id": selection_id,
+            "name": selected.name or "所选工作区",
+        }
+
+    def activate_workspace(self, selection_id: str) -> dict[str, str]:
+        if not self._authorized_window():
+            return self._failed("unauthorized_origin", "请从本应用窗口操作。")
+        if self._runtime is None:
+            return self._failed("bridge_unavailable", "当前应用实例不支持工作区切换。")
+        if not isinstance(selection_id, str) or not 1 <= len(selection_id) <= 256:
+            return self._failed("selection_not_found", "工作区选择已失效，请重新选择。")
+        if self._session.restart_root is not None:
+            return {
+                "status": "restarting",
+                "message": "应用正在安全关闭并重新打开所选工作区。",
+            }
+
+        try:
+            target_root = self._runtime.activate_workspace_if_idle(
+                selection_id,
+                window_key=self._window_key,
+            )
+        except Exception as exc:
+            code = getattr(exc, "code", None)
+            if code == "workspace_busy" or type(exc).__name__ == "WorkspaceBusyError":
+                return {
+                    "status": "blocked",
+                    "code": "workspace_busy",
+                    "message": "当前仍有排队或运行中的任务；任务结束后可重试切换。",
+                }
+            if (
+                code == "selection_not_found"
+                or type(exc).__name__ == "InvalidWorkspaceSelection"
+            ):
+                return self._failed(
+                    "selection_not_found",
+                    "工作区选择已失效，请重新选择。",
+                )
+            return self._failed("workspace_switch_failed", "无法切换工作区，请重新选择后重试。")
+
+        try:
+            resolved_root = Path(target_root).expanduser().resolve(strict=True)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            # Activation owns the shutdown gate now, so restart the current root
+            # to release it safely even if the selected directory disappeared.
+            self._session.restart_root = self._project_root
+            self._schedule_window_close()
+            return {
+                "status": "restarting",
+                "message": "所选工作区暂不可用；应用将重新打开当前工作区。",
+            }
+        if not resolved_root.is_dir():
+            self._session.restart_root = self._project_root
+            self._schedule_window_close()
+            return {
+                "status": "restarting",
+                "message": "所选工作区暂不可用；应用将重新打开当前工作区。",
+            }
+
+        self._session.restart_root = resolved_root
+        remembered = _save_remembered_root(
+            resolved_root,
+            self._session.original_environment,
+        )
+        message = "应用正在安全关闭并重新打开所选工作区。"
+        if not remembered:
+            message += " 本次可用，但未能保存为下次启动的默认工作区。"
+        self._schedule_window_close()
+        return {"status": "restarting", "message": message}
+
+    def _authorized_window(self) -> bool:
+        window = self._window
+        if window is None:
+            return False
+        try:
+            return _allowed_navigation(str(window.get_current_url()), self._port)
+        except Exception:
+            return False
+
+    def _choose_directory(self):
+        try:
+            dialog_type = self._webview.FileDialog.FOLDER
+            result = self._window.create_file_dialog(
+                dialog_type,
+                allow_multiple=False,
+            )
+        except Exception:
+            return _DIALOG_ERROR
+        if result is None or result == []:
+            return None
+        if isinstance(result, (str, Path)):
+            selections = [result]
+        else:
+            try:
+                selections = list(result)
+            except TypeError:
+                return _DIALOG_ERROR
+        if len(selections) != 1 or not isinstance(selections[0], (str, Path)):
+            return _DIALOG_ERROR
+        try:
+            # Keep the native chooser's lexical path until ControlRuntime has
+            # rejected a root symlink/junction; resolving here would erase that
+            # evidence before the import boundary can inspect it.
+            selected = Path(selections[0]).expanduser()
+            return selected if selected.is_dir() else _DIALOG_ERROR
+        except (OSError, RuntimeError, ValueError):
+            return _DIALOG_ERROR
+
+    def _schedule_window_close(self) -> None:
+        if self._close_timer is not None:
+            return
+        self._close_timer = threading.Timer(0.7, self._close_window)
+        self._close_timer.daemon = True
+        try:
+            self._close_timer.start()
+        except RuntimeError:
+            self._close_window()
+
+    def _close_window(self) -> None:
+        try:
+            self._window.destroy()
+        except Exception:
+            _LOGGER.warning("Failed to close the native window after workspace activation")
+
+    @staticmethod
+    def _failed(code: str, message: str) -> dict[str, str]:
+        return {"status": "failed", "code": code, "message": message}
 
 
 def _resolve_frontend_dist(
@@ -306,14 +654,31 @@ def _new_webview_initialization_timer():
     return Timer()
 
 
-def _run_window(webview, url: str, port: int, notify: Notifier) -> bool:
+def _run_window(
+    webview,
+    url: str,
+    port: int,
+    notify: Notifier,
+    *,
+    runtime=None,
+    project_root: Path | None = None,
+    session: _DesktopSession | None = None,
+) -> bool:
     failures: list[str] = []
     timers: list[object] = []
     subscriptions: list[tuple[object, str, Callable[..., None]]] = []
+    desktop_session = session or _DesktopSession(original_environment=dict(os.environ))
+    bridge = DesktopBridge(
+        webview,
+        runtime,
+        port,
+        Path(project_root or Path.cwd()),
+        desktop_session,
+    )
     window = webview.create_window(
         "Project Health Studio",
         url=url,
-        js_api=None,
+        js_api=bridge,
         width=1280,
         height=860,
         min_size=(820, 600),
@@ -323,6 +688,7 @@ def _run_window(webview, url: str, port: int, notify: Notifier) -> bool:
     if window is None:
         notify("Project Health Studio", "无法创建桌面窗口。")
         return False
+    bridge._bind_window(window)
 
     initialization_started = time.monotonic()
 

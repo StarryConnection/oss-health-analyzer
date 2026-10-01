@@ -1,12 +1,15 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 from pathlib import Path
+import os
 
 
 repo_root = Path(SPECPATH).resolve().parent
 src_root = repo_root / "src"
 entry_point = repo_root / "scripts" / "project_health_desktop_entry.py"
-frontend_dist = repo_root / "frontend" / "dist"
+frontend_dist = Path(
+    os.environ.get("PROJECT_HEALTH_FRONTEND_DIST", repo_root / "frontend" / "dist")
+).resolve()
 health_model_config = repo_root / "config" / "health_models.json"
 version_info = repo_root / "packaging" / "windows_version_info.txt"
 
