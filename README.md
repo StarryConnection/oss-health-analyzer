@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+计划 57–60 正在实施并验收：新增原生工作区选择、已有 curated 成果预览/复制与共享 `curated-import` CLI，资料库显示查询来源和月份覆盖，产品版本升为 `0.2.0` 并增加可核对的构建身份。正式候选输出为 `dist/windows-plan60-20261002`；当前状态与本轮证据以[桌面优化交付记录](docs/experiments/desktop_optimization_delivery_2026-10-02.md)为准。以下 Plan56/55 段落保留为历史记录。
+
 截至 2026-10-01，第二阶段计划 46–55 的实施与验收门槛均已完成。Plan52 的 queued、running、interrupted、cancelled 页面证据见[Plan52 专项报告](docs/experiments/plan52_task_states_2026-10-01.md)，success、partial_failure、failed 和 retry 的页面记录见[阶段验收记录](docs/experiments/stage2_acceptance_2026-09-30.md)。Plan53 的真实 Ctrl+C 收尾（C3）也已通过。
 
 当前桌面包位于 `dist/windows-plan56-20261001/ProjectHealthStudio.exe`；同目录的 `ProjectHealthStudio-已有项目结果.lnk` 显式打开隔离 workspace 中的 15 个已有分析运行。Plan56 修复了筛选控件错位与显式数据根请求额外读取启动目录 `.env` 的问题，并增加空数据时进入新增分析或使用说明的入口。真实宽/窄页面、空状态导航，以及新 EXE 中的仓库切换、月份筛选和正常关闭均已实测；范围与证据见[Plan56 修复记录](docs/experiments/plan56_desktop_data_ui_2026-10-01.md)。此前 stage2 包的 native、browser 和 SDK 故障提示验收保留在[Plan54 专项报告](docs/experiments/plan54_desktop_fallback_2026-10-01.md)及[阶段验收记录](docs/experiments/stage2_acceptance_2026-09-30.md#plan54-sdk-confirmed-exit)。
@@ -120,6 +122,18 @@ python -m project_health app
 在工作台中，先查看 Token 是否已配置，再输入 GitHub URL 或 `owner/repo` 并选择完整月份窗口。点击“运行前检查”只做本地校验，不访问 GitHub、不创建任务或写数据。只有继续确认并点击“创建分析任务”才会启动可能联网的采集；之后在任务中心查看进度，完成后从数据资料库打开对应看板。CLI 仍保留给批量配置、显式队首执行和脚本化工作；MySQL、Spark/HDFS 与 Hive 是独立可选链路，不会随工作台自动启动。
 
 ### 统一 CLI
+
+已有本地成果可以预览并复制到显式工作区，不采集或重算：
+
+```powershell
+$env:PYTHONPATH = 'src'
+python -m project_health curated-import `
+  --source '.\data\curated' --project-root 'D:\ProjectHealthWorkspace' --json
+python -m project_health curated-import `
+  --source '.\data\curated' --project-root 'D:\ProjectHealthWorkspace' --confirm --json
+```
+
+第一条只读预览，第二条重新校验通过后确认复制。仅接受三类必需聚合文件和可选 `health-calibrated.json`，同身份同内容跳过、不同内容拒绝；详细边界见[共享应用服务](src/project_health/application/README.md#已有成果的预览与导入)。原生程序可在资料库中选择目录完成相同流程，浏览器不接收任意本地路径。
 
 在项目根目录完成 Python 依赖安装并设置 `PYTHONPATH=src` 后，可以先运行不联网的本地诊断和输入预检：
 

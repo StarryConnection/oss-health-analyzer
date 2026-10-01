@@ -2,11 +2,17 @@
 
 Windows 桌面版用 pywebview 显示本地工作台，并在同一进程内启动 loopback-only FastAPI 服务。它不需要 Vite 或 Node.js 才能运行；Node.js 只用于开发与构建前端。
 
-## 当前验收候选
+## 本轮交付候选（计划 57–60 验收中）
 
-当前推荐入口为 `dist\windows-plan56-20261001\ProjectHealthStudio-已有项目结果.lnk`。它启动版本 0.1.0 的原生桌面程序 `dist\windows-plan56-20261001\ProjectHealthStudio.exe`，并以 `--project-root` 指向独立的 `workspace`，所以看板可以查看 15 个已有分析运行（15 个运行，不是 15 个仓库）。新包大小为 18,147,702 字节，SHA-256：`DFC04FF780AE87BB7FFE6CE9DA8194B5F813EA64A98B6217C6500DDFE1CF4B8D`。快捷方式的目标、参数、工作目录和图标元数据已核对；Plan56 的真实浏览器/原生验收记录见[桌面已有结果入口记录](experiments/plan56_desktop_data_ui_2026-10-01.md)。
+本轮产品版本为 `0.2.0`，正式输出目标为 `dist\windows-plan60-20261002\ProjectHealthStudio.exe`。程序设置区显示应用版本、源码提交、构建 ID、是否含未提交修改和 EXE SHA-256。旁边的 `ProjectHealthStudio.build-info.json` 是构建记录；程序会核对它与当前 EXE 的摘要，缺失或不匹配时只显示产品版本，不将来源信息当作已核验。
 
-直接启动 `ProjectHealthStudio.exe` 不会使用快捷方式中的 workspace，而会继续读取 `%LOCALAPPDATA%\ProjectHealth`。本轮该默认数据根有 2 个有效运行；其他机器或数据根若没有已有报告，显示空态是正常情况。要打开本次整理的 15 个运行，请双击上述 `.lnk`。
+最终包、快捷方式、截图、测试和关闭/端口结果在[计划 57–60 交付记录](experiments/desktop_optimization_delivery_2026-10-02.md)中逐项记录。该记录完成前，本节只说明实现和候选输出，不能当作真实 EXE 验收结论。
+
+## Plan56 历史入口
+
+Plan56 入口为 `dist\windows-plan56-20261001\ProjectHealthStudio-已有项目结果.lnk`。它启动版本 0.1.0 的原生桌面程序 `dist\windows-plan56-20261001\ProjectHealthStudio.exe`，并以 `--project-root` 指向独立的 `workspace`，所以看板可以查看 15 个已有分析运行（15 个运行，不是 15 个仓库）。包大小为 18,147,702 字节，SHA-256：`DFC04FF780AE87BB7FFE6CE9DA8194B5F813EA64A98B6217C6500DDFE1CF4B8D`。快捷方式的目标、参数、工作目录和图标元数据已核对；Plan56 的真实浏览器/原生验收记录见[桌面已有结果入口记录](experiments/plan56_desktop_data_ui_2026-10-01.md)。
+
+直接启动 Plan56 的 `ProjectHealthStudio.exe` 不会使用快捷方式中的 workspace，而会读取 `%LOCALAPPDATA%\ProjectHealth`。Plan56 当时该默认数据根有 2 个有效运行；其他机器或数据根若没有已有报告，显示空态是正常情况。这是旧版本行为，`0.2.0` 的恢复规则见下文。
 
 Plan54/55 的历史候选 `dist\windows-stage2-20261001\ProjectHealthStudio.exe` 版本为 0.1.0，SHA-256：`DB5AFD06035EDB545E540D067B1574C486FE26CC27019F6BC3D70382C5AF97F5`；它包含桌面 WebView2 初始化失败安全收尾（提交 `d3f0980`）和使用说明修订（提交 `e988849`），本轮 Plan56 没有重新验收该包。原 `dist\windows\ProjectHealthStudio.exe` 是未覆盖的 9 月 30 日旧包，SHA-256 为 `803F2B38CEB853652B2F21B86DD8F879EE0243DBA3063D9A60DB2667846AD0CD`。旧包与 Plan54/55 候选默认使用同一个 `%LOCALAPPDATA%\ProjectHealth` 数据根；切换不同版本前请先正常关闭旧程序，以免争用默认端口 8766。
 
@@ -33,20 +39,30 @@ Pop-Location
 .\scripts\build_desktop.ps1
 ```
 
-常规构建脚本默认将单文件程序写到 `dist\windows\ProjectHealthStudio.exe`。前端产物生成到 `frontend\dist`，PyInstaller 工作文件放在 `build\pyinstaller`；这些目录已由 Git 忽略。`--clean` 只清理 PyInstaller 的构建缓存和该工作目录，不触碰用户数据目录。若需要保留当前验收候选，应先确认原目标未被正在运行的实例使用，再使用独立的 dist/work 路径手动构建。
+构建脚本默认输出到新的 `dist\windows-plan60-20261002`，工作目录为新的 `build\pyinstaller-plan60-20261002`。两者必须分别是 `dist`、`build` 的新直接子目录；已存在的目录和链接/junction 会被拒绝。重复构建时指定新的目录，例如：
 
-构建脚本只执行本地 `npm run build` 和 `python -m PyInstaller`。它会在构建期间临时将 `VITE_API_BASE_URL` 设为空，使 Vue 使用相对的 `/api/v1` 地址；这样页面与本地服务保持同源。无论构建成功或失败，脚本都会恢复当前 PowerShell 进程原有的环境变量值，不改写 `frontend/.env`。
+```powershell
+.\scripts\build_desktop.ps1 `
+  -OutputDirectory 'dist/windows-0.2.0-review1' `
+  -WorkDirectory 'build/pyinstaller-0.2.0-review1'
+```
+
+前端 staging、PyInstaller work/cache 和日志均位于该工作目录，不覆盖 `frontend\dist` 或旧 EXE，也不清理全局 PyInstaller 缓存。两个输出父目录缺失时只创建它们。产物与验收数据已由 Git 忽略。
+
+构建脚本只执行本地 `npm run build` 和 `python -m PyInstaller`。生产 Vite 构建禁用环境文件读取；脚本临时清除 `VITE_*` 并将 `VITE_API_BASE_URL` 设为空，使 Vue 使用相对 `/api/v1` 地址。合成标记检查构建环境隔离，完成或失败都恢复当前 PowerShell 的原值，不改写环境文件。`build-summary.json`、`npm-build.log` 和 `pyinstaller-build.log` 记录来源提交、dirty、退出码、警告和摘要；构建期间源码状态变化时不生成可核验的身份 sidecar。
 
 通常应运行上面的脚本。若手动调用 spec，需先确保 `frontend\dist` 是以同源 API 地址构建的，再从仓库根目录执行：
 
 ```powershell
 python -m PyInstaller --clean --noconfirm `
-  --distpath .\dist\windows `
-  --workpath .\build\pyinstaller `
+  --distpath .\dist\windows-manual-review1 `
+  --workpath .\build\pyinstaller-manual-review1 `
   .\packaging\project_health_desktop.spec
 ```
 
-spec 会从其所在的 `packaging` 目录定位仓库，不依赖当前目录来解析资源。程序内置前端 `frontend/dist` 和健康度模型配置 `config/health_models.json`；PyInstaller 的 pywebview hook 会另外收集 Windows WebView 后端需要的运行资源。`.env`、用户 `data/`、`.git/`、测试、`node_modules/` 不作为项目数据加入 spec。构建当前验收候选时，使用单独目标目录，例如：
+spec 会从其所在的 `packaging` 目录定位仓库，不依赖当前目录来解析资源。默认读取 `frontend/dist`；正式脚本通过 `PROJECT_HEALTH_FRONTEND_DIST` 注入本次 staging。程序内置前端和 `config/health_models.json`；PyInstaller 的 pywebview hook 收集 Windows WebView 后端资源。`.env`、用户 `data/`、`.git/`、测试和 `node_modules/` 不作为项目数据加入 spec。直接调用 spec 不生成正式脚本的构建身份记录，推荐使用脚本。
+
+以下是 Plan54/55 当时使用的命令，保留作历史记录，不应重新对已有目录执行：
 
 ```powershell
 python -m PyInstaller --clean --noconfirm `
@@ -59,13 +75,13 @@ python -m PyInstaller --clean --noconfirm `
 
 ## 运行与数据目录
 
-启动当前验收候选：
+启动本轮候选：
 
 ```powershell
-& '.\dist\windows-plan56-20261001\ProjectHealthStudio.exe'
+& '.\dist\windows-plan60-20261002\ProjectHealthStudio.exe'
 ```
 
-服务默认绑定 `127.0.0.1:8766`，不会监听局域网地址；默认数据根目录为：
+服务默认绑定 `127.0.0.1:8766`，不会监听局域网地址。工作区根依次取显式 `--project-root`、启动进程的 `PROJECT_HEALTH_HOME`、程序内保存的最近工作区；都没有时使用：
 
 ```text
 %LOCALAPPDATA%\ProjectHealth
@@ -73,19 +89,30 @@ python -m PyInstaller --clean --noconfirm `
 
 任务、原始采集、处理结果、指标与报告保存在该根目录下的 `data\` 中。桌面版不会把这些文件写入 EXE 解包目录。关闭桌面窗口会停止本次启动的本地服务，已有输出会保留。
 
-可用 `PROJECT_HEALTH_HOME` 改变数据根目录，或用 `--project-root` 为单次启动指定目录；命令行参数优先：
+在“本地工作台 → 数据资料库”点击选择工作区，通过原生系统目录选择器选择已有目录，再点击“切换并重新打开”。存在排队、运行或正在提交的工作时会阻止切换；结束后可重试同一选择。确认后旧窗口和服务先安全关闭，再启动新进程。选择记在 `%LOCALAPPDATA%\ProjectHealthStudio\workspace.json`，只包含 schema 与工作区路径。无显式覆盖的下次启动会恢复它；损坏、过大或不存在的记录忽略。切换不搬迁数据。
+
+可用 `PROJECT_HEALTH_HOME` 改变数据根目录，或用 `--project-root` 为单次启动指定目录；这两者都高于记住的工作区：
 
 ```powershell
 $env:PROJECT_HEALTH_HOME = 'D:\ProjectHealthData'
-& '.\dist\windows-plan56-20261001\ProjectHealthStudio.exe'
+& '.\dist\windows-plan60-20261002\ProjectHealthStudio.exe'
 
 # 单次覆盖环境变量指定的目录
-& '.\dist\windows-plan56-20261001\ProjectHealthStudio.exe' --project-root 'E:\ProjectHealthWorkspace'
+& '.\dist\windows-plan60-20261002\ProjectHealthStudio.exe' --project-root 'E:\ProjectHealthWorkspace'
 ```
 
 可用 `--port` 指定另一个本机端口；程序不会因为端口占用而接管其他进程或自动改端口。
 
 桌面程序也沿用所选数据根 `.env` 或进程环境中的 `API_DATA_BACKEND`；普通工作台建议使用默认 `files`。显式选择 `mysql` 时，新分析仍写入文件，只有完成 MySQL 所需授权并单独导入该数据根的 curated 数据后，MySQL 资料库和看板才会显示新运行，程序不会自动导入。
+
+## 查看已有成果
+
+1. 在原生程序的“本地工作台 → 数据资料库”选择已有成果目录。选择包含 `owner__repo/<run-id>/` 的 curated 根，例如本项目 `data\curated`；网页不接收任意本地路径。
+2. 核对预览中的仓库、运行数量、数据月份、模型、缺失文件、重复或冲突状态。第一版仅接受 `summary.json`、`metrics.jsonl`、`health.json` 和可选 `health-calibrated.json`，单文件不超过 16 MiB。
+3. 确认复制到当前工作区。源文件保持只读；任务忙、校验失败、同身份不同内容、来源变化或目标变化时拒绝复制。相同内容重复导入只记为未变更。
+4. 导入完成后列表刷新，打开对应看板并按月份筛选。资料库显示当前查询来源及覆盖范围；实验、标注评估和 Hive 报告未纳入导入契约，对应区域会解释为空。
+
+来源相对路径、哈希和导入时间记录在工作区的 `data\runtime\curated-imports.json`，不复制凭据、raw、个人标注或历史任务。文件后端立即可查询；MySQL 后端仍查询数据库，本次文件导入不会自动写库或改变配置。没有原生选择器的浏览器模式可以使用[共享 CLI 导入命令](../src/project_health/application/README.md#已有成果的预览与导入)。
 
 ## GitHub 凭据
 
@@ -97,7 +124,7 @@ $env:PROJECT_HEALTH_HOME = 'D:\ProjectHealthData'
 $secret = Read-Host 'GitHub token' -AsSecureString
 $env:GITHUB_TOKEN = [System.Net.NetworkCredential]::new('', $secret).Password
 try {
-  Start-Process -FilePath '.\dist\windows-plan56-20261001\ProjectHealthStudio.exe' -PassThru -Wait | Out-Null
+  Start-Process -FilePath '.\dist\windows-plan60-20261002\ProjectHealthStudio.exe' -PassThru -Wait | Out-Null
 }
 finally {
   [Environment]::SetEnvironmentVariable('GITHUB_TOKEN', $null, 'Process')
@@ -111,7 +138,7 @@ finally {
 WebView2 Runtime 缺失或初始化失败时，程序会显示原生提示并说明如何启动浏览器模式。也可以显式运行：
 
 ```powershell
-& '.\dist\windows-plan56-20261001\ProjectHealthStudio.exe' --browser
+& '.\dist\windows-plan60-20261002\ProjectHealthStudio.exe' --browser
 ```
 
 浏览器模式复用相同的本地服务、端口和数据目录，不加载 pywebview。使用完先关闭浏览器页面，再确认原生提示框；确认后程序才停止自己启动的本地服务。
@@ -119,7 +146,7 @@ WebView2 Runtime 缺失或初始化失败时，程序会显示原生提示并说
 
 ## 验收边界
 
-桌面程序包需要在真实 Windows EXE 上验证启动、健康度模型读取、预检、离线样例任务、页面跳转和关闭收尾。仅有 spec 配置测试或 PyInstaller 构建成功，不代表 WebView2 窗口已完成真实 GUI 验收；真实运行结果应记录在计划 54/55/56 的验收记录中。
+桌面程序包需要在真实 Windows EXE 上验证启动、原生目录选择、导入、健康度模型读取、页面跳转、工作区重开和关闭收尾。仅有 spec 配置测试或 PyInstaller 构建成功，不代表 WebView2 窗口已完成真实 GUI 验收；本轮结果记录在[计划 57–60 交付报告](experiments/desktop_optimization_delivery_2026-10-02.md)，历史记录按原日期/包身份保留。
 
 Plan54 阶段的历史候选已通过原生离线完整链、`--browser` 页面、原生提示确认和自然退出。WebView2 故障路径有真实 SDK 初始化异常、30 秒安全提示及提示前停服的实机证据；之后用户确认点击“确定”，候选 EXE 自然返回 `ExitCode=1` 且 watchdog 未介入。Plan56 使用不同的新包，不重验或改写这些历史结论。完整截图、wrapper 与 EXE 退出码的区别及逐轮清理历史见[Plan54 桌面回退验收记录](experiments/plan54_desktop_fallback_2026-10-01.md)。
 

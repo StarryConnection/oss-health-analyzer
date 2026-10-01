@@ -12,7 +12,7 @@ REPORTS_ROOT=data/reports
 API_DATA_BACKEND=files
 ```
 
-启动单端口应用时，文件 API 会按该应用选定的项目根目录解析请求路径：源码 `python -m project_health app` 使用当前工作目录，从该目录加载 `.env`，把数据写入其 `data/`，默认监听 `127.0.0.1:8765`；桌面 EXE 默认监听 `127.0.0.1:8766`，数据根优先级为 `--project-root`、`PROJECT_HEALTH_HOME`、`%LOCALAPPDATA%\ProjectHealth`，并从该根目录加载 `.env`。EXE 默认数据根下的任务状态位于 `data/runtime/jobs/`，原始、处理、指标和报告数据位于同一根下的 `data/`；冻结 EXE 的模型配置从打包资源读取，不会写入此数据目录。独立模块级 API 的 `CURATED_DATA_ROOT`、`REPORTS_ROOT` 仍按上面的环境配置工作。详见[Windows 桌面版说明](../../../docs/windows_desktop.md)。
+启动单端口应用时，文件 API 会按该应用选定的项目根目录解析请求路径：源码 `python -m project_health app` 使用当前工作目录，从该目录加载 `.env`，把数据写入其 `data/`，默认监听 `127.0.0.1:8765`；桌面 EXE 默认监听 `127.0.0.1:8766`，数据根优先级为 `--project-root`、`PROJECT_HEALTH_HOME`、程序内记住的工作区、`%LOCALAPPDATA%\ProjectHealth`，并从该根目录加载 `.env`。EXE 默认数据根下的任务状态位于 `data/runtime/jobs/`，原始、处理、指标和报告数据位于同一根下的 `data/`；冻结 EXE 的模型配置从打包资源读取，不会写入此数据目录。独立模块级 API 的 `CURATED_DATA_ROOT`、`REPORTS_ROOT` 仍按上面的环境配置工作。详见[Windows 桌面版说明](../../../docs/windows_desktop.md)。
 
 单端口工作台同样沿用 `API_DATA_BACKEND`，普通本地使用建议保持默认 `files`。显式选择 `mysql` 时，新任务仍写入本地文件；只有完成 MySQL 所需授权并单独导入该数据根的 curated 数据，MySQL 资料库和看板才会看到新运行，应用不会自动导入。
 
@@ -136,6 +136,9 @@ GET /api/v1/hive/monthly-metrics
 
 ```text
 GET  /api/v1/control/capabilities
+GET  /api/v1/control/workspace
+POST /api/v1/control/curated/previews
+POST /api/v1/control/curated/imports
 POST /api/v1/control/preflight
 POST /api/v1/control/jobs
 GET  /api/v1/control/jobs?status=&offset=&limit=&order=
@@ -143,6 +146,12 @@ GET  /api/v1/control/jobs/{job_id}
 POST /api/v1/control/jobs/{job_id}/retry
 POST /api/v1/control/jobs/{job_id}/cancel
 ```
+
+工作区状态返回友好名称、当前查询来源、有效运行数量/月份覆盖和导入来源状态，不返回本机绝对路径。`capabilities` 还返回产品版本、源码提交、dirty 状态、build ID、EXE SHA-256 和构建元数据是否与当前程序匹配；源码运行没有 EXE 摘要，旧包或缺失/不匹配 sidecar 不宣称已核验构建身份。
+
+已有成果导入只接受原生目录选择器登记的 opaque ID：预览请求体为 `{"selection_id":"..."}`，确认请求体为 `{"preview_id":"..."}`，额外字段拒绝。选择票据有效期 10 分钟，预览有效期 15 分钟；过期返回 404 并要求重新选择。返回相对文件路径、哈希、运行身份/月份/模型及整批状态，绝对路径只留在原生进程。网页没有提交来源路径的接口。原生工作区激活也使用绑定窗口的选择 ID，通过任务和操作锁门控后关闭并重新启动应用。
+
+导入仅复制白名单 curated 聚合文件，不写入 MySQL/Hive，不复制 `.env`、raw、个人标注、报告或历史任务。重复同内容跳过，同身份不同内容拒绝；源/目标变化或工作区忙返回 409，读取/复制失败返回脱敏错误。实现、16 MiB 单文件限制及 CLI 命令见[共享导入服务](../application/README.md#已有成果的预览与导入)。所有上述路由沿用当前会话令牌、loopback Host/Origin 与严格输入授权；普通模块级只读 API 不注册它们。
 
 控制运行时只存在于当前进程内。启动器必须通过 `ControlRuntime.create(...)` 生成随机会话令牌，并注入本次监听地址对应的精确 Host 和 Origin 白名单。每个控制请求都必须在 `X-Project-Health-Session` 请求头携带令牌；POST 还必须携带允许的 `Origin`。实现不安装 CORS 中间件，外部 Origin 和 OPTIONS 预检不会得到授权。令牌不会出现在能力响应、任务文件、错误或日志中。
 

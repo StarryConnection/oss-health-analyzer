@@ -329,3 +329,30 @@
 - 可选 Connector 首次安装遇到包站点默认读取超时，延长超时后成功安装；默认项目依赖未增加 Connector。
 - 本次只读最终复核确认 Git 变更清单限于计划 32 的代码、测试、Compose/依赖配置和文档；真实数据、`.env`、容器数据卷未加入 Git。
 - 已创建独立提交 `feat(storage): add optional MySQL query backend`。MySQL 容器保持停止，named volume 留存。
+# 2026-10-01：桌面优化计划 57–60 开工
+
+- 用户要求按路线图完成本轮，并多用子代理，视觉验收也由子代理执行；本次明确确认 gpt-6-luna / max。执行中本地日期进入2026-10-02，后续构建/验收目录使用该日期。
+- 开工 HEAD `6add30b`，Git工作树、未暂存和暂存差异为空；最近提交与Plan56交接一致。现有规划文件保留历史，新阶段已加入task_plan.md。
+- 已分配后端、前端、桌面/打包三个互不重叠的只读审计任务，先确定现有契约与实现缺口，再启动实施。
+- 本轮保护已有curated成果、三个旧EXE、凭据和并行工作；不执行联网采集或数据库/集群操作。源15运行/59聚合文件及三个旧包的SHA-256已保存到`build/acceptance/plan57-60/baseline.json`。
+
+## 2026-10-02：接口冻结与实施启动
+
+- 三个子代理完成只读审计：已存在运行搜索、分模型空态与请求代次防护；缺少native chooser、工作区身份/导入服务、恢复偏好和可区分构建身份。
+- 主代理批准最小分层：无路径参数原生chooser→opaque selection登记→受保护control预览/导入；工作区切换需安全关停重开并隔离旧dotenv环境。
+- 子代理已按独占责任开始后端、Vue和桌面/打包实现及必要测试；主代理继续审查锁、复制事务、来源和兼容边界。
+- 前端opaque ID三条接口客户端与相邻测试已完成，`npm test`为23/23通过；UI和真实验收尚未完成。
+- 审查发现既有curated读取器忽略未知键，原样复制需另加与生成器一致的逐层字段白名单。批准后端在`jobs.py`扩展最小共享维护锁，覆盖跨进程入队/claim和导入；切换关停必须释放该锁后再join，避免死锁。
+- 桌面构建身份约定为产品0.2.0、source commit/dirty、build id及EXE摘要；sidecar缺失/不匹配应标记不可核对，不冒用旧包身份。
+- 当前前端主实现完成，25项Node测试和Vite build通过，真实页面验收已分配；源身份读取测试和桌面桥接定向Python测试41 passed。接口联调、事务测试与最终包尚待验收。
+- 主代理识别onefile重开需`PYINSTALLER_RESET_ENVIRONMENT=1`并查核官方资料，桌面代理已确认本机PyInstaller 6.22.3并修复。目录对话框取消与错误也已分开，最终原生重开仍须实测。
+- 导入服务初审发现reader调用/解包错误、锁外回滚、Windows junction边界、清理错误声明与读取尺寸问题；已交后端修复及必要单测，不将其当前源码视为通过。
+- 真实curated只读预览通过：7仓库、15运行、59文件、365,332 bytes；15copy、0冲突/无效，未在target创建目录。历史baseline模型允许缺省active_contributor_cap，按既有legacy配置校验，其他字段仍严格白名单。
+- 后续审查发现控制层导入许可与激活锁之间有间隙、共享服务惰性初始化竞态，以及预览后嵌套junction可能让维护锁落到外部目录；后端正在补锁顺序/完整祖先校验和隔离测试。CLI已改为仅读进程API_DATA_BACKEND，不读.env、不错误宣称MySQL立即可见。
+- 桌面/身份最新定向测试44 passed，PowerShell AST和新目录边界fixture通过；首轮全量487passed/1skipped有两处旧版本断言失败，已由后端更新，最终全量将在源码稳定后重跑。
+- 主代理补齐共享导入、控制接口、前端与Windows构建/工作区说明，当前均明确标注候选验收中；正式EXE与视觉结果仍未宣称完成。
+- 独立正确性子代理发现超大整数score的OverflowError未转为无效预览，后端已修及完整fixture回归。根junction的native/CLI一致性也已修：chooser保持原路径，runtime在canonicalize前拒绝重解析点，隔离真实Windows测试通过。
+- 当前源码已冻结。最终空cwd回归为519passed/1skipped/2warnings（59.27秒，exit0），日志保留；skip因主机不可创建directory symlink，junction测试已实跑。初次收集漏repo脚本导入路径，纠正测试PYTHONPATH后通过，不改产品。
+- compileall(src/tests/scripts)、12条统一CLI help加desktop help共13条均exit0，新增/修改PS1 AST零错误。前端26测试+build通过，子代理完成9个真实Edge场景、11图逐张核看，非预期HTTP/console/pageerror/requestfailed为0；390px无整页横向溢出，SIGTERM清理与端口释放独立记录。
+- 主代理限定分功能提交：`3a6b8a4`共享应用导入/控制/CLI与构建身份基础，`11594e6`工作区Vue与状态体验，`5a700fd`原生选择/恢复和独立打包。提交前逐项检查暂存范围及差异格式，未纳入data/dist/build。
+- 12份本轮Markdown的124个本地文件/锚点链接通过；限定变更文本特征扫描两个候选为文档隐藏输入变量与合成被排除.env fixture，未发现真实秘密。最终包后还将复核。

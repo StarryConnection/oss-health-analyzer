@@ -9,6 +9,8 @@
 - [系统架构说明](architecture/system_overview.md)：模块职责、数据契约和实现边界。
 - [第二阶段：本地应用工作台与统一 CLI](stage2_local_studio.md)：计划 46–55 的范围、验收、安全边界和提交顺序。
 - [Windows 桌面版](windows_desktop.md)：打包、运行、凭据输入、数据根目录与 WebView2 浏览器模式。
+- [桌面优化计划 57–60 交付与验收](experiments/desktop_optimization_delivery_2026-10-02.md)：本轮工作区选择、共享成果导入、状态说明、构建身份与独立新包的当前证据。
+- [桌面本地复验流程](desktop_local_acceptance.md)：独立构建、回归、真实页面/原生操作、快捷方式和关闭收尾的可重复步骤。
 - [第二阶段集成验收记录及 2026-10-01 补充](experiments/stage2_acceptance_2026-09-30.md)：保留此前历史轮次，并记录新候选 native/browser、SDK 故障提示、用户确认和自然 ExitCode 1 收尾。
 - [Plan54 Windows 桌面回退与故障验收](experiments/plan54_desktop_fallback_2026-10-01.md)：候选包 native/browser 与 SDK 故障门槛的实测结果；最终提示确认及资源释放已复核通过。
 - [Plan52 四态任务页面验收](experiments/plan52_task_states_2026-10-01.md)：真实任务流、重启恢复、响应式截图和隔离清理记录。

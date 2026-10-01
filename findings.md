@@ -189,3 +189,26 @@
 - 包站点默认下载读取超时一次；将 pip 读取超时调至 120 秒后安装成功。首次定向测试因测试误用 helper 的签名失败一次，修正后 10 项定向测试通过。
 
 本次是本机单服务/单容器开发验收，不代表生产、高可用或多机部署。功能已独立提交。
+# 2026-10-01：桌面优化 57–60 审计发现
+
+- 当前仓库根为 `D:\作业\毕设\项目`，开工HEAD为`6add30b`，Plan56三项修复/验收提交均在当前历史中，工作树干净。
+- 实际输出目录存在 `dist/windows`、`dist/windows-stage2-20261001`、`dist/windows-plan56-20261001`；新包必须使用独立目录。
+- 当前README与管理记录的最近状态仍为Plan56；路线图57–60为待实施范围，不能把它列为既有能力。
+- `.gitignore`已覆盖build、dist、frontend/dist、data/runtime及curated生成数据；新增临时验收与构建证据沿用这些目录。只读哈希盘点证实源15运行/59文件/365332bytes与Plan56一致，三个旧EXE哈希一致。侧栏核对同项目其他已加载会话为idle，无正在进行的已知并行修改。
+- Browser技能未在本会话列出；前端验收技能允许使用已有Playwright并记录这一原因。Computer Use技能和node_repl工具已列出；原生验收须按其官方运行时和确认规则操作。
+
+## 2026-10-02：实现前接口审查
+
+- frontend已有搜索、各数据类别加载/失败/空态和请求序号；不用重做这些功能。运行标签尚以长run_id为主，UI缺少工作区/后端来源/导入状态。
+- desktop现有`js_api=None`；local_app、ProjectRootMiddleware和runner绑定不可变root，安全切换应关停后重开。必须快照启动dotenv前的环境，避免新workspace复用旧workspace加载值。
+- runner.is_running表示worker线程存活而非当前任务活动，现有start持有跨进程runner锁直到stop；导入与enqueue/retry/切换需要统一协调，不能只查一次任务状态或抢一个会被idle worker长期占用的锁。
+- 接口确定为path-free native选择及受保护control preview/import；公开预览保留相对路径、哈希、身份/月份/模型与冲突，不保存绝对源路径或秘密。
+- api.curated现有校验不拒绝多数对象的未知键；导入需额外验证字段白名单，并保持允许字节不改写以保留哈希。白名单必须兼容15个已有真实运行。
+- 跨进程CLI入队不能依赖ControlRuntime线程锁；后端将由共享WorkspaceOperationLock覆盖store create/retry、claim和导入确认。维护锁内join worker有死锁风险，激活后关停应在释放锁之后完成。
+- pywebview 6.2.1安装源码确认`pywebviewready`在创建API后派发；Vue应在mount检查一次并监听事件，避免桥接延后注入时入口永久不可用。
+- [PyInstaller官方重开说明](https://pyinstaller.org/en/stable/common-issues-and-pitfalls.html#using-sys-executable-to-spawn-subprocesses-that-outlive-the-application-process-implementing-application-restart)表明onefile新实例若在旧进程退出后继续运行，必须设置`PYINSTALLER_RESET_ENVIRONMENT=1`，否则可能复用将被清理的解包资源。桌面代理已查核本机6.22.3并修复，最终原生重开待验。
+- 导入事务须在持有同一维护锁时完成失败回滚；Windows junction不是普通symlink，源与目标的逐层规范路径/重解析点需额外检查。不能忽略删除错误却宣称不存在残留；单聚合文件读取需有足够余量的技术上限。
+- 实际15个curated运行均通过严格预览，兼容历史baseline模型缺省active_contributor_cap，其余JSON键仍白名单。预览不创建目标目录；源59文件和三份旧EXE的中途复核仍全部哈希一致。
+- Windows PowerShell 5.1.26100.9444的Stop错误偏好会把正常native stderr日志转为终止NativeCommandError；桌面子代理以合成stdout/stderr和exit0/7复现并修正。npm/PyInstaller调用期间临时Continue，finally恢复；Tee日志错误仍Stop。PowerShell 7.6.5和5.1均实测通过。
+- 控制层导入需把许可检查与service.commit置于同一activation锁范围；否则工作区激活保留operation锁后可能与HTTP关停互等。共享服务惰性初始化也须同锁，以免并发preview票据落入被替换实例。
+- 来源覆盖以数据月份而非生成日期展示。前端真实API复核为15次运行/230个月份、2013-06至2026-07；缺calibrated模型的真实404与注入503须在记录里单独标为预期，不冒充数据库故障。
