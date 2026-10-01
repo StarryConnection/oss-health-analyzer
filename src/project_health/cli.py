@@ -30,6 +30,7 @@ from .application.jobs import (
     RunnerBusyError,
     SerialJobRunner,
 )
+from .application.curated_import import CuratedImportError, CuratedImportService
 from .ingestion.batch import BatchConfigError, load_batch_config
 from .ingestion.sanitization import sanitize_error_message
 from .local_app import (
@@ -129,6 +130,27 @@ def build_parser() -> argparse.ArgumentParser:
     retry.add_argument("job_id")
     retry.add_argument("--json", action="store_true", help="print machine-readable JSON")
     retry.set_defaults(handler=_retry_command)
+
+    curated_import = subparsers.add_parser(
+        "curated-import",
+        help="preview or import validated curated run files into an explicit workspace",
+    )
+    curated_import.add_argument(
+        "--source", required=True, type=Path, help="selected curated source directory"
+    )
+    curated_import.add_argument(
+        "--project-root",
+        required=True,
+        type=Path,
+        help="target workspace root; required so the command does not infer a data root",
+    )
+    curated_import.add_argument(
+        "--confirm",
+        action="store_true",
+        help="commit the batch after the full preview passes validation",
+    )
+    curated_import.add_argument("--json", action="store_true", help="print machine-readable JSON")
+    curated_import.set_defaults(handler=_curated_import_command)
 
     app = subparsers.add_parser("app", help="run the local project health web application")
     app.add_argument(
@@ -355,6 +377,91 @@ def _retry_command(args: argparse.Namespace) -> int:
         return _runtime_error(exc)
     _print_job_record(record, as_json=args.json)
     return 0
+
+
+def _curated_import_command(args: argparse.Namespace) -> int:
+    try:
+        service = CuratedImportService(
+            args.project_root,
+            query_backend=_cli_import_backend,
+        )
+        preview = service.preview(args.source)
+        if not args.confirm:
+            _print_curated_import_preview(preview, as_json=args.json)
+            return 0 if preview["can_import"] else 1
+        if not preview["can_import"]:
+            _print_curated_import_result(
+                {
+                    "status": "blocked",
+                    "preview": preview,
+                },
+                as_json=args.json,
+            )
+            return 1
+        result = service.commit(preview["preview_id"])
+        _print_curated_import_result(
+            {"status": "complete", "preview": preview, "import": result},
+            as_json=args.json,
+        )
+        return 0
+    except CuratedImportError as exc:
+        _print_curated_import_result(
+            {"status": "error", "code": exc.code, "message": exc.message},
+            as_json=args.json,
+        )
+        return 1
+    except KeyboardInterrupt:
+        _print_curated_import_result(
+            {"status": "cancelled", "code": "cancelled", "message": "导入已取消"},
+            as_json=args.json,
+        )
+        return 130
+
+
+def _print_curated_import_preview(payload: dict[str, Any], *, as_json: bool) -> None:
+    if as_json:
+        _print_payload(payload, as_json=True)
+        return
+    summary = payload["summary"]
+    print(
+        f"Curated preview {payload['status']}: {summary['run_count']} runs, "
+        f"{summary['copy_count']} to import, {summary['unchanged_count']} unchanged, "
+        f"{summary['conflict_count']} conflicts, {summary['invalid_count']} invalid"
+    )
+    for item in payload["items"]:
+        print(
+            f"- {item['repo'] or 'unknown'} / {item['source_run_id'] or 'unknown'}: "
+            f"{item['state']} ({', '.join(item['models']) or 'no valid model'})"
+        )
+    for error in payload["errors"]:
+        print(f"! {error['code']}: {error['message']}")
+
+
+def _print_curated_import_result(payload: dict[str, Any], *, as_json: bool) -> None:
+    if as_json:
+        _print_payload(payload, as_json=True)
+        return
+    status = payload.get("status", "unknown")
+    if status == "complete":
+        summary = payload["import"]["summary"]
+        print(
+            f"Curated import complete: {summary['imported_run_count']} imported, "
+            f"{summary['unchanged_run_count']} unchanged"
+        )
+        return
+    if status == "blocked":
+        _print_curated_import_preview(payload["preview"], as_json=False)
+        return
+    print(f"Curated import {status}: {payload.get('message', 'request failed')}")
+
+
+def _cli_import_backend() -> str:
+    backend = os.getenv("API_DATA_BACKEND", "files").strip().lower() or "files"
+    if backend not in {"files", "mysql"}:
+        raise CuratedImportError(
+            "workspace_unavailable", "当前数据源配置无效", status_code=503
+        )
+    return backend
 
 
 def _app_command(args: argparse.Namespace) -> int:

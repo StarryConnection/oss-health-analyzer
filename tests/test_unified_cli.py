@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from project_health import __version__
 from project_health import cli as cli_module
 from project_health.application import (
     AnalysisItemResult,
@@ -60,6 +61,7 @@ def write_project_layout(root: Path) -> None:
         ["jobs", "run-next", "--help"],
         ["jobs", "cancel", "--help"],
         ["retry", "--help"],
+        ["curated-import", "--help"],
         ["app", "--help"],
     ],
 )
@@ -73,7 +75,7 @@ def test_version_is_available(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as error:
         main(["--version"])
     assert error.value.code == 0
-    assert "0.1.0" in capsys.readouterr().out
+    assert __version__ in capsys.readouterr().out
 
 
 def test_doctor_checks_local_workspace_without_writes(

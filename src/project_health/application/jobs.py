@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import threading
 from typing import Any, BinaryIO
 from uuid import uuid4
@@ -60,6 +61,8 @@ _STAGES = frozenset(
         "failed",
     }
 )
+_OPERATION_LOCKS_GUARD = threading.Lock()
+_OPERATION_THREAD_LOCKS: dict[str, threading.Lock] = {}
 
 
 class JobError(RuntimeError):
@@ -143,12 +146,13 @@ class JobStore:
     def create(self, plan: AnalysisPlan, *, retry_of: str | None = None) -> JobRecord:
         if retry_of is not None:
             _validate_job_id(retry_of, error_type=JobStateError)
-        with self._mutation_lock():
-            record = self._new_record(plan, retry_of=retry_of)
-            if self._path_for(record.job_id).exists():
-                raise JobStoreError("job ID already exists")
-            self._write_unlocked(record)
-            return record
+        with self.workspace_operation_lock():
+            with self._mutation_lock():
+                record = self._new_record(plan, retry_of=retry_of)
+                if self._path_for(record.job_id).exists():
+                    raise JobStoreError("job ID already exists")
+                self._write_unlocked(record)
+                return record
 
     def get(self, job_id: str) -> JobRecord:
         with self._mutation_lock():
@@ -201,22 +205,23 @@ class JobStore:
         return recovered
 
     def claim_next(self) -> JobRecord | None:
-        with self._mutation_lock():
-            queued = [record for record in self._list_unlocked() if record.status == "queued"]
-            if not queued:
-                return None
-            queued.sort(key=lambda item: (item.created_at, item.job_id))
-            record = queued[0]
-            now = self._timestamp()
-            updated = replace(
-                record,
-                status="running",
-                updated_at=now,
-                started_at=now,
-                current_stage="starting",
-            )
-            self._write_unlocked(updated)
-            return updated
+        with self.workspace_operation_lock():
+            with self._mutation_lock():
+                queued = [record for record in self._list_unlocked() if record.status == "queued"]
+                if not queued:
+                    return None
+                queued.sort(key=lambda item: (item.created_at, item.job_id))
+                record = queued[0]
+                now = self._timestamp()
+                updated = replace(
+                    record,
+                    status="running",
+                    updated_at=now,
+                    started_at=now,
+                    current_stage="starting",
+                )
+                self._write_unlocked(updated)
+                return updated
 
     def set_stage(self, job_id: str, stage: str) -> JobRecord:
         if stage not in {"collection", "pipeline"}:
@@ -317,23 +322,24 @@ class JobStore:
             return updated
 
     def retry(self, job_id: str) -> JobRecord:
-        with self._mutation_lock():
-            original = self._get_unlocked(job_id)
-            if original.status not in RETRYABLE_JOB_STATUSES:
-                raise JobStateError("job is not retryable")
-            repositories = _retry_repositories(original)
-            plan = preflight_analysis(
-                repositories,
-                original.plan.since.isoformat(),
-                original.plan.until.isoformat(),
-                per_page=original.plan.per_page,
-                max_pages=original.plan.max_pages,
-            )
-            record = self._new_record(plan, retry_of=original.job_id)
-            if self._path_for(record.job_id).exists():
-                raise JobStoreError("job ID already exists")
-            self._write_unlocked(record)
-            return record
+        with self.workspace_operation_lock():
+            with self._mutation_lock():
+                original = self._get_unlocked(job_id)
+                if original.status not in RETRYABLE_JOB_STATUSES:
+                    raise JobStateError("job is not retryable")
+                repositories = _retry_repositories(original)
+                plan = preflight_analysis(
+                    repositories,
+                    original.plan.since.isoformat(),
+                    original.plan.until.isoformat(),
+                    per_page=original.plan.per_page,
+                    max_pages=original.plan.max_pages,
+                )
+                record = self._new_record(plan, retry_of=original.job_id)
+                if self._path_for(record.job_id).exists():
+                    raise JobStoreError("job ID already exists")
+                self._write_unlocked(record)
+                return record
 
     def _new_record(self, plan: AnalysisPlan, *, retry_of: str | None) -> JobRecord:
         job_id = self._id_factory()
@@ -413,6 +419,18 @@ class JobStore:
 
     def _mutation_lock(self) -> AbstractContextManager[None]:
         return _CombinedLock(self._thread_lock, self._state_lock_path)
+
+    def workspace_operation_lock(self, *, blocking: bool = True) -> "WorkspaceOperationLock":
+        """Serialize imports against enqueue/retry and worker claims in this workspace."""
+
+        lock_path = self.root.parent / ".workspace-operation.lock"
+        if _contains_reparse_component(self.root.parent):
+            raise JobStoreError("workspace operation directory is unsafe")
+        return WorkspaceOperationLock(lock_path, blocking=blocking)
+
+    @property
+    def has_pending_or_running(self) -> bool:
+        return any(record.status in {"queued", "running"} for record in self.list())
 
 
 class SerialJobRunner:
@@ -544,11 +562,18 @@ class SerialJobRunner:
         with self._worker_lock:
             if worker and self._stop_event.is_set():
                 return None
-            record = self.store.claim_next()
-            if worker and record is not None:
-                self._active_job_id = record.job_id
+        record = self.store.claim_next()
         if record is None:
             return None
+        with self._worker_lock:
+            if worker and self._stop_event.is_set():
+                cancelled_during_claim = True
+            else:
+                cancelled_during_claim = False
+                if worker:
+                    self._active_job_id = record.job_id
+        if cancelled_during_claim:
+            return self.store.mark_cancelled(record.job_id)
 
         def cancellation_requested() -> bool:
             return self.store.get(record.job_id).cancel_requested
@@ -712,6 +737,65 @@ class _FileLockSet(AbstractContextManager[None]):
 
     def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> None:
         self.release()
+
+
+class WorkspaceOperationLock(AbstractContextManager[None]):
+    """Cross-process workspace lock shared by imports and job mutations."""
+
+    def __init__(self, path: Path, *, blocking: bool = True) -> None:
+        self.path = Path(path)
+        key = os.path.normcase(str(self.path.resolve()))
+        with _OPERATION_LOCKS_GUARD:
+            self._thread_lock = _OPERATION_THREAD_LOCKS.setdefault(key, threading.Lock())
+        self._file_lock = _FileLock(self.path, blocking=blocking)
+        self._acquired_thread_lock = False
+
+    def acquire(self) -> None:
+        if not self._thread_lock.acquire(blocking=self._file_lock.blocking):
+            raise BlockingIOError("workspace operation is busy")
+        self._acquired_thread_lock = True
+        try:
+            self._file_lock.acquire()
+        except BaseException:
+            self._thread_lock.release()
+            self._acquired_thread_lock = False
+            raise
+
+    def release(self) -> None:
+        try:
+            self._file_lock.release()
+        finally:
+            if self._acquired_thread_lock:
+                self._thread_lock.release()
+                self._acquired_thread_lock = False
+
+    def __enter__(self) -> None:
+        self.acquire()
+        return None
+
+    def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> None:
+        self.release()
+
+
+def _contains_reparse_component(path: Path) -> bool:
+    current = Path(path).absolute()
+    while True:
+        try:
+            info = current.lstat()
+        except OSError:
+            info = None
+        if info is not None:
+            if stat.S_ISLNK(info.st_mode):
+                return True
+            attributes = getattr(info, "st_file_attributes", 0)
+            if attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400):
+                return True
+            is_junction = getattr(current, "is_junction", None)
+            if callable(is_junction) and is_junction():
+                return True
+        if current == current.parent:
+            return False
+        current = current.parent
 
 
 def _record_from_payload(payload: Any) -> JobRecord:

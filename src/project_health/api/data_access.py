@@ -22,6 +22,15 @@ def _backend() -> str:
     return backend
 
 
+def get_backend() -> str:
+    """Return the active read backend using the same root-scoped config as queries."""
+
+    try:
+        return _backend()
+    except ValueError as exc:
+        raise curated.CuratedDataError(500, "invalid API data backend") from exc
+
+
 def _mysql_curated(function: Any, *args: Any) -> Any:
     try:
         return function(*args)

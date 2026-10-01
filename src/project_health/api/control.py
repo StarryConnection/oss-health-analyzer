@@ -6,7 +6,9 @@ from dataclasses import dataclass, field
 import os
 from pathlib import Path
 import secrets
+import stat
 import threading
+import time
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -14,6 +16,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, s
 from pydantic import BaseModel, ConfigDict, Field, StrictStr
 
 from project_health import __version__
+from project_health.api import curated
 from project_health.application import (
     AnalysisPlan,
     AnalysisPaths,
@@ -28,6 +31,10 @@ from project_health.application import (
     SerialJobRunner,
     preflight_analysis,
 )
+from project_health.api import data_access
+from project_health.application.curated_import import CuratedImportError, CuratedImportService
+from project_health.application.jobs import WorkspaceOperationLock
+from project_health.build_identity import get_build_identity
 
 
 SESSION_HEADER = "X-Project-Health-Session"
@@ -65,6 +72,26 @@ class AnalysisRequestBody(BaseModel):
             per_page=self.per_page,
             max_pages=self.max_pages,
         )
+
+
+class CuratedPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    selection_id: Annotated[StrictStr, Field(min_length=24, max_length=128)]
+
+
+class CuratedImportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    preview_id: Annotated[StrictStr, Field(min_length=24, max_length=128)]
+
+
+class WorkspaceBusyError(RuntimeError):
+    """The selected workspace has pending/running work or an active mutation."""
+
+
+class InvalidWorkspaceSelection(RuntimeError):
+    """A native workspace ticket is missing, expired, or belongs to another window."""
 
 
 class PreflightResponse(BaseModel):
@@ -105,12 +132,24 @@ class ControlRuntime:
     session_token: str = field(repr=False)
     allowed_hosts: frozenset[str]
     allowed_origins: frozenset[str]
-    _activation_lock: threading.Lock = field(
-        default_factory=threading.Lock,
+    _activation_lock: threading.RLock = field(
+        default_factory=threading.RLock,
         init=False,
         repr=False,
     )
     _stopping: bool = field(default=False, init=False, repr=False)
+    _curated_sources: dict[str, tuple[Path, float]] = field(
+        default_factory=dict, init=False, repr=False
+    )
+    _workspace_selections: dict[str, tuple[Path, str, float]] = field(
+        default_factory=dict, init=False, repr=False
+    )
+    _curated_service: CuratedImportService | None = field(
+        default=None, init=False, repr=False
+    )
+    _activation_operation_lock: WorkspaceOperationLock | None = field(
+        default=None, init=False, repr=False
+    )
 
     def __post_init__(self) -> None:
         if not isinstance(self.session_token, str) or len(self.session_token) < 32:
@@ -155,11 +194,145 @@ class ControlRuntime:
             if not self.runner.is_running:
                 self.runner.start()
 
+    def submit_job(self, plan: AnalysisPlan) -> JobRecord:
+        """Keep activation and the persisted enqueue in one local critical section."""
+
+        with self._activation_lock:
+            self._ensure_mutations_enabled()
+            if not self.runner.is_running:
+                self.runner.start()
+            return self.runner.submit(plan)
+
+    def retry_job(self, job_id: str) -> JobRecord:
+        with self._activation_lock:
+            self._ensure_mutations_enabled()
+            original = self.runner.store.get(job_id)
+            if original.status not in RETRYABLE_JOB_STATUSES:
+                raise JobStateError("job is not retryable")
+            if not self.runner.is_running:
+                self.runner.start()
+            return self.runner.retry(job_id)
+
+    @property
+    def workspace_root(self) -> Path:
+        paths = getattr(self.runner, "paths", AnalysisPaths())
+        return Path(paths.curated_root).resolve().parent.parent
+
+    def register_curated_source(self, path: str | Path, window_key: str | None = None) -> str:
+        """Store a native-selected source directory behind a one-use opaque id."""
+
+        del window_key  # REST consumption is protected by the same app-session authority.
+        try:
+            source = _selected_directory(path)
+        except InvalidWorkspaceSelection as exc:
+            raise CuratedImportError(
+                "invalid_source", "所选目录不可读取", status_code=422
+            ) from exc
+        with self._activation_lock:
+            self._ensure_mutations_enabled()
+            self._purge_selections()
+            selection_id = secrets.token_urlsafe(24)
+            self._curated_sources[selection_id] = (source, time.monotonic() + 10 * 60)
+            return selection_id
+
+    def preview_curated_source(self, selection_id: str) -> dict[str, object]:
+        with self._activation_lock:
+            self._purge_selections()
+            selected = self._curated_sources.pop(selection_id, None)
+        if selected is None:
+            raise CuratedImportError(
+                "selection_not_found", "目录选择已过期或不存在", status_code=404
+            )
+        return self._curated_import_service().preview(selected[0])
+
+    def commit_curated_import(self, preview_id: str) -> dict[str, object]:
+        with self._activation_lock:
+            self._ensure_mutations_enabled()
+            return self._curated_import_service().commit(preview_id)
+
+    def register_workspace_selection(self, path: str | Path, window_key: str) -> str:
+        """Bind a native-selected workspace root to the owning desktop window."""
+
+        selected_root = _selected_directory(path)
+        if not isinstance(window_key, str) or not window_key or len(window_key) > 128:
+            raise InvalidWorkspaceSelection("workspace selection is invalid")
+        with self._activation_lock:
+            self._ensure_mutations_enabled()
+            self._purge_selections()
+            selection_id = secrets.token_urlsafe(24)
+            self._workspace_selections[selection_id] = (
+                selected_root,
+                window_key,
+                time.monotonic() + 10 * 60,
+            )
+            return selection_id
+
+    def activate_workspace_if_idle(self, selection_id: str, window_key: str) -> Path:
+        """Gate new writes and reserve shutdown only if no queued/running task exists."""
+
+        with self._activation_lock:
+            self._ensure_mutations_enabled()
+            self._purge_selections()
+            ticket = self._workspace_selections.get(selection_id)
+            if ticket is None or ticket[1] != window_key:
+                raise InvalidWorkspaceSelection("workspace selection is invalid")
+            operation_lock = self.runner.store.workspace_operation_lock(blocking=False)
+            try:
+                operation_lock.acquire()
+            except (OSError, BlockingIOError) as exc:
+                raise WorkspaceBusyError("workspace is busy") from exc
+            try:
+                records = self.runner.store.list()
+                if any(record.status in {"queued", "running"} for record in records):
+                    raise WorkspaceBusyError("workspace has pending tasks")
+                self._workspace_selections.pop(selection_id, None)
+                self._stopping = True
+                self._activation_operation_lock = operation_lock
+                return ticket[0]
+            except BaseException:
+                operation_lock.release()
+                raise
+
     def stop(self) -> None:
         with self._activation_lock:
             self._stopping = True
+            activation_lock = self._activation_operation_lock
+            self._activation_operation_lock = None
+            if activation_lock is not None and self.runner.is_running:
+                self.runner.stop(wait=False, timeout=None)
+            if activation_lock is not None:
+                activation_lock.release()
             if self.runner.is_running:
                 self.runner.stop(wait=True, timeout=None)
+
+    def _ensure_mutations_enabled(self) -> None:
+        if self._stopping:
+            raise RunnerBusyError("local job runner is stopping")
+
+    def _purge_selections(self) -> None:
+        now = time.monotonic()
+        for selection_id, value in list(self._curated_sources.items()):
+            if value[1] <= now:
+                self._curated_sources.pop(selection_id, None)
+        for selection_id, value in list(self._workspace_selections.items()):
+            if value[2] <= now:
+                self._workspace_selections.pop(selection_id, None)
+
+    def _curated_import_service(self) -> CuratedImportService:
+        with self._activation_lock:
+            if self._curated_service is None:
+                self._curated_service = CuratedImportService(
+                    self.workspace_root,
+                    query_backend=data_access.get_backend,
+                )
+            return self._curated_service
+
+    def workspace_status(self, runs: list[dict[str, object]]) -> dict[str, object]:
+        return self._curated_import_service().workspace_status(
+            runs,
+            job_store=self.runner.store,
+            runner_worker_active=self.runner.is_running,
+        )
 
 
 def create_control_router(runtime: ControlRuntime) -> APIRouter:
@@ -219,8 +392,10 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
     @router.get("/capabilities", response_model=dict[str, object])
     def capabilities() -> dict[str, object]:
         paths = getattr(runtime.runner, "paths", AnalysisPaths())
+        build_identity = get_build_identity()
         return {
             "app_version": __version__,
+            "build_identity": build_identity,
             "control_enabled": True,
             "credential_configured": runtime.credential_configured,
             "network_checked": False,
@@ -233,6 +408,9 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
                 "show_job",
                 "retry_job",
                 "cancel_job",
+                "workspace_status",
+                "preview_curated_import",
+                "commit_curated_import",
             ],
             "limits": {
                 "repository_count": 50,
@@ -247,6 +425,30 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
                 "reports": _directory_available(paths.reports_root),
             },
         }
+
+    @router.get("/workspace", response_model=dict[str, object])
+    def workspace_status() -> dict[str, object]:
+        try:
+            runs = data_access.list_runs()
+            return runtime.workspace_status(runs)
+        except curated.CuratedDataError as exc:
+            raise _workspace_unavailable() from exc
+        except CuratedImportError as exc:
+            raise _curated_import_http_error(exc) from exc
+
+    @router.post("/curated/previews", response_model=dict[str, object])
+    def curated_preview(payload: CuratedPreviewRequest) -> dict[str, object]:
+        try:
+            return runtime.preview_curated_source(payload.selection_id)
+        except CuratedImportError as exc:
+            raise _curated_import_http_error(exc) from exc
+
+    @router.post("/curated/imports", response_model=dict[str, object])
+    def curated_import(payload: CuratedImportRequest) -> dict[str, object]:
+        try:
+            return runtime.commit_curated_import(payload.preview_id)
+        except CuratedImportError as exc:
+            raise _curated_import_http_error(exc) from exc
 
     @router.post("/preflight", response_model=PreflightResponse)
     def preflight(payload: AnalysisRequestBody) -> PreflightResponse:
@@ -268,8 +470,7 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
             raise _credential_missing()
         plan = _plan_from_payload(payload)
         try:
-            runtime.ensure_runner_started()
-            record = runtime.runner.submit(plan)
+            record = runtime.submit_job(plan)
         except RunnerBusyError as exc:
             raise _runner_busy() from exc
         except JobStoreError as exc:
@@ -317,11 +518,7 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
         if not runtime.credential_configured:
             raise _credential_missing()
         try:
-            original = runtime.runner.store.get(job_id)
-            if original.status not in RETRYABLE_JOB_STATUSES:
-                raise JobStateError("job is not retryable")
-            runtime.ensure_runner_started()
-            return _job_response(runtime.runner.retry(job_id))
+            return _job_response(runtime.retry_job(job_id))
         except JobNotFoundError as exc:
             raise _job_not_found() from exc
         except RunnerBusyError as exc:
@@ -419,6 +616,40 @@ def _storage_unavailable() -> HTTPException:
             "message": "local job state is unavailable",
         },
     )
+
+
+def _curated_import_http_error(error: CuratedImportError) -> HTTPException:
+    return HTTPException(
+        status_code=error.status_code,
+        detail={"code": error.code, "message": error.message},
+    )
+
+
+def _workspace_unavailable() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail={"code": "workspace_unavailable", "message": "当前数据源不可用"},
+    )
+
+
+def _selected_directory(path: str | Path) -> Path:
+    candidate = Path(path)
+    try:
+        if _is_link_or_junction(candidate) or not candidate.is_dir():
+            raise OSError("not a plain directory")
+        return candidate.resolve(strict=True)
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        raise InvalidWorkspaceSelection("selected directory is invalid") from exc
+
+
+def _is_link_or_junction(path: Path) -> bool:
+    if path.is_symlink():
+        return True
+    is_junction = getattr(path, "is_junction", None)
+    if callable(is_junction) and is_junction():
+        return True
+    attributes = getattr(path.lstat(), "st_file_attributes", 0)
+    return bool(attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
 
 
 def _directory_available(path: Path) -> bool:

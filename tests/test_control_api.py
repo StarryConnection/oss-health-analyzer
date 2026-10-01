@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from project_health import __version__
 from project_health.api.control import ControlRuntime, SESSION_HEADER
 from project_health.api.main import app as read_only_app
 from project_health.api.main import create_app
@@ -196,7 +197,8 @@ def test_capabilities_exposes_only_bounded_runtime_facts(
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["app_version"] == "0.1.0"
+    assert payload["app_version"] == __version__
+    assert payload["build_identity"]["product_version"] == __version__
     assert payload["control_enabled"] is True
     assert payload["credential_configured"] is True
     assert payload["network_checked"] is False
@@ -219,6 +221,110 @@ def test_capabilities_exposes_only_bounded_runtime_facts(
     assert "credential-value-must-not-be-returned" not in serialized
     assert str(store.root) not in serialized
     assert runner.start_count == 0
+
+
+def test_workspace_status_uses_query_runs_and_distinguishes_mysql_import_visibility(
+    control_context: Any,
+    monkeypatch: Any,
+) -> None:
+    client, runtime, _, _ = control_context
+    runs = [
+        {
+            "repo": "example/project",
+            "source_run_id": "run-2025",
+            "period_count": 3,
+            "period_start": "2025-01-01T00:00:00Z",
+            "period_end": "2025-04-01T00:00:00Z",
+        },
+        {
+            "repo": "other/repo",
+            "source_run_id": "run-2024",
+            "period_count": 2,
+            "period_start": "2024-12-01T00:00:00Z",
+            "period_end": "2025-02-01T00:00:00Z",
+        },
+    ]
+    backend = "files"
+    monkeypatch.setattr("project_health.api.control.data_access.list_runs", lambda: runs)
+    monkeypatch.setattr("project_health.api.control.data_access.get_backend", lambda: backend)
+
+    local = client.get("/api/v1/control/workspace", headers=read_headers())
+
+    assert local.status_code == 200
+    payload = local.json()
+    assert payload["schema_version"] == 1
+    assert payload["workspace"]["name"]
+    assert payload["query"] == {
+        "backend": "files",
+        "source_label": "本地文件",
+        "imports_visible": True,
+        "message": None,
+    }
+    assert payload["runs"] == {
+        "state": "available",
+        "count": 2,
+        "monthly_rows": 5,
+        "start_month": "2024-12",
+        "end_month": "2025-03",
+    }
+    assert payload["import"]["provenance"] in {"known", "not_recorded"}
+    assert str(runtime.workspace_root) not in local.text
+
+    backend = "mysql"
+    mysql = client.get("/api/v1/control/workspace", headers=read_headers())
+    assert mysql.status_code == 200
+    assert mysql.json()["query"] == {
+        "backend": "mysql",
+        "source_label": "MySQL",
+        "imports_visible": False,
+        "message": "本地文件导入不会写入 MySQL",
+    }
+
+    backend = "files"
+    monkeypatch.setattr("project_health.api.control.data_access.list_runs", lambda: [])
+    empty = client.get("/api/v1/control/workspace", headers=read_headers())
+    assert empty.status_code == 200
+    assert empty.json()["runs"] == {
+        "state": "empty",
+        "count": 0,
+        "monthly_rows": 0,
+        "start_month": None,
+        "end_month": None,
+    }
+
+
+def test_curated_preview_route_accepts_only_one_use_opaque_selection(
+    control_context: Any,
+    tmp_path: Path,
+) -> None:
+    client, runtime, _, _ = control_context
+    source = tmp_path / "selected-curated-source"
+    source.mkdir()
+    selection_id = runtime.register_curated_source(source)
+
+    preview = client.post(
+        "/api/v1/control/curated/previews",
+        headers=write_headers(),
+        json={"selection_id": selection_id},
+    )
+    path_attempt = client.post(
+        "/api/v1/control/curated/previews",
+        headers=write_headers(),
+        json={"selection_id": "a" * 24, "path": str(source)},
+    )
+    replay = client.post(
+        "/api/v1/control/curated/previews",
+        headers=write_headers(),
+        json={"selection_id": selection_id},
+    )
+
+    assert preview.status_code == 200
+    assert preview.json()["status"] == "empty"
+    assert preview.json()["can_import"] is False
+    assert str(source) not in preview.text
+    assert path_attempt.status_code == 422
+    assert replay.status_code == 404
+    assert replay.json()["detail"]["code"] == "selection_not_found"
 
 
 def test_capabilities_reports_unavailable_directories_without_paths(

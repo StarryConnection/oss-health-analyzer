@@ -14,6 +14,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from project_health import __version__
+
 from .sanitization import sanitize_error_message
 
 
@@ -254,7 +256,7 @@ class GitHubClient:
     def _headers(self) -> dict[str, str]:
         headers = {
             "Accept": "application/vnd.github+json",
-            "User-Agent": "project-health/0.1.0",
+            "User-Agent": f"project-health/{__version__}",
         }
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"

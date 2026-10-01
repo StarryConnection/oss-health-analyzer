@@ -12,6 +12,7 @@ from urllib.request import Request
 
 import pytest
 
+from project_health import __version__
 from project_health.ingestion.collector import CollectionRequest, RepositoryCollector
 from project_health.ingestion import cli as cli_module
 from project_health.ingestion.github_client import (
@@ -70,7 +71,7 @@ def test_paginate_follows_next_link_and_sets_headers() -> None:
     assert [record["id"] for record in records] == [1, 2]
     assert len(requests) == 2
     assert requests[0][0].get_header("Accept") == "application/vnd.github+json"
-    assert requests[0][0].get_header("User-agent") == "project-health/0.1.0"
+    assert requests[0][0].get_header("User-agent") == f"project-health/{__version__}"
     assert requests[0][0].get_header("Authorization") == "Bearer test-token"
     assert "test-token" not in requests[0][0].full_url
     assert requests[1][0].full_url.endswith("/test?page=2")

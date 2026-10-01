@@ -10,6 +10,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from project_health import __version__
+
 from .control import ControlRuntime, create_control_router
 from .curated import CuratedDataError
 from .data_access import (
@@ -318,7 +320,7 @@ def create_app(control_runtime: ControlRuntime | None = None) -> FastAPI:
 
     application = FastAPI(
         title="Open Source Project Health API",
-        version="0.1.0",
+        version=__version__,
         description="Local development API for project activity and health analysis.",
         lifespan=lifespan,
     )
