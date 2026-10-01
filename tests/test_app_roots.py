@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from pathlib import Path
 
 import httpx
 from fastapi.testclient import TestClient
 
+from project_health.analytics.health import calculate_health
 from project_health.api.main import create_app
 from project_health.local_app import _create_local_application
+from project_health.storage import mysql_store
 
 
 def _frontend_dist(root: Path) -> Path:
@@ -51,6 +54,64 @@ def _write_empty_run(project_root: Path, repo: str, run_id: str) -> None:
         encoding="utf-8",
     )
     (run_dir / "metrics.jsonl").write_text("", encoding="utf-8")
+
+
+def _write_metric_run(
+    project_root: Path,
+    repo: str,
+    run_id: str,
+    commit_count: int,
+) -> None:
+    run_dir = (
+        project_root
+        / "data"
+        / "curated"
+        / repo.replace("/", "__", 1)
+        / run_id
+    )
+    run_dir.mkdir(parents=True)
+    row = {
+        "schema_version": 1,
+        "repo": repo,
+        "source_run_id": run_id,
+        "period": "2026-01",
+        "period_start": "2026-01-01T00:00:00Z",
+        "period_end": "2026-02-01T00:00:00Z",
+        "commit_count": commit_count,
+        "issue_opened_count": 0,
+        "issue_closed_count": 0,
+        "pr_opened_count": 0,
+        "pr_closed_count": 0,
+        "pr_merged_count": 0,
+        "pr_merge_rate": None,
+        "active_contributor_count": 0,
+        "release_count": 0,
+        "issue_closed_duration_sample_count": 0,
+        "issue_closed_median_days": None,
+        "pr_merged_duration_sample_count": 0,
+        "pr_merged_median_days": None,
+    }
+    (run_dir / "summary.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "repo": repo,
+                "source_run_id": run_id,
+                "granularity": "month",
+                "period_start": row["period_start"],
+                "period_end": row["period_end"],
+                "period_count": 1,
+                "totals": {
+                    "pr_closed_count": 0,
+                    "pr_merged_count": 0,
+                    "pr_merge_rate": None,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_dir / "metrics.jsonl").write_text(json.dumps(row), encoding="utf-8")
+    calculate_health(run_dir)
 
 
 def _write_experiment_report(project_root: Path, identity: str) -> None:
@@ -185,3 +246,133 @@ def test_default_api_still_uses_environment_then_cwd_data_roots(
     assert [item["report_id"] for item in cwd_reports.json()["items"]] == [
         "cwd.json"
     ]
+
+
+def test_local_api_uses_bound_files_when_cwd_dotenv_selects_mysql(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    cwd = tmp_path / "working"
+    selected = tmp_path / "selected"
+    stale = tmp_path / "stale"
+    cwd.mkdir()
+    selected.mkdir()
+    stale.mkdir()
+    monkeypatch.chdir(cwd)
+    (cwd / ".env").write_text(
+        "API_DATA_BACKEND=mysql\n"
+        f"CURATED_DATA_ROOT={stale / 'data' / 'curated'}\n"
+        f"REPORTS_ROOT={stale / 'data' / 'reports'}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("API_DATA_BACKEND", raising=False)
+    _write_metric_run(selected, "owner/project", "selected-run", 7)
+    _write_metric_run(stale, "owner/project", "selected-run", 99)
+    _write_experiment_report(selected, "selected")
+    _write_experiment_report(stale, "stale")
+    app = _create_local_application(
+        _frontend_dist(selected),
+        host="127.0.0.1",
+        port=18763,
+        project_root=selected,
+    )
+
+    def unexpected_mysql(*args):
+        raise mysql_store.MySQLStoreError("unexpected optional backend call")
+
+    monkeypatch.setattr(mysql_store, "list_runs", unexpected_mysql)
+    monkeypatch.setattr(mysql_store, "get_metrics", unexpected_mysql)
+    monkeypatch.setattr(mysql_store, "get_health", unexpected_mysql)
+    monkeypatch.setattr(mysql_store, "list_reports", unexpected_mysql)
+
+    with TestClient(app, base_url="http://127.0.0.1:18763") as client:
+        runs = client.get("/api/v1/runs")
+        metrics = client.get(
+            "/api/v1/projects/owner/project/runs/selected-run/metrics"
+        )
+        health = client.get(
+            "/api/v1/projects/owner/project/runs/selected-run/health"
+        )
+        reports = client.get("/api/v1/reports/experiments")
+
+        assert runs.status_code == 200
+        assert [item["source_run_id"] for item in runs.json()["items"]] == [
+            "selected-run"
+        ]
+        assert metrics.status_code == 200
+        assert metrics.json()["items"][0]["commit_count"] == 7
+        assert health.status_code == 200
+        assert health.json()["period_count"] == 1
+        assert reports.status_code == 200
+        assert [item["report_id"] for item in reports.json()["items"]] == [
+            "selected.json"
+        ]
+    assert "API_DATA_BACKEND" not in os.environ
+
+
+def test_local_api_keeps_explicit_mysql_backend_available(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    cwd = tmp_path / "working"
+    selected = tmp_path / "selected"
+    cwd.mkdir()
+    selected.mkdir()
+    monkeypatch.chdir(cwd)
+    (cwd / ".env").write_text("API_DATA_BACKEND=files\n", encoding="utf-8")
+    monkeypatch.setenv("API_DATA_BACKEND", "mysql")
+    run_item = {
+        "repo": "owner/mysql",
+        "source_run_id": "mysql-run",
+        "period_start": None,
+        "period_end": None,
+        "period_count": 0,
+        "health_available": False,
+    }
+    monkeypatch.setattr(mysql_store, "list_runs", lambda: [run_item])
+    app = _create_local_application(
+        _frontend_dist(selected),
+        host="127.0.0.1",
+        port=18764,
+        project_root=selected,
+    )
+
+    with TestClient(app, base_url="http://127.0.0.1:18764") as client:
+        response = client.get("/api/v1/runs")
+
+    assert response.status_code == 200
+    assert response.json() == {"items": [run_item]}
+
+
+def test_default_api_still_loads_mysql_backend_from_cwd_dotenv(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    previous_backend = os.environ.get("API_DATA_BACKEND")
+    cwd = tmp_path / "working"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    (cwd / ".env").write_text("API_DATA_BACKEND=mysql\n", encoding="utf-8")
+    monkeypatch.delenv("API_DATA_BACKEND", raising=False)
+    run_item = {
+        "repo": "owner/mysql",
+        "source_run_id": "mysql-run",
+        "period_start": None,
+        "period_end": None,
+        "period_count": 0,
+        "health_available": False,
+    }
+    monkeypatch.setattr(mysql_store, "list_runs", lambda: [run_item])
+
+    try:
+        with TestClient(create_app()) as client:
+            response = client.get("/api/v1/runs")
+
+        assert response.status_code == 200
+        assert response.json() == {"items": [run_item]}
+        assert os.environ["API_DATA_BACKEND"] == "mysql"
+    finally:
+        if previous_backend is None:
+            os.environ.pop("API_DATA_BACKEND", None)
+        else:
+            os.environ["API_DATA_BACKEND"] = previous_backend

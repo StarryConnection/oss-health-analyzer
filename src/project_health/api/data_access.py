@@ -9,11 +9,13 @@ from typing import Any
 from dotenv import load_dotenv
 
 from project_health.api import curated, reports
+from project_health.api.context import current_project_root
 from project_health.storage import mysql_store
 
 
 def _backend() -> str:
-    load_dotenv(Path.cwd() / ".env", override=False)
+    if current_project_root() is None:
+        load_dotenv(Path.cwd() / ".env", override=False)
     backend = os.getenv("API_DATA_BACKEND", "files").strip().lower() or "files"
     if backend not in {"files", "mysql"}:
         raise ValueError("API_DATA_BACKEND must be files or mysql")
