@@ -5,9 +5,12 @@ import {
   canCancelJob,
   canRetryJob,
   filterRuns,
+  formatRunDateTime,
+  formatRunPeriodRange,
   jobStageLabel,
   jobStatusLabel,
   runIdentity,
+  runDisplayLabel,
   shouldPollJobs,
   sortJobsNewestFirst,
   summarizeRuns
@@ -97,4 +100,34 @@ test("data library summaries and filtering use the runs contract", () => {
     "django/django::run-a",
     "fastapi/fastapi::run-a"
   ]);
+});
+
+
+test("run labels expose a readable UTC timestamp while keeping search identity intact", () => {
+  assert.equal(formatRunDateTime("20260920T132244454524Z"), "2026-09-20 13:22:44 UTC");
+  assert.equal(formatRunDateTime("legacy-run"), "legacy-run");
+  const run = {
+    repo: "fastapi/fastapi",
+    source_run_id: "20260920T132244454524Z",
+    period_start: "2024-01-01T00:00:00Z",
+    period_end: "2025-01-01T00:00:00Z",
+    period_count: 12
+  };
+  assert.equal(formatRunPeriodRange(run), "2024-01 至 2024-12");
+  assert.equal(
+    runDisplayLabel(run),
+    "fastapi/fastapi · 2024-01 至 2024-12 · 12个月 · …4454524Z"
+  );
+});
+
+
+test("run period range converts exclusive end timestamps to inclusive calendar months", () => {
+  assert.equal(
+    formatRunPeriodRange({
+      period_start: "2024-01-01T00:00:00Z",
+      period_end: "2024-07-16T00:00:00Z"
+    }),
+    "2024-01 至 2024-07"
+  );
+  assert.equal(formatRunPeriodRange({ period_count: 4 }), "时间范围未知");
 });

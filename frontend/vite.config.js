@@ -1,7 +1,8 @@
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  envDir: command === "build" ? false : undefined,
   plugins: [vue()],
   server: {
     proxy: {
@@ -11,4 +12,4 @@ export default defineConfig({
       }
     }
   }
-});
+}));

@@ -97,3 +97,30 @@ export function filterRuns(runs, query) {
 export function runIdentity(run) {
   return `${run?.repo || ""}::${run?.source_run_id || ""}`;
 }
+
+export function formatRunDateTime(runId) {
+  const value = String(runId || "");
+  const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})\d{0,6}Z$/.exec(value);
+  return match
+    ? `${match[1]}-${match[2]}-${match[3]} ${match[4]}:${match[5]}:${match[6]} UTC`
+    : value || "运行时间未知";
+}
+
+export function formatRunPeriodRange(run) {
+  const startMonth = /^(\d{4}-\d{2})/.exec(String(run?.period_start || ""))?.[1];
+  const endDate = new Date(run?.period_end || "");
+  if (!startMonth || Number.isNaN(endDate.getTime())) {
+    return run?.period_count === 0 ? "暂无月份记录" : "时间范围未知";
+  }
+  endDate.setTime(endDate.getTime() - 1);
+  return `${startMonth} 至 ${endDate.toISOString().slice(0, 7)}`;
+}
+
+export function runDisplayLabel(run) {
+  const monthCount = Number.isInteger(run?.period_count)
+    ? `${run.period_count}个月`
+    : "月份未知";
+  const runId = String(run?.source_run_id || "");
+  const shortId = runId.length > 8 ? `…${runId.slice(-8)}` : runId || "运行 ID 未知";
+  return `${run?.repo || "未知仓库"} · ${formatRunPeriodRange(run)} · ${monthCount} · ${shortId}`;
+}

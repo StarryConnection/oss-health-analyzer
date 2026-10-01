@@ -1,6 +1,7 @@
 const API_BASE_URL = String(import.meta.env?.VITE_API_BASE_URL || "/api/v1").replace(/\/$/, "");
 const REQUEST_TIMEOUT_MS = 10000;
 const HIVE_QUERY_TIMEOUT_MS = 20000;
+const CURATED_OPERATION_TIMEOUT_MS = 60000;
 const CONTROL_SESSION_META = "project-health-session";
 const CONTROL_SESSION_HEADER = "X-Project-Health-Session";
 
@@ -192,6 +193,10 @@ export function fetchControlCapabilities() {
   return requestControlJson("/capabilities");
 }
 
+export function fetchControlWorkspace() {
+  return requestControlJson("/workspace");
+}
+
 export function fetchControlJobs({ status = "", offset = 0, limit = 100, order = "" } = {}) {
   const params = new URLSearchParams({
     offset: String(offset),
@@ -236,7 +241,42 @@ export function cancelControlJob(jobId) {
   });
 }
 
-async function requestControlJson(path, { method = "GET", payload } = {}) {
+export function previewCuratedImport(selectionId) {
+  return requestControlJson("/curated/previews", {
+    method: "POST",
+    payload: { selection_id: selectionId },
+    timeoutMs: CURATED_OPERATION_TIMEOUT_MS
+  });
+}
+
+export function importCuratedResults(previewId) {
+  return requestControlJson("/curated/imports", {
+    method: "POST",
+    payload: { preview_id: previewId },
+    timeoutMs: CURATED_OPERATION_TIMEOUT_MS
+  }).then((result) => {
+    const counts = [
+      result?.summary?.imported_run_count,
+      result?.summary?.unchanged_run_count,
+      result?.summary?.file_count,
+      result?.summary?.byte_count
+    ];
+    if (
+      !["imported", "unchanged"].includes(result?.status) ||
+      !result.summary ||
+      counts.some((value) => !Number.isInteger(value) || value < 0)
+    ) {
+      throw new ApiError(
+        "导入响应格式无效。请刷新工作区状态和运行列表，确认当前结果。",
+        0,
+        "invalid_import_response"
+      );
+    }
+    return result;
+  });
+}
+
+async function requestControlJson(path, { method = "GET", payload, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
   if (!isSameOriginControlBase()) {
     throw new ApiError(
       "本地控制 API 必须与当前页面同源。请检查前端 API 地址配置。",
@@ -260,7 +300,7 @@ async function requestControlJson(path, { method = "GET", payload } = {}) {
     headers["Content-Type"] = "application/json";
     body = JSON.stringify(payload);
   }
-  return requestJson("/control" + path, { method, headers, body });
+  return requestJson("/control" + path, { method, headers, body, timeoutMs });
 }
 
 export function isSameOriginControlBase(

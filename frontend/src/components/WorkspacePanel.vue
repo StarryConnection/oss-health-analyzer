@@ -213,12 +213,226 @@
         <div>
           <p class="section-kicker">DATA LIBRARY</p>
           <h2>数据资料库</h2>
-          <p>内容直接来自 <code>/api/v1/runs</code>，文件数据仍是默认权威来源。</p>
+          <p>运行清单来自当前查询数据源。此页面不会访问 GitHub，也不会重算已有结果。</p>
         </div>
-        <button class="secondary-button" type="button" :disabled="runsLoading" @click="emit('retry-runs')">
-          {{ runsLoading ? "正在读取" : "刷新数据" }}
+        <div class="workspace-data-actions">
+          <button
+            class="secondary-button"
+            type="button"
+            :disabled="runsLoading || workspaceLoading"
+            @click="refreshData"
+          >
+            {{ runsLoading || workspaceLoading ? "正在读取" : "刷新数据" }}
+          </button>
+          <button
+            v-if="controlAvailable && desktopBridgeAvailable"
+            class="primary-button"
+            type="button"
+            :disabled="workspaceActionBusy"
+            @click="beginCuratedImport"
+          >
+            导入已有成果
+          </button>
+          <button
+            v-if="controlAvailable && desktopBridgeAvailable"
+            class="secondary-button"
+            type="button"
+            :disabled="workspaceActionBusy"
+            @click="beginWorkspaceSelection"
+          >
+            选择或准备工作区
+          </button>
+        </div>
+      </div>
+
+      <div v-if="controlAvailable && workspaceLoading && !workspaceState" class="workspace-state-card" aria-live="polite">
+        <span class="spinner"></span><div><strong>正在读取当前工作区</strong></div>
+      </div>
+      <div v-if="controlAvailable && workspaceError && !workspaceState" class="workspace-state-card error" role="alert">
+        <span class="state-icon">!</span>
+        <div>
+          <strong>工作区状态读取失败</strong>
+          <p>{{ workspaceError }}</p>
+          <button class="secondary-button compact" type="button" @click="loadWorkspace">重新读取</button>
+        </div>
+      </div>
+      <div v-else-if="workspaceState" class="workspace-context-grid" aria-label="当前工作区状态">
+        <article>
+          <span>当前工作区</span>
+          <strong>{{ workspaceState.workspace.name }}</strong>
+          <small>{{ rootKindLabel(workspaceState.workspace.root_kind) }}</small>
+        </article>
+        <article>
+          <span>查询数据来源</span>
+          <strong>{{ workspaceState.query.source_label }}</strong>
+          <small>{{ workspaceState.query.backend === "mysql" ? "数据库查询" : "本地文件查询" }}</small>
+        </article>
+        <article>
+          <span>数据时间覆盖</span>
+          <strong>{{ workspaceMonthRange }}</strong>
+          <small>{{ workspaceState.runs.count }} 个运行 · {{ workspaceState.runs.monthly_rows }} 个月次</small>
+        </article>
+      </div>
+      <div v-if="controlAvailable && workspaceError && workspaceState" class="workspace-inline-alert" role="alert">
+        {{ workspaceError }} 当前显示的是上次成功读取的状态。
+      </div>
+
+      <div v-if="controlAvailable && workspaceState?.runs?.state === 'empty'" class="workspace-state-card empty" role="status">
+        <span class="state-icon">○</span>
+        <div><strong>当前工作区还没有可用结果</strong><p>导入已有成果，或从“新增仓库分析”创建新的运行。</p></div>
+      </div>
+      <div v-if="controlAvailable && workspaceState?.import?.provenance === 'known'" class="workspace-inline-success" role="status">
+        最近导入：{{ importSourceLabel(workspaceState.import.source_marker) }}，{{ formatTimestamp(workspaceState.import.last_import_at) }}；涉及 {{ workspaceState.import.imported_run_count }} 个运行。
+      </div>
+      <p v-else-if="controlAvailable && workspaceState?.import?.provenance === 'not_recorded'" class="workspace-boundary-note">
+        既有结果没有可核对的导入来源记录；不会根据文件修改时间推测来源。
+      </p>
+      <p v-else-if="controlAvailable && workspaceState?.import?.provenance === 'unavailable'" class="workspace-boundary-note">
+        导入来源记录当前不可用；工作区与运行状态仍按上方数据源显示。
+      </p>
+      <div v-if="controlAvailable && workspaceState?.query?.backend === 'mysql'" class="workspace-state-card warning" role="status">
+        <span class="state-icon">i</span>
+        <div><strong>当前看板从 MySQL 查询</strong><p>{{ workspaceState.query.message || "本地文件导入不会写入 MySQL。" }}；看板仍使用 MySQL 数据。</p></div>
+      </div>
+      <div v-if="controlAvailable && bridgeChecked && !desktopBridgeAvailable" class="workspace-state-card warning" role="status">
+        <span class="state-icon">i</span>
+        <div>
+          <strong>当前页面无法打开本机目录</strong>
+          <p>目录选择仅在 Project Health Studio 桌面窗口提供。普通浏览器请用桌面版选择工作区；命令行导入请运行 <code>python -m project_health curated-import --source &lt;目录&gt; --project-root &lt;工作区&gt;</code>，预览后加 <code>--confirm</code> 才会导入。命令行启动应用时，以当前目录作为工作区。</p>
+        </div>
+      </div>
+      <div v-if="!controlAvailable" class="workspace-state-card warning" role="status">
+        <span class="state-icon">i</span>
+        <div><strong>当前服务为只读模式</strong><p>工作区状态和成果导入需要 Project Health Studio 本地应用会话。</p></div>
+      </div>
+
+      <div v-if="controlAvailable && workspaceActionMessage" class="workspace-inline-success" role="status">
+        {{ workspaceActionMessage }}
+      </div>
+      <div v-if="controlAvailable && workspaceActionError" class="workspace-inline-alert" role="alert">
+        <span>{{ workspaceActionError }}</span>
+        <button
+          v-if="workspaceActionRecovery === 'reconcile'"
+          class="secondary-button compact"
+          type="button"
+          :disabled="workspaceActionBusy || runsLoading || workspaceLoading"
+          @click="reconcileImportOutcome"
+        >重新检查当前结果</button>
+        <button
+          v-if="workspaceActionRecovery === 'preview' && desktopBridgeAvailable"
+          class="secondary-button compact"
+          type="button"
+          :disabled="workspaceActionBusy"
+          @click="beginCuratedImport"
+        >重新选择并预览</button>
+        <button
+          v-else-if="workspaceActionRecovery === 'workspace' && desktopBridgeAvailable"
+          class="secondary-button compact"
+          type="button"
+          :disabled="workspaceActionBusy"
+          @click="pendingWorkspaceSelection ? refreshWorkspaceStatus() : beginWorkspaceSelection()"
+        >{{ pendingWorkspaceSelection ? "刷新工作区状态" : "重新选择工作区" }}</button>
+        <button v-else class="secondary-button compact" type="button" :disabled="workspaceActionBusy" @click="loadWorkspace">
+          重新读取状态
         </button>
       </div>
+
+      <section v-if="pendingWorkspaceSelection" class="workspace-import-preview" aria-labelledby="workspace-switch-title">
+        <div class="workspace-section-heading">
+          <div>
+            <p class="section-kicker">WORKSPACE SWITCH</p>
+            <h3 id="workspace-switch-title">准备切换工作区</h3>
+            <p>目标：<strong>{{ pendingWorkspaceSelection.name }}</strong>。确认后应用将安全关闭并在新工作区重新打开。</p>
+          </div>
+        </div>
+        <div v-if="workspaceState?.jobs && !workspaceState.jobs.can_import" class="workspace-state-card warning" role="status">
+          <span class="state-icon">i</span>
+          <div><strong>当前有任务尚未结束</strong><p>等待 {{ workspaceState.jobs.queued }} 个、运行 {{ workspaceState.jobs.running }} 个。完成或取消后刷新状态再确认。</p></div>
+        </div>
+        <div v-else-if="!workspaceState || workspaceError || workspaceLoading" class="workspace-state-card warning" role="status">
+          <span class="state-icon">i</span>
+          <div><strong>需要先读取任务状态</strong><p>切换前会再次由本地应用检查任务是否已结束。</p></div>
+        </div>
+        <div class="workspace-confirm-actions">
+          <button
+            class="primary-button"
+            type="button"
+            :disabled="workspaceActionBusy || !workspaceCanActivate"
+            @click="activateSelectedWorkspace"
+          >{{ workspaceActionBusy ? "正在检查并切换" : "切换并重新打开" }}</button>
+          <button class="secondary-button" type="button" :disabled="workspaceActionBusy" @click="clearWorkspaceSelection">
+            取消
+          </button>
+        </div>
+      </section>
+
+      <section v-if="curatedPreview" class="workspace-import-preview" aria-labelledby="curated-preview-title">
+        <div class="workspace-section-heading">
+          <div>
+            <p class="section-kicker">CURATED IMPORT PREVIEW</p>
+            <h3 id="curated-preview-title">导入预览</h3>
+            <p>目标工作区：<strong>{{ curatedPreview.target_workspace?.name || "当前工作区" }}</strong> · {{ querySourceLabel(curatedPreview.query) }}</p>
+          </div>
+          <span class="workspace-status-pill" :class="`status-${curatedPreview.status}`">{{ previewStatusLabel(curatedPreview.status) }}</span>
+        </div>
+        <div v-if="curatedPreview.query?.message" class="workspace-state-card warning" role="status">
+          <span class="state-icon">i</span><div><strong>导入不会更改查询来源</strong><p>{{ curatedPreview.query.message }}</p></div>
+        </div>
+        <div class="workspace-import-summary" aria-label="预览统计">
+          <article><span>仓库</span><strong>{{ curatedPreview.summary?.repository_count ?? 0 }}</strong></article>
+          <article><span>运行</span><strong>{{ curatedPreview.summary?.run_count ?? 0 }}</strong></article>
+          <article><span>文件 / 大小</span><strong>{{ curatedPreview.summary?.file_count ?? 0 }} / {{ formatBytes(curatedPreview.summary?.byte_count) }}</strong></article>
+          <article><span>将复制</span><strong>{{ curatedPreview.summary?.copy_count ?? 0 }}</strong></article>
+          <article><span>保持不变</span><strong>{{ curatedPreview.summary?.unchanged_count ?? 0 }}</strong></article>
+          <article><span>冲突</span><strong>{{ curatedPreview.summary?.conflict_count ?? 0 }}</strong></article>
+          <article><span>无效</span><strong>{{ curatedPreview.summary?.invalid_count ?? 0 }}</strong></article>
+        </div>
+        <p v-if="curatedPreview.status === 'empty'" class="workspace-boundary-note">所选目录中没有可导入的完整运行。</p>
+        <p v-else-if="curatedPreview.status === 'blocked'" class="workspace-boundary-note">存在需要处理的问题，预览不会写入任何文件。</p>
+        <div v-if="curatedPreview.items?.length" class="workspace-import-item-list" aria-label="运行预览">
+          <article v-for="(item, index) in curatedPreview.items" :key="`${item.repo || 'run'}-${item.source_run_id || index}`">
+            <div class="workspace-import-item-heading">
+              <div><strong>{{ item.repo || "仓库身份未知" }}</strong><small>{{ item.source_run_id || "运行 ID 未知" }}</small></div>
+              <span class="workspace-status-pill" :class="`status-${item.state}`">{{ importItemStateLabel(item.state) }}</span>
+            </div>
+            <dl class="workspace-import-item-meta">
+              <div><dt>数据时间</dt><dd>{{ item.period_start && item.period_end ? `${item.period_start} 至 ${item.period_end}` : "未知" }}</dd></div>
+              <div><dt>月份数</dt><dd>{{ item.period_count ?? "未知" }}</dd></div>
+              <div><dt>模型</dt><dd>{{ item.models?.length ? item.models.join("、") : "未记录" }}</dd></div>
+            </dl>
+            <p v-if="item.missing_files?.length" class="workspace-job-note warning">缺少可选文件：{{ item.missing_files.join("、") }}</p>
+          </article>
+        </div>
+        <div v-if="curatedPreview.errors?.length" class="workspace-import-errors" role="status">
+          <strong>需要留意的问题</strong>
+          <ul>
+            <li v-for="(error, index) in curatedPreview.errors" :key="`${error.code}-${error.relative_path || index}`">
+              <span>{{ error.message }}</span><code v-if="error.relative_path">{{ error.relative_path }}</code>
+            </li>
+          </ul>
+        </div>
+        <div v-if="curatedPreview.can_import && !workspaceCanActivate" class="workspace-state-card warning" role="status">
+          <span class="state-icon">i</span>
+          <div>
+            <strong>{{ workspaceState?.jobs?.can_import === false ? "当前有任务尚未结束" : "需要先读取最新工作区状态" }}</strong>
+            <p v-if="workspaceState?.jobs?.can_import === false">等待 {{ workspaceState.jobs.queued }} 个、运行 {{ workspaceState.jobs.running }} 个。任务结束后刷新状态再确认。</p>
+            <p v-else>{{ workspaceError || "刷新工作区状态后才能确认导入。" }}</p>
+            <button class="secondary-button compact" type="button" :disabled="workspaceLoading || workspaceActionBusy" @click="refreshWorkspaceStatus">刷新工作区状态</button>
+          </div>
+        </div>
+        <div class="workspace-confirm-actions">
+          <button
+            v-if="curatedPreview.can_import"
+            class="primary-button"
+            type="button"
+            :disabled="workspaceActionBusy || !workspaceCanActivate"
+            @click="confirmCuratedImport"
+          >{{ workspaceActionBusy ? "正在导入" : "确认导入" }}</button>
+          <button class="secondary-button" type="button" :disabled="workspaceActionBusy" @click="clearCuratedPreview">
+            取消预览
+          </button>
+        </div>
+      </section>
 
       <div class="workspace-run-summary" aria-label="数据概览">
         <article><span>仓库</span><strong>{{ runSummary.repositoryCount }}</strong></article>
@@ -236,7 +450,8 @@
         <span class="spinner"></span><div><strong>正在读取数据资料库</strong></div>
       </div>
       <div v-else-if="runsError" class="workspace-state-card error" role="alert">
-        <span class="state-icon">!</span><div><strong>数据列表读取失败</strong><p>{{ runsError }}</p></div>
+        <span class="state-icon">!</span>
+        <div><strong>数据列表读取失败</strong><p>{{ runsError }}</p><button class="secondary-button compact" type="button" @click="refreshData">重新读取</button></div>
       </div>
       <div v-else-if="!visibleRuns.length" class="workspace-state-card empty" role="status">
         <span class="state-icon">○</span>
@@ -245,14 +460,18 @@
       <div v-else class="workspace-run-grid">
         <article v-for="run in visibleRuns" :key="runIdentity(run)" class="workspace-run-card">
           <div class="workspace-run-heading">
-            <div><strong>{{ run.repo }}</strong><code>{{ run.source_run_id }}</code></div>
+            <div>
+              <strong>{{ run.repo }}</strong>
+              <small class="workspace-run-period">{{ formatRunPeriodRange(run) }} · {{ run.period_count }} 个月</small>
+              <code :title="run.source_run_id">生成于 {{ formatRunDateTime(run.source_run_id) }}</code>
+            </div>
             <span :class="run.health_available ? 'available' : 'missing'">
               {{ run.health_available ? "健康度可用" : "仅指标" }}
             </span>
           </div>
           <dl>
-            <div><dt>数据时间边界</dt><dd>{{ formatRunRange(run) }}</dd></div>
             <div><dt>月份数</dt><dd>{{ run.period_count }}</dd></div>
+            <div><dt>运行 ID</dt><dd><code :title="run.source_run_id">{{ shortRunId(run.source_run_id) }}</code></dd></div>
           </dl>
           <button class="primary-button" type="button" @click="emit('open-run', run)">在数据看板查看</button>
         </article>
@@ -308,7 +527,12 @@
       <template v-else-if="capabilities">
         <div v-if="capabilitiesError" class="workspace-inline-alert" role="alert">{{ capabilitiesError }}</div>
         <div class="workspace-capability-grid">
-          <article><span>应用版本</span><strong>{{ capabilities.app_version }}</strong></article>
+          <article><span>应用版本</span><strong>{{ capabilities.build_identity?.product_version || capabilities.app_version }}</strong></article>
+          <article><span>构建身份核对</span><strong>{{ buildMetadataLabel(capabilities.build_identity) }}</strong></article>
+          <article><span>构建标识</span><strong :title="capabilities.build_identity?.build_id || undefined">{{ buildField(capabilities.build_identity?.build_id, capabilities.build_identity) }}</strong></article>
+          <article><span>源代码提交</span><strong :title="capabilities.build_identity?.source_commit || undefined">{{ buildField(shortCommit(capabilities.build_identity?.source_commit), capabilities.build_identity) }}</strong></article>
+          <article><span>工作区改动</span><strong>{{ sourceDirtyLabel(capabilities.build_identity) }}</strong></article>
+          <article class="workspace-hash-card"><span>安装包 SHA-256</span><strong>{{ artifactHashLabel(capabilities.build_identity) }}</strong></article>
           <article><span>GitHub 凭据</span><strong>{{ capabilities.credential_configured ? "已配置" : "未配置" }}</strong></article>
           <article><span>任务执行器</span><strong>{{ capabilities.runner_active ? "运行中" : "未启动" }}</strong></article>
           <article><span>执行方式</span><strong>{{ capabilities.execution === "serial" ? "本地串行" : "未知" }}</strong></article>
@@ -336,13 +560,18 @@ import {
   cancelControlJob,
   fetchControlCapabilities,
   fetchRecentControlJobs,
+  fetchControlWorkspace,
   hasControlSession,
+  importCuratedResults,
+  previewCuratedImport,
   retryControlJob
 } from "../api.js";
 import {
   canCancelJob,
   canRetryJob,
   filterRuns,
+  formatRunDateTime,
+  formatRunPeriodRange,
   jobStageLabel,
   jobStatusLabel,
   runIdentity,
@@ -355,7 +584,8 @@ const props = defineProps({
   runs: { type: Array, default: () => [] },
   runsLoading: { type: Boolean, default: false },
   runsError: { type: String, default: "" },
-  focusJobId: { type: String, default: "" }
+  focusJobId: { type: String, default: "" },
+  reloadRuns: { type: Function, default: null }
 });
 const emit = defineEmits(["show-analysis", "open-run", "retry-runs"]);
 
@@ -384,8 +614,21 @@ const actionError = ref("");
 const capabilities = ref(null);
 const capabilitiesLoading = ref(false);
 const capabilitiesError = ref("");
+const workspaceState = ref(null);
+const workspaceLoading = ref(false);
+const workspaceError = ref("");
+const desktopBridgeAvailable = ref(false);
+const bridgeChecked = ref(false);
+const workspaceActionBusy = ref(false);
+const workspaceActionMessage = ref("");
+const workspaceActionError = ref("");
+const workspaceActionRecovery = ref("");
+const curatedPreview = ref(null);
+const pendingWorkspaceSelection = ref(null);
 const runQuery = ref("");
 let jobsRequestSerial = 0;
+let capabilitiesRequestSerial = 0;
+let workspaceRequestSerial = 0;
 let pollTimer = null;
 
 const activeJobCount = computed(() =>
@@ -397,6 +640,19 @@ const attentionJobCount = computed(() =>
 );
 const runSummary = computed(() => summarizeRuns(props.runs));
 const visibleRuns = computed(() => filterRuns(props.runs, runQuery.value));
+const workspaceMonthRange = computed(() => {
+  const { start_month: startMonth, end_month: endMonth } = workspaceState.value?.runs || {};
+  if (!startMonth || !endMonth) {
+    return workspaceState.value?.runs?.state === "empty" ? "暂无月份覆盖" : "时间范围未知";
+  }
+  return startMonth === endMonth ? startMonth : `${startMonth} 至 ${endMonth}`;
+});
+const workspaceCanActivate = computed(() => Boolean(
+  workspaceState.value &&
+  !workspaceError.value &&
+  !workspaceLoading.value &&
+  workspaceState.value.jobs?.can_import === true
+));
 const directoryEntries = computed(() =>
   Object.entries(capabilities.value?.directories || {}).map(([key, available]) => ({
     key,
@@ -412,6 +668,9 @@ function setActiveTab(tab) {
   }
   if (tab === "tasks" && controlAvailable) {
     void loadJobs({ silent: jobs.value.length > 0 });
+  }
+  if (tab === "data" && controlAvailable) {
+    void loadWorkspace();
   }
   if (tab === "diagnostics" && controlAvailable && !capabilities.value) {
     void loadCapabilities();
@@ -453,15 +712,277 @@ async function loadCapabilities() {
   if (!controlAvailable) {
     return;
   }
+  const requestId = ++capabilitiesRequestSerial;
   capabilitiesLoading.value = true;
   capabilitiesError.value = "";
   try {
-    capabilities.value = await fetchControlCapabilities();
+    const result = await fetchControlCapabilities();
+    if (requestId === capabilitiesRequestSerial) {
+      capabilities.value = result;
+    }
   } catch (error) {
-    capabilitiesError.value = userMessage(error, "本机诊断读取失败，请稍后重试。");
+    if (requestId === capabilitiesRequestSerial) {
+      capabilitiesError.value = userMessage(error, "本机诊断读取失败，请稍后重试。");
+    }
   } finally {
-    capabilitiesLoading.value = false;
+    if (requestId === capabilitiesRequestSerial) {
+      capabilitiesLoading.value = false;
+    }
   }
+}
+
+async function loadWorkspace() {
+  if (!controlAvailable) {
+    return;
+  }
+  const requestId = ++workspaceRequestSerial;
+  workspaceLoading.value = true;
+  workspaceError.value = "";
+  try {
+    const result = await fetchControlWorkspace();
+    if (requestId === workspaceRequestSerial) {
+      workspaceState.value = result;
+    }
+  } catch (error) {
+    if (requestId === workspaceRequestSerial) {
+      workspaceError.value = userMessage(error, "工作区状态读取失败，请稍后重试。");
+    }
+  } finally {
+    if (requestId === workspaceRequestSerial) {
+      workspaceLoading.value = false;
+    }
+  }
+}
+
+async function refreshData() {
+  workspaceActionMessage.value = "";
+  if (props.reloadRuns) {
+    await props.reloadRuns({ loadSelection: false });
+  } else {
+    emit("retry-runs");
+  }
+  await loadWorkspace();
+}
+
+async function reconcileImportOutcome() {
+  workspaceActionError.value = "";
+  workspaceActionRecovery.value = "";
+  await refreshData();
+  workspaceActionMessage.value = "状态和运行清单已刷新。核对当前结果后，如仍需导入，请重新选择并预览。";
+}
+
+async function refreshWorkspaceStatus() {
+  workspaceActionError.value = "";
+  workspaceActionRecovery.value = "";
+  await loadWorkspace();
+}
+
+function nativeApi() {
+  return typeof window !== "undefined" ? window.pywebview?.api : null;
+}
+
+function refreshBridgeAvailability() {
+  const api = nativeApi();
+  desktopBridgeAvailable.value = Boolean(
+    api &&
+    typeof api.select_curated_source === "function" &&
+    typeof api.select_workspace === "function" &&
+    typeof api.activate_workspace === "function"
+  );
+  bridgeChecked.value = true;
+}
+
+function handlePywebviewReady() {
+  refreshBridgeAvailability();
+  if (controlAvailable) {
+    void loadCapabilities();
+  }
+}
+
+async function beginCuratedImport() {
+  const api = nativeApi();
+  if (!controlAvailable || !api || typeof api.select_curated_source !== "function") {
+    workspaceActionError.value = "目录选择仅在 Project Health Studio 桌面窗口提供。";
+    workspaceActionRecovery.value = "preview";
+    return;
+  }
+  workspaceActionBusy.value = true;
+  workspaceActionMessage.value = "";
+  workspaceActionError.value = "";
+  workspaceActionRecovery.value = "";
+  curatedPreview.value = null;
+  pendingWorkspaceSelection.value = null;
+  try {
+    const selection = await api.select_curated_source();
+    if (selection?.status === "cancelled") {
+      return;
+    }
+    if (selection?.status === "failed") {
+      workspaceActionError.value = safeBridgeMessage(selection.message, "无法打开系统目录选择器，请稍后重试。");
+      workspaceActionRecovery.value = "preview";
+      return;
+    }
+    if (selection?.status !== "selected" || typeof selection.selection_id !== "string" || !selection.selection_id) {
+      throw new Error("未能取得目录选择凭据，请重新尝试。");
+    }
+    const preview = await previewCuratedImport(selection.selection_id);
+    if (
+      !preview ||
+      !["ready", "blocked", "empty"].includes(preview.status) ||
+      !preview.summary ||
+      (preview.can_import === true && (!preview.preview_id || typeof preview.preview_id !== "string"))
+    ) {
+      throw new Error("预览响应格式无效，请重新选择目录后重试。");
+    }
+    curatedPreview.value = preview;
+    await loadWorkspace();
+  } catch (error) {
+    workspaceActionError.value = userMessage(error, "预览读取失败，请重新选择目录后重试。");
+    workspaceActionRecovery.value = "preview";
+  } finally {
+    workspaceActionBusy.value = false;
+  }
+}
+
+async function confirmCuratedImport() {
+  const previewId = curatedPreview.value?.preview_id;
+  if (!previewId || curatedPreview.value?.can_import !== true || !workspaceCanActivate.value) {
+    return;
+  }
+  workspaceActionBusy.value = true;
+  workspaceActionMessage.value = "";
+  workspaceActionError.value = "";
+  workspaceActionRecovery.value = "";
+  try {
+    const result = await importCuratedResults(previewId);
+    curatedPreview.value = null;
+    const count = Number(result?.summary?.imported_run_count || 0);
+    const unchanged = Number(result?.summary?.unchanged_run_count || 0);
+    workspaceActionMessage.value = result?.status === "unchanged"
+      ? `导入完成：${unchanged} 个运行与现有文件一致，无需复制。`
+      : `导入完成：复制 ${count} 个运行，${unchanged} 个运行保持不变。`;
+    if (result?.query?.backend === "mysql" || result?.query?.imports_visible === false) {
+      workspaceActionMessage.value += " 当前看板使用 MySQL，文件副本不会自动写入 MySQL。";
+    }
+    await loadWorkspace();
+    if (result?.query?.imports_visible !== false) {
+      if (props.reloadRuns) {
+        await props.reloadRuns({ loadSelection: false });
+      } else {
+        emit("retry-runs");
+      }
+    }
+  } catch (error) {
+    curatedPreview.value = null;
+    const uncertain = error instanceof ApiError && (error.status === 0 || error.code === "invalid_import_response");
+    workspaceActionError.value = uncertain
+      ? "未能确认导入结果。先刷新工作区状态和运行清单，再决定是否重新预览。"
+      : userMessage(error, "导入失败；请重新选择目录并生成新的预览。");
+    workspaceActionRecovery.value = uncertain ? "reconcile" : "preview";
+    await loadWorkspace();
+    if (workspaceState.value?.query?.imports_visible !== false) {
+      if (props.reloadRuns) {
+        await props.reloadRuns({ loadSelection: false });
+      } else {
+        emit("retry-runs");
+      }
+    }
+  } finally {
+    workspaceActionBusy.value = false;
+  }
+}
+
+async function beginWorkspaceSelection() {
+  const api = nativeApi();
+  if (!controlAvailable || !api || typeof api.select_workspace !== "function") {
+    workspaceActionError.value = "目录选择仅在 Project Health Studio 桌面窗口提供。";
+    workspaceActionRecovery.value = "workspace";
+    return;
+  }
+  workspaceActionBusy.value = true;
+  workspaceActionMessage.value = "";
+  workspaceActionError.value = "";
+  workspaceActionRecovery.value = "";
+  curatedPreview.value = null;
+  pendingWorkspaceSelection.value = null;
+  try {
+    const selection = await api.select_workspace();
+    if (selection?.status === "cancelled") {
+      return;
+    }
+    if (selection?.status === "failed") {
+      workspaceActionError.value = safeBridgeMessage(selection.message, "无法打开系统目录选择器，请稍后重试。");
+      workspaceActionRecovery.value = "workspace";
+      return;
+    }
+    if (selection?.status !== "selected" || typeof selection.selection_id !== "string" || !selection.selection_id) {
+      throw new Error("未能取得工作区选择凭据，请重新尝试。");
+    }
+    pendingWorkspaceSelection.value = {
+      selectionId: selection.selection_id,
+      name: String(selection.name || "所选工作区")
+    };
+  } catch (error) {
+    workspaceActionError.value = userMessage(error, "工作区选择失败，请重试。");
+    workspaceActionRecovery.value = "workspace";
+  } finally {
+    workspaceActionBusy.value = false;
+  }
+}
+
+async function activateSelectedWorkspace() {
+  const api = nativeApi();
+  const selection = pendingWorkspaceSelection.value;
+  if (!api || typeof api.activate_workspace !== "function" || !selection?.selectionId) {
+    workspaceActionError.value = "工作区选择已失效，请重新选择。";
+    pendingWorkspaceSelection.value = null;
+    workspaceActionRecovery.value = "workspace";
+    return;
+  }
+  if (!workspaceCanActivate.value) {
+    workspaceActionError.value = "请先成功读取工作区任务状态，再确认切换。";
+    workspaceActionRecovery.value = "workspace";
+    return;
+  }
+  workspaceActionBusy.value = true;
+  workspaceActionMessage.value = "";
+  workspaceActionError.value = "";
+  workspaceActionRecovery.value = "";
+  try {
+    const result = await api.activate_workspace(selection.selectionId);
+    if (result?.status === "restarting") {
+      workspaceActionMessage.value = result.message || "正在关闭当前窗口并在所选工作区重新打开。";
+      pendingWorkspaceSelection.value = null;
+      return;
+    }
+    if (result?.status === "blocked") {
+      workspaceActionError.value = result.message || "任务尚未结束，请完成或取消任务后重试。";
+      workspaceActionRecovery.value = "workspace";
+      await loadWorkspace();
+      return;
+    }
+    workspaceActionError.value = result?.message || "工作区切换失败，请重新选择后重试。";
+    workspaceActionRecovery.value = "workspace";
+    pendingWorkspaceSelection.value = null;
+  } catch (error) {
+    workspaceActionError.value = userMessage(error, "工作区切换失败，请重新选择后重试。");
+    workspaceActionRecovery.value = "workspace";
+    pendingWorkspaceSelection.value = null;
+  } finally {
+    workspaceActionBusy.value = false;
+  }
+}
+
+function clearWorkspaceSelection() {
+  pendingWorkspaceSelection.value = null;
+  workspaceActionError.value = "";
+  workspaceActionRecovery.value = "";
+}
+
+function clearCuratedPreview() {
+  curatedPreview.value = null;
+  workspaceActionError.value = "";
+  workspaceActionRecovery.value = "";
 }
 
 async function retryJob(job) {
@@ -536,10 +1057,98 @@ function formatTimestamp(value) {
     : parsed.toLocaleString("zh-CN", { hour12: false });
 }
 
-function formatRunRange(run) {
-  return run.period_start && run.period_end
-    ? `${String(run.period_start).slice(0, 10)} ≤ 数据 < ${String(run.period_end).slice(0, 10)}`
-    : "暂无月份记录";
+function rootKindLabel(rootKind) {
+  return rootKind === "local" ? "本地工作区" : "工作区类型未知";
+}
+
+function querySourceLabel(query) {
+  return query?.source_label || (query?.backend === "mysql" ? "MySQL" : "本地文件");
+}
+
+function previewStatusLabel(status) {
+  return ({ ready: "可预览", blocked: "需要处理", empty: "没有完整运行" })[status] || "预览状态未知";
+}
+
+function importItemStateLabel(state) {
+  return ({ copy: "将复制", unchanged: "内容相同", conflict: "身份冲突", invalid: "无效" })[state] || "状态未知";
+}
+
+function importSourceLabel(sourceMarker) {
+  return sourceMarker === "local-curated-directory" ? "整理好的本地成果" : "本地导入来源";
+}
+
+function formatBytes(value) {
+  const bytes = Number(value);
+  if (!Number.isFinite(bytes) || bytes <= 0) {
+    return "0 B";
+  }
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  const units = ["KB", "MB", "GB"];
+  let size = bytes;
+  let unitIndex = -1;
+  do {
+    size /= 1024;
+    unitIndex += 1;
+  } while (size >= 1024 && unitIndex < units.length - 1);
+  return `${size.toFixed(size >= 10 ? 0 : 1)} ${units[unitIndex]}`;
+}
+
+function shortCommit(commit) {
+  return typeof commit === "string" && commit ? commit.slice(0, 12) : "未提供";
+}
+
+function shortRunId(runId) {
+  const value = String(runId || "");
+  return value.length > 12 ? `…${value.slice(-8)}` : value || "未知";
+}
+
+function buildMetadataLabel(identity) {
+  if (!identity) {
+    return "未提供";
+  }
+  if (identity.metadata_valid === false) {
+    return "无法核对";
+  }
+  if (identity.metadata_valid === true) {
+    return "已核对";
+  }
+  return identity.build_id === "source" ? "源码运行" : "未提供";
+}
+
+function buildField(value, identity) {
+  if (identity?.metadata_valid === false) {
+    return "无法核对";
+  }
+  return value || "未提供";
+}
+
+function artifactHashLabel(identity) {
+  if (identity?.metadata_valid === false) {
+    return "无法核对";
+  }
+  if (identity?.artifact_sha256) {
+    return identity.artifact_sha256;
+  }
+  return identity?.build_id === "source" ? "源代码运行；无安装包哈希" : "未提供";
+}
+
+function sourceDirtyLabel(identity) {
+  if (identity?.metadata_valid === false) {
+    return "无法核对";
+  }
+  if (identity?.source_dirty === true) {
+    return "存在改动";
+  }
+  if (identity?.source_dirty === false) {
+    return "干净";
+  }
+  return identity?.source_dirty === null ? "未知" : "未提供";
+}
+
+function safeBridgeMessage(value, fallback) {
+  return typeof value === "string" && value.trim() ? value.trim() : fallback;
 }
 
 function userMessage(error, fallback) {
@@ -558,6 +1167,8 @@ watch(
 
 onMounted(() => {
   document.addEventListener("visibilitychange", handleVisibilityChange);
+  window.addEventListener("pywebviewready", handlePywebviewReady);
+  refreshBridgeAvailability();
   if (controlAvailable) {
     void loadJobs();
     void loadCapabilities();
@@ -566,7 +1177,10 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   jobsRequestSerial += 1;
+  capabilitiesRequestSerial += 1;
+  workspaceRequestSerial += 1;
   document.removeEventListener("visibilitychange", handleVisibilityChange);
+  window.removeEventListener("pywebviewready", handlePywebviewReady);
   clearPoll();
 });
 </script>

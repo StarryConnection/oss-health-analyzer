@@ -6,9 +6,12 @@ import {
   cancelControlJob,
   createRepositoryAnalysisJob,
   fetchRecentControlJobs,
+  fetchControlWorkspace,
   hasControlSession,
+  importCuratedResults,
   isSameOriginControlBase,
   preflightRepositoryAnalysis,
+  previewCuratedImport,
   retryControlJob
 } from "../src/api.js";
 
@@ -16,11 +19,13 @@ import {
 const SESSION_VALUE = "frontend-test-session-value-0123456789";
 const originalDocument = globalThis.document;
 const originalFetch = globalThis.fetch;
+const originalSetTimeout = globalThis.setTimeout;
 
 
 afterEach(() => {
   globalThis.document = originalDocument;
   globalThis.fetch = originalFetch;
+  globalThis.setTimeout = originalSetTimeout;
 });
 
 
@@ -140,6 +145,76 @@ test("recent task loading keeps empty and exact-size lists to one request", asyn
     assert.equal(calls[0].url, "/api/v1/control/jobs?offset=0&limit=100&order=desc");
     assert.equal(result.total, total);
   }
+});
+
+
+test("workspace status uses the protected same-origin control API", async () => {
+  const calls = [];
+  globalThis.document = documentWithSession(SESSION_VALUE);
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return jsonResponse({ schema_version: 1, workspace: { name: "ProjectHealth" } });
+  };
+
+  const result = await fetchControlWorkspace();
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "/api/v1/control/workspace");
+  assert.equal(calls[0].options.method, "GET");
+  assert.equal(calls[0].options.headers["X-Project-Health-Session"], SESSION_VALUE);
+  assert.deepEqual(result.workspace, { name: "ProjectHealth" });
+});
+
+
+test("curated preview and import send only opaque IDs through protected routes", async () => {
+  const calls = [];
+  const timeouts = [];
+  globalThis.document = documentWithSession(SESSION_VALUE);
+  globalThis.setTimeout = (callback, delay) => {
+    timeouts.push(delay);
+    return originalSetTimeout(callback, delay);
+  };
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return jsonResponse(url.endsWith("/imports")
+      ? {
+          status: "imported",
+          summary: {
+            imported_run_count: 1,
+            unchanged_run_count: 0,
+            file_count: 4,
+            byte_count: 8192
+          }
+        }
+      : { status: "ready" });
+  };
+
+  await previewCuratedImport("source-selection-id");
+  await importCuratedResults("preview-id");
+
+  assert.deepEqual(calls.map(({ url }) => url), [
+    "/api/v1/control/curated/previews",
+    "/api/v1/control/curated/imports"
+  ]);
+  assert.ok(calls.every(({ options }) => options.method === "POST"));
+  assert.ok(calls.every(({ options }) => options.headers["X-Project-Health-Session"] === SESSION_VALUE));
+  assert.deepEqual(JSON.parse(calls[0].options.body), { selection_id: "source-selection-id" });
+  assert.deepEqual(JSON.parse(calls[1].options.body), { preview_id: "preview-id" });
+  assert.deepEqual(timeouts, [60000, 60000]);
+});
+
+
+test("curated import does not accept malformed success payloads", async () => {
+  globalThis.document = documentWithSession(SESSION_VALUE);
+  globalThis.fetch = async () => jsonResponse({
+    status: "ready",
+    summary: { imported_run_count: 1 }
+  });
+
+  await assert.rejects(
+    importCuratedResults("preview-id"),
+    (error) => error instanceof ApiError && error.code === "invalid_import_response"
+  );
 });
 
 

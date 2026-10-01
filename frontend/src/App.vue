@@ -209,7 +209,7 @@
           <strong>{{ selectedRun.repo }}</strong>
           <span>{{ selectedRun.source_run_id }}</span>
           <span class="dot-separator">·</span>
-          <span>{{ formatDate(selectedRun.period_start) }} 至 {{ formatDate(selectedRun.period_end) }}</span>
+          <span>{{ formatRunPeriodRange(selectedRun) }}</span>
           <span class="dot-separator">·</span>
           <span>{{ selectedRun.period_count }} 个月</span>
           <span class="health-availability" :class="{ available: selectedRun.health_available }">
@@ -243,7 +243,9 @@
           <strong>数据加载失败</strong>
           <p>{{ globalError }}</p>
         </div>
-        <button class="secondary-button" type="button" @click="retryDetails">重试</button>
+        <button class="secondary-button" type="button" @click="runsListError ? loadRuns() : retryDetails()">
+          {{ runsListError ? "重新读取运行列表" : "重试" }}
+        </button>
       </div>
 
       <template v-if="selectedRun && !globalError">
@@ -507,6 +509,7 @@
         :runs-loading="loadingRuns"
         :runs-error="runsListError"
         :focus-job-id="focusJobId"
+        :reload-runs="loadRuns"
         @show-analysis="setActiveView('analysis')"
         @open-run="openRunFromWorkspace"
         @retry-runs="loadRuns"
@@ -531,6 +534,7 @@ import HiveActivityPanel from "./components/HiveActivityPanel.vue";
 import HiveWarehousePanel from "./components/HiveWarehousePanel.vue";
 import UsageGuide from "./components/UsageGuide.vue";
 import WorkspacePanel from "./components/WorkspacePanel.vue";
+import { formatRunPeriodRange, runDisplayLabel } from "./workspace.js";
 import {
   ApiError,
   fetchAnnotationReport,
@@ -604,7 +608,8 @@ const themeOptions = [
 const runOptions = computed(() =>
   runs.value.map((run) => ({
     value: runKey(run),
-    label: run.repo + " · " + run.source_run_id
+    label: runDisplayLabel(run),
+    title: run.source_run_id
   }))
 );
 const activeTheme = computed(() => {
@@ -1208,13 +1213,6 @@ function barSeries(name, data, color) {
     itemStyle: { color, borderRadius: [4, 4, 0, 0] },
     data
   };
-}
-
-function formatDate(value) {
-  if (!value) {
-    return "暂无";
-  }
-  return String(value).slice(0, 10);
 }
 
 function formatScore(value) {

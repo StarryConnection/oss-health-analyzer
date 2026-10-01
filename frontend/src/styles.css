@@ -492,12 +492,12 @@ h2 {
 
 .fluent-select-option {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   width: 100%;
   min-height: 38px;
-  padding: 0 10px;
+  padding: 8px 10px;
   border: 0;
   border-radius: 9px;
   background: transparent;
@@ -509,6 +509,12 @@ h2 {
     background-color var(--motion-fast) var(--ease-standard),
     color var(--motion-fast) var(--ease-standard),
     transform var(--motion-fast) var(--ease-emphasized);
+}
+
+.fluent-select-option > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .fluent-select-option:hover,
@@ -3389,6 +3395,10 @@ tbody tr {
   font-size: 17px;
 }
 
+.workspace-capability-grid strong {
+  overflow-wrap: anywhere;
+}
+
 .workspace-diagnostic-grid small {
   color: var(--muted);
   font-size: 9px;
@@ -3652,6 +3662,13 @@ tbody tr {
   font-size: 13px;
 }
 
+.workspace-run-period {
+  overflow-wrap: anywhere;
+  color: var(--blue);
+  font-size: 10px;
+  font-weight: 700;
+}
+
 .workspace-run-heading code {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3733,11 +3750,208 @@ tbody tr {
   font-size: 9px;
 }
 
+.workspace-data-actions,
+.workspace-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.workspace-context-grid,
+.workspace-import-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.workspace-context-grid article,
+.workspace-import-summary article {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+}
+
+.workspace-context-grid span,
+.workspace-import-summary span {
+  color: var(--soft-muted);
+  font-size: 9px;
+}
+
+.workspace-context-grid strong,
+.workspace-import-summary strong {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.workspace-context-grid small {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.workspace-import-preview {
+  display: grid;
+  gap: 14px;
+  padding: 17px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-strong);
+}
+
+.workspace-import-preview h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.workspace-import-preview .workspace-section-heading {
+  align-items: center;
+}
+
+.workspace-status-pill.status-ready,
+.workspace-status-pill.status-copy,
+.workspace-status-pill.status-imported,
+.workspace-status-pill.status-unchanged {
+  background: rgba(21, 155, 155, 0.12);
+  color: var(--teal);
+}
+
+.workspace-status-pill.status-blocked,
+.workspace-status-pill.status-conflict,
+.workspace-status-pill.status-invalid {
+  background: rgba(217, 94, 89, 0.1);
+  color: var(--red);
+}
+
+.workspace-status-pill.status-empty {
+  background: rgba(126, 147, 172, 0.12);
+  color: var(--muted);
+}
+
+.workspace-import-summary {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.workspace-import-summary strong {
+  font-size: 15px;
+}
+
+.workspace-import-item-list {
+  display: grid;
+  gap: 8px;
+  max-height: 390px;
+  overflow: auto;
+  padding-right: 3px;
+}
+
+.workspace-import-item-list > article {
+  display: grid;
+  gap: 11px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.workspace-import-item-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.workspace-import-item-heading > div {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.workspace-import-item-heading strong {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 11px;
+}
+
+.workspace-import-item-heading small {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.workspace-import-item-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+  margin: 0;
+}
+
+.workspace-import-item-meta > div {
+  min-width: 0;
+}
+
+.workspace-import-item-meta dt {
+  color: var(--soft-muted);
+  font-size: 8px;
+}
+
+.workspace-import-item-meta dd {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 9px;
+}
+
+.workspace-import-errors {
+  padding: 12px;
+  border: 1px solid rgba(229, 165, 43, 0.32);
+  border-radius: 10px;
+  background: rgba(229, 165, 43, 0.07);
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.workspace-import-errors strong {
+  color: var(--ink);
+}
+
+.workspace-import-errors ul {
+  display: grid;
+  gap: 7px;
+  margin: 8px 0 0;
+  padding-left: 19px;
+}
+
+.workspace-import-errors li {
+  padding-left: 2px;
+  line-height: 1.5;
+}
+
+.workspace-import-errors code {
+  display: inline-block;
+  margin: 4px 4px 0 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.workspace-hash-card strong {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  font: 10px/1.5 Consolas, "Cascadia Code", monospace;
+}
+
 @media (max-width: 900px) {
   .workspace-task-summary,
   .workspace-run-summary,
   .workspace-capability-grid,
-  .workspace-detail-grid {
+  .workspace-detail-grid,
+  .workspace-import-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -3759,8 +3973,17 @@ tbody tr {
   }
 
   .workspace-hero .primary-button,
-  .workspace-section-heading .secondary-button {
+  .workspace-section-heading .secondary-button,
+  .workspace-data-actions button,
+  .workspace-confirm-actions button {
     width: 100%;
+  }
+
+  .workspace-data-actions,
+  .workspace-confirm-actions {
+    display: grid;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .workspace-tabs {
@@ -3772,10 +3995,17 @@ tbody tr {
   .workspace-run-summary,
   .workspace-diagnostic-grid,
   .workspace-capability-grid,
+  .workspace-context-grid,
+  .workspace-import-summary,
+  .workspace-import-item-meta,
   .workspace-detail-grid,
   .workspace-run-grid,
   .workspace-directory-list {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace-import-preview {
+    padding: 13px 11px;
   }
 
   .workspace-job-toggle {
