@@ -6,9 +6,11 @@
 
 截至 2026-10-01，第二阶段计划 46–55 的实施与验收门槛均已完成。Plan52 的 queued、running、interrupted、cancelled 页面证据见[Plan52 专项报告](docs/experiments/plan52_task_states_2026-10-01.md)，success、partial_failure、failed 和 retry 的页面记录见[阶段验收记录](docs/experiments/stage2_acceptance_2026-09-30.md)。Plan53 的真实 Ctrl+C 收尾（C3）也已通过。
 
-当前桌面候选位于 `dist/windows-stage2-20261001/ProjectHealthStudio.exe`。候选的 native、browser 和 SDK 故障提示确认路径均已通过；完整包身份与启动说明见下方 Windows 快速开始，实机证据见[Plan54 专项报告](docs/experiments/plan54_desktop_fallback_2026-10-01.md)及[阶段验收记录](docs/experiments/stage2_acceptance_2026-09-30.md#plan54-sdk-confirmed-exit)。
+当前桌面包位于 `dist/windows-plan56-20261001/ProjectHealthStudio.exe`；同目录的 `ProjectHealthStudio-已有项目结果.lnk` 显式打开隔离 workspace 中的 15 个已有分析运行。Plan56 修复了筛选控件错位与显式数据根请求额外读取启动目录 `.env` 的问题，并增加空数据时进入新增分析或使用说明的入口。真实宽/窄页面、空状态导航，以及新 EXE 中的仓库切换、月份筛选和正常关闭均已实测；范围与证据见[Plan56 修复记录](docs/experiments/plan56_desktop_data_ui_2026-10-01.md)。此前 stage2 包的 native、browser 和 SDK 故障提示验收保留在[Plan54 专项报告](docs/experiments/plan54_desktop_fallback_2026-10-01.md)及[阶段验收记录](docs/experiments/stage2_acceptance_2026-09-30.md#plan54-sdk-confirmed-exit)。
 
-Plan55 的最终 Python 回归为 474 passed、1 skipped、2 warnings（49.42 秒）；compileall、12 条 CLI help、UsageGuide 修正后的前端 21 项测试、同源生产构建及 PowerShell AST 检查通过。敏感特征扫描确认 0 个真实秘密，2 个候选均为合成测试夹具。源码回归对应冻结的 `d3f0980`/`e988849` 源码基线；本轮最终提交记录包含更新后文档集的链接核对结果、Git 差异检查与工作树收尾证据。检查范围见[回归报告](docs/experiments/stage2_regression_2026-10-01.md)。真实 GitHub 采集未获授权，按边界未执行；它不由离线 fixture 代替。阶段结果见[交付汇总](docs/experiments/stage2_delivery_2026-10-01.md)。
+Plan56 的 Python 全量回归为 477 passed、1 skipped、2 warnings（55.37 秒），前端 21 项测试与生产构建通过。显式数据根请求跳过额外的 cwd dotenv 加载，仍支持显式配置的可选 MySQL 后端；本轮没有连接数据库或执行 GitHub 采集。源与 workspace 中 59 个 curated 聚合文件逐项 SHA-256 一致。
+
+此前 Plan55 的最终 Python 回归为 474 passed、1 skipped、2 warnings（49.42 秒）；compileall、12 条 CLI help、UsageGuide 修正后的前端 21 项测试、同源生产构建及 PowerShell AST 检查通过。该轮敏感特征扫描确认 0 个真实秘密，2 个候选均为合成测试夹具。源码回归对应当时冻结的 `d3f0980`/`e988849` 源码基线；Plan55 最终提交记录包含当时文档集的链接核对结果、Git 差异检查与工作树收尾证据。检查范围见[回归报告](docs/experiments/stage2_regression_2026-10-01.md)。真实 GitHub 采集未获授权，按边界未执行；它不由离线 fixture 代替。阶段结果见[交付汇总](docs/experiments/stage2_delivery_2026-10-01.md)。
 
 已实现并验证的主要能力：
 
@@ -77,15 +79,20 @@ Hive v2 月度活动面板是独立于 Python 主看板的可选只读入口：A
 
 ### Windows：启动桌面程序
 
-当前验收候选（补完 SDK 确认退出复测后启用）路径为 [dist/windows-stage2-20261001/ProjectHealthStudio.exe](dist/windows-stage2-20261001/ProjectHealthStudio.exe)，版本 0.1.0，18,119,852 bytes，SHA-256 DB5AFD06035EDB545E540D067B1574C486FE26CC27019F6BC3D70382C5AF97F5。旧版仍运行的路径是 dist/windows/ProjectHealthStudio.exe，大小 18,118,557 bytes，SHA-256 803F2B38CEB853652B2F21B86DD8F879EE0243DBA3063D9A60DB2667846AD0CD；两包版本号相同，用路径和哈希区分。
+查看已有项目结果，推荐双击 [ProjectHealthStudio-已有项目结果.lnk](dist/windows-plan56-20261001/ProjectHealthStudio-已有项目结果.lnk)。这是原生 EXE 快捷方式，显式指向同目录 `workspace` 的 15 个真实分析运行；快照只包含指标与健康度聚合文件，实验、标注评估和 Hive 报告没有复制，因此相应报告区可为空。
 
-候选正式启用前，先关闭旧程序，再启动新版；两者都默认监听 127.0.0.1:8766，使用相同的 %LOCALAPPDATA%\ProjectHealth 数据根，不要同时运行，也不会自动迁移用户数据。
+当前 [ProjectHealthStudio.exe](dist/windows-plan56-20261001/ProjectHealthStudio.exe) 为版本 0.1.0，18,147,702 bytes，SHA-256 `DFC04FF780AE87BB7FFE6CE9DA8194B5F813EA64A98B6217C6500DDFE1CF4B8D`。从仓库根目录也可直接指定该 workspace：
 
-通过 SDK 故障提示确认退出复测后，启动命令为：
+```powershell
+& '.\dist\windows-plan56-20261001\ProjectHealthStudio.exe' `
+  --project-root "$PWD\dist\windows-plan56-20261001\workspace"
+```
 
-    & '.\dist\windows-stage2-20261001\ProjectHealthStudio.exe'
+直接双击 EXE 时，数据根仍是 `%LOCALAPPDATA%\ProjectHealth`；本轮只读盘点该根有 2 个已有运行，和快捷方式中的 15 个运行是不同目录。程序不会自动合并或迁移数据。桌面程序默认监听 `127.0.0.1:8766`，打开前先关闭占用该端口的旧实例。
 
-更细的浏览器回退步骤见[Windows 桌面版说明](docs/windows_desktop.md)。当前 Plan54 与 Plan55 状态及逐项证据见[阶段验收更新](docs/experiments/stage2_acceptance_2026-09-30.md#plan54-candidate-browser-confirmed)和[阶段交付汇总](docs/experiments/stage2_delivery_2026-10-01.md)。
+此前 `dist/windows/ProjectHealthStudio.exe`（18,118,557 bytes，SHA-256 `803F2B38CEB853652B2F21B86DD8F879EE0243DBA3063D9A60DB2667846AD0CD`）和 `dist/windows-stage2-20261001/ProjectHealthStudio.exe`（18,119,852 bytes，SHA-256 `DB5AFD06035EDB545E540D067B1574C486FE26CC27019F6BC3D70382C5AF97F5`）均保留且未被覆盖。三个包版本号相同，用路径和哈希区分。
+
+更多数据根、浏览器回退与启停说明见[Windows 桌面版说明](docs/windows_desktop.md)；本轮新包的实测记录见[Plan56 修复记录](docs/experiments/plan56_desktop_data_ui_2026-10-01.md)。此前 Plan54/55 的验收范围见[阶段交付汇总](docs/experiments/stage2_delivery_2026-10-01.md)。
 
 ### 从源码启动本地应用
 
