@@ -4,7 +4,7 @@
 
 本轮验收使用候选包 `dist/windows-stage2-20261001/ProjectHealthStudio.exe`，SHA-256 为 `DB5AFD06035EDB545E540D067B1574C486FE26CC27019F6BC3D70382C5AF97F5`，大小 18,119,852 字节。它对应 Python 桌面初始化安全收尾提交 `d3f0980` 和使用说明修订提交 `e988849`。未覆盖原 `dist/windows/ProjectHealthStudio.exe`。
 
-原生桌面离线完整链和 `--browser` 回退已通过实机验收。指定临时 Runtime 目录触发了真实 WebView2 SDK 初始化失败；30 秒安全提示真实出现，且提示出现前候选服务已停止。由于 Sky 没有返回本轮候选的唯一窗口，最终的原生提示确认和自然退出码没有验收成功，故 Plan54 的 Runtime 故障门仍未闭合；强制清理记录不算用户确认或正常退出。
+原生桌面离线完整链和 `--browser` 回退已通过实机验收。WebView2 故障路径已有真实 SDK 初始化异常、30 秒安全提示画面和提示前停服的实机证据；本次人工桌面重试也捕获了完整超时提示，候选 EXE 的 Process 句柄自然返回 `ExitCode=1`，watchdog 未介入。用户尚未确认是否点击了提示中的“确定”，因此目前不将 Runtime 故障确认门标为完成；watchdog 或操作员清理都不算用户确认或正常退出。
 
 ## 包与源码对应
 
@@ -47,7 +47,7 @@
 
 ## WebView2 SDK 初始化失败
 
-**结果：初始化失败和服务停止已验证；提示确认/自然退出未验证。** 在候选进程环境中将 `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` 指向本轮 QA 下一个不存在且未创建的目录，并将 `WEBVIEW2_USER_DATA_FOLDER` 指向隔离目录。Microsoft 文档说明该环境变量可覆盖 WebView2 固定版本 Runtime 目录选择，空/缺省配置则按安装 Runtime 搜索；本测试没有检查或声称系统是否安装 Evergreen Runtime。[Microsoft `CoreWebView2Environment.CreateAsync` 文档](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2environment.createasync?view=webview2-dotnet-1.0.3595.46)
+**历史首轮结果：真实 SDK 初始化异常、30 秒安全提示与提示前停服已验证；当时提示确认和自然退出未验证。** 在候选进程环境中将 `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` 指向本轮 QA 下一个不存在且未创建的目录，并将 `WEBVIEW2_USER_DATA_FOLDER` 指向隔离目录。Microsoft 文档说明该环境变量可覆盖 WebView2 固定版本 Runtime 目录选择，空/缺省配置则按安装 Runtime 搜索；本测试没有检查或声称系统是否安装 Evergreen Runtime。[Microsoft `CoreWebView2Environment.CreateAsync` 文档](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2environment.createasync?view=webview2-dotnet-1.0.3595.46)
 
 候选 stderr 出现实际 SDK 初始化异常：`System.IO.FileNotFoundException`、HRESULT `0x80070002`，发生于 `CoreWebView2Environment.CreateAsync` 并经 WinForms `WebView2.InitCoreWebView2Async` 路径传播；这不是人为抛错或一般应用数据 I/O 错误。应用真实显示了 30 秒安全提示：
 
@@ -66,11 +66,21 @@
 - `build/acceptance/plan54-sdk-final-confirm-20261001-2133z/` 中的 DB5 候选于 `04:15:03.243Z` 启动（PID 11792，子进程 28204）。Sky inventory 在 `04:16:59.137–04:16:59.478Z` 返回 0 个本轮候选 app/window，也没有残留的旧 Project Health Studio 条目。`04:22:30.351Z` 两个同路径候选进程仍在，但 8774 TCP 连接失败；操作员于 `04:23:26.918Z` 精确停止这两个进程，候选句柄 ExitCode `-1`，随后 8774 独占绑定成功。无窗口、截图或确认操作证据。
 - 应用户要求再次打开提示后，使用 `build/acceptance/plan54-sdk-assisted-20261001-0425z/launcher.ps1` 启动同一 DB5 包（PID 20424，子进程 28280；`04:27:22.059Z`）。启动器使用正常窗口样式，并仅向候选进程设置缺失 Runtime 路径和隔离数据目录。初始化期限后 `04:29:28.310Z` 检查时两个进程仍在，8774 TCP 连接失败、独占绑定成功。本轮安排等待用户查看并点击提示，至 `04:39:22.059Z` watchdog 截止时未收到截图或确认回报，因此没有 Sky 窗口观察或点击时间记录。验收启动器的 watchdog 于 `04:39:22.770Z` 结束候选父进程，句柄 ExitCode 为 `-1`。`04:40:43Z` 同路径子进程 28280 仍存活，故操作员于 `04:42:57.583Z` 按候选镜像路径和启动时间清理。最终候选进程数为 0，8774 独占绑定成功；这是验收启动器 watchdog 与操作员清理，不代表提示已确认或应用自然退出。
 
-这两轮补验都没有证明用户看到或确认原生提示。此前已捕获的真实 SDK 异常、30 秒提示与提示前停服证据仍保留在本记录；本轮 SDK 确认/自然 ExitCode 1 的验收门仍未通过。
+随后进行的第六轮（QA 根标签 `build/acceptance/plan54-sdk-userassist-20261001-0616z`）仍使用同一 DB5 候选。候选父 PID 37960 于 `06:24:09.0057Z` 启动，onefile 子 PID 31804 于 `06:24:09.2915Z` 启动，launcher PID 为 28072，deadline 为 `06:32:09.001Z`。`06:29:04.545Z` 采样时父子进程均存活；8774 TCP 连接失败且独占绑定成功。Sky 快照返回 `apps=[]` 并报浏览器扩展 `nodeRepl.fetch request failed`，没有匹配窗口；用户报告没有看到提示，随后确认 Alt+Tab 中也没有。该 Sky 结果只记录工具状态，不能证明窗口实际不存在。该轮 stderr 确认了 `System.IO.FileNotFoundException`、HRESULT `0x80070002` 和 `CoreWebView2Environment.CreateAsync`；未发现 timeout、30 秒、MessageBox 或 `webview_init_timeout` 文本，因此不能把先前轮次的 30 秒安全提示归到第六轮。
+
+第六轮 watchdog 于 `06:32:09.263Z` 查询进程树时遇到 `Microsoft.Management.Infrastructure.CimException`，随后于 `06:32:09.270Z` 结束父 PID 37960，Process 句柄 ExitCode 为 `-1`、`watchdogIntervened=true`。`06:36:03.111Z` 按子 PID 31804 的候选镜像路径和精确启动时间执行操作员清理；`06:36:03.171Z` launcher 写入终态：本轮候选进程数为 0、8774 独占绑定成功。`07:20:40Z` 的独立复核再次确认父、子和 launcher 均不存在，8774 可独占绑定。用户未看到提示，未发生截图或点击；本轮不是自然 ExitCode 1。
+
+之后首次双击人工入口 `build/acceptance/plan54-sdk-manual-20261001-0636z/START-ON-DESKTOP.cmd`，用户报告命令窗口闪退且等待一分钟仍未出现提示。复核发现 `project-root`、`webview2-user-data`、`tmp`、`localappdata`、`appdata` 五个隔离目录均不存在；旧 launcher 在候选启动和写入 `candidate-run.json`、`timeline.jsonl`、single-use lock 之前于目录检查处退出。该次没有启动 EXE，也没有 SDK UI 证据。随后只在固定忽略 QA 根内创建这五个目录，`PreflightOnly` 以 exit 0 完成；预检未启动 EXE，且没有生成运行 metadata、timeline 或 reservation lock。修订后的双击入口经独立复核通过，要求用已验证的 PowerShell 7/.NET `Process.Kill(bool)` 能力，保留准确进程身份、为输出捕获设有界等待，并只操作本轮候选。随后用户从交互桌面再次启动该入口，本轮运行结果见下文。
+
+用户随后从交互桌面再次启动同一入口，运行的仍是 DB5 候选。候选 Process 身份核对到 `dist/windows-stage2-20261001/ProjectHealthStudio.exe`（SHA-256 `DB5AFD06035EDB545E540D067B1574C486FE26CC27019F6BC3D70382C5AF97F5`），候选主进程 PID 38316，launcher PID 40540；候选进程开始时间 `2026-10-01T08:12:40.7401034Z`。本次窗口显示完整 WebView2 30 秒初始化超时提示：标题 `Project Health Studio`，正文说明应用已停止，可使用 `--browser` 重试且不会自动下载组件，并显示“确定”按钮（见[完整提示截图](../assets/acceptance/plan54-candidate-sdk-timeout-prompt-2026-10-01.png)）。本次 stderr 中 `FileNotFoundException`、`0x80070002` 和 `CoreWebView2Environment.CreateAsync` 各出现一次；没有 timeout 字样。截图证明本次提示实际出现，不据此推断特定 SDK 初始化回调。当前记录没有 onefile 子 PID，也没有提示显示时的端口探针，因此不声称逐 PID 核验完整父子树或本次提示期间停服。
+
+候选 Process 句柄于 `2026-10-01T08:13:20.323Z` 自然结束，记录应用 `ExitCode=1`；`watchdogIntervened=false`、没有调用 `Kill(true)`，标准输出和错误捕获均完成。结束后的同路径候选进程计数为 0，8774 独占绑定成功。launcher wrapper 的退出记录为 0；该值属于 wrapper，不是候选 EXE 退出码。timeline 未记录按钮点击时间，用户是否点击“确定”仍待回报，因此不把 `ExitCode=1` 归因于该按钮操作，也暂不宣布 SDK 确认门通过。
+
+此前各轮未获得提示确认的结论按各自证据保留。本次人工重试已证明完整超时提示出现，并记录候选自然 `ExitCode=1`、watchdog 未介入及 8774 在退出后释放；但用户确认点击仍待回报，故最终 SDK 确认门保持待确认。人工入口仅存在于本机忽略目录，不是干净克隆可直接使用的交付文件。
 
 ## 截图证据
 
-以下 6 张图片均对应 DB5 候选（EXE 构建文件时间为 2026-10-01 02:52 +08:00；这些截图均在此后产生），画面仅含候选界面或本轮隔离合成数据，不含用户项目材料或凭据。Native 使用说明图显示 `e988849` 修订后的文案。SDK 提示图受捕获区域裁切，完整提示正文以本节文字及本地 QA 可访问性记录为准，不把该图当作退出证明。
+以下 7 张图片均对应 DB5 候选（EXE 构建文件时间为 2026-10-01 02:52 +08:00；截图均在此后产生），画面仅含候选界面或本轮隔离合成数据，不含用户项目材料或凭据。Native 使用说明图显示 `e988849` 修订后的文案。旧 SDK 提示截图有裁切；新增完整提示图显示标题、正文和“确定”按钮，但截图本身不能证明按钮已点击。
 
 | 文件 | 内容 | SHA-256 |
 | --- | --- | --- |
@@ -80,6 +90,7 @@
 | [浏览器回退说明页](../assets/acceptance/plan54-candidate-browser-guide-2026-10-01.png) | 实际浏览器中的帮助页和修订文案；来自探索性尝试 | `BE6CEFE0F7F95039A3515F795051EC5835CD51D1C1CF13EC86EB83B67D4674F8` |
 | [浏览器模式原生提示](../assets/acceptance/plan54-candidate-browser-prompt-2026-10-01.jpg) | 候选浏览器模式原生退出提示；生命周期依据见上一节日志 | `86634F1CC60C169310B46F64BFF3401D05A7213695795BEE58BBB287CB9F1528` |
 | [SDK 初始化失败提示捕获](../assets/acceptance/plan54-candidate-sdk-init-failure-2026-10-01.jpg) | Native 超时安全提示，画面裁切；不证明确认退出 | `82D160563D997610DD6C21AECCDF4281B240AFB993BF643E603941345EF9C953` |
+| [SDK 超时提示完整画面](../assets/acceptance/plan54-candidate-sdk-timeout-prompt-2026-10-01.png) | 本次人工重试捕获的完整标题、正文和“确定”按钮；不单独证明点击 | `BE769D111CA4DAFC289349812A5F69C1B1DE199CFB66E61CE9E17A598C9333C9` |
 
 本地忽略目录 `build/acceptance/plan54-final-*` 留有候选运行日志、进程时间线、受控 fixture 输出和可访问性文本；其中包含仅用于本机复核的信息，不作为公开材料。原 `dist/windows` 和用户 8766 实例均未替换或终止。
 
