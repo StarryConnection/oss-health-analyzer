@@ -218,3 +218,10 @@ Plan53 的 C3 真实 Ctrl+C 门槛已经通过。其余未通过门槛如下：
 
 
 使用新版前先关闭旧程序，再启动本轮新候选；两版都默认监听 127.0.0.1:8766，并使用 %LOCALAPPDATA%\ProjectHealth 数据根，不要同时运行，也不会自动迁移用户数据。真实 GitHub 采集未执行。
+
+<a id="plan54-sdk-confirmed-exit"></a>
+### Plan54 SDK 故障提示确认与自然退出（最终补充）
+
+本轮最终候选为 `dist/windows-stage2-20261001/ProjectHealthStudio.exe`，SHA-256 为 `DB5AFD06035EDB545E540D067B1574C486FE26CC27019F6BC3D70382C5AF97F5`。在隔离的 8774 端口和不存在的 Runtime 覆盖目录下，WebView2 SDK `CreateAsync` 返回 `System.IO.FileNotFoundException` / HRESULT `0x80070002`；30 秒 readiness timeout 后显示完整的初始化超时提示。提示图为[SDK timeout prompt](../assets/acceptance/plan54-candidate-sdk-timeout-prompt-2026-10-01.png)，SHA-256 `BE769D111CA4DAFC289349812A5F69C1B1DE199CFB66E61CE9E17A598C9333C9`。该故障注入不证明系统物理上缺少 WebView2 Runtime。
+
+候选于 `2026-10-01T08:12:40.7401034Z` 启动，`2026-10-01T08:13:20.3232557Z` 自然结束。用户确认已在查看上述截图后点击“确定”；点击的具体时刻没有记录。候选 EXE ExitCode 为 1，launcher/wrapper ExitCode 0 单独记录；watchdog 与 tree kill 均为 false，输出捕获完成。C 于 `08:18:46Z` 独立复核已知 candidate PID `38316` 和 launcher PID `40540` 均已退出，同候选路径进程数为 0，8774 独占绑定成功并立即释放；候选 SHA 与 DB5 身份一致。此次没有记录 onefile 子 PID 或可核实的父子关系，不据此声称逐 PID 核验了子进程。提示图、候选运行与自然 ExitCode 1 证据由 `c186cc0` 记录；用户确认点击“确定”由 `11332b2` 补记。此前以 watchdog 或操作员强制清理结束的失败轮次仍保留在上文，不计作自然退出。

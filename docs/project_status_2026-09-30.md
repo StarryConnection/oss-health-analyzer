@@ -79,4 +79,10 @@ GH Archive 经现有数据源决策认定不是当前 13 项指标的必要输�
 
 ## 2026-10-01 补充入口
 
+### 2026-10-01 中间验收快照（保留历史）
+
 本报告保留为 2026-09-30 仓库快照，不回写当日结论。随后 Plan52 四态真实页面验收已完成；Plan54 当前 DB5 候选 dist/windows-stage2-20261001/ProjectHealthStudio.exe（18,119,852 bytes，SHA-256 DB5AFD06035EDB545E540D067B1574C486FE26CC27019F6BC3D70382C5AF97F5）已通过 native 六个月 synthetic job/看板/关闭和 browser 页面/原生确认退出；旧 dist/windows/ProjectHealthStudio.exe（18,118,557 bytes，SHA-256 803F2B38CEB853652B2F21B86DD8F879EE0243DBA3063D9A60DB2667846AD0CD）仍是独立旧包。SDK CreateAsync 失败提示与服务安全停机已通过，唯一待补项是 SDK 故障提示下自然确认退出。此前旧版关闭后的隔离复验中 Sky inventory 为 0；04:27:22Z 人工协助轮未收到截图或用户确认回报。验收启动器的 watchdog 于 04:39:22Z 结束候选父进程后，操作员按精确路径和启动时间清理残留 QA 子进程；04:42:58Z 候选进程数为 0 且 8774 可独占绑定。该 QA 超时清理不构成自然退出证据，也不证明用户看到提示。新版正式启用前先关闭旧程序；两版共用 8766 和 ProjectHealth 数据根，不要同时运行。Plan55 最新源码回归为 474 passed、1 skipped、2 warnings。当前状态和逐项证据请查看[Plan54 桌面回退与故障报告](experiments/plan54_desktop_fallback_2026-10-01.md)、[阶段验收记录及本轮补充](experiments/stage2_acceptance_2026-09-30.md)、[Plan52 专项报告](experiments/plan52_task_states_2026-10-01.md)、[Plan55 回归报告](experiments/stage2_regression_2026-10-01.md)、[阶段实施方案](stage2_local_studio.md)、[完成审计补充](experiments/stage2_completion_audit_2026-09-30.md)和[第二阶段交付汇总](experiments/stage2_delivery_2026-10-01.md)。阶段交付尚未收口；请以这些 2026-10-01 证据为准，不把本报告原表格当作当前状态。
+
+### 2026-10-01 最终验收状态
+
+2026-10-01 最终验收补充（本段更新当前状态；保留上段截至当时的失败轮次记录）：Plans46–55 的实施与验收门槛现已完成。DB5 候选的 native、browser 与 SDK 故障提示路径均通过；SDK `CreateAsync` 返回 `FileNotFoundException` / HRESULT `0x80070002`，30 秒 readiness timeout 后显示完整提示，用户确认已点击“确定”。候选自然以 ExitCode 1 退出，watchdog/tree kill 未介入；C 于 08:18:46Z 确认已知 candidate PID 38316 和 launcher PID 40540 均已退出、同候选路径进程数为 0，8774 独占绑定成功并释放，输出捕获完成。用户点击的具体时间、onefile 子 PID 与父子关系未记录；该故障注入不证明系统物理上缺少 WebView2 Runtime。提示截图及最终过程见[阶段验收更新](experiments/stage2_acceptance_2026-09-30.md#plan54-sdk-confirmed-exit)，用户点击确认记录于提交 `11332b2`（提示和自然退出日志先由 `c186cc0` 记录）。Plan55 的 Python 474 passed、1 skipped、2 warnings、compileall、12 条 CLI help、前端 21 项测试/构建、9 个 PowerShell AST 检查及前轮扫描结果见[最终回归报告](experiments/stage2_regression_2026-10-01.md)。真实 GitHub 采集未获授权，按既定边界未执行；不会把合成 fixture 当作实时采集验收。本轮最终提交记录列出更新后文档集的链接核对结果和 Git 收尾证据。

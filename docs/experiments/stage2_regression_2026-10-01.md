@@ -2,7 +2,7 @@
 
 ## 范围与结论
 
-本报告记录计划 55 的离线基线回归，不表示第二阶段已完成。下文命令中的 <repo> 指 D:\作业\毕设\项目。源码基线为 HEAD 2508a5fac4cc12bf3caab2ae1a0460c83bba63c4。该提交包含本轮启动恢复修复的四个文件：src/project_health/api/main.py、src/project_health/application/jobs.py、tests/test_application_jobs.py、tests/test_control_api.py。回归运行时没有未提交的源代码修改；共享管理文档和计划 54 截图由并行工作保留。
+本报告主体记录计划 55 的离线回归基线；代码回归单独不代表第二阶段完成，文末最终补充汇总已通过的 Plan54 实机门槛及 Plans46–55 当前结论。下文命令中的 <repo> 指 D:\作业\毕设\项目。源码基线为 HEAD 2508a5fac4cc12bf3caab2ae1a0460c83bba63c4。该提交包含本轮启动恢复修复的四个文件：src/project_health/api/main.py、src/project_health/application/jobs.py、tests/test_application_jobs.py、tests/test_control_api.py。回归运行时没有未提交的源代码修改；共享管理文档和计划 54 截图由并行工作保留。
 
 计划 52 的 queued、running、interrupted、cancelled 页面证据以及计划 54 的桌面回退/故障门槛仍须按各自报告判断。执行回归期间，主代理转告计划 54 代理在真实 Runtime 故障注入中发现：WebView2 异步 CreateAsync 失败后，webview.start() 未把错误抛到顶层，EXE 留下白屏并残留服务；对应源码修复和候选包验收仍在进行。故本报告中的源代码检查只对应上述 HEAD，不能替代修复后的最终回归。
 
@@ -106,7 +106,7 @@ git diff --check 和 git diff --cached --check 均退出 0，没有空白错误�
 build/acceptance/plan55-20261001-55f852ee8c9a463e89430810e29a2d56/
 ~~~
 
-本报告前文保留 2508a5f 源码快照的历史基线；d3f0980 修复后的最终源码回归见文末。Plan52 四态页面已通过；Plan54 当前候选的 native 六个月 job/看板/关闭和 browser 页面/原生确认退出已通过。SDK 故障真实提示与服务安全停机已通过，唯一待补项是 SDK 故障提示下自然确认退出。此前同 SHA 候选尝试在启动 49 秒后的窗口清单中仍无唯一目标，B 于 20:55:16Z 精确清理 PID 39580/40072（ExitCode=-1）、8774 已释放；此结果不构成自然确认退出。Plan55 交付结论暂不收口。
+截至 2026-10-01 04:42:58Z 的中间现场状态快照。本报告前文保留 2508a5f 源码快照的历史基线；d3f0980 修复后的最终源码回归见文末。Plan52 四态页面已通过；Plan54 当前候选的 native 六个月 job/看板/关闭和 browser 页面/原生确认退出已通过。SDK 故障真实提示与服务安全停机已通过，唯一待补项是 SDK 故障提示下自然确认退出。此前同 SHA 候选尝试在启动 49 秒后的窗口清单中仍无唯一目标，B 于 20:55:16Z 精确清理 PID 39580/40072（ExitCode=-1）、8774 已释放；此结果不构成自然确认退出。Plan55 交付结论当时尚未收口；最终状态见本报告末尾补充。
 
 ## 修复后最终源码回归（2026-10-01）
 
@@ -133,9 +133,9 @@ python -m pytest -q -c "<repo>\pytest.ini" --rootdir="<repo>" "<repo>\tests"
 
 ### 其他检查沿用说明
 
-在 d3f0980 Python 回归期间，前端没有变化；此前 npm test 为 21 passed、0 failed、0 skipped，同源 npm run build 退出码 0，Vite 转换 578 个模块，并产生 1,238.67 kB（gzip 413.26 kB）主 JS chunk 大小提示。随后 UsageGuide.vue 修正联网时机说明；A 对该修正重跑 npm test，21 passed、0 failed，退出码 0；同源 npm run build 退出码 0，Vite 6.4.3 转换 578 个模块，当前 JS dist/assets/index-D0CVVN8Q.js 的 SHA-256 为 58bbc6808cd8ba6c80c56ba3010084181c8e4bc14158d76c682ec38a5b6159be，仍有大 chunk 提示。B 基于该 dist 构建候选 dist/windows-stage2-20261001/ProjectHealthStudio.exe，18,119,852 bytes，SHA-256 DB5AFD06035EDB545E540D067B1574C486FE26CC27019F6BC3D70382C5AF97F5。候选 job job-20260930t190914413127z-eacd7cec 已完成并进入六个月合成看板：2026-03 至 2026-08、13 项指标、baseline-v1/calibrated-v1 各 6 期、五类 fixture 资源各请求 1 次，末月原始分数 57.33/60.37、页面显示 57.3 预警/60.4 稳定；标题栏正常关闭后候选进程数 0、8774 监听 0，fixture 停止、18773 释放、QA 数据保留。browser 页面及提示人工确认退出也通过：19:55:18.985Z 点击后，持有进程句柄的 watcher 于 19:55:20.185Z 观察到候选自然退出，ExitCode=0，watchdog 未介入；退出后精确候选进程数 0，8774/9235 独占绑定成功，Chrome helper 精确清理，旧进程受保护。SDK 实际异常为 CreateAsync 的 FileNotFoundException/HRESULT 0x80070002，30 秒 ready deadline 显示初始化超时说明，提示期 HTTP 被拒绝且 8774 可用，证明服务安全停机；SDK 提示下自然确认退出仍待补验；此前同 SHA 候选尝试未获得唯一窗口，B 精确清理 PID 39580/40072（ExitCode=-1）并释放 8774；该次 QA 清理不构成自然退出。合成结果只验证本地 fixture 链路。PowerShell 脚本未执行；scripts 与 packaging 两个独立根目录下 9 个 .ps1 AST 错误数为 0。
+在 d3f0980 Python 回归期间，前端没有变化；此前 npm test 为 21 passed、0 failed、0 skipped，同源 npm run build 退出码 0，Vite 转换 578 个模块，并产生 1,238.67 kB（gzip 413.26 kB）主 JS chunk 大小提示。随后 UsageGuide.vue 修正联网时机说明；A 对该修正重跑 npm test，21 passed、0 failed，退出码 0；同源 npm run build 退出码 0，Vite 6.4.3 转换 578 个模块，当前 JS dist/assets/index-D0CVVN8Q.js 的 SHA-256 为 58bbc6808cd8ba6c80c56ba3010084181c8e4bc14158d76c682ec38a5b6159be，仍有大 chunk 提示。B 基于该 dist 构建候选 dist/windows-stage2-20261001/ProjectHealthStudio.exe，18,119,852 bytes，SHA-256 DB5AFD06035EDB545E540D067B1574C486FE26CC27019F6BC3D70382C5AF97F5。候选 job job-20260930t190914413127z-eacd7cec 已完成并进入六个月合成看板：2026-03 至 2026-08、13 项指标、baseline-v1/calibrated-v1 各 6 期、五类 fixture 资源各请求 1 次，末月原始分数 57.33/60.37、页面显示 57.3 预警/60.4 稳定；标题栏正常关闭后候选进程数 0、8774 监听 0，fixture 停止、18773 释放、QA 数据保留。browser 页面及提示人工确认退出也通过：19:55:18.985Z 点击后，持有进程句柄的 watcher 于 19:55:20.185Z 观察到候选自然退出，ExitCode=0，watchdog 未介入；退出后精确候选进程数 0，8774/9235 独占绑定成功，Chrome helper 精确清理，旧进程受保护。SDK 实际异常为 CreateAsync 的 FileNotFoundException/HRESULT 0x80070002，30 秒 ready deadline 显示初始化超时说明，提示期 HTTP 被拒绝且 8774 可用，证明服务安全停机；截至 2026-10-01 05:20:56，SDK 提示下自然确认退出仍待补验；此前同 SHA 候选尝试未获得唯一窗口，B 精确清理 PID 39580/40072（ExitCode=-1）并释放 8774；该次 QA 清理不构成自然退出。合成结果只验证本地 fixture 链路。PowerShell 脚本未执行；scripts 与 packaging 两个独立根目录下 9 个 .ps1 AST 错误数为 0。
 
-Plan52 四种状态的真实页面证据已通过，见[Plan52 专项报告](plan52_task_states_2026-10-01.md)。Plan54 当前候选 native 六个月 synthetic job/看板/标题栏关闭及 browser 页面/原生提示人工确认退出已通过。SDK 实际 CreateAsync 错误为 FileNotFoundException / HRESULT 0x80070002；30 秒 ready deadline 显示初始化超时说明，提示期 HTTP 被拒绝且 8774 可独占绑定，证明 SDK 故障时服务安全停机。SDK 故障提示下的人工确认退出及进程/端口释放是唯一待补实机项；此前旧版关闭后的隔离复验中 Sky inventory 为 0 且没有点击；04:27:22Z 人工协助轮未收到截图或用户确认回报。验收启动器的 watchdog 于 04:39:22Z 结束候选父进程后，操作员按精确路径和启动时间清理残留 QA 子进程；04:42:58Z 候选进程数为 0 且 8774 可独占绑定。该 QA 超时清理不能计为自然退出，也不证明用户看到提示，Plan55 整体交付尚不收口。以上 GUI 门槛见[Plan54 更新](stage2_acceptance_2026-09-30.md#plan54-candidate-browser-confirmed)及[Plan54 桌面回退与故障报告](plan54_desktop_fallback_2026-10-01.md)；离线回归未启动真实 GitHub、Docker、数据库或默认 Compose，也未操作用户原 EXE、服务、数据、标注或凭据。
+Plan52 四种状态的真实页面证据已通过，见[Plan52 专项报告](plan52_task_states_2026-10-01.md)。Plan54 当前候选 native 六个月 synthetic job/看板/标题栏关闭及 browser 页面/原生提示人工确认退出已通过。SDK 实际 CreateAsync 错误为 FileNotFoundException / HRESULT 0x80070002；30 秒 ready deadline 显示初始化超时说明，提示期 HTTP 被拒绝且 8774 可独占绑定，证明 SDK 故障时服务安全停机。SDK 故障提示下的人工确认退出及进程/端口释放是唯一待补实机项；此前旧版关闭后的隔离复验中 Sky inventory 为 0 且没有点击；04:27:22Z 人工协助轮未收到截图或用户确认回报。验收启动器的 watchdog 于 04:39:22Z 结束候选父进程后，操作员按精确路径和启动时间清理残留 QA 子进程；04:42:58Z 候选进程数为 0 且 8774 可独占绑定。该 QA 超时清理不能计为自然退出，也不证明用户看到提示，Plan55 整体交付在该时点尚不收口；此段为中间验收快照，最终状态见本报告末尾补充。以上 GUI 门槛见[Plan54 更新](stage2_acceptance_2026-09-30.md#plan54-candidate-browser-confirmed)及[Plan54 桌面回退与故障报告](plan54_desktop_fallback_2026-10-01.md)；离线回归未启动真实 GitHub、Docker、数据库或默认 Compose，也未操作用户原 EXE、服务、数据、标注或凭据。
 
 最终代码回归日志与空 cwd 保留在：
 
@@ -163,4 +163,25 @@ build/acceptance/plan55-20261001-final-51421fbd58d94e9e972d0972bd452bf5/
 
 git diff --check 与 git diff --cached --check 均退出码 0，空白错误均为 0；工作树检查另有 9 条 Git 换行规范化警告，涉及 README.md、docs/README.md、两份阶段验收/审计文档、docs/project_status_2026-09-30.md、docs/stage2_local_studio.md、findings.md、progress.md、task_plan.md。21 个白名单文本文件的行尾空格为 0，均有最终换行。HEAD 为 d203d0a；以源码基线 e988849 执行 git diff e988849 -- src tests frontend/src 为空，表示本轮后端/桌面与 UsageGuide 源码范围没有新增差异。未暂存任何文件。
 
-主代理随后仅在 findings.md、progress.md、task_plan.md 追加本轮计数与等待 SDK 确认的状态。2026-10-01 05:20:56 对这 3 个管理文档定向复核：GitHub/PAT、AWS、PEM、长 Bearer 与敏感赋值候选均为 0；18 个相对链接缺失目标/断锚为 0；行尾空格为 0，工作树与暂存差异检查退出码均为 0。Plan54/55 仍待 SDK 故障提示下的自然确认退出实机证据。
+主代理随后仅在 findings.md、progress.md、task_plan.md 追加本轮计数与等待 SDK 确认的状态。2026-10-01 05:20:56 对这 3 个管理文档定向复核：GitHub/PAT、AWS、PEM、长 Bearer 与敏感赋值候选均为 0；18 个相对链接缺失目标/断锚为 0；行尾空格为 0，工作树与暂存差异检查退出码均为 0。该时点 Plan54/55 仍待 SDK 故障提示下的自然确认退出；状态由下文最终验收补充更新。
+
+## Plan54/55 最终实机与回归结论（2026-10-01）
+
+截至本补充，Plan54 SDK 故障提示下的自然确认退出门槛已通过。DB5 候选在隔离环境中遇到 WebView2 SDK `CreateAsync` 的 `System.IO.FileNotFoundException` / HRESULT `0x80070002`；30 秒 readiness timeout 后显示完整初始化超时提示。用户确认已查看提示并点击“确定”，具体点击时间未记录。候选于 `2026-10-01T08:12:40.7401034Z` 启动、`08:13:20.3232557Z` 自然结束，候选 EXE ExitCode 1；launcher/wrapper ExitCode 0 单独记录。watchdog 与 tree kill 均未介入，stdout/stderr 捕获完成。C 于 `08:18:46Z` 确认已知 candidate PID `38316`、launcher PID `40540` 均已退出，同候选路径进程数为 0，8774 独占绑定成功并释放，候选 SHA 与 `DB5AFD06035EDB545E540D067B1574C486FE26CC27019F6BC3D70382C5AF97F5` 相符。未记录 onefile 子 PID 或可核实的父子关系，不据此声称逐 PID 核验过子进程；该故障注入也不证明系统物理上缺少 WebView2 Runtime。提示截图及详细验收见[Plan54 最终确认记录](stage2_acceptance_2026-09-30.md#plan54-sdk-confirmed-exit)。用户的点击确认在 `11332b2` 补记，`c186cc0` 保留当时点击待确认的原始证据快照。
+
+Plan55 的冻结源码回归仍对应 `d3f0980`/`e988849` 基线：Python 为 474 passed、1 skipped、2 warnings（49.42 秒）；compileall、12 条 CLI help、前端 21 项测试/构建、9 个 PowerShell AST 检查均通过。此前 21 文件敏感特征扫描为 0 个真实秘密、2 个合成测试候选；它不扫描 `.env`、用户数据、标注或截图。此后本轮仅同步验收文档，没有改动源码、测试或构建产物，因此不重跑代码回归。真实 GitHub 采集未获授权，仍按外部边界保持未执行；合成 fixture 不等同于 live 验收。本轮最终提交记录包含更新后文档集的链接与锚点计数、Git 差异检查及工作树收尾证据。
+
+### 最终文档与提交范围复核
+
+在 `11332b2` 之后，独立子代理对更新后的同一白名单完成复核。以下是本轮最终结果；前文的 196、199、202 个链接及旧 HEAD 记录均保留为对应时点的历史快照。
+
+| 检查 | 最终结果 |
+| --- | --- |
+| 限定文本扫描 | 21 个文本；GitHub/PAT、AWS、PEM、长 Bearer 均为 0；广义赋值候选 2，均为合成测试夹具；严格长字面量 0，未发现真实秘密 |
+| 文档链接 | 14 份 Markdown，209 个相对链接；缺失目标 0、标题及显式 HTML 锚点错误 0；另计两个外链，未联网验证 |
+| 源码冻结 | 七个指定 source/test 文件相对 `e988849` 无差异；本轮工作修改只有 Markdown 文档 |
+| 生成文件 | 六个指定新旧构建产物及 QA 路径均被 Git 忽略 |
+| Git 差异 | 工作树与暂存区 `diff --check` 均退出 0 |
+| 提交边界 | 11 个 Markdown：八份交付/状态文档及根目录三份规划文档；不包含源码、用户数据、凭据或构建产物 |
+
+Plan55 必要验收检查全部通过。最终文档按上述范围单独提交，提交后的 Git 状态及提交号由完成报告给出；不再启动服务、重跑冻结源码测试或新增功能。
