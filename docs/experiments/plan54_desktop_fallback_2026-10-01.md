@@ -4,7 +4,7 @@
 
 本轮验收使用候选包 `dist/windows-stage2-20261001/ProjectHealthStudio.exe`，SHA-256 为 `DB5AFD06035EDB545E540D067B1574C486FE26CC27019F6BC3D70382C5AF97F5`，大小 18,119,852 字节。它对应 Python 桌面初始化安全收尾提交 `d3f0980` 和使用说明修订提交 `e988849`。未覆盖原 `dist/windows/ProjectHealthStudio.exe`。
 
-原生桌面离线完整链和 `--browser` 回退已通过实机验收。WebView2 故障路径已有真实 SDK 初始化异常、30 秒安全提示画面和提示前停服的实机证据；本次人工桌面重试也捕获了完整超时提示，候选 EXE 的 Process 句柄自然返回 `ExitCode=1`，watchdog 未介入。用户尚未确认是否点击了提示中的“确定”，因此目前不将 Runtime 故障确认门标为完成；watchdog 或操作员清理都不算用户确认或正常退出。
+原生桌面离线完整链和 `--browser` 回退已通过实机验收。WebView2 故障路径已有真实 SDK 初始化异常、30 秒安全提示画面和提示前停服的实机证据；本次人工桌面重试捕获了完整超时提示，候选 EXE 的 Process 句柄自然返回 `ExitCode=1`，watchdog 未介入。用户随后在本对话明确确认点击了提示中的“确定”；准确点击 UTC 未记录。结合用户确认、完整提示截图、候选自然退出及 watchdog 未介入，本轮 SDK 故障确认门通过。此前 watchdog 或操作员清理的轮次仍不算用户确认或正常退出。
 
 ## 包与源码对应
 
@@ -74,9 +74,9 @@
 
 用户随后从交互桌面再次启动同一入口，运行的仍是 DB5 候选。候选 Process 身份核对到 `dist/windows-stage2-20261001/ProjectHealthStudio.exe`（SHA-256 `DB5AFD06035EDB545E540D067B1574C486FE26CC27019F6BC3D70382C5AF97F5`），候选主进程 PID 38316，launcher PID 40540；候选进程开始时间 `2026-10-01T08:12:40.7401034Z`。本次窗口显示完整 WebView2 30 秒初始化超时提示：标题 `Project Health Studio`，正文说明应用已停止，可使用 `--browser` 重试且不会自动下载组件，并显示“确定”按钮（见[完整提示截图](../assets/acceptance/plan54-candidate-sdk-timeout-prompt-2026-10-01.png)）。本次 stderr 中 `FileNotFoundException`、`0x80070002` 和 `CoreWebView2Environment.CreateAsync` 各出现一次；没有 timeout 字样。截图证明本次提示实际出现，不据此推断特定 SDK 初始化回调。当前记录没有 onefile 子 PID，也没有提示显示时的端口探针，因此不声称逐 PID 核验完整父子树或本次提示期间停服。
 
-候选 Process 句柄于 `2026-10-01T08:13:20.323Z` 自然结束，记录应用 `ExitCode=1`；`watchdogIntervened=false`、没有调用 `Kill(true)`，标准输出和错误捕获均完成。结束后的同路径候选进程计数为 0，8774 独占绑定成功。launcher wrapper 的退出记录为 0；该值属于 wrapper，不是候选 EXE 退出码。timeline 未记录按钮点击时间，用户是否点击“确定”仍待回报，因此不把 `ExitCode=1` 归因于该按钮操作，也暂不宣布 SDK 确认门通过。
+候选 Process 句柄于 `2026-10-01T08:13:20.323Z` 自然结束，记录应用 `ExitCode=1`；`watchdogIntervened=false`、没有调用 `Kill(true)`，标准输出和错误捕获均完成。结束后的同路径候选进程计数为 0，8774 独占绑定成功。launcher wrapper 的退出记录为 0；该值属于 wrapper，不是候选 EXE 退出码。用户后来在本对话明确确认点击了截图所示提示中的“确定”，但 timeline 未记录按钮点击时间，因此不写精确点击时刻。结合用户确认及候选自然退出、watchdog 未介入，本轮 SDK 故障确认门通过。当前记录没有 onefile 子 PID，不能声称逐 PID 核验完整父子树；stderr 证明 SDK `CreateAsync` 异常，截图则证明实际显示的是 30 秒 readiness timeout 提示，不能据此推断特定 SDK callback，也不代表系统物理上未安装 Evergreen Runtime。
 
-此前各轮未获得提示确认的结论按各自证据保留。本次人工重试已证明完整超时提示出现，并记录候选自然 `ExitCode=1`、watchdog 未介入及 8774 在退出后释放；但用户确认点击仍待回报，故最终 SDK 确认门保持待确认。人工入口仅存在于本机忽略目录，不是干净克隆可直接使用的交付文件。
+此前各轮未获得提示确认的结论按各自证据保留。本次人工重试已证明完整超时提示出现，并记录用户确认点击“确定”、候选自然 `ExitCode=1`、watchdog 未介入及 8774 在退出后释放；最终 SDK 故障确认门通过。准确点击 UTC 和 onefile 子 PID 未记录。人工入口仅存在于本机忽略目录，不是干净克隆可直接使用的交付文件。
 
 ## 截图证据
 

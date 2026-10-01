@@ -116,4 +116,4 @@ WebView2 Runtime 缺失或初始化失败时，程序会显示原生提示并说
 
 桌面程序包需要在真实 Windows EXE 上验证启动、健康度模型读取、预检、离线样例任务、页面跳转和关闭收尾。仅有 spec 配置测试或 PyInstaller 构建成功，不代表 WebView2 窗口已完成真实 GUI 验收；真实运行结果应记录在计划 54/55 的验收记录中。
 
-当前候选的原生离线完整链及 `--browser` 实际页面、原生提示确认和自然退出已通过。WebView2 故障路径已有真实 SDK 初始化异常、30 秒安全提示及提示前停服的实机证据。本次人工桌面重试再次显示完整超时提示，候选 EXE Process 句柄自然返回 `ExitCode=1`，watchdog 未介入；但用户尚未确认是否点击了提示中的“确定”，因此 SDK 确认门仍待用户回报。完整截图、wrapper 与 EXE 退出码的区别及逐轮清理历史见[Plan54 桌面回退验收记录](experiments/plan54_desktop_fallback_2026-10-01.md)。
+当前候选的原生离线完整链及 `--browser` 实际页面、原生提示确认和自然退出已通过。WebView2 故障路径已有真实 SDK 初始化异常、30 秒安全提示及提示前停服的实机证据。本次人工桌面重试再次显示完整超时提示，候选 EXE Process 句柄自然返回 `ExitCode=1`，watchdog 未介入；但用户随后在本对话明确确认点击了该提示中的“确定”（准确点击 UTC 未记录）；结合候选自然 ExitCode=1 和 watchdog 未介入，本轮 SDK 故障提示确认门通过。完整截图、wrapper 与 EXE 退出码的区别及逐轮清理历史见[Plan54 桌面回退验收记录](experiments/plan54_desktop_fallback_2026-10-01.md)。
