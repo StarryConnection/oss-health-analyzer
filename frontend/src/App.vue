@@ -82,7 +82,7 @@
               v-model="selectedKey"
               :options="runOptions"
               :disabled="loadingRuns || !runs.length"
-              :placeholder="loadingRuns ? '正在读取运行列表…' : '请选择运行结果'"
+              :placeholder="loadingRuns ? '正在读取运行列表…' : runs.length ? '请选择运行结果' : '暂无可选运行结果'"
               aria-label="运行结果"
               @change="handleRunChange"
             />
@@ -224,10 +224,17 @@
         正在读取本地运行列表…
       </div>
 
-      <div v-else-if="runs.length === 0 && !globalError" class="state-card panel empty-state">
-        <span class="state-icon">◌</span>
-        <strong>还没有可用的分析运行</strong>
-        <span>请先完成本地采集、标准化、指标计算和健康度评分。</span>
+      <div v-else-if="runs.length === 0 && !globalError" class="state-card panel empty-state dashboard-empty-state" role="status" aria-live="polite">
+        <span class="state-icon" aria-hidden="true">◌</span>
+        <div class="empty-state-content">
+          <strong>当前没有可供查看的分析运行</strong>
+          <p>运行结果和时间范围筛选暂不可用。这表示当前没有可显示的本地运行，不是加载失败。</p>
+          <p>可前往“新增分析”查看创建流程，或打开“使用说明”了解本地数据看板。</p>
+          <div class="empty-state-actions">
+            <button class="primary-button" type="button" @click="setActiveView('analysis')">查看新增分析</button>
+            <button class="secondary-button" type="button" @click="setActiveView('guide')">查看使用说明</button>
+          </div>
+        </div>
       </div>
 
       <div v-if="globalError" class="state-card panel error-state">

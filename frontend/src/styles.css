@@ -341,6 +341,7 @@ h2 {
 
 .controls-grid > .field {
   grid-template-columns: minmax(0, 1fr);
+  align-content: start;
 }
 
 .field {
@@ -1355,6 +1356,22 @@ tbody tr {
   margin: 0;
   color: var(--muted);
   font-size: 12px;
+}
+
+.dashboard-empty-state {
+  align-items: flex-start;
+}
+
+.dashboard-empty-state .empty-state-content {
+  min-width: 0;
+  flex: 1;
+}
+
+.dashboard-empty-state .empty-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
 }
 
 .state-icon {
