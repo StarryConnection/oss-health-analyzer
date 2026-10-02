@@ -79,12 +79,12 @@
           <label class="field field-wide">
             <span>运行结果</span>
             <FluentSelect
-              v-model="selectedKey"
+              :model-value="selectedKey"
               :options="runOptions"
               :disabled="loadingRuns || !runs.length"
               :placeholder="loadingRuns ? '正在读取运行列表…' : runs.length ? '请选择运行结果' : '暂无可选运行结果'"
               aria-label="运行结果"
-              @change="handleRunChange"
+              @update:model-value="selectRun"
             />
           </label>
           <div class="field field-wide period-field">
@@ -534,7 +534,11 @@ import HiveActivityPanel from "./components/HiveActivityPanel.vue";
 import HiveWarehousePanel from "./components/HiveWarehousePanel.vue";
 import UsageGuide from "./components/UsageGuide.vue";
 import WorkspacePanel from "./components/WorkspacePanel.vue";
-import { formatRunPeriodRange, runDisplayLabel } from "./workspace.js";
+import {
+  createRunSelectionController,
+  formatRunPeriodRange,
+  runDisplayLabel
+} from "./workspace.js";
 import {
   ApiError,
   fetchAnnotationReport,
@@ -591,8 +595,6 @@ const calibratedHealthError = ref("");
 const reportsError = ref("");
 const hiveReportsError = ref("");
 const filterError = ref("");
-let detailRequestSerial = 0;
-let runRequestSerial = 0;
 let reportListRequestSerial = 0;
 let reportDetailRequestSerial = 0;
 let hiveListRequestSerial = 0;
@@ -600,6 +602,11 @@ let hiveDetailRequestSerial = 0;
 let systemMediaQuery = null;
 
 const selectedRun = computed(() => runs.value.find((run) => runKey(run) === selectedKey.value) || null);
+const runSelection = createRunSelectionController({
+  getSelectedKey: () => selectedKey.value,
+  setSelectedKey: (key) => { selectedKey.value = key; },
+  resetDetails: resetSelectedRunDetails
+});
 const themeOptions = [
   { value: "system", label: "跟随系统" },
   { value: "light", label: "浅色模式" },
@@ -927,6 +934,26 @@ function runKey(run) {
   return run.repo + "::" + run.source_run_id;
 }
 
+function resetSelectedRunDetails() {
+  loading.value = false;
+  globalError.value = "";
+  healthError.value = "";
+  calibratedHealthError.value = "";
+  filterError.value = "";
+  summary.value = null;
+  metrics.value = null;
+  health.value = null;
+  calibratedHealth.value = null;
+  startPeriod.value = "";
+  endPeriod.value = "";
+  availablePeriods.value = [];
+  pickerStartPeriod.value = "";
+  pickerEndPeriod.value = "";
+  pickerPreset.value = "all";
+  calendarStartIndex.value = 0;
+  closePeriodPicker();
+}
+
 function periodIndex(period, fallback) {
   const index = availablePeriods.value.indexOf(period);
   return index >= 0 ? index : fallback;
@@ -1116,20 +1143,26 @@ function showJobInWorkspace(job) {
 async function openRunFromWorkspace(run) {
   const key = runKey(run);
   if (!runs.value.some((item) => runKey(item) === key)) {
-    await loadRuns({ preferredKey: key, loadSelection: false });
-    if (runsListError.value) {
+    const listResult = await loadRuns({
+      preferredKey: key,
+      loadSelection: false,
+      deferSelectionLoad: true
+    });
+    if (!runSelection.isCurrentListResult(listResult) || runsListError.value) {
       return;
     }
+  } else {
+    runSelection.invalidateListRequests();
+    loadingRuns.value = false;
   }
   if (!runs.value.some((item) => runKey(item) === key)) {
     runsListError.value = "选中的运行尚未出现在数据资料库中，请稍后刷新。";
+    if (selectedRun.value && !runSelection.hasCurrentDetails(selectedKey.value)) {
+      void loadDetails();
+    }
     return;
   }
-  selectedKey.value = key;
-  startPeriod.value = "";
-  endPeriod.value = "";
-  filterError.value = "";
-  availablePeriods.value = [];
+  runSelection.select(key, { force: true });
   setActiveView("dashboard");
   void loadDetails();
 }
@@ -1296,117 +1329,132 @@ function calibratedHealthErrorMessage(error) {
   return error?.message || "候选模型结果读取失败。";
 }
 
-async function loadRuns({ preferredKey = "", loadSelection = true } = {}) {
-  const requestId = ++runRequestSerial;
+async function loadRuns({
+  preferredKey = "",
+  loadSelection = true,
+  deferSelectionLoad = false
+} = {}) {
+  const requestId = runSelection.beginListRequest();
   loadingRuns.value = true;
   runsListError.value = "";
   globalError.value = "";
   try {
     const response = await fetchRuns();
-    if (requestId !== runRequestSerial) {
-      return;
+    if (!runSelection.isCurrentListRequest(requestId)) {
+      return { status: "stale", requestId };
     }
     if (!response || !Array.isArray(response.items)) {
       throw new ApiError("运行列表响应结构无效。", 0);
     }
     runs.value = response.items;
-    if (runs.value.length) {
-      const candidateKey = preferredKey || selectedKey.value;
-      selectedKey.value = runs.value.some((item) => runKey(item) === candidateKey)
-        ? candidateKey
-        : runKey(runs.value[0]);
-      if (loadSelection) {
-        void loadDetails();
-      }
-    } else {
-      selectedKey.value = "";
+    const selection = runSelection.reconcile(runs.value, {
+      preferredKey,
+      loadSelection,
+      deferSelectionLoad
+    });
+    if (selection.shouldLoad) {
+      void loadDetails({ preserveCurrent: selection.hadCurrentDetails });
     }
+    return { status: "success", requestId, selectedKey: selection.key };
   } catch (error) {
-    if (requestId === runRequestSerial) {
-      runsListError.value = error?.message || "运行列表读取失败。";
-      globalError.value = runsListError.value;
+    if (runSelection.isCurrentListRequest(requestId)) {
+      const message = error?.message || "运行列表读取失败。";
       runs.value = [];
-      selectedKey.value = "";
+      runSelection.failList(() => {
+        runsListError.value = message;
+        globalError.value = message;
+      });
+      return { status: "error", requestId, error };
     }
+    return { status: "stale", requestId };
   } finally {
-    if (requestId === runRequestSerial) {
+    if (runSelection.isCurrentListRequest(requestId)) {
       loadingRuns.value = false;
     }
   }
 }
 
-async function loadDetails() {
+async function loadDetails({ preserveCurrent = false } = {}) {
   const run = selectedRun.value;
   if (!run) {
-    return;
+    return { status: "skipped" };
   }
-  const requestId = ++detailRequestSerial;
+  const key = runKey(run);
   loading.value = true;
   globalError.value = "";
   healthError.value = "";
   calibratedHealthError.value = "";
-  summary.value = null;
-  metrics.value = null;
-  health.value = null;
-  calibratedHealth.value = null;
-  if (!startPeriod.value && !endPeriod.value) {
-    availablePeriods.value = [];
+  if (!preserveCurrent) {
+    summary.value = null;
+    metrics.value = null;
+    health.value = null;
+    calibratedHealth.value = null;
+    if (!startPeriod.value && !endPeriod.value) {
+      availablePeriods.value = [];
+    }
   }
 
   const query = {
     startPeriod: startPeriod.value,
     endPeriod: endPeriod.value
   };
-  const results = await Promise.allSettled([
-    fetchSummary(run.repo, run.source_run_id),
-    fetchMetrics(run.repo, run.source_run_id, query),
-    fetchHealth(run.repo, run.source_run_id, { ...query, model: "baseline-v1" }),
-    fetchHealth(run.repo, run.source_run_id, { ...query, model: "calibrated-v1" })
-  ]);
+  const result = await runSelection.load(
+    key,
+    () => Promise.allSettled([
+      fetchSummary(run.repo, run.source_run_id),
+      fetchMetrics(run.repo, run.source_run_id, query),
+      fetchHealth(run.repo, run.source_run_id, { ...query, model: "baseline-v1" }),
+      fetchHealth(run.repo, run.source_run_id, { ...query, model: "calibrated-v1" })
+    ]),
+    (results) => {
+      const [summaryResult, metricsResult, healthResult, calibratedHealthResult] = results;
+      const fatalErrors = [];
+      if (summaryResult.status === "fulfilled") {
+        summary.value = summaryResult.value;
+      } else {
+        fatalErrors.push("摘要读取失败：" + (summaryResult.reason?.message || "未知错误"));
+      }
+      if (metricsResult.status === "fulfilled") {
+        metrics.value = metricsResult.value;
+        if (!startPeriod.value && !endPeriod.value) {
+          availablePeriods.value = (metricsResult.value.items || []).map((item) => item.period);
+        }
+      } else {
+        fatalErrors.push("指标读取失败：" + (metricsResult.reason?.message || "未知错误"));
+      }
+      if (healthResult.status === "fulfilled") {
+        health.value = healthResult.value;
+      } else {
+        healthError.value = healthErrorMessage(healthResult.reason);
+      }
+      if (calibratedHealthResult.status === "fulfilled") {
+        calibratedHealth.value = calibratedHealthResult.value;
+      } else {
+        calibratedHealthError.value = calibratedHealthErrorMessage(calibratedHealthResult.reason);
+      }
 
-  if (requestId !== detailRequestSerial) {
-    return;
-  }
-
-  const [summaryResult, metricsResult, healthResult, calibratedHealthResult] = results;
-  const fatalErrors = [];
-  if (summaryResult.status === "fulfilled") {
-    summary.value = summaryResult.value;
-  } else {
-    fatalErrors.push("摘要读取失败：" + (summaryResult.reason?.message || "未知错误"));
-  }
-  if (metricsResult.status === "fulfilled") {
-    metrics.value = metricsResult.value;
-    if (!startPeriod.value && !endPeriod.value) {
-      availablePeriods.value = (metricsResult.value.items || []).map((item) => item.period);
+      if (fatalErrors.length) {
+        globalError.value = fatalErrors.join("；");
+      }
     }
-  } else {
-    fatalErrors.push("指标读取失败：" + (metricsResult.reason?.message || "未知错误"));
+  );
+  if (result.status === "stale") {
+    return result;
   }
-  if (healthResult.status === "fulfilled") {
-    health.value = healthResult.value;
-  } else {
-    healthError.value = healthErrorMessage(healthResult.reason);
-  }
-  if (calibratedHealthResult.status === "fulfilled") {
-    calibratedHealth.value = calibratedHealthResult.value;
-  } else {
-    calibratedHealthError.value = calibratedHealthErrorMessage(calibratedHealthResult.reason);
-  }
-
-  if (fatalErrors.length) {
-    globalError.value = fatalErrors.join("；");
+  if (result.status === "error") {
+    globalError.value = result.error?.message || "运行详情读取失败。";
   }
   loading.value = false;
+  return result;
 }
 
-function handleRunChange() {
-  closePeriodPicker();
-  startPeriod.value = "";
-  endPeriod.value = "";
-  filterError.value = "";
-  availablePeriods.value = [];
-  loadDetails();
+function selectRun(key) {
+  runSelection.invalidateListRequests();
+  loadingRuns.value = false;
+  const selection = runSelection.select(key);
+  if (selection.reset && selectedRun.value) {
+    void loadDetails();
+  }
 }
 
 function resetFilters() {

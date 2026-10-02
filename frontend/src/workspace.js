@@ -98,6 +98,110 @@ export function runIdentity(run) {
   return `${run?.repo || ""}::${run?.source_run_id || ""}`;
 }
 
+export function createRunSelectionController({
+  getSelectedKey,
+  setSelectedKey,
+  resetDetails
+}) {
+  let requestSerial = 0;
+  let listRequestSerial = 0;
+  let detailsKey = "";
+
+  function invalidate() {
+    requestSerial += 1;
+    detailsKey = "";
+    resetDetails();
+  }
+
+  function failList(applyError) {
+    invalidate();
+    applyError();
+  }
+
+  function select(key, { force = false } = {}) {
+    const nextKey = String(key || "");
+    const changed = nextKey !== getSelectedKey();
+    if (!changed && !force) {
+      return { key: nextKey, changed: false, reset: false };
+    }
+    setSelectedKey(nextKey);
+    invalidate();
+    return { key: nextKey, changed, reset: true };
+  }
+
+  function reconcile(runs, {
+    preferredKey = "",
+    loadSelection = true,
+    deferSelectionLoad = false
+  } = {}) {
+    const items = Array.isArray(runs) ? runs : [];
+    const currentKey = getSelectedKey();
+    const candidateKey = preferredKey || currentKey;
+    const nextKey = items.some((run) => runIdentity(run) === candidateKey)
+      ? candidateKey
+      : items.length ? runIdentity(items[0]) : "";
+    const hadCurrentDetails = Boolean(nextKey && detailsKey === nextKey);
+    const selection = select(nextKey, { force: !nextKey });
+    return {
+      ...selection,
+      hadCurrentDetails,
+      shouldLoad: Boolean(nextKey) && !deferSelectionLoad && (
+        selection.changed || loadSelection || !hadCurrentDetails
+      )
+    };
+  }
+
+  async function load(key, operation, apply) {
+    const requestKey = String(key || "");
+    if (!requestKey || requestKey !== getSelectedKey()) {
+      return { status: "stale" };
+    }
+    const requestId = ++requestSerial;
+    detailsKey = requestKey;
+    let value;
+    try {
+      value = await operation();
+    } catch (error) {
+      if (requestId !== requestSerial || requestKey !== getSelectedKey()) {
+        return { status: "stale" };
+      }
+      return { status: "error", error };
+    }
+    if (requestId !== requestSerial || requestKey !== getSelectedKey()) {
+      return { status: "stale" };
+    }
+    try {
+      apply(value);
+    } catch (error) {
+      return { status: "error", error };
+    }
+    return { status: "success", value };
+  }
+
+  return {
+    beginListRequest() {
+      return ++listRequestSerial;
+    },
+    failList,
+    hasCurrentDetails(key) {
+      return Boolean(key && detailsKey === key);
+    },
+    invalidate,
+    invalidateListRequests() {
+      return ++listRequestSerial;
+    },
+    isCurrentListRequest(requestId) {
+      return requestId === listRequestSerial;
+    },
+    isCurrentListResult(result) {
+      return result?.status === "success" && result.requestId === listRequestSerial;
+    },
+    load,
+    reconcile,
+    select
+  };
+}
+
 export function formatRunDateTime(runId) {
   const value = String(runId || "");
   const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})\d{0,6}Z$/.exec(value);

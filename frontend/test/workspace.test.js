@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   canCancelJob,
   canRetryJob,
+  createRunSelectionController,
   filterRuns,
   formatRunDateTime,
   formatRunPeriodRange,
@@ -15,6 +16,39 @@ import {
   sortJobsNewestFirst,
   summarizeRuns
 } from "../src/workspace.js";
+
+function selectionFixture(initialKey = "") {
+  const state = {
+    selectedKey: initialKey,
+    runs: [],
+    details: null,
+    error: "",
+    listError: "",
+    monthRange: "",
+    resetCount: 0
+  };
+  const controller = createRunSelectionController({
+    getSelectedKey: () => state.selectedKey,
+    setSelectedKey: (key) => { state.selectedKey = key; },
+    resetDetails: () => {
+      state.details = null;
+      state.error = "";
+      state.monthRange = "";
+      state.resetCount += 1;
+    }
+  });
+  return { controller, state };
+}
+
+function selectionRun(id) {
+  return { repo: "owner/repo", source_run_id: id };
+}
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+}
 
 
 test("all persisted job statuses and stages have stable labels", () => {
@@ -130,4 +164,199 @@ test("run period range converts exclusive end timestamps to inclusive calendar m
     "2024-01 至 2024-07"
   );
   assert.equal(formatRunPeriodRange({ period_count: 4 }), "时间范围未知");
+});
+
+test("same-run list refresh keeps current details and month selection unless loading is requested", async () => {
+  const { controller, state } = selectionFixture("owner/repo::A");
+  await controller.load("owner/repo::A", async () => ({ identity: "A" }), (details) => {
+    state.details = details;
+  });
+  state.monthRange = "2024-01..2024-03";
+  const resetsBeforeRefresh = state.resetCount;
+
+  const refreshOnly = controller.reconcile([selectionRun("A")], { loadSelection: false });
+  assert.equal(refreshOnly.changed, false);
+  assert.equal(refreshOnly.shouldLoad, false);
+  assert.equal(refreshOnly.hadCurrentDetails, true);
+  assert.deepEqual(state.details, { identity: "A" });
+  assert.equal(state.monthRange, "2024-01..2024-03");
+  assert.equal(state.resetCount, resetsBeforeRefresh);
+
+  const refreshDetails = controller.reconcile([selectionRun("A")]);
+  assert.equal(refreshDetails.shouldLoad, true);
+  assert.equal(refreshDetails.hadCurrentDetails, true);
+  assert.deepEqual(state.details, { identity: "A" });
+  assert.equal(state.monthRange, "2024-01..2024-03");
+});
+
+test("selection reconciliation clears empty/failure state and reloads the matching run after recovery", async () => {
+  const { controller, state } = selectionFixture("owner/repo::A");
+  await controller.load("owner/repo::A", async () => ({ identity: "A" }), (details) => {
+    state.details = details;
+  });
+  state.error = "A failed health detail";
+  state.monthRange = "2024-02..2024-05";
+
+  const empty = controller.reconcile([], { loadSelection: false });
+  assert.equal(empty.key, "");
+  assert.equal(empty.shouldLoad, false);
+  assert.equal(state.selectedKey, "");
+  assert.equal(state.details, null);
+  assert.equal(state.error, "");
+  assert.equal(state.monthRange, "");
+
+  const restored = controller.reconcile([selectionRun("B")], { loadSelection: false });
+  assert.equal(restored.key, "owner/repo::B");
+  assert.equal(restored.shouldLoad, true);
+  await controller.load(restored.key, async () => ({ identity: "B" }), (details) => {
+    state.details = details;
+  });
+  assert.deepEqual(state.details, { identity: "B" });
+
+  state.error = "transient list failure";
+  controller.invalidate();
+  assert.equal(state.selectedKey, "owner/repo::B");
+  assert.equal(state.details, null);
+  assert.equal(state.error, "");
+  const retry = controller.reconcile([selectionRun("B")], { loadSelection: false });
+  assert.equal(retry.changed, false);
+  assert.equal(retry.shouldLoad, true);
+  assert.equal(retry.hadCurrentDetails, false);
+});
+
+test("list failure resets details before preserving the visible error and retry loads the fallback run", async () => {
+  const { controller, state } = selectionFixture("owner/repo::A");
+  state.runs = [selectionRun("A")];
+  const apply = (details) => { state.details = details; };
+  await controller.load("owner/repo::A", async () => ({ identity: "A" }), apply);
+  const pendingA = deferred();
+  const oldARequest = controller.load("owner/repo::A", () => pendingA.promise, apply);
+
+  state.runs = [];
+  controller.failList(() => {
+    state.listError = "列表读取失败";
+    state.error = state.listError;
+  });
+  assert.deepEqual(state.runs, []);
+  assert.equal(state.details, null);
+  assert.equal(state.selectedKey, "owner/repo::A");
+  assert.equal(state.listError, "列表读取失败");
+  assert.equal(state.error, "列表读取失败");
+
+  pendingA.resolve({ identity: "A-late" });
+  assert.equal((await oldARequest).status, "stale");
+  assert.equal(state.details, null);
+  assert.equal(state.error, "列表读取失败");
+
+  state.runs = [selectionRun("B")];
+  state.listError = "";
+  state.error = "";
+  const retry = controller.reconcile(state.runs, { loadSelection: false });
+  assert.equal(retry.key, "owner/repo::B");
+  assert.equal(retry.shouldLoad, true);
+  await controller.load(retry.key, async () => ({ identity: "B" }), apply);
+  assert.equal(state.listError, "");
+  assert.equal(state.error, "");
+  assert.deepEqual(state.details, { identity: "B" });
+});
+
+test("a refresh that replaces displayed A with B clears A state and discards pending A details", async () => {
+  const { controller, state } = selectionFixture("owner/repo::A");
+  const apply = (details) => { state.details = details; };
+  await controller.load("owner/repo::A", async () => ({ identity: "A" }), apply);
+  state.error = "A health detail failed";
+  state.monthRange = "2024-01..2024-05";
+  const pendingA = deferred();
+  const oldARequest = controller.load("owner/repo::A", () => pendingA.promise, apply);
+
+  const refresh = controller.reconcile([selectionRun("B")], { loadSelection: false });
+  assert.equal(refresh.key, "owner/repo::B");
+  assert.equal(refresh.changed, true);
+  assert.equal(refresh.shouldLoad, true);
+  assert.equal(state.selectedKey, "owner/repo::B");
+  assert.equal(state.details, null);
+  assert.equal(state.error, "");
+  assert.equal(state.monthRange, "");
+
+  await controller.load(refresh.key, async () => ({ identity: "B" }), apply);
+  pendingA.resolve({ identity: "A" });
+  assert.equal((await oldARequest).status, "stale");
+  assert.equal(state.selectedKey, "owner/repo::B");
+  assert.deepEqual(state.details, { identity: "B" });
+});
+
+test("late A and B detail responses cannot replace the currently selected C run", async () => {
+  const { controller, state } = selectionFixture("owner/repo::A");
+  const a = deferred();
+  const b = deferred();
+  const c = deferred();
+  const apply = (details) => { state.details = details; };
+
+  const requestA = controller.load("owner/repo::A", () => a.promise, apply);
+  controller.select("owner/repo::B");
+  const requestB = controller.load("owner/repo::B", () => b.promise, apply);
+  controller.select("owner/repo::C");
+  const requestC = controller.load("owner/repo::C", () => c.promise, apply);
+
+  c.resolve({ identity: "C" });
+  assert.equal((await requestC).status, "success");
+  a.resolve({ identity: "A" });
+  b.resolve({ identity: "B" });
+  assert.equal((await requestA).status, "stale");
+  assert.equal((await requestB).status, "stale");
+  assert.equal(state.selectedKey, "owner/repo::C");
+  assert.deepEqual(state.details, { identity: "C" });
+});
+
+test("stale workspace run-list lookups cannot reclaim a newer explicit selection", () => {
+  const { controller, state } = selectionFixture("owner/repo::A");
+  const firstOpenLookup = controller.beginListRequest();
+  const newerOpenLookup = controller.beginListRequest();
+  const firstResult = { status: "success", requestId: firstOpenLookup };
+  const newerResult = { status: "success", requestId: newerOpenLookup };
+
+  assert.equal(controller.isCurrentListResult(firstResult), false);
+  assert.equal(controller.isCurrentListResult(newerResult), true);
+  if (controller.isCurrentListResult(newerResult)) {
+    controller.reconcile([selectionRun("B")], {
+      preferredKey: "owner/repo::B",
+      loadSelection: false,
+      deferSelectionLoad: true
+    });
+  }
+  const pendingPreferredB = controller.beginListRequest();
+  controller.invalidateListRequests();
+  controller.select("owner/repo::A", { force: true });
+  const latePreferredB = { status: "success", requestId: pendingPreferredB };
+
+  assert.equal(controller.isCurrentListResult(latePreferredB), false);
+  if (controller.isCurrentListResult(latePreferredB)) {
+    controller.reconcile([selectionRun("B")], {
+      preferredKey: "owner/repo::B",
+      loadSelection: false,
+      deferSelectionLoad: true
+    });
+  }
+  assert.equal(state.selectedKey, "owner/repo::A");
+});
+
+test("deferred workspace selection skips reconciliation load and explicit open loads once", async () => {
+  const { controller, state } = selectionFixture("owner/repo::A");
+  const selection = controller.reconcile([selectionRun("B")], {
+    preferredKey: "owner/repo::B",
+    loadSelection: false,
+    deferSelectionLoad: true
+  });
+  assert.equal(selection.key, "owner/repo::B");
+  assert.equal(selection.changed, true);
+  assert.equal(selection.shouldLoad, false);
+
+  controller.select(selection.key, { force: true });
+  let requestCount = 0;
+  await controller.load(selection.key, async () => {
+    requestCount += 1;
+    return { identity: "B" };
+  }, (details) => { state.details = details; });
+  assert.equal(requestCount, 1);
+  assert.deepEqual(state.details, { identity: "B" });
 });
