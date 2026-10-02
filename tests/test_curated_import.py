@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import time
@@ -16,9 +18,14 @@ from project_health.application.curated_import import (
     CuratedImportService,
 )
 from project_health.application import AnalysisPaths
-from project_health.application.jobs import JobStore, preflight_analysis
 from project_health.api.control import ControlRuntime
+from project_health.application.jobs import (
+    JobStore,
+    SerialJobRunner,
+    preflight_analysis,
+)
 from project_health.cli import main
+from project_health.local_app import LocalAppError, _create_local_application
 
 
 _ALLOWED_FILES = {
@@ -88,6 +95,62 @@ def _make_curated_source(
         if calibrated:
             calculate_health(curated_run, model_name="calibrated-v1")
     return source_root
+
+
+def _create_junction(link: Path, target: Path) -> None:
+    link.parent.mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(
+        f'mklink /J "{link}" "{target}"',
+        shell=True,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert link.is_junction()
+
+
+def _remove_junction(link: Path) -> None:
+    if link.is_junction():
+        link.rmdir()
+
+
+def _tree_snapshot(root: Path) -> dict[str, str]:
+    result: dict[str, str] = {}
+    if not root.exists():
+        return result
+    for path in sorted(root.rglob("*")):
+        relative = path.relative_to(root).as_posix()
+        if path.is_dir():
+            result[relative + "/"] = "directory"
+        elif path.is_file():
+            result[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return result
+
+
+def _minimal_frontend_dist(root: Path) -> Path:
+    dist = root / "frontend-dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text(
+        '<html><head><meta name="project-health-session" content="placeholder"></head></html>',
+        encoding="utf-8",
+    )
+    return dist
+
+
+def test_local_app_passes_configured_workspace_root_to_control_runtime(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "configured-workspace"
+    application = _create_local_application(
+        _minimal_frontend_dist(tmp_path),
+        host="127.0.0.1",
+        port=8765,
+        project_root=workspace,
+    )
+    runtime = application.state.control_runtime
+
+    assert runtime.workspace_root == workspace.resolve()
+    assert runtime.runner.store.root == workspace / "data" / "runtime" / "jobs"
 
 
 def _wait_for(path: Path, process: subprocess.Popen[str]) -> None:
@@ -633,6 +696,103 @@ def test_runtime_serializes_import_and_workspace_activation_without_deadlock(
 
 
 @pytest.mark.skipif(os.name != "nt", reason="requires a Windows directory junction")
+@pytest.mark.parametrize("linked_child", ["data", "data/curated"])
+def test_local_app_rejects_workspace_junction_before_job_store_initialization(
+    tmp_path: Path,
+    linked_child: str,
+) -> None:
+    workspace = tmp_path / "workspace"
+    external = tmp_path / "outside-workspace"
+    external.mkdir()
+    (external / "sentinel.txt").write_text("unchanged", encoding="utf-8")
+    link = workspace.joinpath(*linked_child.split("/"))
+    _create_junction(link, external)
+    before = _tree_snapshot(external)
+    frontend_dist = _minimal_frontend_dist(tmp_path)
+
+    try:
+        with pytest.raises(LocalAppError) as error:
+            _create_local_application(
+                frontend_dist,
+                host="127.0.0.1",
+                port=8765,
+                project_root=workspace,
+            )
+        assert error.value.code == "runtime_init_failed"
+        assert _tree_snapshot(external) == before
+        if linked_child == "data":
+            assert not (external / "runtime").exists()
+        else:
+            assert not (workspace / "data" / "runtime").exists()
+    finally:
+        _remove_junction(link)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires a Windows directory junction")
+@pytest.mark.parametrize("linked_child", ["data", "data/curated"])
+def test_preview_rejects_workspace_junction_without_changing_source_or_target(
+    tmp_path: Path,
+    linked_child: str,
+) -> None:
+    source = _make_curated_source(tmp_path)
+    workspace = tmp_path / "workspace"
+    external = tmp_path / "outside-workspace"
+    external.mkdir()
+    (external / "sentinel.txt").write_text("unchanged", encoding="utf-8")
+    link = workspace.joinpath(*linked_child.split("/"))
+    _create_junction(link, external)
+    source_before = _tree_snapshot(source)
+    external_before = _tree_snapshot(external)
+
+    try:
+        with pytest.raises(CuratedImportError) as error:
+            CuratedImportService(workspace).preview(source)
+        assert error.value.code == "target_changed"
+        assert _tree_snapshot(source) == source_before
+        assert _tree_snapshot(external) == external_before
+    finally:
+        _remove_junction(link)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires a Windows directory junction")
+@pytest.mark.parametrize(
+    "linked_child",
+    [
+        "data",
+        "data/curated",
+        "data/runtime",
+        "data/runtime/jobs",
+        "data/runtime/.workspace-operation.lock",
+        "data/runtime/jobs/.state.lock",
+    ],
+)
+def test_commit_rejects_replaced_workspace_junction_before_external_writes(
+    tmp_path: Path,
+    linked_child: str,
+) -> None:
+    source = _make_curated_source(tmp_path)
+    workspace = tmp_path / "workspace"
+    service = CuratedImportService(workspace)
+    preview = service.preview(source)
+    external = tmp_path / "outside-workspace"
+    external.mkdir()
+    (external / "sentinel.txt").write_text("unchanged", encoding="utf-8")
+    link = workspace.joinpath(*linked_child.split("/"))
+    _create_junction(link, external)
+    source_before = _tree_snapshot(source)
+    external_before = _tree_snapshot(external)
+
+    try:
+        with pytest.raises(CuratedImportError) as error:
+            service.commit(preview["preview_id"])
+        assert error.value.code == "target_changed"
+        assert _tree_snapshot(source) == source_before
+        assert _tree_snapshot(external) == external_before
+    finally:
+        _remove_junction(link)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires a Windows directory junction")
 def test_runtime_junction_added_after_preview_is_rejected_before_external_writes(
     tmp_path: Path,
 ) -> None:
@@ -682,6 +842,48 @@ def test_source_repository_junction_is_skipped_without_reading_outside_tree(
     assert preview["status"] == "empty"
     assert preview["can_import"] is False
     assert any(error["code"] == "unsafe_entry" for error in preview["errors"])
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires a Windows directory junction")
+def test_workspace_activation_rejects_replaced_jobs_junction_before_lock_write(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    paths = AnalysisPaths(
+        raw_root=workspace / "data" / "raw",
+        processed_root=workspace / "data" / "processed",
+        curated_root=workspace / "data" / "curated",
+        reports_root=workspace / "data" / "reports" / "batch_pipeline",
+    )
+    job_root = workspace / "data" / "runtime" / "jobs"
+    store = JobStore(job_root)
+    runtime = ControlRuntime(
+        runner=SerialJobRunner(store, paths=paths),
+        session_token="test-session-token-0123456789abcdef",
+        allowed_hosts=frozenset({"127.0.0.1:8765"}),
+        allowed_origins=frozenset({"http://127.0.0.1:8765"}),
+        workspace_root=workspace,
+    )
+    selected_workspace = tmp_path / "next-workspace"
+    selected_workspace.mkdir()
+    selection_id = runtime.register_workspace_selection(selected_workspace, "window-1")
+    shutil.rmtree(job_root)
+    external = tmp_path / "outside-workspace"
+    external.mkdir()
+    (external / "sentinel.txt").write_text("unchanged", encoding="utf-8")
+    _create_junction(job_root, external)
+    external_before = _tree_snapshot(external)
+
+    try:
+        with pytest.raises(CuratedImportError) as error:
+            runtime.activate_workspace_if_idle(selection_id, "window-1")
+        assert error.value.code == "target_changed"
+        assert runtime._stopping is False
+        assert selection_id in runtime._workspace_selections
+        assert not (workspace / "data" / "runtime" / ".workspace-operation.lock").exists()
+        assert _tree_snapshot(external) == external_before
+    finally:
+        _remove_junction(job_root)
 
 
 def test_cli_import_requires_target_root_and_does_not_load_cwd_dotenv(

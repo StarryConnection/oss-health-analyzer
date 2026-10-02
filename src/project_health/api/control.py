@@ -32,7 +32,11 @@ from project_health.application import (
     preflight_analysis,
 )
 from project_health.api import data_access
-from project_health.application.curated_import import CuratedImportError, CuratedImportService
+from project_health.application.curated_import import (
+    CuratedImportError,
+    CuratedImportService,
+    validate_workspace_paths as _validate_workspace_paths,
+)
 from project_health.application.jobs import WorkspaceOperationLock
 from project_health.build_identity import get_build_identity
 
@@ -132,6 +136,7 @@ class ControlRuntime:
     session_token: str = field(repr=False)
     allowed_hosts: frozenset[str]
     allowed_origins: frozenset[str]
+    workspace_root: Path | None = field(default=None, repr=False)
     _activation_lock: threading.RLock = field(
         default_factory=threading.RLock,
         init=False,
@@ -162,6 +167,21 @@ class ControlRuntime:
         )
         if not self.allowed_hosts or not self.allowed_origins:
             raise ValueError("control host and origin allowlists must not be empty")
+        if self.workspace_root is None:
+            paths = getattr(self.runner, "paths", None)
+            curated_root = getattr(paths, "curated_root", None)
+            if curated_root is not None:
+                configured_curated = Path(curated_root)
+                if (
+                    configured_curated.is_absolute()
+                    and configured_curated.name == "curated"
+                    and configured_curated.parent.name == "data"
+                ):
+                    # Compatibility for manually assembled runtimes. The local
+                    # launcher always supplies the configured workspace root.
+                    self.workspace_root = configured_curated.parent.parent
+        if self.workspace_root is not None:
+            self.workspace_root = Path(self.workspace_root).resolve()
 
     @classmethod
     def create(
@@ -170,6 +190,7 @@ class ControlRuntime:
         *,
         allowed_hosts: frozenset[str],
         allowed_origins: frozenset[str],
+        workspace_root: Path | None = None,
     ) -> "ControlRuntime":
         """Create one runtime with a cryptographically random session token."""
 
@@ -178,6 +199,7 @@ class ControlRuntime:
             session_token=secrets.token_urlsafe(32),
             allowed_hosts=allowed_hosts,
             allowed_origins=allowed_origins,
+            workspace_root=workspace_root,
         )
 
     @property
@@ -191,6 +213,7 @@ class ControlRuntime:
         with self._activation_lock:
             if self._stopping:
                 raise RunnerBusyError("local job runner is stopping")
+            self.ensure_workspace_paths_safe()
             if not self.runner.is_running:
                 self.runner.start()
 
@@ -199,6 +222,7 @@ class ControlRuntime:
 
         with self._activation_lock:
             self._ensure_mutations_enabled()
+            self.ensure_workspace_paths_safe()
             if not self.runner.is_running:
                 self.runner.start()
             return self.runner.submit(plan)
@@ -206,17 +230,13 @@ class ControlRuntime:
     def retry_job(self, job_id: str) -> JobRecord:
         with self._activation_lock:
             self._ensure_mutations_enabled()
+            self.ensure_workspace_paths_safe()
             original = self.runner.store.get(job_id)
             if original.status not in RETRYABLE_JOB_STATUSES:
                 raise JobStateError("job is not retryable")
             if not self.runner.is_running:
                 self.runner.start()
             return self.runner.retry(job_id)
-
-    @property
-    def workspace_root(self) -> Path:
-        paths = getattr(self.runner, "paths", AnalysisPaths())
-        return Path(paths.curated_root).resolve().parent.parent
 
     def register_curated_source(self, path: str | Path, window_key: str | None = None) -> str:
         """Store a native-selected source directory behind a one-use opaque id."""
@@ -272,6 +292,7 @@ class ControlRuntime:
 
         with self._activation_lock:
             self._ensure_mutations_enabled()
+            self.ensure_workspace_paths_safe()
             self._purge_selections()
             ticket = self._workspace_selections.get(selection_id)
             if ticket is None or ticket[1] != window_key:
@@ -321,6 +342,10 @@ class ControlRuntime:
     def _curated_import_service(self) -> CuratedImportService:
         with self._activation_lock:
             if self._curated_service is None:
+                if self.workspace_root is None:
+                    raise CuratedImportError(
+                        "workspace_unavailable", "当前工作区不可用", status_code=503
+                    )
                 self._curated_service = CuratedImportService(
                     self.workspace_root,
                     query_backend=data_access.get_backend,
@@ -328,11 +353,32 @@ class ControlRuntime:
             return self._curated_service
 
     def workspace_status(self, runs: list[dict[str, object]]) -> dict[str, object]:
+        self.ensure_workspace_paths_safe()
         return self._curated_import_service().workspace_status(
             runs,
             job_store=self.runner.store,
             runner_worker_active=self.runner.is_running,
         )
+
+    def ensure_workspace_paths_safe(self) -> None:
+        if self.workspace_root is None:
+            raise CuratedImportError(
+                "workspace_unavailable", "当前工作区不可用", status_code=503
+            )
+        expected_jobs = self.workspace_root / "data" / "runtime" / "jobs"
+        try:
+            configured_jobs = Path(self.runner.store.root)
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise CuratedImportError(
+                "workspace_unavailable", "当前工作区任务状态不可用", status_code=503
+            ) from exc
+        if os.path.normcase(os.path.abspath(configured_jobs)) != os.path.normcase(
+            os.path.abspath(expected_jobs)
+        ):
+            raise CuratedImportError(
+                "workspace_unavailable", "当前工作区任务状态不可用", status_code=503
+            )
+        _validate_workspace_paths(self.workspace_root)
 
 
 def create_control_router(runtime: ControlRuntime) -> APIRouter:
@@ -429,6 +475,7 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
     @router.get("/workspace", response_model=dict[str, object])
     def workspace_status() -> dict[str, object]:
         try:
+            runtime.ensure_workspace_paths_safe()
             runs = data_access.list_runs()
             return runtime.workspace_status(runs)
         except curated.CuratedDataError as exc:
@@ -473,6 +520,8 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
             record = runtime.submit_job(plan)
         except RunnerBusyError as exc:
             raise _runner_busy() from exc
+        except CuratedImportError as exc:
+            raise _curated_import_http_error(exc) from exc
         except JobStoreError as exc:
             raise _storage_unavailable() from exc
         return _job_response(record)
@@ -485,7 +534,10 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
         order: Annotated[Literal["asc", "desc"], Query()] = "asc",
     ) -> JobListResponse:
         try:
+            runtime.ensure_workspace_paths_safe()
             records = runtime.runner.store.list(status=status_filter)
+        except CuratedImportError as exc:
+            raise _curated_import_http_error(exc) from exc
         except (JobStateError, JobStoreError) as exc:
             raise _storage_unavailable() from exc
         total = len(records)
@@ -501,7 +553,10 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
     @router.get("/jobs/{job_id}", response_model=JobResponse)
     def show_job(job_id: str) -> JobResponse:
         try:
+            runtime.ensure_workspace_paths_safe()
             return _job_response(runtime.runner.store.get(job_id))
+        except CuratedImportError as exc:
+            raise _curated_import_http_error(exc) from exc
         except JobNotFoundError as exc:
             raise _job_not_found() from exc
         except JobStateError as exc:
@@ -523,6 +578,8 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
             raise _job_not_found() from exc
         except RunnerBusyError as exc:
             raise _runner_busy() from exc
+        except CuratedImportError as exc:
+            raise _curated_import_http_error(exc) from exc
         except JobStateError as exc:
             raise _job_state_conflict(exc) from exc
         except JobStoreError as exc:
@@ -531,8 +588,11 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
     @router.post("/jobs/{job_id}/cancel", response_model=JobResponse)
     def cancel_job(job_id: str) -> JobResponse:
         try:
+            runtime.ensure_workspace_paths_safe()
             runtime.runner.store.get(job_id)
             return _job_response(runtime.runner.cancel(job_id))
+        except CuratedImportError as exc:
+            raise _curated_import_http_error(exc) from exc
         except JobNotFoundError as exc:
             raise _job_not_found() from exc
         except JobStateError as exc:

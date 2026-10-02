@@ -20,6 +20,7 @@ from project_health.api.control import ControlRuntime
 from project_health.api.context import ProjectRootMiddleware
 from project_health.api.main import create_app
 from project_health.application import AnalysisPaths, JobStore, SerialJobRunner
+from project_health.application.curated_import import validate_workspace_paths
 
 
 DEFAULT_APP_HOST = "127.0.0.1"
@@ -110,6 +111,7 @@ def _create_local_application(
         reports_root=root / "data" / "reports" / "batch_pipeline",
     )
     try:
+        validate_workspace_paths(root)
         runner = SerialJobRunner(
             JobStore(root / "data" / "runtime" / "jobs"),
             paths=paths,
@@ -120,6 +122,7 @@ def _create_local_application(
             runner,
             allowed_hosts=frozenset({authority}),
             allowed_origins=frozenset({f"http://{authority}"}),
+            workspace_root=root,
         )
     except (OSError, RuntimeError, ValueError) as exc:
         raise LocalAppError(

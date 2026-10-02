@@ -2,8 +2,12 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timezone
+import hashlib
 import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import threading
 import time
 from typing import Any
@@ -83,7 +87,7 @@ def control_context(
 ) -> tuple[TestClient, ControlRuntime, FakeRunner, JobStore]:
     counter = iter(range(1, 1000))
     store = JobStore(
-        tmp_path / "runtime" / "jobs",
+        tmp_path / "data" / "runtime" / "jobs",
         id_factory=lambda: f"job-{next(counter):03d}",
         clock=lambda: datetime(2026, 9, 29, tzinfo=timezone.utc),
     )
@@ -103,6 +107,7 @@ def control_context(
         allowed_origins=frozenset(
             {"http://127.0.0.1:8765", "http://localhost:8765"}
         ),
+        workspace_root=tmp_path,
     )
     client = TestClient(create_app(runtime), base_url=BASE_URL)
     return client, runtime, runner, store
@@ -291,6 +296,108 @@ def test_workspace_status_uses_query_runs_and_distinguishes_mysql_import_visibil
         "start_month": None,
         "end_month": None,
     }
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires a Windows directory junction")
+def test_control_reads_reject_jobs_junction_before_query_or_state_lock_write(
+    control_context: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, runtime, _runner, store = control_context
+    job_root = store.root
+    shutil.rmtree(job_root)
+    external = tmp_path / "outside-workspace"
+    external.mkdir()
+    sentinel = external / "sentinel.txt"
+    sentinel.write_text("unchanged", encoding="utf-8")
+    sentinel_hash = hashlib.sha256(sentinel.read_bytes()).hexdigest()
+    junction = job_root
+    result = subprocess.run(
+        f'mklink /J "{junction}" "{external}"',
+        shell=True,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert junction.is_junction()
+
+    def forbidden_run_query() -> list[dict[str, object]]:
+        pytest.fail("workspace path validation must happen before the run query")
+
+    monkeypatch.setattr(
+        "project_health.api.control.data_access.list_runs", forbidden_run_query
+    )
+
+    try:
+        responses = [
+            client.get("/api/v1/control/workspace", headers=read_headers()),
+            client.get("/api/v1/control/jobs", headers=read_headers()),
+            client.get("/api/v1/control/jobs/job-000", headers=read_headers()),
+            client.post(
+                "/api/v1/control/jobs/job-000/cancel",
+                headers=write_headers(),
+            ),
+        ]
+
+        assert [response.status_code for response in responses] == [409, 409, 409, 409]
+        assert all(
+            response.json()["detail"]["code"] == "target_changed"
+            for response in responses
+        )
+        assert sorted(path.name for path in external.iterdir()) == ["sentinel.txt"]
+        assert hashlib.sha256(sentinel.read_bytes()).hexdigest() == sentinel_hash
+        assert not (
+            runtime.workspace_root
+            / "data"
+            / "runtime"
+            / ".workspace-operation.lock"
+        ).exists()
+    finally:
+        junction.rmdir()
+
+
+def test_control_rejects_job_store_outside_explicit_workspace_before_reads(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    external_jobs = tmp_path / "external" / "jobs"
+    store = JobStore(external_jobs)
+
+    def snapshot_external_jobs() -> dict[str, str]:
+        return {
+            path.relative_to(external_jobs).as_posix(): (
+                hashlib.sha256(path.read_bytes()).hexdigest()
+                if path.is_file()
+                else "directory"
+            )
+            for path in external_jobs.rglob("*")
+        }
+
+    external_before = snapshot_external_jobs()
+    runner = FakeRunner(
+        store,
+        AnalysisPaths(
+            raw_root=workspace / "data" / "raw",
+            processed_root=workspace / "data" / "processed",
+            curated_root=workspace / "data" / "curated",
+            reports_root=workspace / "data" / "reports" / "batch_pipeline",
+        ),
+    )
+    runtime = ControlRuntime(
+        runner=runner,  # type: ignore[arg-type]
+        session_token=SESSION_TOKEN,
+        allowed_hosts=frozenset({"127.0.0.1:8765"}),
+        allowed_origins=frozenset({ORIGIN}),
+        workspace_root=workspace,
+    )
+    client = TestClient(create_app(runtime), base_url=BASE_URL)
+
+    response = client.get("/api/v1/control/jobs", headers=read_headers())
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "workspace_unavailable"
+    assert snapshot_external_jobs() == external_before
 
 
 def test_curated_preview_route_accepts_only_one_use_opaque_selection(
@@ -861,7 +968,7 @@ def test_app_startup_recovers_stale_jobs_without_credentials(
 ) -> None:
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     store = JobStore(
-        tmp_path / "runtime" / "jobs",
+        tmp_path / "data" / "runtime" / "jobs",
         id_factory=iter(("job-stale", "job-queued")).__next__,
     )
     plan = preflight_analysis("one/repo", "2026-01-01", "2026-01-31")
@@ -882,6 +989,7 @@ def test_app_startup_recovers_stale_jobs_without_credentials(
         session_token=SESSION_TOKEN,
         allowed_hosts=frozenset({"127.0.0.1:8765"}),
         allowed_origins=frozenset({ORIGIN}),
+        workspace_root=tmp_path,
     )
 
     with TestClient(create_app(runtime), base_url=BASE_URL) as client:
@@ -918,7 +1026,10 @@ def test_app_shutdown_waits_for_active_job_without_blocking_lifespan_loop(
     tmp_path: Path,
 ) -> None:
     job_ids = iter(("job-shutdown-active", "job-shutdown-queued"))
-    store = JobStore(tmp_path / "jobs", id_factory=lambda: next(job_ids))
+    store = JobStore(
+        tmp_path / "data" / "runtime" / "jobs",
+        id_factory=lambda: next(job_ids),
+    )
     active = store.create(
         preflight_analysis(
             "one/repo", "2026-01-01", "2026-01-31", per_page=50, max_pages=20
@@ -965,10 +1076,10 @@ def test_app_shutdown_waits_for_active_job_without_blocking_lifespan_loop(
         store,
         executor=execute,
         paths=AnalysisPaths(
-            raw_root=tmp_path / "raw",
-            processed_root=tmp_path / "processed",
-            curated_root=tmp_path / "curated",
-            reports_root=tmp_path / "reports",
+            raw_root=tmp_path / "data" / "raw",
+            processed_root=tmp_path / "data" / "processed",
+            curated_root=tmp_path / "data" / "curated",
+            reports_root=tmp_path / "data" / "reports" / "batch_pipeline",
         ),
         poll_interval=0.01,
     )
@@ -977,6 +1088,7 @@ def test_app_shutdown_waits_for_active_job_without_blocking_lifespan_loop(
         session_token=SESSION_TOKEN,
         allowed_hosts=frozenset({"127.0.0.1:8765"}),
         allowed_origins=frozenset({ORIGIN}),
+        workspace_root=tmp_path,
     )
     app = create_app(runtime)
 
@@ -1013,7 +1125,7 @@ def test_control_api_runs_through_the_real_serial_runner(
 ) -> None:
     counter = iter(range(1, 10))
     store = JobStore(
-        tmp_path / "runtime" / "jobs",
+        tmp_path / "data" / "runtime" / "jobs",
         id_factory=lambda: f"job-real-{next(counter):03d}",
     )
 
@@ -1048,10 +1160,10 @@ def test_control_api_runs_through_the_real_serial_runner(
         store,
         executor=execute,
         paths=AnalysisPaths(
-            raw_root=tmp_path / "raw",
-            processed_root=tmp_path / "processed",
-            curated_root=tmp_path / "curated",
-            reports_root=tmp_path / "reports",
+            raw_root=tmp_path / "data" / "raw",
+            processed_root=tmp_path / "data" / "processed",
+            curated_root=tmp_path / "data" / "curated",
+            reports_root=tmp_path / "data" / "reports" / "batch_pipeline",
         ),
         poll_interval=0.01,
     )
@@ -1060,6 +1172,7 @@ def test_control_api_runs_through_the_real_serial_runner(
         session_token=SESSION_TOKEN,
         allowed_hosts=frozenset({"127.0.0.1:8765"}),
         allowed_origins=frozenset({ORIGIN}),
+        workspace_root=tmp_path,
     )
     monkeypatch.setenv("GITHUB_TOKEN", "configured-for-test")
 

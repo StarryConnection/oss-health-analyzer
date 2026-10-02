@@ -151,6 +151,7 @@ class CuratedImportService:
     def preview(self, source_root: Path) -> dict[str, Any]:
         """Validate every recognized run without writing to either workspace."""
 
+        validate_workspace_paths(self.workspace_root)
         source = Path(source_root)
         try:
             if _is_link_or_junction(source) or not source.is_dir():
@@ -650,36 +651,11 @@ class CuratedImportService:
                 )
 
     def _ensure_curated_root(self) -> None:
-        for candidate in (self.workspace_root / "data", self.curated_root):
-            if _is_link_or_junction(candidate):
-                raise CuratedImportError(
-                    "target_changed", "目标工作区目录不安全", status_code=409
-                )
-        resolved = self.curated_root.resolve()
-        try:
-            resolved.relative_to(self.workspace_root)
-        except ValueError as exc:
-            raise CuratedImportError(
-                "target_changed", "目标工作区目录不安全", status_code=409
-            ) from exc
+        validate_workspace_paths(self.workspace_root)
         self.curated_root.mkdir(parents=True, exist_ok=True)
 
     def _ensure_target_runtime_safe(self) -> None:
-        data_root = self.workspace_root / "data"
-        runtime_root = data_root / "runtime"
-        for candidate in (
-            data_root,
-            runtime_root,
-            runtime_root / "jobs",
-            runtime_root / ".workspace-operation.lock",
-        ):
-            if (
-                not _contained_without_reparse(candidate, self.workspace_root)
-                or _is_link_or_junction(candidate)
-            ):
-                raise CuratedImportError(
-                    "target_changed", "目标工作区目录不安全", status_code=409
-                )
+        validate_workspace_paths(self.workspace_root)
 
     def _take_preview(self, preview_id: str) -> _StoredPreview:
         with self._lock:
@@ -1281,6 +1257,30 @@ def _contained_without_reparse(path: Path, root: Path) -> bool:
         return True
     except (OSError, RuntimeError, ValueError):
         return False
+
+
+def validate_workspace_paths(workspace_root: Path) -> None:
+    """Reject reparse points in the local data/import/job storage chain."""
+
+    root = Path(workspace_root).resolve()
+    runtime = root / "data" / "runtime"
+    jobs = runtime / "jobs"
+    candidates = (
+        root / "data",
+        root / "data" / "curated",
+        runtime,
+        jobs,
+        jobs / ".state.lock",
+        runtime / ".workspace-operation.lock",
+    )
+    for candidate in candidates:
+        if (
+            not _contained_without_reparse(candidate, root)
+            or _is_link_or_junction(candidate)
+        ):
+            raise CuratedImportError(
+                "target_changed", "目标工作区目录不安全", status_code=409
+            )
 
 
 def _repository_dir_name(repo: str) -> str:
