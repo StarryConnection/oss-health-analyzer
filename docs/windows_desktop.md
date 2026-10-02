@@ -8,6 +8,8 @@ Windows 桌面版用 pywebview 显示本地工作台，并在同一进程内启�
 
 查看已有成果可双击同目录的 `ProjectHealthStudio-已有项目结果.lnk`。快捷方式经COM回读和真实启动核验，显式打开 `workspace` 内7仓库、15运行、59聚合文件；230条运行月度记录覆盖2013-06至2026-07，跨运行月份可重叠。原生目录选择、预览/导入、五个月筛选、工作区重开和恢复、排队任务门禁、默认端口冲突与正常关闭均由子代理实测。最终父子进程均自然退出0，8766与18766可独占绑定；原数据和三个旧包哈希不变。截图、测试、过程中的失败与环境限制见[计划 57–60 交付记录](experiments/desktop_optimization_delivery_2026-10-02.md)。
 
+2026-10-02 的 Plan61 补修针对本机普通账户直接双击后的零运行：该账户此前没有最近工作区配置，默认空目录与交付成果目录分开。将已有 `workspace` 保存为普通用户最近工作区后，无参数、默认8766的同一EXE已实际读出15运行；本轮只恢复非秘密目录偏好，没有重建包。详细根因、原窗口关闭的退出码未知边界及当前视觉复验见[无数据修复记录](experiments/desktop_empty_data_fix_2026-10-02.md)。
+
 ## Plan56 历史入口
 
 Plan56 入口为 `dist\windows-plan56-20261001\ProjectHealthStudio-已有项目结果.lnk`。它启动版本 0.1.0 的原生桌面程序 `dist\windows-plan56-20261001\ProjectHealthStudio.exe`，并以 `--project-root` 指向独立的 `workspace`，所以看板可以查看 15 个已有分析运行（15 个运行，不是 15 个仓库）。包大小为 18,147,702 字节，SHA-256：`DFC04FF780AE87BB7FFE6CE9DA8194B5F813EA64A98B6217C6500DDFE1CF4B8D`。快捷方式的目标、参数、工作目录和图标元数据已核对；Plan56 的真实浏览器/原生验收记录见[桌面已有结果入口记录](experiments/plan56_desktop_data_ui_2026-10-01.md)。

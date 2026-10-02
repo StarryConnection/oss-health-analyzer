@@ -94,6 +94,8 @@ Hive v2 月度活动面板是独立于 Python 主看板的可选只读入口：A
 
 直接双击0.2 EXE时，工作区优先级为 `--project-root`、`PROJECT_HEALTH_HOME`、程序内记住的最近工作区，均未提供时才使用 `%LOCALAPPDATA%\ProjectHealth`。在“本地工作台 → 数据资料库”选择并确认工作区可安全关闭后重新打开；不会自动合并、搬迁或覆盖已有数据。默认端口为 `127.0.0.1:8766`，已被占用时显示冲突提示；先正常关闭占用端口的实例或显式选择其他端口。
 
+2026-10-02 本机直接双击显示零运行的问题，已通过将交付 `workspace` 保存为普通用户的最近工作区并重开程序修复。正常 Explorer 空参数启动、默认8766已实际读出15个运行、230条月度记录；原始成果与四份现有EXE保持不变。原因、普通用户文件视图及复验范围见[无数据修复记录](docs/experiments/desktop_empty_data_fix_2026-10-02.md)。
+
 三个0.1.0历史EXE保留且未覆盖：`dist/windows`、`dist/windows-stage2-20261001`、`dist/windows-plan56-20261001`；路径、哈希和各轮验收边界见[Windows 桌面版说明](docs/windows_desktop.md)。本轮版本/构建/数据目录及实测记录见[计划57–60交付报告](docs/experiments/desktop_optimization_delivery_2026-10-02.md)。
 
 ### 从源码启动本地应用

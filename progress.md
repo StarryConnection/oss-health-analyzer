@@ -1,5 +1,22 @@
 # 项目进度
 
+## 2026-10-02：计划61，用户实际启动无数据
+
+完成状态：普通用户最近工作区已恢复，空参数、默认8766的正式EXE读出15运行/230月记录；原生与浏览器视觉及交互均由子代理验收，源数据和四份EXE哈希不变。当前父30624/子42304留给用户使用。报告与两张原样截图见[Plan61修复记录](docs/experiments/desktop_empty_data_fix_2026-10-02.md)。以下保留调查时点记录。
+
+- 用户附图报告桌面零运行，要求修复；开工`026c102`，工作树干净。沿用本项目gpt-6-luna / max子代理配置。
+- 首轮后端worker只读定位当前EXE/服务/API/工作区和快捷方式；前端worker定位源码根选择和空态入口；主代理负责审查、计划和保护已有成果。此阶段未修改偏好或关闭用户程序。
+- 已确认当前Plan60窗口、PID36928、8766监听及真实API0；快捷方式指向的交付根仍15运行。最初逻辑默认目录读到的2运行随后证明在Codex包LocalCache，该观察不能代表普通用户文件视图。
+- 主代理限定PID的沙盒外CIM核对bare启动与Explorer父链；子代理按应用正规bootstrap确认live files/0run/idle。同冻结包在隔离profile和不同cwd的A/B/C均2run，未复现0；所有测试仅精确自启PID受控清理，不计自然退出。
+- 用户确认直接双击EXE。原用户进程的四个非秘密变量证明普通LOCALAPPDATA且没有root/backend覆盖；ACL与真实路径句柄揭示sandbox重定向。root调用现有helper保存最近目录后仍映射至LocalCache，保留失败边界，未把逻辑回读当普通用户修复成功。
+- 显式8767候选的15运行与四个真实浏览器页面由前端子代理验收通过；backend已受领正常Explorer有界配置恢复、原用户实例身份控制重开及原生复验，frontend待新bare8766做最终视觉复验，独立reviewer复核物理路径和事实一致性。最终普通用户修复仍待验证。
+- 08:30:12Z普通Explorer helper成功确认StarryConnection、真实最近配置此前不存在，应用函数写入两字段并读回Plan60 workspace，最终文件canonical确为正常LocalAppData而非LocalCache。独立reviewer核对相符；写前父canonical加强、已有偏好复读及bare15和原窗口重开继续。08:29Z数据/四EXE/快捷方式哈希及产品Git差异保护复核通过。
+- 08:34:40Z第二个Explorer helper只读核对parent/file canonical、两字段和值，未再次改偏好；父目录前置检查及重复读取分支问题已在ignored验收helper修正，独立审查通过。代理短暂usage limit后，root只读额度接口显示ordinaryUsageAllowed=true/5h0/weekly76，按用户“继续”恢复原代理，未调用重置卡或购买能力。
+- 10:04Z普通Explorer只port18768的冻结包实际读出15运行/230月记录/正确来源和版本，父41852/子34668及listener匹配；root公共runs另验200/15。初次harness日期转换失败保留，子代理在同一实例补证、无重复启动。原8766重开和最终视觉继续，测试进程归执行者精确清理。
+- 原8766 fresh身份/idle核对后由Sky关闭，旧36928/42372消失；原exit code未知、不推断0。10:18Z正常Explorer空args可见重开，新的默认8766由普通用户子42304/父30624运行，API15/230/正确来源与版本通过。18768及8767测试实例已精确清理并独占绑定释放，用户新窗口保留；frontend与backend继续最终browser/native复验，root同步README/Windows指南及报告。
+- 10:21Z新普通用户默认8766真实浏览器四图/交互全部通过，frontend逐张查看、四类错误0、正式资源SHA匹配，headless关闭用户服务保留；root按字节保存五个月页面图到docs，哈希一致。backend已Sky激活fresh实看15运行原生新窗，正在保存记录；默认启动的RuntimeException已查为listener_pending重试标记。最终审查、保护复核和限定提交继续。
+- 10:27Z原生截图/JSON完成，子代理实际查看django/django 2025年12个月健康卡；root只核哈希并原样保存JPEG。最终保护复核60源/59目标/四EXE/快捷方式全不变，产品无差异；限定六份Markdown与两图收口，用户窗口继续运行，停止本轮开发。
+
 当前软件状态（2026-10-02）：桌面优化计划57–60已完成，正式0.2.0包及真实快捷方式可用；最后Python全量526passed/1skipped/2warnings、前端26项通过。真实浏览器与原生视觉/交互均由gpt-6-luna/max子代理执行，主代理审查并完成限定提交。当前入口与完整台账见[本轮交付报告](docs/experiments/desktop_optimization_delivery_2026-10-02.md)。下面按各轮时点保留历史。
 
 ## 2026-10-01：计划 56，实际桌面使用问题修复

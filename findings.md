@@ -1,5 +1,18 @@
 # 当前实施发现
 
+当前结论（2026-10-02，计划61）：普通用户此前没有最近工作区配置，直接双击打开了空默认根；已保存真实用户的成果workspace并空参数重开，默认8766实际15运行/230月记录。浏览器四图/五个月交互和原生有数据截图均由子代理实际查看，源数据/四EXE不变。完整边界见[Plan61修复记录](docs/experiments/desktop_empty_data_fix_2026-10-02.md)。下面按获得顺序保留调查过程，Plan57–60仍是各自历史验收。
+
+- 本次Sky窗口精确对应Plan60 EXE，实际8766 listener/API返回0运行；Plan60显式工作区仍15运行。最初在诊断shell的逻辑LocalAppData路径读到的2运行，后由真实文件句柄证明位于Codex包LocalCache，不能视为Explorer用户的默认数据。
+- 实际源码入口是`desktop_app.py`，首次给子代理的`desktop.py`名称有误，已由`rg`定位纠正；未造成修改。空态只提供新增分析/说明，现有显式切换在本地工作台资料库。
+- 计划61：正确bootstrap得到live files/0run/idle，而隔离同EXE A/B/C均2run，未发现普遍的冻结根/CWD读取故障。限定读取原进程四个非秘密变量后确认LOCALAPPDATA为普通用户目录，其余root/backend变量未设置；CIM证明bare参数及长驻Explorer父链。没有读取其他环境或凭据。
+- require_escalated调用现有记忆保存函数也写入了Codex包LocalCache；物理句柄路径与逻辑路径不同，GetCurrentPackageFullName无包身份仍不能排除重定向。保留该次证据，不能计为实际用户修复通过。采用已有Explorer桌面Application的正规ShellExecute执行有界配置恢复，再验真实物理路径和bare启动15运行。
+- 显式root的8767候选实例已由前端子代理浏览器实测：15运行、FastAPI 2024全年12行13列、1–5月精确5行、资料库与构建身份匹配，四图已逐张查看；它是对照实例，不代替普通Explorer直接启动和原生验收。
+- 真实Explorer用户偏好此前不存在，08:30Z已由应用函数写入正常LocalAppData；08:34Z第二个Explorer helper只读复验parent及file canonical均匹配、两字段schema1及目标根正确。独立reviewer确认配置恢复证据链充分；实际bare15与原窗口恢复尚在执行。
+- 10:04Z正常Explorer同EXE只带隔离port18768、无root/env覆盖，Starry父子身份与listener匹配，API实际15运行/230月记录/正确来源和构建；10:05Zroot仅公共runs复核200/15。首次harness的CIM日期转换失败已在同一进程补证，未重复启动；隔离port smoke不代替最终默认8766。
+- 默认入口已修复：Sky关闭前fresh原PID/idle0核对通过，旧父子消失、exit code因未pin句柄保持unknown；10:18Z Explorer空args、无env覆盖、EXEdir CWD可见启动新默认8766，42304/30624为普通用户、API15/230/来源与build匹配。18768及8767测试父子精确受控清理、端口各独占绑定后释放；新用户窗口保留。最终视觉仍在执行。
+- 默认8766浏览器最终四图已逐张由子代理查看并通过：FastAPI12行13列、1–5月精确5行、workspace/files/15来源及build；页面四类错误0，正式JS SHA匹配，headless已关闭但用户服务保留。原生子代理也已fresh激活实看15运行新窗，正在保存收尾元数据。默认启动RuntimeException仅为listener_pending轮询标记，与页面错误计数分开记录。
+- 原生最终图与JSON已保存：django/django 2025全年12个月、健康71.3/稳定、最新月68.7及指标卡；图cf15bc05…与浏览器五个月图均原样保存docs并核哈希，主代理未替代子代理看图。最终保护复核source60/workspace59/四EXE/快捷方式全不变，产品无Git差异，本轮只收口六Markdown及两截图，用户42304/30624保留运行。
+
 当前结论（2026-10-02）：计划57–60完成，0.2.0正式包、原生导入和恢复、快捷方式及正常关闭已实测。旧观察器的0退出码已降级，最终以固定OS句柄exit0/1及独占端口证据判定；详细台账见[本轮交付报告](docs/experiments/desktop_optimization_delivery_2026-10-02.md)。下文保留各轮发现历史。
 
 ## 计划 56：桌面数据与运行筛选
