@@ -484,6 +484,11 @@ def test_mandatory_roles_fail_before_mutation(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    "password_case",
+    ["randomized", "fixed_contains_0x"],
+    ids=["randomized", "fixed-hex-like-password"],
+)
+@pytest.mark.parametrize(
     ("docker_host", "docker_context", "scenario", "expected_endpoint_args"),
     [
         ("npipe:////./pipe/docker_engine", "", "success", ["--host", "npipe:////./pipe/docker_engine"]),
@@ -496,8 +501,13 @@ def test_single_quoted_dollar_password_succeeds_with_exact_grants_and_pinned_end
     docker_context: str,
     scenario: str,
     expected_endpoint_args: list[str],
+    password_case: str,
 ) -> None:
-    secret = secrets.token_urlsafe(12) + r"\tail$quote'bad;#"
+    secret = (
+        secrets.token_urlsafe(12) + r"\tail$quote'bad;#"
+        if password_case == "randomized"
+        else r"fixed-0xA19f$quote'\tail;#"
+    )
     dotenv_password = "'" + secret.replace("'", "\\'") + "'"
     result, summary, records, record_text = _run_script(
         tmp_path,
@@ -533,11 +543,18 @@ def test_single_quoted_dollar_password_succeeds_with_exact_grants_and_pinned_end
     assert set(grant_lines) == expected_grants
     assert all(".*" not in line for line in grant_lines)
     escaped = _escape_mysql(secret)
-    if mutation_sql.count(f"IDENTIFIED BY '{escaped}'") != 2:
+    identified_by_clause = f"IDENTIFIED BY '{escaped}'"
+    if mutation_sql.count(identified_by_clause) != 2:
         pytest.fail("The mutation SQL did not contain both escaped password positions")
+    inspected_sql = mutation_sql.replace(
+        identified_by_clause,
+        "IDENTIFIED BY '<validated password literal>'",
+    )
     if mutation_sql.index("SET SESSION sql_mode") > mutation_sql.index("CREATE USER"):
         pytest.fail("sql_mode was not fixed before account statements")
-    if "0x" in mutation_sql or "QUOTE(" in mutation_sql:
+    if re.search(r"\b0x[0-9a-f]+\b", inspected_sql, re.IGNORECASE) or re.search(
+        r"\bQUOTE\s*\(", inspected_sql, re.IGNORECASE
+    ):
         pytest.fail("The mutation SQL contained reversible hex or dynamic password quoting")
     if secret in result.stdout or secret in result.stderr or secret in record_text:
         pytest.fail("The success output or command record exposed the original password")
