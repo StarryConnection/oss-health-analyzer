@@ -1,5 +1,7 @@
 # 项目进度
 
+当前软件状态（2026-10-02）：桌面优化计划57–60已完成，正式0.2.0包及真实快捷方式可用；最后Python全量526passed/1skipped/2warnings、前端26项通过。真实浏览器与原生视觉/交互均由gpt-6-luna/max子代理执行，主代理审查并完成限定提交。当前入口与完整台账见[本轮交付报告](docs/experiments/desktop_optimization_delivery_2026-10-02.md)。下面按各轮时点保留历史。
+
 ## 2026-10-01：计划 56，实际桌面使用问题修复
 
 - 用户反馈 EXE 看板无数据且筛选区错位，开工 `d90ed02`、Git 工作树干净。已将数据根/API/结果数量只读审计、前端最小修复、真实视觉与打包复验分配给三个既有子代理；不操作用户当前程序。
@@ -356,3 +358,17 @@
 - compileall(src/tests/scripts)、12条统一CLI help加desktop help共13条均exit0，新增/修改PS1 AST零错误。前端26测试+build通过，子代理完成9个真实Edge场景、11图逐张核看，非预期HTTP/console/pageerror/requestfailed为0；390px无整页横向溢出，SIGTERM清理与端口释放独立记录。
 - 主代理限定分功能提交：`3a6b8a4`共享应用导入/控制/CLI与构建身份基础，`11594e6`工作区Vue与状态体验，`5a700fd`原生选择/恢复和独立打包。提交前逐项检查暂存范围及差异格式，未纳入data/dist/build。
 - 12份本轮Markdown的124个本地文件/锚点链接通过；限定变更文本特征扫描两个候选为文档隐藏输入变量与合成被排除.env fixture，未发现真实秘密。最终包后还将复核。
+## 2026-10-02：计划 60 正式独立构建
+
+- 干净源码检查点 `92c0115decff1f88c94f6823c7ff647105e413d4` 的独立同源包已构建成功，EXE 为 `dist/windows-plan60-20261002/ProjectHealthStudio.exe`，0.2.0、18,176,717 bytes，SHA-256 `bcf937153b68ae1984957f12f64af5385582931a1ddc96bea69f6ed2fedbc2fd`；build id `plan60-20261001T174345Z-56b87891`，dirty=false。npm/PyInstaller/包装脚本均exit0，完整日志与sidecar保留。
+- 正式bundle与先前源码浏览器fixture不同，最终同源宽/窄页面另复验。原始日志三条hidden-import警告为pycparser.lextab、pycparser.yacctab、tzdata；warning文件统计203非空行含说明及可选模块，不计为运行错误。正式原生验收待完成。
+- 原生执行交给已有后端worker；只读审查代理保持审查责任，未使用它执行GUI。前端worker等待原生导入完成后的URL/端口/PID，仅做headless窄屏复验；主代理管理证据、文档与提交。
+
+## 2026-10-02：计划57–60最终验收与收尾
+
+- 原生实际选择、取消、预览7仓库/15运行/59文件、确认复制及Vue刷新通过；来源marker与独立CLI一致，源/两个副本逐项hash无差异。原生FastAPI 2024年1–5月5行筛选通过；最终同源Edge另选2025年1–5月5行、13列月表及390px局部横滚通过，正式JS SHA匹配包内资源。
+- 工作区切换到空根、无root重开恢复、显式RootA优先于记忆根通过；新queued夹具只作本地门禁复验，真实任务中心取消后切换恢复，runner未启动/未采集。快捷方式四字段回读和实际.lnk启动均符合RootA15运行/default8766。
+- 默认冲突两类退出码出现矛盾后，root审查发现旧observer只保留Process对象；子代理改为固定OS句柄并核创建时间。无port第二实例父29172/子28440均自然1且现有API15持续，最后shortcut父35292/子4752均自然0，signal/force均false。旧0/null/强制清理/soft timeout独立保留，不冒充通过。
+- 原生子代理实际查看24张图并保留26日志；root独立校验50项大小/SHA全部一致。子代理与root分别独占绑定并立即释放8766/18766成功；最后CIM新枚举拒绝，不据此声明整机普查。取消夹具仅删除精确job JSON，序列化形状错误使完整前后快照比较未验证；root另确认任务JSON0、curated59无差异。
+- 独立审查发现混合批次、真实HTTP确认与实际JobStore活动门禁测试缺口，前端worker只新增7场景，7/7和邻近85项通过；root最后隔离cwd全量526passed/1skipped/2warnings（66.52秒，exit0），编译src/tests/scripts0。仅测试新增提交572b892；产品代码/脚本/资源与干净构建92c0115保持一致，未重建EXE。
+- 最后原始59聚合文件及tracked根README、旧EXE3、新EXE、副本59均核对不变；未复制环境文件/raw/标注/报告/历史任务。启动生成的1字节reports/runtime执行锁单独计数，初次保护脚本误判与纠正记录均保留。最终入口、24项路线图门槛和文档一致性由root收口，生成材料保持Git忽略，完成后停止本轮开发。

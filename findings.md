@@ -1,5 +1,7 @@
 # 当前实施发现
 
+当前结论（2026-10-02）：计划57–60完成，0.2.0正式包、原生导入和恢复、快捷方式及正常关闭已实测。旧观察器的0退出码已降级，最终以固定OS句柄exit0/1及独占端口证据判定；详细台账见[本轮交付报告](docs/experiments/desktop_optimization_delivery_2026-10-02.md)。下文保留各轮发现历史。
+
 ## 计划 56：桌面数据与运行筛选
 
 代码修复、有数据与空态的宽窄屏交互、新 EXE 的仓库/月筛选及正常关闭已验收。下面保留本轮定位与验收过程；最终包身份、截图与检查范围见 [Plan56 专项记录](docs/experiments/plan56_desktop_data_ui_2026-10-01.md)。
@@ -212,3 +214,11 @@
 - Windows PowerShell 5.1.26100.9444的Stop错误偏好会把正常native stderr日志转为终止NativeCommandError；桌面子代理以合成stdout/stderr和exit0/7复现并修正。npm/PyInstaller调用期间临时Continue，finally恢复；Tee日志错误仍Stop。PowerShell 7.6.5和5.1均实测通过。
 - 控制层导入需把许可检查与service.commit置于同一activation锁范围；否则工作区激活保留operation锁后可能与HTTP关停互等。共享服务惰性初始化也须同锁，以免并发preview票据落入被替换实例。
 - 来源覆盖以数据月份而非生成日期展示。前端真实API复核为15次运行/230个月份、2013-06至2026-07；缺calibrated模型的真实404与注入503须在记录里单独标为预期，不冒充数据库故障。
+
+## 2026-10-02：交付复核发现
+
+- `monthly_rows=230` 是各运行月度记录总数，跨运行月份重叠；不是独立自然月总数。原生筛选使用2024运行，最终Edge窄屏使用2025运行，两者均首尾包含1–5月五行。API保留13活动字段，Python月表13列为月份加12展示值。
+- Source浏览器与正式EXE的JS hash不同，已分别验收；最终EXE/sidecar/API/UI全部匹配92c0115 clean及buildID。后续新增7测试和文档不改变产品源码与包内身份。
+- 旧PowerShell watcher的GetProcessById对象引用没有保证原生句柄；默认端口冲突出现observer0/0与启动句柄1矛盾。root查核[Microsoft参考源码](https://github.com/Microsoft/referencesource/blob/main/System/services/monitoring/system/diagnosticts/Process.cs)，子代理固定Handle/核创建时间/等待后读码，真实默认冲突1/1及主实例正常0/0交叉验证通过。所有旧码原样保留并降级。
+- `Get-NetTCPConnection`空集/CIM拒绝访问不能证明进程或端口消失。最终监听身份先以netstat/命令行/创建时间确认，再以固定句柄与独占绑定分别证明退出和端口释放；root另独立绑定8766/18766成功。
+- 夹具cleanup的标量/数组快照比较未验证，不扩大结论；精确任务JSON确已删除，root独立确认jobs JSON0和源/副本/旧EXE hash不变。reports/runtime中的1字节执行租约由初次启动创建，不是导入报告，保护脚本按jobs.py的精确稳定锁路径单独计数。

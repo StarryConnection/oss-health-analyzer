@@ -4,11 +4,11 @@
 
 ## 当前状态
 
-计划 57–60 正在实施并验收：新增原生工作区选择、已有 curated 成果预览/复制与共享 `curated-import` CLI，资料库显示查询来源和月份覆盖，产品版本升为 `0.2.0` 并增加可核对的构建身份。正式候选输出为 `dist/windows-plan60-20261002`；当前状态与本轮证据以[桌面优化交付记录](docs/experiments/desktop_optimization_delivery_2026-10-02.md)为准。以下 Plan56/55 段落保留为历史记录。
+计划 57–60 已完成实施与验收，交付正式 `0.2.0` 桌面包。新增原生工作区选择、已有 curated 成果预览/复制与共享 `curated-import` CLI，资料库显示查询来源、导入来源和数据月份覆盖，并提供可核对的构建身份。当前输出为 `dist/windows-plan60-20261002`，Python **526 passed、1 skipped、2 warnings**，前端26项测试通过；子代理完成最终EXE的导入、工作区恢复、快捷方式、端口冲突及正常关闭实测。逐项状态与证据见[桌面优化交付记录](docs/experiments/desktop_optimization_delivery_2026-10-02.md)。以下 Plan56/55 段落保留为历史记录。
 
 截至 2026-10-01，第二阶段计划 46–55 的实施与验收门槛均已完成。Plan52 的 queued、running、interrupted、cancelled 页面证据见[Plan52 专项报告](docs/experiments/plan52_task_states_2026-10-01.md)，success、partial_failure、failed 和 retry 的页面记录见[阶段验收记录](docs/experiments/stage2_acceptance_2026-09-30.md)。Plan53 的真实 Ctrl+C 收尾（C3）也已通过。
 
-当前桌面包位于 `dist/windows-plan56-20261001/ProjectHealthStudio.exe`；同目录的 `ProjectHealthStudio-已有项目结果.lnk` 显式打开隔离 workspace 中的 15 个已有分析运行。Plan56 修复了筛选控件错位与显式数据根请求额外读取启动目录 `.env` 的问题，并增加空数据时进入新增分析或使用说明的入口。真实宽/窄页面、空状态导航，以及新 EXE 中的仓库切换、月份筛选和正常关闭均已实测；范围与证据见[Plan56 修复记录](docs/experiments/plan56_desktop_data_ui_2026-10-01.md)。此前 stage2 包的 native、browser 和 SDK 故障提示验收保留在[Plan54 专项报告](docs/experiments/plan54_desktop_fallback_2026-10-01.md)及[阶段验收记录](docs/experiments/stage2_acceptance_2026-09-30.md#plan54-sdk-confirmed-exit)。
+Plan56 历史桌面包位于 `dist/windows-plan56-20261001/ProjectHealthStudio.exe`；同目录的 `ProjectHealthStudio-已有项目结果.lnk` 显式打开隔离 workspace 中的 15 个已有分析运行。Plan56 修复了筛选控件错位与显式数据根请求额外读取启动目录 `.env` 的问题，并增加空数据时进入新增分析或使用说明的入口。真实宽/窄页面、空状态导航，以及该轮 EXE 中的仓库切换、月份筛选和正常关闭均已实测；范围与证据见[Plan56 修复记录](docs/experiments/plan56_desktop_data_ui_2026-10-01.md)。此前 stage2 包的 native、browser 和 SDK 故障提示验收保留在[Plan54 专项报告](docs/experiments/plan54_desktop_fallback_2026-10-01.md)及[阶段验收记录](docs/experiments/stage2_acceptance_2026-09-30.md#plan54-sdk-confirmed-exit)。
 
 Plan56 的 Python 全量回归为 477 passed、1 skipped、2 warnings（55.37 秒），前端 21 项测试与生产构建通过。显式数据根请求跳过额外的 cwd dotenv 加载，仍支持显式配置的可选 MySQL 后端；本轮没有连接数据库或执行 GitHub 采集。源与 workspace 中 59 个 curated 聚合文件逐项 SHA-256 一致。
 
@@ -81,20 +81,20 @@ Hive v2 月度活动面板是独立于 Python 主看板的可选只读入口：A
 
 ### Windows：启动桌面程序
 
-查看已有项目结果，推荐双击 [ProjectHealthStudio-已有项目结果.lnk](dist/windows-plan56-20261001/ProjectHealthStudio-已有项目结果.lnk)。这是原生 EXE 快捷方式，显式指向同目录 `workspace` 的 15 个真实分析运行；快照只包含指标与健康度聚合文件，实验、标注评估和 Hive 报告没有复制，因此相应报告区可为空。
+查看已有项目结果，双击 [ProjectHealthStudio-已有项目结果.lnk](dist/windows-plan60-20261002/ProjectHealthStudio-已有项目结果.lnk)。它已通过元数据回读和实际启动验收，显式打开同目录的 `workspace`。
 
-当前 [ProjectHealthStudio.exe](dist/windows-plan56-20261001/ProjectHealthStudio.exe) 为版本 0.1.0，18,147,702 bytes，SHA-256 `DFC04FF780AE87BB7FFE6CE9DA8194B5F813EA64A98B6217C6500DDFE1CF4B8D`。从仓库根目录也可直接指定该 workspace：
+当前 [ProjectHealthStudio.exe](dist/windows-plan60-20261002/ProjectHealthStudio.exe) 为版本 `0.2.0`，18,176,717 bytes，SHA-256 `bcf937153b68ae1984957f12f64af5385582931a1ddc96bea69f6ed2fedbc2fd`。从仓库根目录显式打开本轮导入的已有成果工作区：
 
 ```powershell
-& '.\dist\windows-plan56-20261001\ProjectHealthStudio.exe' `
-  --project-root "$PWD\dist\windows-plan56-20261001\workspace"
+& '.\dist\windows-plan60-20261002\ProjectHealthStudio.exe' `
+  --project-root "$PWD\dist\windows-plan60-20261002\workspace"
 ```
 
-直接双击 EXE 时，数据根仍是 `%LOCALAPPDATA%\ProjectHealth`；本轮只读盘点该根有 2 个已有运行，和快捷方式中的 15 个运行是不同目录。程序不会自动合并或迁移数据。桌面程序默认监听 `127.0.0.1:8766`，打开前先关闭占用该端口的旧实例。
+该工作区含7个仓库、15个真实分析运行、59个聚合文件、累计230条运行月度记录，覆盖2013-06至2026-07，跨运行月份可能重叠。本轮通过程序内原生选择器导入副本，源数据哈希保持不变；实验、个人标注评估和 Hive 报告未导入，相应区域会说明为空。
 
-此前 `dist/windows/ProjectHealthStudio.exe`（18,118,557 bytes，SHA-256 `803F2B38CEB853652B2F21B86DD8F879EE0243DBA3063D9A60DB2667846AD0CD`）和 `dist/windows-stage2-20261001/ProjectHealthStudio.exe`（18,119,852 bytes，SHA-256 `DB5AFD06035EDB545E540D067B1574C486FE26CC27019F6BC3D70382C5AF97F5`）均保留且未被覆盖。三个包版本号相同，用路径和哈希区分。
+直接双击0.2 EXE时，工作区优先级为 `--project-root`、`PROJECT_HEALTH_HOME`、程序内记住的最近工作区，均未提供时才使用 `%LOCALAPPDATA%\ProjectHealth`。在“本地工作台 → 数据资料库”选择并确认工作区可安全关闭后重新打开；不会自动合并、搬迁或覆盖已有数据。默认端口为 `127.0.0.1:8766`，已被占用时显示冲突提示；先正常关闭占用端口的实例或显式选择其他端口。
 
-更多数据根、浏览器回退与启停说明见[Windows 桌面版说明](docs/windows_desktop.md)；本轮新包的实测记录见[Plan56 修复记录](docs/experiments/plan56_desktop_data_ui_2026-10-01.md)。此前 Plan54/55 的验收范围见[阶段交付汇总](docs/experiments/stage2_delivery_2026-10-01.md)。
+三个0.1.0历史EXE保留且未覆盖：`dist/windows`、`dist/windows-stage2-20261001`、`dist/windows-plan56-20261001`；路径、哈希和各轮验收边界见[Windows 桌面版说明](docs/windows_desktop.md)。本轮版本/构建/数据目录及实测记录见[计划57–60交付报告](docs/experiments/desktop_optimization_delivery_2026-10-02.md)。
 
 ### 从源码启动本地应用
 
@@ -300,11 +300,11 @@ Issue/PR 关闭和合并只统计落入本次采集窗口的动作；Issue/PR �
 
 ```powershell
 python -m pytest -q
-python -m compileall -q src tests
+python -m compileall -q src tests scripts
 
 Set-Location frontend
 npm test
 Set-Location ..
 ```
 
-根目录 `pytest.ini` 已设置测试目录和 `src` 导入路径。第二阶段最终测试数量、前端构建和真实桌面验收结果以[阶段验收记录](docs/experiments/stage2_acceptance_2026-09-30.md)为准；不要把当前自动测试或 PyInstaller 构建当成真实 GUI 验收。PySpark 和 Docker 不是运行普通 Python 测试、API 或前端所必需的。大数据验证前请阅读其模块安全说明。
+根目录 `pytest.ini` 已设置测试目录和 `src` 导入路径。本轮计划57–60的526项Python测试、前端26项测试、正式构建及真实桌面验收见[桌面优化交付记录](docs/experiments/desktop_optimization_delivery_2026-10-02.md)，隔离cwd的可复验命令见[本地复验流程](docs/desktop_local_acceptance.md)。第二阶段历史结果保留在[阶段验收记录](docs/experiments/stage2_acceptance_2026-09-30.md)；自动测试或PyInstaller构建不能替代真实GUI验收。PySpark和Docker不是运行普通Python测试、API或前端所必需的。大数据验证前请阅读其模块安全说明。

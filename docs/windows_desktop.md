@@ -2,11 +2,11 @@
 
 Windows 桌面版用 pywebview 显示本地工作台，并在同一进程内启动 loopback-only FastAPI 服务。它不需要 Vite 或 Node.js 才能运行；Node.js 只用于开发与构建前端。
 
-## 本轮交付候选（计划 57–60 验收中）
+## 当前交付：0.2.0（计划 57–60 已验收）
 
-本轮产品版本为 `0.2.0`，正式输出目标为 `dist\windows-plan60-20261002\ProjectHealthStudio.exe`。程序设置区显示应用版本、源码提交、构建 ID、是否含未提交修改和 EXE SHA-256。旁边的 `ProjectHealthStudio.build-info.json` 是构建记录；程序会核对它与当前 EXE 的摘要，缺失或不匹配时只显示产品版本，不将来源信息当作已核验。
+当前产品版本为 `0.2.0`，正式包为 `dist\windows-plan60-20261002\ProjectHealthStudio.exe`，18,176,717 bytes，SHA-256为 `bcf937153b68ae1984957f12f64af5385582931a1ddc96bea69f6ed2fedbc2fd`。程序设置区显示应用版本、源码提交、构建ID、是否含未提交修改和EXE SHA-256。旁边的 `ProjectHealthStudio.build-info.json` 是构建记录；程序会核对它与当前EXE的摘要，缺失或不匹配时只显示产品版本，不将来源信息当作已核验。本包实际来源为干净提交 `92c0115decff1f88c94f6823c7ff647105e413d4`，build ID为 `plan60-20261001T174345Z-56b87891`，后续测试和验收文档提交不改变包内身份。
 
-最终包、快捷方式、截图、测试和关闭/端口结果在[计划 57–60 交付记录](experiments/desktop_optimization_delivery_2026-10-02.md)中逐项记录。该记录完成前，本节只说明实现和候选输出，不能当作真实 EXE 验收结论。
+查看已有成果可双击同目录的 `ProjectHealthStudio-已有项目结果.lnk`。快捷方式经COM回读和真实启动核验，显式打开 `workspace` 内7仓库、15运行、59聚合文件；230条运行月度记录覆盖2013-06至2026-07，跨运行月份可重叠。原生目录选择、预览/导入、五个月筛选、工作区重开和恢复、排队任务门禁、默认端口冲突与正常关闭均由子代理实测。最终父子进程均自然退出0，8766与18766可独占绑定；原数据和三个旧包哈希不变。截图、测试、过程中的失败与环境限制见[计划 57–60 交付记录](experiments/desktop_optimization_delivery_2026-10-02.md)。
 
 ## Plan56 历史入口
 
@@ -75,7 +75,7 @@ python -m PyInstaller --clean --noconfirm `
 
 ## 运行与数据目录
 
-启动本轮候选：
+启动当前包：
 
 ```powershell
 & '.\dist\windows-plan60-20261002\ProjectHealthStudio.exe'
@@ -110,7 +110,7 @@ $env:PROJECT_HEALTH_HOME = 'D:\ProjectHealthData'
 1. 在原生程序的“本地工作台 → 数据资料库”选择已有成果目录。选择包含 `owner__repo/<run-id>/` 的 curated 根，例如本项目 `data\curated`；网页不接收任意本地路径。
 2. 核对预览中的仓库、运行数量、数据月份、模型、缺失文件、重复或冲突状态。第一版仅接受 `summary.json`、`metrics.jsonl`、`health.json` 和可选 `health-calibrated.json`，单文件不超过 16 MiB。
 3. 确认复制到当前工作区。源文件保持只读；任务忙、校验失败、同身份不同内容、来源变化或目标变化时拒绝复制。相同内容重复导入只记为未变更。
-4. 导入完成后列表刷新，打开对应看板并按月份筛选。资料库显示当前查询来源及覆盖范围；实验、标注评估和 Hive 报告未纳入导入契约，对应区域会解释为空。
+4. 导入完成后列表刷新，打开对应看板并按数据月份做闭区间筛选，首尾月份都包含。资料库显示当前查询来源及覆盖范围；月度记录数按各运行累计，跨运行月份可能重叠。实验、标注评估和 Hive 报告未纳入导入契约，对应区域会解释为空。
 
 来源相对路径、哈希和导入时间记录在工作区的 `data\runtime\curated-imports.json`，不复制凭据、raw、个人标注或历史任务。文件后端立即可查询；MySQL 后端仍查询数据库，本次文件导入不会自动写库或改变配置。没有原生选择器的浏览器模式可以使用[共享 CLI 导入命令](../src/project_health/application/README.md#已有成果的预览与导入)。
 
@@ -142,7 +142,7 @@ WebView2 Runtime 缺失或初始化失败时，程序会显示原生提示并说
 ```
 
 浏览器模式复用相同的本地服务、端口和数据目录，不加载 pywebview。使用完先关闭浏览器页面，再确认原生提示框；确认后程序才停止自己启动的本地服务。
-此命令说明如何启动 `--browser` 模式；Plan56 的页面检查使用普通浏览器访问，不代表本轮重新验收了该模式。历史 `--browser` 实机证据见 Plan54 记录。
+此命令说明如何启动 `--browser` 模式；计划57–60的同源Edge页面检查没有重新验收该模式的原生提示确认流程。历史 `--browser` 实机证据见Plan54记录，按原包身份保留。
 
 ## 验收边界
 
