@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
-    [string]$OutputDirectory = "dist/windows-plan60-20261002",
-    [string]$WorkDirectory = "build/pyinstaller-plan60-20261002"
+    [string]$OutputDirectory = "dist/windows-plan61-20261002",
+    [string]$WorkDirectory = "build/pyinstaller-plan61-20261002"
 )
 
 # Supported on Windows PowerShell 5.1 and PowerShell 7.
@@ -92,7 +92,7 @@ $summaryPath = Join-Path $workPath "build-summary.json"
 $npmLog = Join-Path $workPath "npm-build.log"
 $pyinstallerLog = Join-Path $workPath "pyinstaller-build.log"
 
-$buildId = "plan60-$([DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ'))-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+$buildId = "plan61-$([DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ'))-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
 
 $previousViteVariables = @{}
 foreach ($item in (Get-ChildItem Env: | Where-Object { $_.Name.StartsWith("VITE_", [StringComparison]::OrdinalIgnoreCase) })) {
