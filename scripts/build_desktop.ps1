@@ -28,6 +28,20 @@ if (-not (Test-Path -LiteralPath (Join-Path $frontendRoot "package-lock.json") -
     throw "frontend/package-lock.json is missing."
 }
 
+$sourceCommit = (& git -C $repoRoot rev-parse HEAD).Trim()
+if ($LASTEXITCODE -ne 0 -or $sourceCommit -notmatch '^[0-9a-f]{40,64}$') {
+    throw "Unable to identify the source commit; desktop packaging stopped."
+}
+$sourceStatus = @(& git -C $repoRoot status --porcelain=v1 --untracked-files=all)
+if ($LASTEXITCODE -ne 0) {
+    throw "Unable to determine whether the source tree is dirty; desktop packaging stopped."
+}
+$sourceStatusText = $sourceStatus -join "`n"
+if ($sourceStatus.Count -gt 0) {
+    throw "Desktop packaging requires a clean Git working tree. Commit your changes or retry from a new clean checkout."
+}
+$sourceDirty = $false
+
 # Fresh checkouts may have no ignored output parents yet. Create only these two
 # named parents, then reject links before resolving any requested child path.
 foreach ($parent in @($distRoot, $buildRoot)) {
@@ -78,16 +92,6 @@ $summaryPath = Join-Path $workPath "build-summary.json"
 $npmLog = Join-Path $workPath "npm-build.log"
 $pyinstallerLog = Join-Path $workPath "pyinstaller-build.log"
 
-$sourceCommit = (& git -C $repoRoot rev-parse HEAD).Trim()
-if ($LASTEXITCODE -ne 0 -or $sourceCommit -notmatch '^[0-9a-f]{40,64}$') {
-    throw "Unable to identify the source commit; desktop packaging stopped."
-}
-$sourceStatus = @(& git -C $repoRoot status --porcelain=v1 --untracked-files=all)
-if ($LASTEXITCODE -ne 0) {
-    throw "Unable to determine whether the source tree is dirty; desktop packaging stopped."
-}
-$sourceStatusText = $sourceStatus -join "`n"
-$sourceDirty = [bool]$sourceStatusText
 $buildId = "plan60-$([DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ'))-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
 
 $previousViteVariables = @{}

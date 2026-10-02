@@ -23,10 +23,24 @@ New-Item -ItemType Directory -Path (Join-Path $fixtureRoot "frontend") | Out-Nul
 Copy-Item -LiteralPath $buildScript -Destination $fixtureScript
 Set-Content -LiteralPath (Join-Path $fixtureRoot "src\project_health\__init__.py") -Value '__version__ = "0.2.0"' -Encoding UTF8
 Set-Content -LiteralPath (Join-Path $fixtureRoot "frontend\package-lock.json") -Value '{}' -Encoding UTF8
+Set-Content -LiteralPath (Join-Path $fixtureRoot ".gitignore") -Value @("dist/", "build/") -Encoding ASCII
+
+# The build script now checks Git before allocating output parents or resolving
+# child paths. Give this isolated fixture a clean synthetic source identity.
+& git -C $fixtureRoot init -q
+if ($LASTEXITCODE -ne 0) { throw "Unable to initialize the isolated Git fixture." }
+& git -C $fixtureRoot config user.name "Packaging Fixture"
+if ($LASTEXITCODE -ne 0) { throw "Unable to configure the isolated Git fixture." }
+& git -C $fixtureRoot config user.email "fixture@example.invalid"
+if ($LASTEXITCODE -ne 0) { throw "Unable to configure the isolated Git fixture." }
+& git -C $fixtureRoot add .
+if ($LASTEXITCODE -ne 0) { throw "Unable to stage the isolated Git fixture." }
+& git -C $fixtureRoot commit -q -m "fixture source"
+if ($LASTEXITCODE -ne 0) { throw "Unable to commit the isolated Git fixture." }
 
 try {
     # The first call starts with no dist/build parents and intentionally fails
-    # on an escaping output path before git, npm, or PyInstaller can run.
+    # on an escaping output path before npm or PyInstaller can run.
     $boundaryMessage = $null
     try {
         & $fixtureScript -OutputDirectory "outside\escape" -WorkDirectory "build\new-work"
@@ -112,9 +126,19 @@ exit 0
             $logPath = Join-Path $fixtureRoot (
                 "native-log-$([IO.Path]::GetFileNameWithoutExtension($shellPath))-$expectedExit.txt"
             )
-            & $shellPath -NoLogo -NoProfile -ExecutionPolicy Bypass `
-                -File $captureScript $pythonCommand.Source $syntheticPython $expectedExit $logPath 2>&1 | Out-Null
-            if ($LASTEXITCODE -ne 0) {
+            $previousPreference = $ErrorActionPreference
+            try {
+                # Windows PowerShell 5.1 may turn stderr emitted by the child
+                # PowerShell process into a terminating NativeCommandError.
+                $ErrorActionPreference = "Continue"
+                & $shellPath -NoLogo -NoProfile -ExecutionPolicy Bypass `
+                    -File $captureScript $pythonCommand.Source $syntheticPython $expectedExit $logPath 2>&1 | Out-Null
+                $shellExitCode = $LASTEXITCODE
+            }
+            finally {
+                $ErrorActionPreference = $previousPreference
+            }
+            if ($shellExitCode -ne 0) {
                 throw "Native stderr or exit-code capture failed under $shellPath for exit $expectedExit."
             }
         }
