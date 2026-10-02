@@ -457,7 +457,7 @@ class DesktopBridge:
                 return {
                     "status": "blocked",
                     "code": "workspace_busy",
-                    "message": "当前仍有排队或运行中的任务；任务结束后可重试切换。",
+                    "message": "当前工作区操作暂不可用；请刷新状态后重试。",
                 }
             if (
                 code == "selection_not_found"

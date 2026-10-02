@@ -554,7 +554,7 @@ def test_native_workspace_selection_and_activation_use_opaque_window_bound_ids(
     assert activation == {
         "status": "blocked",
         "code": "workspace_busy",
-        "message": "当前仍有排队或运行中的任务；任务结束后可重试切换。",
+        "message": "当前工作区操作暂不可用；请刷新状态后重试。",
     }
     assert calls[0][0:2] == ("select", selected.resolve())
     assert calls[0][2] == calls[1][2] == bridge._window_key

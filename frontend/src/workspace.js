@@ -253,6 +253,61 @@ export async function reconcileWorkspaceRefresh({
   return outcome;
 }
 
+export function workspaceActionGate(workspaceState, {
+  loading = false,
+  error = "",
+  previewCanImport = false,
+  workspaceSelectionPending = false
+} = {}) {
+  let gate;
+  if (loading || !workspaceState || error) {
+    const message = error
+      ? `工作区状态读取失败：${error} 请重新读取后再确认。`
+      : "请先读取最新工作区状态，再确认导入或切换。";
+    gate = { allowed: false, kind: "unavailable", title: "需要先读取工作区状态", message };
+  } else {
+    const { queued, running } = workspaceState.jobs || {};
+    const countsAreValid = Number.isSafeInteger(queued) && queued >= 0 &&
+      Number.isSafeInteger(running) && running >= 0;
+    if (countsAreValid && (queued > 0 || running > 0)) {
+      gate = {
+        allowed: false,
+        kind: "active-jobs",
+        title: "当前有任务尚未结束",
+        message: `等待 ${queued} 个、运行 ${running} 个。任务结束后刷新状态再确认。`
+      };
+    } else if (workspaceState.jobs?.can_import === true) {
+      gate = { allowed: true, kind: "ready", title: "", message: "" };
+    } else {
+      gate = {
+        allowed: false,
+        kind: "blocked",
+        title: "当前无法确认工作区操作条件",
+        message: "当前暂不允许导入或切换。请刷新工作区状态，并按现有恢复指引核对后重试。"
+      };
+    }
+  }
+
+  return {
+    ...gate,
+    canConfirmImport: gate.allowed && previewCanImport === true,
+    canActivateWorkspace: gate.allowed && workspaceSelectionPending === true
+  };
+}
+
+export function workspaceStatusRefreshEffect(gate, recovery = "") {
+  if (recovery === "reconcile") {
+    return { clearRecovery: false, error: null };
+  }
+  if (gate?.allowed) {
+    return { clearRecovery: true, error: "" };
+  }
+  return {
+    clearRecovery: false,
+    error: gate?.message || "工作区状态暂不可用，请重新读取后再确认。"
+  };
+}
+
 export function formatRunDateTime(runId) {
   const value = String(runId || "");
   const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})\d{0,6}Z$/.exec(value);

@@ -15,7 +15,9 @@ import {
   runDisplayLabel,
   shouldPollJobs,
   sortJobsNewestFirst,
-  summarizeRuns
+  summarizeRuns,
+  workspaceActionGate,
+  workspaceStatusRefreshEffect
 } from "../src/workspace.js";
 
 function selectionFixture(initialKey = "") {
@@ -569,4 +571,64 @@ test("manual retry after refresh failure repeats only the two reads before clear
   assert.equal(recovery, "");
   assert.equal(successNotices, 1);
   assert.deepEqual(calls, ["runs", "workspace", "runs", "workspace"]);
+});
+
+test("workspace action gate shows task copy only for positive counts and blocks both actions otherwise", () => {
+  const actionOptions = { previewCanImport: true, workspaceSelectionPending: true };
+  const activeCases = [
+    { queued: 2, running: 0, can_import: false, expected: "等待 2 个、运行 0 个。" },
+    { queued: 0, running: 3, can_import: true, expected: "等待 0 个、运行 3 个。" }
+  ];
+
+  for (const jobs of activeCases) {
+    const gate = workspaceActionGate({ jobs }, actionOptions);
+    assert.equal(gate.kind, "active-jobs");
+    assert.equal(gate.allowed, false);
+    assert.equal(gate.canConfirmImport, false);
+    assert.equal(gate.canActivateWorkspace, false);
+    assert.ok(gate.message.includes(jobs.expected));
+  }
+
+  const locked = workspaceActionGate({ jobs: { queued: 0, running: 0, can_import: false } }, actionOptions);
+  assert.equal(locked.kind, "blocked");
+  assert.equal(locked.canConfirmImport, false);
+  assert.equal(locked.canActivateWorkspace, false);
+  assert.ok(!locked.message.includes("任务尚未结束"));
+  assert.ok(locked.message.includes("刷新工作区状态"));
+  assert.ok(locked.message.includes("现有恢复指引"));
+
+  const jobReadFailure = workspaceActionGate({
+    jobs: { queued: 0, running: 0, can_import: false }
+  }, {
+    ...actionOptions,
+    error: "任务状态读取失败"
+  });
+  assert.equal(jobReadFailure.kind, "unavailable");
+  assert.equal(jobReadFailure.canConfirmImport, false);
+  assert.equal(jobReadFailure.canActivateWorkspace, false);
+  assert.ok(jobReadFailure.message.includes("任务状态读取失败"));
+  assert.ok(!jobReadFailure.message.includes("任务尚未结束"));
+});
+
+test("workspace refresh preserves blocked recovery and enables both actions only after a ready status", () => {
+  const actionOptions = { previewCanImport: true, workspaceSelectionPending: true };
+  const blocked = workspaceActionGate({ jobs: { queued: 0, running: 0, can_import: false } }, actionOptions);
+  let recovery = "workspace";
+  const blockedEffect = workspaceStatusRefreshEffect(blocked, recovery);
+  assert.equal(blockedEffect.clearRecovery, false);
+  assert.equal(blockedEffect.error, blocked.message);
+  assert.equal(recovery, "workspace");
+  assert.equal(blocked.canConfirmImport, false);
+  assert.equal(blocked.canActivateWorkspace, false);
+
+  const ready = workspaceActionGate({ jobs: { queued: 0, running: 0, can_import: true } }, actionOptions);
+  const readyEffect = workspaceStatusRefreshEffect(ready, recovery);
+  assert.equal(readyEffect.clearRecovery, true);
+  recovery = "";
+  assert.equal(ready.canConfirmImport, true);
+  assert.equal(ready.canActivateWorkspace, true);
+
+  const uncertainReconcile = workspaceStatusRefreshEffect(ready, "reconcile");
+  assert.equal(uncertainReconcile.clearRecovery, false);
+  assert.equal(uncertainReconcile.error, null);
 });

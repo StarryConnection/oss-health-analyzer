@@ -332,7 +332,7 @@
           :disabled="workspaceActionBusy"
           @click="pendingWorkspaceSelection ? refreshWorkspaceStatus() : beginWorkspaceSelection()"
         >{{ pendingWorkspaceSelection ? "刷新工作区状态" : "重新选择工作区" }}</button>
-        <button v-else class="secondary-button compact" type="button" :disabled="workspaceActionBusy" @click="loadWorkspace">
+        <button v-else class="secondary-button compact" type="button" :disabled="workspaceActionBusy" @click="refreshWorkspaceStatus">
           重新读取状态
         </button>
       </div>
@@ -345,19 +345,15 @@
             <p>目标：<strong>{{ pendingWorkspaceSelection.name }}</strong>。确认后应用将安全关闭并在新工作区重新打开。</p>
           </div>
         </div>
-        <div v-if="workspaceState?.jobs && !workspaceState.jobs.can_import" class="workspace-state-card warning" role="status">
+        <div v-if="!workspaceActions.canActivateWorkspace" class="workspace-state-card warning" role="status">
           <span class="state-icon">i</span>
-          <div><strong>当前有任务尚未结束</strong><p>等待 {{ workspaceState.jobs.queued }} 个、运行 {{ workspaceState.jobs.running }} 个。完成或取消后刷新状态再确认。</p></div>
-        </div>
-        <div v-else-if="!workspaceState || workspaceError || workspaceLoading" class="workspace-state-card warning" role="status">
-          <span class="state-icon">i</span>
-          <div><strong>需要先读取任务状态</strong><p>切换前会再次由本地应用检查任务是否已结束。</p></div>
+          <div><strong>{{ workspaceActions.title }}</strong><p>{{ workspaceActions.message }}</p></div>
         </div>
         <div class="workspace-confirm-actions">
           <button
             class="primary-button"
             type="button"
-            :disabled="workspaceActionBusy || !workspaceCanActivate"
+            :disabled="workspaceActionBusy || !workspaceActions.canActivateWorkspace"
             @click="activateSelectedWorkspace"
           >{{ workspaceActionBusy ? "正在检查并切换" : "切换并重新打开" }}</button>
           <button class="secondary-button" type="button" :disabled="workspaceActionBusy" @click="clearWorkspaceSelection">
@@ -411,12 +407,11 @@
             </li>
           </ul>
         </div>
-        <div v-if="curatedPreview.can_import && !workspaceCanActivate" class="workspace-state-card warning" role="status">
+        <div v-if="curatedPreview.can_import && !workspaceActions.canConfirmImport" class="workspace-state-card warning" role="status">
           <span class="state-icon">i</span>
           <div>
-            <strong>{{ workspaceState?.jobs?.can_import === false ? "当前有任务尚未结束" : "需要先读取最新工作区状态" }}</strong>
-            <p v-if="workspaceState?.jobs?.can_import === false">等待 {{ workspaceState.jobs.queued }} 个、运行 {{ workspaceState.jobs.running }} 个。任务结束后刷新状态再确认。</p>
-            <p v-else>{{ workspaceError || "刷新工作区状态后才能确认导入。" }}</p>
+            <strong>{{ workspaceActions.title }}</strong>
+            <p>{{ workspaceActions.message }}</p>
             <button class="secondary-button compact" type="button" :disabled="workspaceLoading || workspaceActionBusy" @click="refreshWorkspaceStatus">刷新工作区状态</button>
           </div>
         </div>
@@ -425,7 +420,7 @@
             v-if="curatedPreview.can_import"
             class="primary-button"
             type="button"
-            :disabled="workspaceActionBusy || !workspaceCanActivate"
+            :disabled="workspaceActionBusy || !workspaceActions.canConfirmImport"
             @click="confirmCuratedImport"
           >{{ workspaceActionBusy ? "正在导入" : "确认导入" }}</button>
           <button class="secondary-button" type="button" :disabled="workspaceActionBusy" @click="clearCuratedPreview">
@@ -578,7 +573,9 @@ import {
   runIdentity,
   shouldPollJobs,
   sortJobsNewestFirst,
-  summarizeRuns
+  summarizeRuns,
+  workspaceActionGate,
+  workspaceStatusRefreshEffect
 } from "../workspace.js";
 
 const props = defineProps({
@@ -649,12 +646,12 @@ const workspaceMonthRange = computed(() => {
   }
   return startMonth === endMonth ? startMonth : `${startMonth} 至 ${endMonth}`;
 });
-const workspaceCanActivate = computed(() => Boolean(
-  workspaceState.value &&
-  !workspaceError.value &&
-  !workspaceLoading.value &&
-  workspaceState.value.jobs?.can_import === true
-));
+const workspaceActions = computed(() => workspaceActionGate(workspaceState.value, {
+  loading: workspaceLoading.value,
+  error: workspaceError.value,
+  previewCanImport: curatedPreview.value?.can_import,
+  workspaceSelectionPending: Boolean(pendingWorkspaceSelection.value)
+}));
 const directoryEntries = computed(() =>
   Object.entries(capabilities.value?.directories || {}).map(([key, available]) => ({
     key,
@@ -800,12 +797,23 @@ async function refreshWorkspaceStatus() {
   workspaceActionMessage.value = "";
   const result = await loadWorkspace();
   if (result.status === "success" && result.isCurrent?.()) {
-    workspaceActionError.value = "";
-    workspaceActionRecovery.value = "";
+    const effect = workspaceStatusRefreshEffect(workspaceActions.value, workspaceActionRecovery.value);
+    if (effect.clearRecovery) {
+      workspaceActionError.value = "";
+      workspaceActionRecovery.value = "";
+    } else if (effect.error !== null) {
+      workspaceActionError.value = effect.error;
+      if (pendingWorkspaceSelection.value) {
+        workspaceActionRecovery.value = "workspace";
+      }
+    }
     return result;
   }
   if (result.status === "error" && (!result.isCurrent || result.isCurrent())) {
     workspaceActionError.value = result.message || "工作区状态读取失败，请稍后重试。";
+    if (pendingWorkspaceSelection.value && workspaceActionRecovery.value !== "reconcile") {
+      workspaceActionRecovery.value = "workspace";
+    }
   }
   return result;
 }
@@ -879,7 +887,7 @@ async function beginCuratedImport() {
 
 async function confirmCuratedImport() {
   const previewId = curatedPreview.value?.preview_id;
-  if (!previewId || curatedPreview.value?.can_import !== true || !workspaceCanActivate.value) {
+  if (!previewId || !workspaceActions.value.canConfirmImport) {
     return;
   }
   workspaceActionBusy.value = true;
@@ -972,8 +980,8 @@ async function activateSelectedWorkspace() {
     workspaceActionRecovery.value = "workspace";
     return;
   }
-  if (!workspaceCanActivate.value) {
-    workspaceActionError.value = "请先成功读取工作区任务状态，再确认切换。";
+  if (!workspaceActions.value.canActivateWorkspace) {
+    workspaceActionError.value = workspaceActions.value.message;
     workspaceActionRecovery.value = "workspace";
     return;
   }
@@ -989,9 +997,11 @@ async function activateSelectedWorkspace() {
       return;
     }
     if (result?.status === "blocked") {
-      workspaceActionError.value = result.message || "任务尚未结束，请完成或取消任务后重试。";
       workspaceActionRecovery.value = "workspace";
       await loadWorkspace();
+      workspaceActionError.value = workspaceActions.value.allowed
+        ? safeBridgeMessage(result.message, "当前操作未完成，请刷新工作区状态后重试。")
+        : workspaceActions.value.message;
       return;
     }
     workspaceActionError.value = result?.message || "工作区切换失败，请重新选择后重试。";
