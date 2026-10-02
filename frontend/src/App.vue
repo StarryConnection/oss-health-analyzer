@@ -1355,7 +1355,12 @@ async function loadRuns({
     if (selection.shouldLoad) {
       void loadDetails({ preserveCurrent: selection.hadCurrentDetails });
     }
-    return { status: "success", requestId, selectedKey: selection.key };
+    return {
+      status: "success",
+      requestId,
+      selectedKey: selection.key,
+      isCurrent: () => runSelection.isCurrentListRequest(requestId)
+    };
   } catch (error) {
     if (runSelection.isCurrentListRequest(requestId)) {
       const message = error?.message || "运行列表读取失败。";
@@ -1364,7 +1369,13 @@ async function loadRuns({
         runsListError.value = message;
         globalError.value = message;
       });
-      return { status: "error", requestId, error };
+      return {
+        status: "error",
+        requestId,
+        error,
+        message,
+        isCurrent: () => runSelection.isCurrentListRequest(requestId)
+      };
     }
     return { status: "stale", requestId };
   } finally {

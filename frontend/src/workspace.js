@@ -202,6 +202,57 @@ export function createRunSelectionController({
   };
 }
 
+export async function reconcileWorkspaceRefresh({
+  loadRuns,
+  loadWorkspace,
+  isCurrent = () => true,
+  onSuccess,
+  onFailure
+}) {
+  async function read(load, source) {
+    try {
+      return await load();
+    } catch (error) {
+      return { status: "error", source, error, message: error?.message };
+    }
+  }
+
+  const [runsResult, workspaceResult] = await Promise.all([
+    read(loadRuns, "runs"),
+    read(loadWorkspace, "workspace")
+  ]);
+  const results = [runsResult, workspaceResult];
+  const current = () => isCurrent() && results.every((result) =>
+    typeof result?.isCurrent !== "function" || result.isCurrent()
+  );
+
+  if (!current() || results.some((result) =>
+    result?.status === "stale" || result?.status === "cancelled"
+  )) {
+    return { status: "stale", runs: runsResult, workspace: workspaceResult };
+  }
+
+  const errors = results.flatMap((result, index) => {
+    if (result?.status === "success") {
+      return [];
+    }
+    const source = index === 0 ? "runs" : "workspace";
+    return [{
+      source,
+      message: result?.message || result?.error?.message || "未能确认读取成功。"
+    }];
+  });
+  if (errors.length) {
+    const outcome = { status: "error", errors, runs: runsResult, workspace: workspaceResult };
+    onFailure?.(errors, outcome);
+    return outcome;
+  }
+
+  const outcome = { status: "success", runs: runsResult, workspace: workspaceResult };
+  onSuccess?.(outcome);
+  return outcome;
+}
+
 export function formatRunDateTime(runId) {
   const value = String(runId || "");
   const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})\d{0,6}Z$/.exec(value);

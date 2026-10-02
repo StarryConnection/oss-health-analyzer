@@ -10,6 +10,7 @@ import {
   formatRunPeriodRange,
   jobStageLabel,
   jobStatusLabel,
+  reconcileWorkspaceRefresh,
   runIdentity,
   runDisplayLabel,
   shouldPollJobs,
@@ -359,4 +360,213 @@ test("deferred workspace selection skips reconciliation load and explicit open l
   }, (details) => { state.details = details; });
   assert.equal(requestCount, 1);
   assert.deepEqual(state.details, { identity: "B" });
+});
+
+test("workspace reconciliation reports one success only after both current reads succeed", async () => {
+  let successNotices = 0;
+  let failureNotices = 0;
+  const outcome = await reconcileWorkspaceRefresh({
+    loadRuns: async () => ({ status: "success", isCurrent: () => true }),
+    loadWorkspace: async () => ({ status: "success", isCurrent: () => true }),
+    isCurrent: () => true,
+    onSuccess: () => { successNotices += 1; },
+    onFailure: () => { failureNotices += 1; }
+  });
+
+  assert.equal(outcome.status, "success");
+  assert.equal(successNotices, 1);
+  assert.equal(failureNotices, 0);
+});
+
+test("workspace reconciliation keeps each concrete failure visible and never reports success", async () => {
+  const cases = [
+    {
+      runs: { status: "error", message: "运行清单暂不可用" },
+      workspace: { status: "success" },
+      sources: ["runs"]
+    },
+    {
+      runs: { status: "success" },
+      workspace: { status: "error", message: "工作区状态暂不可用" },
+      sources: ["workspace"]
+    },
+    {
+      runs: { status: "error", message: "运行清单暂不可用" },
+      workspace: { status: "error", message: "工作区状态暂不可用" },
+      sources: ["runs", "workspace"]
+    }
+  ];
+
+  for (const scenario of cases) {
+    let successNotices = 0;
+    let recovery = "reconcile";
+    let actionError = "";
+    const outcome = await reconcileWorkspaceRefresh({
+      loadRuns: async () => scenario.runs,
+      loadWorkspace: async () => scenario.workspace,
+      onSuccess: () => { successNotices += 1; },
+      onFailure: (errors) => {
+        actionError = errors.map(({ source, message }) => `${source}:${message}`).join("|");
+        recovery = "reconcile";
+      }
+    });
+
+    assert.equal(outcome.status, "error");
+    assert.deepEqual(outcome.errors.map(({ source }) => source), scenario.sources);
+    assert.equal(successNotices, 0);
+    assert.equal(recovery, "reconcile");
+    assert.ok(actionError);
+  }
+});
+
+test("cancelled and stale reconciliation results do not clear recovery or report success", async () => {
+  for (const status of ["cancelled", "stale"]) {
+    let successNotices = 0;
+    let failureNotices = 0;
+    const outcome = await reconcileWorkspaceRefresh({
+      loadRuns: async () => ({ status }),
+      loadWorkspace: async () => ({ status: "success" }),
+      onSuccess: () => { successNotices += 1; },
+      onFailure: () => { failureNotices += 1; }
+    });
+    assert.equal(outcome.status, "stale");
+    assert.equal(successNotices, 0);
+    assert.equal(failureNotices, 0);
+  }
+});
+
+test("a list result becomes stale if a newer list refresh starts while workspace status is pending", async () => {
+  let currentList = true;
+  const workspaceResponse = deferred();
+  let successNotices = 0;
+  const pending = reconcileWorkspaceRefresh({
+    loadRuns: async () => ({ status: "success", isCurrent: () => currentList }),
+    loadWorkspace: () => workspaceResponse.promise,
+    onSuccess: () => { successNotices += 1; }
+  });
+
+  currentList = false;
+  workspaceResponse.resolve({ status: "success", isCurrent: () => true });
+  const outcome = await pending;
+  assert.equal(outcome.status, "stale");
+  assert.equal(successNotices, 0);
+});
+
+test("late paired success and failure cannot overwrite the current reconciliation", async () => {
+  let refreshSerial = 0;
+  const beginRefresh = () => {
+    const requestId = ++refreshSerial;
+    return { isCurrent: () => requestId === refreshSerial };
+  };
+  const oldSuccessRuns = deferred();
+  const oldSuccessWorkspace = deferred();
+  const oldFailureRuns = deferred();
+  const oldFailureWorkspace = deferred();
+  let actionError = "导入结果待核对";
+  let recovery = "reconcile";
+  let actionMessage = "";
+  let successNotices = 0;
+  let failureNotices = 0;
+
+  const oldSuccessAttempt = beginRefresh();
+  const lateSuccess = reconcileWorkspaceRefresh({
+    loadRuns: () => oldSuccessRuns.promise,
+    loadWorkspace: () => oldSuccessWorkspace.promise,
+    isCurrent: oldSuccessAttempt.isCurrent,
+    onSuccess: () => {
+      successNotices += 1;
+      actionMessage = "旧请求成功";
+      actionError = "";
+      recovery = "";
+    },
+    onFailure: () => { failureNotices += 1; }
+  });
+  const oldFailureAttempt = beginRefresh();
+  const lateFailure = reconcileWorkspaceRefresh({
+    loadRuns: () => oldFailureRuns.promise,
+    loadWorkspace: () => oldFailureWorkspace.promise,
+    isCurrent: oldFailureAttempt.isCurrent,
+    onSuccess: () => {
+      successNotices += 1;
+      actionMessage = "旧失败批次的成功";
+      actionError = "";
+      recovery = "";
+    },
+    onFailure: (errors) => {
+      failureNotices += 1;
+      actionError = errors.map(({ message }) => message).join("；");
+      recovery = "reconcile";
+    }
+  });
+
+  const currentAttempt = beginRefresh();
+  const current = await reconcileWorkspaceRefresh({
+    loadRuns: async () => ({ status: "success" }),
+    loadWorkspace: async () => ({ status: "success" }),
+    isCurrent: currentAttempt.isCurrent,
+    onSuccess: () => {
+      successNotices += 1;
+      actionMessage = "当前请求已核对";
+      actionError = "";
+      recovery = "";
+    },
+    onFailure: () => { failureNotices += 1; }
+  });
+  assert.equal(current.status, "success");
+
+  oldSuccessRuns.resolve({ status: "success" });
+  oldSuccessWorkspace.resolve({ status: "success" });
+  oldFailureRuns.resolve({ status: "success" });
+  oldFailureWorkspace.resolve({ status: "error", message: "迟到的旧状态错误" });
+  const [successResult, failureResult] = await Promise.all([lateSuccess, lateFailure]);
+
+  assert.equal(successResult.status, "stale");
+  assert.equal(failureResult.status, "stale");
+  assert.equal(successNotices, 1);
+  assert.equal(failureNotices, 0);
+  assert.equal(actionMessage, "当前请求已核对");
+  assert.equal(actionError, "");
+  assert.equal(recovery, "");
+});
+
+test("manual retry after refresh failure repeats only the two reads before clearing recovery", async () => {
+  const calls = [];
+  let recovery = "reconcile";
+  let actionError = "旧读取失败";
+  let successNotices = 0;
+  const runFailure = await reconcileWorkspaceRefresh({
+    loadRuns: async () => {
+      calls.push("runs");
+      return { status: "error", message: "运行清单暂不可用" };
+    },
+    loadWorkspace: async () => {
+      calls.push("workspace");
+      return { status: "success" };
+    },
+    onFailure: (errors) => { actionError = errors[0].message; }
+  });
+  assert.equal(runFailure.status, "error");
+  assert.equal(recovery, "reconcile");
+  assert.equal(actionError, "运行清单暂不可用");
+
+  const retry = await reconcileWorkspaceRefresh({
+    loadRuns: async () => {
+      calls.push("runs");
+      return { status: "success", isCurrent: () => true };
+    },
+    loadWorkspace: async () => {
+      calls.push("workspace");
+      return { status: "success", isCurrent: () => true };
+    },
+    onSuccess: () => {
+      actionError = "";
+      recovery = "";
+      successNotices += 1;
+    }
+  });
+  assert.equal(retry.status, "success");
+  assert.equal(actionError, "");
+  assert.equal(recovery, "");
+  assert.equal(successNotices, 1);
+  assert.deepEqual(calls, ["runs", "workspace", "runs", "workspace"]);
 });

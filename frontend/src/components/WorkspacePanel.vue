@@ -574,6 +574,7 @@ import {
   formatRunPeriodRange,
   jobStageLabel,
   jobStatusLabel,
+  reconcileWorkspaceRefresh,
   runIdentity,
   shouldPollJobs,
   sortJobsNewestFirst,
@@ -629,6 +630,7 @@ const runQuery = ref("");
 let jobsRequestSerial = 0;
 let capabilitiesRequestSerial = 0;
 let workspaceRequestSerial = 0;
+let refreshDataRequestSerial = 0;
 let pollTimer = null;
 
 const activeJobCount = computed(() =>
@@ -733,48 +735,79 @@ async function loadCapabilities() {
 
 async function loadWorkspace() {
   if (!controlAvailable) {
-    return;
+    return { status: "error", message: "工作区状态读取需要本地应用会话。" };
   }
   const requestId = ++workspaceRequestSerial;
+  const isCurrent = () => requestId === workspaceRequestSerial;
   workspaceLoading.value = true;
   workspaceError.value = "";
   try {
     const result = await fetchControlWorkspace();
-    if (requestId === workspaceRequestSerial) {
+    if (isCurrent()) {
       workspaceState.value = result;
+      return { status: "success", requestId, isCurrent };
     }
+    return { status: "stale", requestId };
   } catch (error) {
-    if (requestId === workspaceRequestSerial) {
-      workspaceError.value = userMessage(error, "工作区状态读取失败，请稍后重试。");
+    if (isCurrent()) {
+      const message = userMessage(error, "工作区状态读取失败，请稍后重试。");
+      workspaceError.value = message;
+      return { status: "error", requestId, message, error, isCurrent };
     }
+    return { status: "stale", requestId };
   } finally {
-    if (requestId === workspaceRequestSerial) {
+    if (isCurrent()) {
       workspaceLoading.value = false;
     }
   }
 }
 
-async function refreshData() {
+async function refreshData({ reconciledAfterImport = false } = {}) {
+  const requestId = ++refreshDataRequestSerial;
   workspaceActionMessage.value = "";
-  if (props.reloadRuns) {
-    await props.reloadRuns({ loadSelection: false });
-  } else {
-    emit("retry-runs");
-  }
-  await loadWorkspace();
+  return reconcileWorkspaceRefresh({
+    loadRuns: async () => {
+      if (props.reloadRuns) {
+        return props.reloadRuns({ loadSelection: false });
+      }
+      emit("retry-runs");
+      return { status: "error", message: "运行清单刷新没有返回读取结果。" };
+    },
+    loadWorkspace,
+    isCurrent: () => requestId === refreshDataRequestSerial,
+    onSuccess: () => {
+      if (!reconciledAfterImport && workspaceActionRecovery.value !== "reconcile") {
+        return;
+      }
+      workspaceActionError.value = "";
+      workspaceActionRecovery.value = "";
+      workspaceActionMessage.value = "状态和运行清单已刷新。核对当前结果后，如仍需导入，请重新选择并预览。";
+    },
+    onFailure: (errors) => {
+      workspaceActionError.value = errors.map(({ source, message }) =>
+        `${source === "runs" ? "运行清单" : "工作区状态"}：${message}`
+      ).join("；");
+      workspaceActionRecovery.value = "reconcile";
+    }
+  });
 }
 
 async function reconcileImportOutcome() {
-  workspaceActionError.value = "";
-  workspaceActionRecovery.value = "";
-  await refreshData();
-  workspaceActionMessage.value = "状态和运行清单已刷新。核对当前结果后，如仍需导入，请重新选择并预览。";
+  return refreshData({ reconciledAfterImport: true });
 }
 
 async function refreshWorkspaceStatus() {
-  workspaceActionError.value = "";
-  workspaceActionRecovery.value = "";
-  await loadWorkspace();
+  workspaceActionMessage.value = "";
+  const result = await loadWorkspace();
+  if (result.status === "success" && result.isCurrent?.()) {
+    workspaceActionError.value = "";
+    workspaceActionRecovery.value = "";
+    return result;
+  }
+  if (result.status === "error" && (!result.isCurrent || result.isCurrent())) {
+    workspaceActionError.value = result.message || "工作区状态读取失败，请稍后重试。";
+  }
+  return result;
 }
 
 function nativeApi() {
