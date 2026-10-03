@@ -2266,6 +2266,15 @@ tbody tr {
 }
 
 @media (max-width: 620px) {
+  /* Keep the fixed picker viewport-relative and above the header while open. */
+  .control-panel {
+    backdrop-filter: none;
+  }
+
+  .control-panel:has(.period-picker-popover) {
+    z-index: 50;
+  }
+
   .period-picker-popover {
     position: fixed;
     top: 12px;
