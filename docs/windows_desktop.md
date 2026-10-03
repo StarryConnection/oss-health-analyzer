@@ -2,9 +2,20 @@
 
 Windows 桌面版用 pywebview 显示本地工作台，并在同一进程内启动 loopback-only FastAPI 服务。它不需要 Vite 或 Node.js 才能运行；Node.js 只用于开发与构建前端。
 
-## 当前交付：0.2.0（计划 57–60 已验收）
+## 当前候选包：0.2.1（Plan61 图形验收未收口）
 
-当前产品版本为 `0.2.0`，正式包为 `dist\windows-plan60-20261002\ProjectHealthStudio.exe`，18,176,717 bytes，SHA-256为 `bcf937153b68ae1984957f12f64af5385582931a1ddc96bea69f6ed2fedbc2fd`。程序设置区显示应用版本、源码提交、构建ID、是否含未提交修改和EXE SHA-256。旁边的 `ProjectHealthStudio.build-info.json` 是构建记录；程序会核对它与当前EXE的摘要，缺失或不匹配时只显示产品版本，不将来源信息当作已核验。本包实际来源为干净提交 `92c0115decff1f88c94f6823c7ff647105e413d4`，build ID为 `plan60-20261001T174345Z-56b87891`，后续测试和验收文档提交不改变包内身份。
+正式包为 `dist\windows-plan61-20261002\ProjectHealthStudio.exe`，17,149,628 bytes，SHA-256 为 `22df6034621b5551142a96ddb0228064348df38dddf16047cc5d845dcddef22b`。构建来自干净源码 `f7d8de692a6dd7a1c5bd57879c9c9a077724dce8`，build ID 为 `plan61-20261003T052650Z-0cbe62b5`；构建身份和实际 EXE、JS/CSS 哈希已核对。后续验收文档提交不会改变包内源码身份。
+
+本轮补齐工作区内部路径与锁保护、选择变化后详情刷新、构建前 clean 检查、导入不确定结果的双读取核对和准确阻塞提示。576 项 Python 测试与41项前端测试通过；390px真实看板记录页面横向溢出，正在定位，原生其余门槛及最终保护待验。完整状态见 [Plan61 复审补充记录](experiments/plan61_review_remediation_acceptance_2026-10-02.md)。候选包不附带验收合成数据。已有成果仍在 `dist\windows-plan60-20261002\workspace`，可以从仓库根目录显式打开：
+
+```powershell
+& '.\dist\windows-plan61-20261002\ProjectHealthStudio.exe' `
+  --project-root "$PWD\dist\windows-plan60-20261002\workspace"
+```
+
+## 历史交付：0.2.0（计划 57–60 已验收）
+
+计划57–60交付的产品版本为 `0.2.0`，正式包为 `dist\windows-plan60-20261002\ProjectHealthStudio.exe`，18,176,717 bytes，SHA-256为 `bcf937153b68ae1984957f12f64af5385582931a1ddc96bea69f6ed2fedbc2fd`。程序设置区显示应用版本、源码提交、构建ID、是否含未提交修改和EXE SHA-256。旁边的 `ProjectHealthStudio.build-info.json` 是构建记录；程序会核对它与当前EXE的摘要，缺失或不匹配时只显示产品版本，不将来源信息当作已核验。本历史包实际来源为干净提交 `92c0115decff1f88c94f6823c7ff647105e413d4`，build ID为 `plan60-20261001T174345Z-56b87891`，后续测试和验收文档提交不改变包内身份。
 
 查看已有成果可双击同目录的 `ProjectHealthStudio-已有项目结果.lnk`。快捷方式经COM回读和真实启动核验，显式打开 `workspace` 内7仓库、15运行、59聚合文件；230条运行月度记录覆盖2013-06至2026-07，跨运行月份可重叠。原生目录选择、预览/导入、五个月筛选、工作区重开和恢复、排队任务门禁、默认端口冲突与正常关闭均由子代理实测。最终父子进程均自然退出0，8766与18766可独占绑定；原数据和三个旧包哈希不变。截图、测试、过程中的失败与环境限制见[计划 57–60 交付记录](experiments/desktop_optimization_delivery_2026-10-02.md)。
 
@@ -82,7 +93,7 @@ python -m PyInstaller --clean --noconfirm `
 启动当前包：
 
 ```powershell
-& '.\dist\windows-plan60-20261002\ProjectHealthStudio.exe'
+& '.\dist\windows-plan61-20261002\ProjectHealthStudio.exe'
 ```
 
 服务默认绑定 `127.0.0.1:8766`，不会监听局域网地址。工作区根依次取显式 `--project-root`、启动进程的 `PROJECT_HEALTH_HOME`、程序内保存的最近工作区；都没有时使用：
@@ -99,10 +110,10 @@ python -m PyInstaller --clean --noconfirm `
 
 ```powershell
 $env:PROJECT_HEALTH_HOME = 'D:\ProjectHealthData'
-& '.\dist\windows-plan60-20261002\ProjectHealthStudio.exe'
+& '.\dist\windows-plan61-20261002\ProjectHealthStudio.exe'
 
 # 单次覆盖环境变量指定的目录
-& '.\dist\windows-plan60-20261002\ProjectHealthStudio.exe' --project-root 'E:\ProjectHealthWorkspace'
+& '.\dist\windows-plan61-20261002\ProjectHealthStudio.exe' --project-root 'E:\ProjectHealthWorkspace'
 ```
 
 可用 `--port` 指定另一个本机端口；程序不会因为端口占用而接管其他进程或自动改端口。

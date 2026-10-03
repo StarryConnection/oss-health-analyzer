@@ -1,5 +1,27 @@
 # 计划61复审补充发现（2026-10-02）
 
+- 简单resize/fresh390局部诊断六个采样宽均390、exit0；导航第4按钮在内部横滚，不造成根782。独立源码确认all点击关闭弹层，窄屏picker有固定12px边距/三列规则。旧完整序列782仍未解释，B继续采真正状态/元素；不能把简单未复现等同于修好，当前没有产品源码改动或新构建。
+
+- 新增390px看板实测失败：根clientWidth390但scrollWidth782，保持原始exit1与严格无页面横滚要求，正在定位真实溢出元素/持续性并与绘图时序区分。390资料库完整图已有2运行与按钮，不能替代尚缺看板/13列表。若确为产品布局缺陷，B只修相关frontend源码，旧候选包不覆盖。
+
+- 当前61.6未整体通过。浏览器旧helper把空态placeholder行误作1个月、把固定恢复提示存在/不存在误作通用刷新条件、普通选择只等metadata便操作picker；后续只修ignored QA等待并保留每次实际失败。March44/46.3、真实刷新保持与迟到A后完整B身份已有页面证据；loading资料库旧图不接受。原生仍待用户恢复窗口，R05/最终退出与保护未验收。
+
+- fresh身份续检须保留JSON UTC时间精度：PS7.6.5默认ConvertFrom-Json得到DateTime，直接string cast丢时区与小数。旧失败布尔与可见时间字段不一致，原件保留；主代理新的DateKind String/DateTimeOffset同来源精确tick比较实测四PID CIM与句柄delta各0、其它身份/监听/EXE SHA全true、exit0。QA旧schema要求顶层>=12checks导致浏览器启动前拒绝，B只补逐PID结构兼容并冻结新快照，未解除身份门槛。
+- 原生R02实际单月刷新保留通过：05图仍A/2024-03/1个月/44.0，主代理查看。准备A移除后Sky反复报告minimized/user-input barrier，未触发刷新；未用其他UI接口绕过。A四文件已exact恢复、SHA全一致、curated总8/ledger不变，后续R02/R05等待用户恢复窗口。浏览器脚本离线补强有意义单月、失效A后503和迟到A完整身份断言；独立审查发现通用calibrated404例外可能吞掉缺失模型，B正在仅修改ignored QA工具收窄，非产品源码问题。
+
+- 新隔离profile的原生run41c3f534已恢复可见看板；父13720/子23492真实verified并pinned，仍为同一0.2.1 EXE及已导入root。A与主代理查看1268×854实际A5个月图，宿主截图不计验收。旧run白屏原因仍未知，新profile成功不构成该问题修复；R02/R05正在继续。
+
+- R04原生验收已完成，唯一导入POST/清单event均1，源和目标各8文件哈希一致；三种读取失败均保留核对入口，最后两路成功才清掉错误/入口。主代理查看双失败及成功图并读原始JSON。最终代理记录3次CONNECT拒绝、无外部转发；原生CDP不可用，不能归因或宣称外部请求尝试为0。
+- 原生run在长额度中断后恢复为白屏，真实截图与AX缓存文本冲突；Ctrl+R后仍白且HTTP计数未变。保留真实图/元数据，不盲点控件。10:29通过Sky正常关闭，父33696/子30888实际自然0，主代理复读句柄退出证据；后续新profile重开已导入root不重POST。白屏原因未知，R02/R05与浏览器验收尚待执行。
+
+- 新native run 3f00ec74…已于07:42:17Z启动，父33696/子30888实际pin verified、私有proxy profile和新root一致，正式EXE哈希不变。proxy37788的实际PID/owner/创建/父链/Node与helper哈希/唯一19164监听经主代理独立复核全true。真实WebView页面仍在19161并已转发10请求、两条状态200，无导入POST；开始真实chooser与唯一导入故障验收。首个空态run父子已自然0、端口释放，其outer dispatcher工具退出码unknown有明确纠正记录。
+
+- 2026-10-03原生现场：新0.2.1父40832/子26452实际启动且均固定身份句柄；Sky空态和991×783最窄实测截图已审阅。CDP19162未监听，虽然WebView2实际参数包含调试端口；不推断原因或声称已做原生控制台检查。下一阶段固定进程级回环代理仅准备中，独立审查后再启动新隔离run，当前没有导入POST。合成源实际A5行/B1行/总6行，旧准备脚本B3行/总8行假设已纠正，源哈希未变。
+
+以下发现按发生时点保留；其中“尚未/正在”的描述属于当时阶段，以顶部最新记录和专项验收报告为当前状态。
+
+- 2026-10-03：正式0.2.1包已由clean f7d8de6生成，实际wrapper/npm/PyInstaller均exit0、54.2s，EXE/PE/manifest/summary及正式assets哈希一致。隔离profile首次Git ownership拒绝记录保留，后续信任仅限构建子进程和本repo，未写全局配置。普通Explorer隔离GUI尚待验收，父句柄不能证明PyInstaller子进程的0退出，C正在补只读子观察。
+
 - 2026-10-03：R01最终映射复审通过并以 `6dfa2c8` 提交。全量集成六条子命令exit0：Python576passed/1可选symlink skip/2warning、前端41项、compileall与两条help及0.2.1源码build通过；junction必需用例没有跳过。正式EXE、资源身份与真实GUI仍待新clean构建后验证。
 
 - 2026-10-03：内部锁保护独立复审确认核心路径，但导入服务还须捕获操作锁复检抛出的JobStoreError并转换为target_changed/409，避免安全拒绝表现为HTTP500或CLI异常。A仅补这一服务边界和真实junction回归；新GUI尚未启动。

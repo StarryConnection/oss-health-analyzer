@@ -4,7 +4,9 @@
 
 ## 当前状态
 
-计划 57–60 已完成实施与验收，交付正式 `0.2.0` 桌面包。新增原生工作区选择、已有 curated 成果预览/复制与共享 `curated-import` CLI，资料库显示查询来源、导入来源和数据月份覆盖，并提供可核对的构建身份。当前输出为 `dist/windows-plan60-20261002`，Python **526 passed、1 skipped、2 warnings**，前端26项测试通过；子代理完成最终EXE的导入、工作区恢复、快捷方式、端口冲突及正常关闭实测。逐项状态与证据见[桌面优化交付记录](docs/experiments/desktop_optimization_delivery_2026-10-02.md)。以下 Plan56/55 段落保留为历史记录。
+Plan61 复审补充的五项修复已经实现并分别提交：工作区内部链接保护、运行与详情同步、clean 构建预检、导入结果核对以及阻塞提示。全量 Python **576 passed、1 skipped、2 warnings**，前端 **41 项通过**；`0.2.1` 候选包位于 `dist/windows-plan61-20261002`，来自干净源码 `f7d8de6`。真实隔离桌面与浏览器验收仍未收口：390px看板记录了页面横向溢出，正在定位；原生其余门槛和最终保护待验。逐项实现、构建与验收证据见[Plan61 复审补充记录](docs/experiments/plan61_review_remediation_acceptance_2026-10-02.md)。
+
+计划 57–60 的 `0.2.0` 正式包、526项Python/26项前端测试，以及最终EXE导入、工作区恢复、快捷方式、端口冲突和正常关闭实测，保留在[桌面优化交付记录](docs/experiments/desktop_optimization_delivery_2026-10-02.md)。该包位于 `dist/windows-plan60-20261002`；以下 Plan56/55 段落同样为历史记录。
 
 截至 2026-10-01，第二阶段计划 46–55 的实施与验收门槛均已完成。Plan52 的 queued、running、interrupted、cancelled 页面证据见[Plan52 专项报告](docs/experiments/plan52_task_states_2026-10-01.md)，success、partial_failure、failed 和 retry 的页面记录见[阶段验收记录](docs/experiments/stage2_acceptance_2026-09-30.md)。Plan53 的真实 Ctrl+C 收尾（C3）也已通过。
 
@@ -81,16 +83,16 @@ Hive v2 月度活动面板是独立于 Python 主看板的可选只读入口：A
 
 ### Windows：启动桌面程序
 
-查看已有项目结果，双击 [ProjectHealthStudio-已有项目结果.lnk](dist/windows-plan60-20261002/ProjectHealthStudio-已有项目结果.lnk)。它已通过元数据回读和实际启动验收，显式打开同目录的 `workspace`。
+查看已有项目结果，可使用已通过元数据回读和实际启动验收的 [0.2.0 已有结果快捷方式](dist/windows-plan60-20261002/ProjectHealthStudio-已有项目结果.lnk)，它显式打开同目录的 `workspace`。使用本轮新包时，按下面的命令显式打开同一个已有成果目录。
 
-当前 [ProjectHealthStudio.exe](dist/windows-plan60-20261002/ProjectHealthStudio.exe) 为版本 `0.2.0`，18,176,717 bytes，SHA-256 `bcf937153b68ae1984957f12f64af5385582931a1ddc96bea69f6ed2fedbc2fd`。从仓库根目录显式打开本轮导入的已有成果工作区：
+当前 [ProjectHealthStudio.exe](dist/windows-plan61-20261002/ProjectHealthStudio.exe) 为版本 `0.2.1`，17,149,628 bytes，SHA-256 `22df6034621b5551142a96ddb0228064348df38dddf16047cc5d845dcddef22b`。从仓库根目录显式打开已保留的成果工作区：
 
 ```powershell
-& '.\dist\windows-plan60-20261002\ProjectHealthStudio.exe' `
+& '.\dist\windows-plan61-20261002\ProjectHealthStudio.exe' `
   --project-root "$PWD\dist\windows-plan60-20261002\workspace"
 ```
 
-该工作区含7个仓库、15个真实分析运行、59个聚合文件、累计230条运行月度记录，覆盖2013-06至2026-07，跨运行月份可能重叠。本轮通过程序内原生选择器导入副本，源数据哈希保持不变；实验、个人标注评估和 Hive 报告未导入，相应区域会说明为空。
+该工作区来自计划57–60的原生导入，含7个仓库、15个真实分析运行、59个聚合文件、累计230条运行月度记录，覆盖2013-06至2026-07，跨运行月份可能重叠。Plan61 的验收只使用新的隔离合成工作区，未重新导入或修改这些真实成果；实验、个人标注评估和 Hive 报告不在 curated 导入范围。
 
 直接双击0.2 EXE时，工作区优先级为 `--project-root`、`PROJECT_HEALTH_HOME`、程序内记住的最近工作区，均未提供时才使用 `%LOCALAPPDATA%\ProjectHealth`。在“本地工作台 → 数据资料库”选择并确认工作区可安全关闭后重新打开；不会自动合并、搬迁或覆盖已有数据。默认端口为 `127.0.0.1:8766`，已被占用时显示冲突提示；先正常关闭占用端口的实例或显式选择其他端口。
 
@@ -309,4 +311,4 @@ npm test
 Set-Location ..
 ```
 
-根目录 `pytest.ini` 已设置测试目录和 `src` 导入路径。本轮计划57–60的526项Python测试、前端26项测试、正式构建及真实桌面验收见[桌面优化交付记录](docs/experiments/desktop_optimization_delivery_2026-10-02.md)，隔离cwd的可复验命令见[本地复验流程](docs/desktop_local_acceptance.md)。第二阶段历史结果保留在[阶段验收记录](docs/experiments/stage2_acceptance_2026-09-30.md)；自动测试或PyInstaller构建不能替代真实GUI验收。PySpark和Docker不是运行普通Python测试、API或前端所必需的。大数据验证前请阅读其模块安全说明。
+根目录 `pytest.ini` 已设置测试目录和 `src` 导入路径。Plan61 的576项Python测试、前端41项测试、正式构建及图形验收状态见[复审补充记录](docs/experiments/plan61_review_remediation_acceptance_2026-10-02.md)，隔离cwd的可复验命令见[本地复验流程](docs/desktop_local_acceptance.md)。计划57–60的526项Python/26项前端和真实桌面验收保留在[历史桌面优化记录](docs/experiments/desktop_optimization_delivery_2026-10-02.md)，第二阶段结果保留在[阶段验收记录](docs/experiments/stage2_acceptance_2026-09-30.md)。自动测试或PyInstaller构建不能替代真实GUI验收。PySpark和Docker不是运行普通Python测试、API或前端所必需的。大数据验证前请阅读其模块安全说明。

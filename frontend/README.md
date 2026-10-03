@@ -70,7 +70,13 @@ Hive 面板只读取 `REPORTS_ROOT/hive/` 和 `REPORTS_ROOT/hive-v2/` 中预先�
 
 运行 `npm test` 可执行向导、工作台状态模型与控制 API 请求封装的离线测试。页面从 HTML `<meta name="project-health-session">` 读取仅限当前进程的控制会话值；普通开发页面保持空值，不把它写入 localStorage、文件或 URL。
 
-生产 `npm run build` 禁止 Vite 读取环境文件，开发服务器保留原有开发环境行为。正式 Windows 打包脚本还会在构建期间清除 `VITE_*` 进程配置，只设置同源的空 `VITE_API_BASE_URL`，完成后恢复原值；前端和 PyInstaller 产物写入本次独立工作目录。工作区导入与构建验收的当前证据见[计划 57–60 交付记录](../docs/experiments/desktop_optimization_delivery_2026-10-02.md)。
+生产 `npm run build` 禁止 Vite 读取环境文件，开发服务器保留原有开发环境行为。正式 Windows 打包脚本还会在构建期间清除 `VITE_*` 进程配置，只设置同源的空 `VITE_API_BASE_URL`，完成后恢复原值；前端和 PyInstaller 产物写入本次独立工作目录。构建前要求 clean Git 来源。历史工作区导入验收见[计划57–60记录](../docs/experiments/desktop_optimization_delivery_2026-10-02.md)，本轮实现与包身份见[Plan61复审补充记录](../docs/experiments/plan61_review_remediation_acceptance_2026-10-02.md)。
+
+## Plan61 复审补充（0.2.1）
+
+运行列表协调调用生产共享 controller：改变选择时清理旧详情并加载当前身份，有效选择刷新保留月份，失败列表清空旧数据并显示错误，过期详情不能覆盖当前选择。导入结果不确定时，“重新检查当前结果”只重新读取运行清单和工作区状态；两项当前读取都成功才清除恢复入口。导入和工作区切换共享门禁，只有正排队/运行计数使用活动任务提示，其他阻塞给出中性指引，读取失败继续阻止确认。
+
+冻结源码的前端41项测试与0.2.1生产构建均exit0。候选EXE来自 clean `f7d8de6`，实际JS为 `index-C9ZhgEXH.js`，SHA-256为 `ef0f5a7624a43600c76073aeac045f1231641881f43ffe6787636491d8794316`；对应CSS为 `index-CWGh8VHq.css`。真实390px看板实测根页面宽782px，正在定位溢出元素和持续性，未通过整轮宽窄验收；最终图形、故障恢复与自然退出状态以本轮报告为准。
 
 应用内使用说明整理自根 README、开发手册、数据字典及各模块 README，面向页面使用者保留常用内容；涉及 MySQL 账号授权、Hive 服务编排、Spark/HDFS 和完整数据流水线的操作细节仍以对应模块文档为准。
 

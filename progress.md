@@ -2,6 +2,34 @@
 
 ## 2026-10-03：计划61复审补充收尾
 
+- 局部诊断12:25实际exit0：简单resize和fresh390上下文的即刻/两RAF/1000ms根宽全部390；第4个导航按钮只是内部auto横滚。它未复现旧完整序列782，保留旧失败并继续完整状态序列抓元素；独立源码确认月份弹层会关闭且窄屏受固定边距限制。当前无产品源码改动，不为猜测创建新包。
+
+- 最新实际布局失败：readonly runner8aff3e…100cc在390px看板记录根scrollWidth782（clientWidth390），exit1；前三项March/API、筛选保持、迟到A后B身份通过。B已实看完整390资料库2运行图，但看板/13列表仍待。主代理安排局部元素与绘图稳定时点诊断，不改阈值；如需源码最小修复则独立提交、新clean输出，保留旧0.2.1候选。原生R05/数据最窄/正常关闭仍等用户恢复窗口。
+
+- 当前仍在61.6：R04原生与R02单月保持通过；原生窗口待用户恢复，R05/数据最窄图/当前run自然退出及最终保护未完成。先行浏览器的五次页面失败和一次启动前schema拒绝均保留；已定位QA占位行等待、固定提示猜测及普通选择未等详情，修正只在ignored工具。11:35轮实际March保持与迟到A后完整B身份通过，资料库loading旧图不接受；宽窄整轮仍待。
+
+- 11:52:48Z主代理fresh只读handoff实际exit0，四PID同来源CIM/handle UTC ticks各完全相等，owner/路径/参数/父链/EXE SHA及19161/19164唯一监听全true；11:43时间比较失败原件保留。新QA schema兼容snapshot冻结为304a28…23a10，待独立窄审后仅连接现有19161做先行只读验收。没有扩大到原生输入、POST或A文件故障范围。
+
+- B已移除通用calibrated404白名单，新的Node check/offline0、源8文件与manifest未变，独立classifier复读无finding。原生等待用户恢复期间，B获先行只读headless QA：连接当前正式EXE19161，仅本browser上下文筛选/迟到GET/1440与390截图，不启动EXE/POST/CLI/改A文件/原生输入或关闭；必须验证真实build与资源SHA。该scope不替代native R05/lifecycle或失效key/empty文件动作，结果仍待。
+
+- 原生R02单月保持已通过，资料库刷新后05图仍A/2024-03/1个月/baseline44.0，A及主代理实看。移A分支尚未刷新，Sky反复最小化/user-input barrier；未重建session/换UI绕过，已询问用户恢复窗口。10:58按exact路径把A四文件恢复，SHA0差异、总8、ledger不变，截图不能替代后续未执行分支。B仅离线补单月/失效A后503与迟到A完整身份断言，独立审查发现通用calibrated404白名单过宽，正在收窄；尚未live。
+
+- 新配置恢复run `41c3f534…`实际10:37:24Z启动父13720/子23492，root沿用已导入的隔离app-workspace-proxy，新profile独立。主代理复读identity并实看1268×854看板图，A正确5个月/baseline36.5/最新42.7；宿主截图未当验收。继续R02单月子集与R05，未重复导入，也未称旧白屏已修复。
+
+- R04原生四分支已通过：唯一import完整200后丢回复，两路读取单失败/双失败均保留错误和恢复入口，最后无故障核对清除入口且显示2运行/6个月；实际POST仍1次、ledger event1、源与目标8文件哈希全匹配。主代理查看双失败/恢复截图并读原始JSON。R04结束snapshot拒绝3次外部CONNECT且没有外部转发，原生CDP不可用，不能把该记录描述为外部请求尝试0。
+- 额度中断后18:20恢复原模型工作；主代理10:22实际CIM证实旧run仍存活。Sky恢复窗口却为白屏，正常Ctrl+R未新增HTTP，AX缓存不能用于验收，截图已由A和主代理查看。A于10:29正常关闭，父33696/子30888/watcher33704各实际自然0、无signal/force，dispatcher工具0。保留失败现场，先核验19161释放，再用新隔离profile重开同一已导入root而不重复导入；R02/R05/数据宽窄屏和浏览器仍待完成，白屏原因未知。
+
+- 首个只读run于07:22:35Z经fresh Sky核对后正常关闭，父40832/子26452均实际自然0、句柄固定、无signal/force；watcher39456 code0，outer dispatcher25752工具退出码unknown如实留存并纠正原交叉JSON标签。HTTP19161/CDP19162另行独占绑定释放。最终固定proxy经主代理/独立审查修正重arm与并发资格后冻结ced3ac…0933，Node真实HTTP离线与两版PS解析均0；已授权A全新root/profile的唯一真实导入和R02/R04/R05，B仍等A关闭后再做浏览器验收。
+
+- 原生空态最窄实测为991×783，A保存并审阅截图，主代理另复核控件可见；不宣称精确980px。chooser缺失Desktop提示被正常取消，仅在私有profile补齐Desktop。CDP19162虽在实际WebView2参数中但无监听，未连接或检查原生控制台。C改为准备固定19164进程级回环代理，等待冻结审查后新隔离run；当前没有导入POST。新app-workspace-proxy预建为空，旧run/root/profile保持。合成源预期纠正为A5/B1/总6行，manifest及8个源文件哈希不变。
+
+- 06:19:07Z 普通 Explorer 调度的新0.2.1 EXE已启动，native run `541680c3-f5a4-4850-85ee-62ce786d316c`。主代理复读实际启动记录：owner为StarryConnection，父40832/子26452的路径、SHA、参数、创建时间和存活句柄均verified；工作区/profile/TEMP全部在native-qa隔离目录。A通过Sky找到这一个实际应用窗口并开始界面验收，尚无导入/视觉通过结论。此前Win+R建议因技能禁用而撤回，实际入口为非管理员同owner的命令工具调用dispatcher，再由Explorer ShellExecute watcher。
+
+- 原生取证 watcher 已冻结为 SHA `f5b61f53…`，两个 PowerShell 引擎静态检查 exit0，主代理与独立子代理审查通过。子进程退出字段不可用或等待观察失败均记录 unknown，不能通过成功门禁，不发送终止信号。06:08:30Z 的新只读进程/端口快照为空，新 EXE 哈希吻合；A 已获本次普通 Explorer 隔离桌面 live 授权，B 等待 A 正常退出和端口释放后再验收。此时真实 GUI 结果尚待记录。
+
+- 全部实现与构建前记录以clean `f7d8de6` 冻结。首次隔离build因Git ownership信任在identity阶段exit1、未启动npm/PyInstaller或创建输出；保留formal-build，未改global/ACL。准确repo的进程级GIT_CONFIG信任后，新formal-build-owned实际54.2s，wrapper/npm/PyInstaller均0；0.2.1 EXE17149628B，SHA22df6034…，buildID plan61-20261003T052650Z-0cbe62b5，源dirty=false且结束clean。主代理重算EXE/正式JS/CSS哈希吻合。
+- 05:28:58Z fresh只读CIM确认ProjectHealthStudio和8766/19161/19162/19163均空。真实原生QA启动前，C补只读child OS句柄观察；A只准备source/workspace/port/Sky，不launch至helper冻结复核。B browser旧预建profile有四子目录不符合empty入口，保留该准备目录，live改用尚不存在app-profile-live，workspace-empty仍空，实际句柄/退出字段为null，所有GUI仍待执行。
+
 - R01最终独立复审确认映射finding已解决且不改变回滚/恢复，主代理限定五文件提交 `6dfa2c8`。R01–R05各自实现、实际定向测试与独立审查均完成。
 - `integration-final` 六条实际命令全部exit0：Python576passed/1可选目录symlink skip/2既有warnings，前端41passed，compileall、统一CLI/import help与0.2.1 Vite build通过。原PTY跨用户继续轮次不可恢复，六个子命令的退出值和原始日志已落盘，未推断外层runner状态，也未重复已通过检查。正式包/GUI仍待执行。
 
@@ -36,7 +64,7 @@
 
 ## 2026-10-02：计划61，用户实际启动无数据
 
-完成状态：普通用户最近工作区已恢复，空参数、默认8766的正式EXE读出15运行/230月记录；原生与浏览器视觉及交互均由子代理验收，源数据和四份EXE哈希不变。当前父30624/子42304留给用户使用。报告与两张原样截图见[Plan61修复记录](docs/experiments/desktop_empty_data_fix_2026-10-02.md)。以下保留调查时点记录。
+2026-10-02完成状态：普通用户最近工作区已恢复，空参数、默认8766的正式EXE读出15运行/230月记录；原生与浏览器视觉及交互均由子代理验收，源数据和四份EXE哈希不变。当时父30624/子42304留给用户使用；次日补充开工快照已确认不存在，不再将其视为当前实例。报告与两张原样截图见[Plan61修复记录](docs/experiments/desktop_empty_data_fix_2026-10-02.md)。以下保留调查时点记录。
 
 - 用户附图报告桌面零运行，要求修复；开工`026c102`，工作树干净。沿用本项目gpt-6-luna / max子代理配置。
 - 首轮后端worker只读定位当前EXE/服务/API/工作区和快捷方式；前端worker定位源码根选择和空态入口；主代理负责审查、计划和保护已有成果。此阶段未修改偏好或关闭用户程序。

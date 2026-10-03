@@ -12,7 +12,7 @@
 | 61.3 clean 构建预检 | complete | f242c45；实际PS5.1/7各15passed、两版边界validator exit0、独立审查无阻塞 |
 | 61.4 导入核对反馈 | complete | c6088d4；39passed/build、双读取/过期/旧pair迟到与重试回归、独立审查 |
 | 61.5 阻塞说明 | complete | c1109a0；前端41/desktop41/build、共享门禁与reconcile保留、独立复审通过 |
-| 61.6 集成交付 | in_progress | Python576passed/1可选skip、前端41及六项exit0；待clean新包与普通用户隔离root/config实机验收 |
+| 61.6 集成交付 | in_progress | Python576passed/1可选skip、前端41/六项exit0、clean f7d8de6候选0.2.1身份通过；R04原生/R02单月保持通过；390看板实测782px页面溢出待定位；其余原生门槛和最终保护仍待 |
 
 子代理沿用已授权 `gpt-6-luna / max`：backend_workspace 独占后端与相应测试，frontend_workspace 顺序完成61.2/61.4/61.5，build_remediation 独占构建脚本和打包测试。主代理负责审查、文档、保护复核及限定提交；各 worker 不回滚他人修改、不自行提交。视觉验收在代码收口后复用空闲子代理。
 
@@ -33,7 +33,7 @@
 
 责任边界：子代理不回滚其他修改、不自行提交。首次调查只读用户程序；现按用户修复授权恢复必要的非秘密最近工作区，并仅在核对原实例身份和任务空闲后重开。生成材料写`build/acceptance/no-data-20261002/`等新ignored目录，旧包和原始成果保留。下面是已完成的历史计划。
 
-当前实例：正式0.2.0 EXE、普通用户父30624/子42304、默认8766，停留在有数据看板。旧空窗由Sky正常关闭请求后消失，但exit code未知；18768和8767测试父子受控清理，端口均独占绑定释放。细节、修正后的诊断视图及截图见[Plan61修复记录](docs/experiments/desktop_empty_data_fix_2026-10-02.md)。本轮完成后停止开发。
+2026-10-02交付时保留的实例：正式0.2.0 EXE、普通用户父30624/子42304、默认8766，停留在有数据看板。次日复审补充开工快照中它们已不存在，不能据历史PID操作进程。旧空窗由Sky正常关闭请求后消失，但exit code未知；18768和8767测试父子受控清理，端口均独占绑定释放。细节、修正后的诊断视图及截图见[Plan61修复记录](docs/experiments/desktop_empty_data_fix_2026-10-02.md)。该轮完成后停止开发。
 
 # 桌面优化计划 57–60（2026-10-01）
 
