@@ -1,5 +1,39 @@
 # 项目进度
 
+## 2026-10-03：计划61复审补充收尾
+
+- R01最终独立复审确认映射finding已解决且不改变回滚/恢复，主代理限定五文件提交 `6dfa2c8`。R01–R05各自实现、实际定向测试与独立审查均完成。
+- `integration-final` 六条实际命令全部exit0：Python576passed/1可选目录symlink skip/2既有warnings，前端41passed，compileall、统一CLI/import help与0.2.1 Vite build通过。原PTY跨用户继续轮次不可恢复，六个子命令的退出值和原始日志已落盘，未推断外层runner状态，也未重复已通过检查。正式包/GUI仍待执行。
+
+- R01映射补丁冻结：真实junction红灯确认JobStoreError逃出服务，修后导入模块38passed/6.57s/0skip/0warning；源/外部/恢复目标目录与SHA一致，语法/diff检查0。短basetemp重跑保留此前MAX_PATH失败日志；主代理读取红绿证据并交独立复审。冻结代码的全量回归已启动于新 `integration-final/`，尚未正式build/GUI。
+
+- 偶发误报修复仅修改MySQL fake-fixture测试：新增固定含0x样例，精确验证密码字面量后检查其余SQL，保留所有权限/endpoint/输出断言；实际32passed/27.12s/exit0，主代理限定单文件提交 `6fc432e`。生产数据库脚本未改，没有启动Docker/MySQL。
+- R01独立复审发现构造JobStore后取得锁时的 `JobStoreError` 未转换为导入错误响应；A继续仅修服务边界与真实junction回归，native准备暂停。浏览器代理的ignored QA helper已准备，主代理检查后要求先选A再移A以实际覆盖自动选择B；此阶段未启动EXE或访问live页面。
+
+- R05 五文件冻结时：前端41项、desktop受影响41项及Vite构建均exit0，原始日志保存为 `frontend/61-5-*`；该时点进入独立只读审查，随后以 `c1109a0` 提交。该次前端构建仍为0.2.0，最终集成会在0.2.1冻结源码上复验。
+- 主代理将Python、前端及PE版本统一为0.2.1，并更新默认新输出/工作目录和plan61 build ID；新隔离cwd中Windows PowerShell5.1及PowerShell7各15项打包回归通过，日志为 `build-safety/release-regression/`。限定五文件提交 `cef2e02`，此时仍未构建或启动新EXE。
+- 原生Explorer helper仅完成准备：两个PowerShell版本的脚本解析与C#编译静态检查exit0；最终自然退出成功还必须有verified身份。CDP默认关闭，启用时仍须核对真实回环监听、实际进程父链和页面URL。前端代理另只准备独立browser-qa目录，真实验收等待全部源码冻结和正式包。
+- 后端补查确认runner lease也在store状态读取前开锁；A正在将同一边界检查补到三处lease入口及实际锁叶，增加真实Windows junction拒绝/外部树不变用例。未对真实用户目录做故障注入。
+- R05独立复审无功能阻塞，确认两入口门禁与单项刷新保留reconcile；主代理检查原始日志和五文件暂存范围后提交 `c1109a0`，61.5完成。
+- R01补丁冻结后定向191passed/1既有symlink skip/2warnings，包含真实首/末lease junction和正常报告锁路径；进入独立审查。首轮全量隔离pytest为572passed/1failed/1skip：旧MySQL fake-fixture测试把随机口令字面量内的0x误判为SQL语法。只读取本轮合成记录并输出布尔诊断，证实两个密码位置外无hex或QUOTE函数；失败日志保留在integration。A暂停原生准备，独占该测试文件做最小断言修复和固定重现，不改生产数据库脚本、不运行真实Docker/MySQL，之后全量重跑新目录。
+
+## 2026-10-02：计划61复审补充实施
+
+- 用户要求按 `docs/plans/plan61_review_remediation_2026-10-02.md` 继续完善。重新审计开工 HEAD `a72fd63`、clean 工作树/暂存区、单一主工作树和新目录；旧普通用户恢复记录保留。
+- 已分配三个不重叠 worker：后端61.1、前端61.2（完成审查提交后依次61.4/61.5）、构建61.3；主代理管理与审查，不由 worker 提交。新证据统一使用 `build/acceptance/plan61-remediation-20261002/`。
+- 当前实现与测试进行中；尚未提交任何本轮产品变更、构建新包或宣称实际 GUI 通过。最终普通用户入口必须隔离 root/config 与端口，保留旧8766实例。
+- 新保护清单已独立重算，源60/副本59/旧EXE4/快捷方式1与历史清单一致，另保护旧build-info1。12:46Z沙盒外只读身份枚举确认当前无ProjectHealthStudio/8766监听；未操作历史用户实例。两个PowerShell版本已分别确认。
+- 61.3 worker冻结三个构建/测试文件，主代理独立复跑PS5.1与7各15passed、两版validator均exit0，并把原始日志及命令/退出码留在新build-safety目录。独立reviewer只读审查进行中；尚未提交。后端初审要求状态GET锁副作用前同样校验路径，避免启动后链路替换向外部写锁。
+- 61.3独立reviewer结论无阻塞，主代理核对三个文件暂存范围后提交 `f242c45`。构建worker转为仅准备新ignored原生launch/dispatch/句柄watch helper，不启动EXE；后端与前端仍在实现。
+- 后端61.1冻结：149passed/1既有symlink skipped，12个真实Windows junction场景全部通过；主代理已读源码与用例，独立reviewer最终审查中。后端worker转为只准备native-qa合成夹具和隔离故障方案，与构建worker分工，不启动GUI。
+- 前端61.2复审发现列表失败被reset清成普通空态，worker修复并增加生产failList顺序行为回归；主代理复跑33passed及Vite build成功，日志另存61-2-fix-root，保留首版记录。当前等待独立reviewer最终结论后分别提交61.1/61.2，再继续61.4。
+- 61.2最终独立复审通过，确认失败操作顺序、A/B/C详情、列表过期与显式工作区打开契约一致；限定三文件提交 `c83c567`。R01审查继续，原生夹具/helper只准备不启动，61.4等待前端负责人新turn。
+- 61.1独立审查无阻塞，限定后端三源码/两测试提交 `4d3102d`；至此三个P2各自完成实现、测试、审查与独立提交。B已开始61.4，两次读取结束时再次核对current，失败保留核对入口；A/C继续仅准备隔离原生验收，尚未build或launch。
+- 为真实QA方案检查发现后台worker claim_next仍有jobs/lock叶被替换后的写锁缺口，首补control检查不覆盖内部poll。A已暂停fixture扩展，转为jobs.py/test_jobs.py共用锁边界补丁，61.1回到补充实施；保留4d3102d历史，不以首补测试宣称完整收口。
+- 三位worker短暂usage错误停下；15:31Z实时只读usage表明ordinaryUsageAllowed=true、5h0%/weekly91%，已原模型恢复各自未完成任务，未reset/购买/换模型。尚无新EXE或GUI；C仅helper静态验证、B仅61.4、A仅后台锁补丁。
+- 61.4四文件代码独立审查通过，主代理保存raw复跑38passed/build exit0；worker原日志实际为摘要，报告区分保留。提交前B只补outer旧pair在新pair成功后迟到的行为覆盖，不改已审查生产代码，不提前61.5。
+- 61.4最终补验39passed/build exit0，旧success与旧error两pair迟到均stale，不覆盖新提示；主代理复查原始61-4-final日志、用例与暂存范围后限定四文件提交 `c6088d4`。B另turn开始61.5活动任务/中性block文案，也限定修desktop bridge的busy通用消息；A不动desktop文件，继续内部锁补丁。
+
 ## 2026-10-02：计划61，用户实际启动无数据
 
 完成状态：普通用户最近工作区已恢复，空参数、默认8766的正式EXE读出15运行/230月记录；原生与浏览器视觉及交互均由子代理验收，源数据和四份EXE哈希不变。当前父30624/子42304留给用户使用。报告与两张原样截图见[Plan61修复记录](docs/experiments/desktop_empty_data_fix_2026-10-02.md)。以下保留调查时点记录。

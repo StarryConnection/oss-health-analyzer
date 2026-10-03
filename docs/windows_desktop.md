@@ -41,17 +41,19 @@ Pop-Location
 .\scripts\build_desktop.ps1
 ```
 
-构建脚本默认输出到新的 `dist\windows-plan60-20261002`，工作目录为新的 `build\pyinstaller-plan60-20261002`。两者必须分别是 `dist`、`build` 的新直接子目录；已存在的目录和链接/junction 会被拒绝。重复构建时指定新的目录，例如：
+构建脚本默认输出到新的 `dist\windows-plan61-20261002`，工作目录为新的 `build\pyinstaller-plan61-20261002`。两者必须分别是 `dist`、`build` 的新直接子目录；已存在的目录和链接/junction 会被拒绝。重复构建时指定新的目录，例如：
 
 ```powershell
 .\scripts\build_desktop.ps1 `
-  -OutputDirectory 'dist/windows-0.2.0-review1' `
-  -WorkDirectory 'build/pyinstaller-0.2.0-review1'
+  -OutputDirectory 'dist/windows-0.2.1-review1' `
+  -WorkDirectory 'build/pyinstaller-0.2.1-review1'
 ```
 
 前端 staging、PyInstaller work/cache 和日志均位于该工作目录，不覆盖 `frontend\dist` 或旧 EXE，也不清理全局 PyInstaller 缓存。两个输出父目录缺失时只创建它们。产物与验收数据已由 Git 忽略。
 
-构建脚本只执行本地 `npm run build` 和 `python -m PyInstaller`。生产 Vite 构建禁用环境文件读取；脚本临时清除 `VITE_*` 并将 `VITE_API_BASE_URL` 设为空，使 Vue 使用相对 `/api/v1` 地址。合成标记检查构建环境隔离，完成或失败都恢复当前 PowerShell 的原值，不改写环境文件。`build-summary.json`、`npm-build.log` 和 `pyinstaller-build.log` 记录来源提交、dirty、退出码、警告和摘要；构建期间源码状态变化时不生成可核验的身份 sidecar。
+正式构建在分配输出目录、运行 npm 或 PyInstaller 之前要求 Git 工作树干净。先提交改动，或从新的干净 checkout 重试；dirty 来源会直接拒绝，不生成正式身份文件。
+
+构建脚本只执行本地 `npm run build` 和 `python -m PyInstaller`。生产 Vite 构建禁用环境文件读取；脚本临时清除 `VITE_*` 并将 `VITE_API_BASE_URL` 设为空，使 Vue 使用相对 `/api/v1` 地址。合成标记检查构建环境隔离，完成或失败都恢复当前 PowerShell 的原值，不改写环境文件。`build-summary.json`、`npm-build.log` 和 `pyinstaller-build.log` 记录来源提交、dirty、退出码、警告和摘要；构建结束时再次核对 HEAD 和工作树，变化时不生成可核验的身份 sidecar。该后置检查不声称覆盖构建期间瞬态修改后还原的情况；本轮未增加固定快照构建模式。
 
 通常应运行上面的脚本。若手动调用 spec，需先确保 `frontend\dist` 是以同源 API 地址构建的，再从仓库根目录执行：
 
@@ -115,6 +117,10 @@ $env:PROJECT_HEALTH_HOME = 'D:\ProjectHealthData'
 4. 导入完成后列表刷新，打开对应看板并按数据月份做闭区间筛选，首尾月份都包含。资料库显示当前查询来源及覆盖范围；月度记录数按各运行累计，跨运行月份可能重叠。实验、标注评估和 Hive 报告未纳入导入契约，对应区域会解释为空。
 
 来源相对路径、哈希和导入时间记录在工作区的 `data\runtime\curated-imports.json`，不复制凭据、raw、个人标注或历史任务。文件后端立即可查询；MySQL 后端仍查询数据库，本次文件导入不会自动写库或改变配置。没有原生选择器的浏览器模式可以使用[共享 CLI 导入命令](../src/project_health/application/README.md#已有成果的预览与导入)。
+
+如果导入结果暂时无法确认，点击“重新检查当前结果”。应用重新读取运行清单和工作区状态，只有两项读取都成功才提示核对完成。读取失败时保留核对入口和具体错误；重新检查只读取状态，不再次复制文件。
+
+导入与切换工作区共用安全检查。界面显示等待或运行计数时，先让任务结束或正常取消，再刷新工作区状态。计数为零却仍被阻止时，会显示“当前无法确认工作区操作条件”；先刷新状态，再按故障排查说明核对当前工作区，保留现场。应用不会据此解除锁或清理恢复记录。
 
 ## GitHub 凭据
 

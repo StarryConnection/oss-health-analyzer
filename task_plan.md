@@ -1,3 +1,23 @@
+# 计划61复审补充：61.1–61.6（2026-10-02）
+
+## 当前状态：实施中
+
+用户要求按 [复审补充计划](docs/plans/plan61_review_remediation_2026-10-02.md) 继续完善。开工 HEAD 为 `a72fd63`，工作树和暂存区干净；下方普通用户最近工作区恢复记录保持历史完成状态。本轮仅实施 R01–R05 和必要集成交付，不重复计划57–60。
+
+| 阶段 | 状态 | 完成门槛 |
+|---|---|---|
+| 开工审计 | complete | clean a72fd63、单一工作树、保护清单/版本/新目录核对 |
+| 61.1 后端路径保护 | complete | 4d3102d首补与6dfa2c8内部锁补充；191定向/38映射、真实junction与独立复审通过 |
+| 61.2 运行身份同步 | complete | c83c567；33passed/build、修复失败错误清空、独立复审通过 |
+| 61.3 clean 构建预检 | complete | f242c45；实际PS5.1/7各15passed、两版边界validator exit0、独立审查无阻塞 |
+| 61.4 导入核对反馈 | complete | c6088d4；39passed/build、双读取/过期/旧pair迟到与重试回归、独立审查 |
+| 61.5 阻塞说明 | complete | c1109a0；前端41/desktop41/build、共享门禁与reconcile保留、独立复审通过 |
+| 61.6 集成交付 | in_progress | Python576passed/1可选skip、前端41及六项exit0；待clean新包与普通用户隔离root/config实机验收 |
+
+子代理沿用已授权 `gpt-6-luna / max`：backend_workspace 独占后端与相应测试，frontend_workspace 顺序完成61.2/61.4/61.5，build_remediation 独占构建脚本和打包测试。主代理负责审查、文档、保护复核及限定提交；各 worker 不回滚他人修改、不自行提交。视觉验收在代码收口后复用空闲子代理。
+
+新证据根为 `build/acceptance/plan61-remediation-20261002/`；新包候选目录为 `dist/windows-plan61-20261002/`，打包临时目录为 `build/pyinstaller-plan61-20261002/`，构建前再次查重。旧8766实例只做必要身份核对，不操作；真实最近配置、.env、原始数据、标注/实验及旧包不写入。故障注入仅使用隔离 fixture；本轮 GUI 截图与 workspace 均保持 ignored。
+
 # 计划61：桌面启动后无数据修复（2026-10-02）
 
 ## 当前状态：修复与验收完成（2026-10-02）

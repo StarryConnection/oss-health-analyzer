@@ -1,3 +1,25 @@
+# 计划61复审补充发现（2026-10-02）
+
+- 2026-10-03：R01最终映射复审通过并以 `6dfa2c8` 提交。全量集成六条子命令exit0：Python576passed/1可选symlink skip/2warning、前端41项、compileall与两条help及0.2.1源码build通过；junction必需用例没有跳过。正式EXE、资源身份与真实GUI仍待新clean构建后验证。
+
+- 2026-10-03：内部锁保护独立复审确认核心路径，但导入服务还须捕获操作锁复检抛出的JobStoreError并转换为target_changed/409，避免安全拒绝表现为HTTP500或CLI异常。A仅补这一服务边界和真实junction回归；新GUI尚未启动。
+- MySQL离线夹具误报以单文件提交 `6fc432e` 修复，32项实际通过；只精确遮蔽已验证的两处密码字面量，再检查其余SQL，保留随机与固定重现。首轮全量exit1证据保留，不能用定向32项代替最终全量。
+
+- 2026-10-03：新交付源码版本已统一为0.2.1（`cef2e02`），新目录默认plan61；现有0.2.0包保持原样，尚未生成新EXE。版本调整后的实际PS5.1/7打包fixture各15项通过，不能替代真实构建/GUI。
+- R05共用production gate：正任务计数才使用任务文案，0/0阻塞及读取失败保持两项门禁；单项状态刷新保留reconcile。前端41项、desktop41项与源码build实际通过，独立审查无阻塞，限定提交 `c1109a0`。
+- runner.start/run_next/recover_running_if_idle在recover_running前打开analysis lease；因此只保护JobStore mutation/operation锁仍不完整，lease acquire同样需检查明确workspace runtime和具体lock leaf。补丁与真实junction测试在隔离目录进行。
+- 全量pytest暴露既有fixture随机误报：`test_mysql_readonly_provisioning.py:541`对整个SQL查0x，会匹配合法测试口令内的0x。当前合成记录只输出安全布尔诊断：两个IDENTIFIED BY位置均含0x，位置外不含hex/QUOTE语法；生产脚本无需改变。首轮572passed/1failed/1skip/2warnings保留，测试修复后重跑，不以幸运重试代替固定重现覆盖。
+- 本轮开工 HEAD `a72fd63`，工作树与暂存区干净，只有主工作树；61.1–61.6 的三个候选输出目录此前不存在。用户已授权实施计划及 `gpt-6-luna / max` 子代理，普通用户恢复完成记录不重新解释为待修复。
+- 开工时产品版本为 `src/project_health/__init__.py` 中的 `0.2.0`。版本规则和新包身份在源码修复提交后核对；当时尚未构建新 EXE，也未做本轮实机验收。
+- 运行时核对：Python 3.12.10、PowerShell 7.6.5、Windows PowerShell 5.1.26100.9444、Node v24.15.0、npm 11.12.1。上轮测试数字仅是历史结果，本轮将重新记录。
+- 12:46:34Z 沙盒外只读 CIM 枚举当前所有 `ProjectHealthStudio.exe` 与8766监听均为空；历史父30624/子42304不能再视为运行中，本轮没有关闭它们。沙盒普通权限的 CIM 拒绝访问如实保留，不将该失败解释为空。
+- 新保护基线覆盖源60文件、Plan60副本59文件、四份旧EXE、一个快捷方式和一个旧build-info；前四组与上轮清单逐项一致。证据为新 ignored 根的 `protected-before.json` 与 `protected-processes-start.json`。
+- 主代理首次版本定位误读不存在的 `pyproject.toml`，随后用实际模块与文件清单纠正；无写入影响。保护清单复用旧报告的非秘密路径清单并在新证据目录重算哈希，不覆盖旧证据，不读取真实环境或个人标注正文。
+- 61.2独立审查发现列表失败先设置globalError再invalidate，详情清理抹掉错误，真实dashboard会显示正常空态。最终生产failList操作先清理后写错误，新增失败/迟到A/重试B行为回归；主代理复跑33项与build通过，待最终审查提交。
+- 61.1最终149passed/1既有symlink skipped；12个实际Windows junction场景全部执行，源/外部清单哈希不变。显式workspace与JobStore路径一致性及workspace/job读取锁副作用也纳入保护，未扩大为拒绝任意祖先。
+- 61.1补查发现后台claim_next路径绕过control校验：operation lock只验runtime父，state锁直接open，启动后jobs或锁叶链接仍可能向外部写锁。未实启或注入真实目录；A转为共用JobStore边界补丁与真实junction回归，阶段改回实施中，保留首补4d3102d。
+- worker额度错误后，15:31Z实时只读usage核对ordinaryUsageAllowed=true/5h0%/weekly91%，三者按原模型恢复，未购买/使用reset卡/改模型。当前未完成差异仍保留，先核对文件后继续。
+
 # 当前实施发现
 
 当前结论（2026-10-02，计划61）：普通用户此前没有最近工作区配置，直接双击打开了空默认根；已保存真实用户的成果workspace并空参数重开，默认8766实际15运行/230月记录。浏览器四图/五个月交互和原生有数据截图均由子代理实际查看，源数据/四EXE不变。完整边界见[Plan61修复记录](docs/experiments/desktop_empty_data_fix_2026-10-02.md)。下面按获得顺序保留调查过程，Plan57–60仍是各自历史验收。
