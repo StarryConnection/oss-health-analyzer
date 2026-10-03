@@ -19,7 +19,7 @@ from typing import Any
 
 from project_health.api import curated
 
-from .jobs import JobStore
+from .jobs import JobStore, JobStoreError, validate_workspace_storage_paths
 
 
 _REPOSITORY_DIR = re.compile(r"^([A-Za-z0-9_.-]+)__([A-Za-z0-9_.-]+)$")
@@ -264,7 +264,15 @@ class CuratedImportService:
             )
         cancellation = cancel_check or (lambda: False)
         self._ensure_target_runtime_safe()
-        store = JobStore(self.workspace_root / "data" / "runtime" / "jobs")
+        try:
+            store = JobStore(
+                self.workspace_root / "data" / "runtime" / "jobs",
+                workspace_root=self.workspace_root,
+            )
+        except JobStoreError as exc:
+            raise CuratedImportError(
+                "target_changed", "目标工作区目录不安全", status_code=409
+            ) from exc
         moved: list[Path] = []
         stage_root: Path | None = None
         manifest_path = self.workspace_root / "data" / "runtime" / "curated-imports.json"
@@ -389,6 +397,10 @@ class CuratedImportService:
                     ) from exc
         except CuratedImportError:
             raise
+        except JobStoreError as exc:
+            raise CuratedImportError(
+                "target_changed", "目标工作区目录不安全", status_code=409
+            ) from exc
         except (OSError, BlockingIOError) as exc:
             raise CuratedImportError(
                 "workspace_busy", "工作区正在执行其他操作，请稍后重试", status_code=409
@@ -1262,25 +1274,12 @@ def _contained_without_reparse(path: Path, root: Path) -> bool:
 def validate_workspace_paths(workspace_root: Path) -> None:
     """Reject reparse points in the local data/import/job storage chain."""
 
-    root = Path(workspace_root).resolve()
-    runtime = root / "data" / "runtime"
-    jobs = runtime / "jobs"
-    candidates = (
-        root / "data",
-        root / "data" / "curated",
-        runtime,
-        jobs,
-        jobs / ".state.lock",
-        runtime / ".workspace-operation.lock",
-    )
-    for candidate in candidates:
-        if (
-            not _contained_without_reparse(candidate, root)
-            or _is_link_or_junction(candidate)
-        ):
-            raise CuratedImportError(
-                "target_changed", "目标工作区目录不安全", status_code=409
-            )
+    try:
+        validate_workspace_storage_paths(workspace_root)
+    except JobStoreError as exc:
+        raise CuratedImportError(
+            "target_changed", "目标工作区目录不安全", status_code=409
+        ) from exc
 
 
 def _repository_dir_name(repo: str) -> str:

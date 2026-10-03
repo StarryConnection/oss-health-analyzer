@@ -85,6 +85,36 @@ class RunnerBusyError(JobError):
     """Raised when another process already owns the serial runner lease."""
 
 
+def validate_workspace_storage_paths(
+    workspace_root: Path,
+    *,
+    jobs_root: Path | None = None,
+) -> None:
+    """Reject links in the workspace's data, curated, runtime, and job-lock paths."""
+
+    root = Path(os.path.abspath(workspace_root))
+    expected_jobs = root / "data" / "runtime" / "jobs"
+    if jobs_root is not None and os.path.normcase(os.path.abspath(jobs_root)) != os.path.normcase(
+        os.path.abspath(expected_jobs)
+    ):
+        raise JobStoreError("job store is outside its workspace")
+
+    if not _canonical_path_matches(root) or _is_reparse_point(root):
+        raise JobStoreError("workspace path is unsafe")
+
+    runtime = root / "data" / "runtime"
+    candidates = (
+        root / "data",
+        root / "data" / "curated",
+        runtime,
+        expected_jobs,
+        expected_jobs / ".state.lock",
+        runtime / ".workspace-operation.lock",
+    )
+    if any(not _contained_without_reparse(candidate, root) for candidate in candidates):
+        raise JobStoreError("workspace storage path is unsafe")
+
+
 @dataclass(frozen=True)
 class JobRecord:
     """Validated public state for one local analysis job."""
@@ -133,15 +163,30 @@ class JobStore:
         self,
         root: Path = Path("data/runtime/jobs"),
         *,
+        workspace_root: Path | None = None,
         id_factory: Callable[[], str] | None = None,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
-        self.root = Path(root).resolve()
+        self.workspace_root = (
+            Path(workspace_root).resolve() if workspace_root is not None else None
+        )
+        if self.workspace_root is None:
+            self.root = Path(root).resolve()
+        else:
+            expected_jobs = self.workspace_root / "data" / "runtime" / "jobs"
+            if os.path.normcase(os.path.abspath(root)) != os.path.normcase(
+                os.path.abspath(expected_jobs)
+            ):
+                raise JobStoreError("job store is outside its workspace")
+            self.root = expected_jobs
+        self._state_lock_path = self.root / ".state.lock"
+        self._operation_lock_path = self.root.parent / ".workspace-operation.lock"
+        self._validate_storage_paths()
         self.root.mkdir(parents=True, exist_ok=True)
         self._id_factory = id_factory or _new_job_id
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._thread_lock = threading.RLock()
-        self._state_lock_path = self.root / ".state.lock"
+        self._validate_storage_paths()
 
     def create(self, plan: AnalysisPlan, *, retry_of: str | None = None) -> JobRecord:
         if retry_of is not None:
@@ -418,15 +463,47 @@ class JobStore:
         )
 
     def _mutation_lock(self) -> AbstractContextManager[None]:
-        return _CombinedLock(self._thread_lock, self._state_lock_path)
+        return _CombinedLock(self._thread_lock, self._state_lock_path, self)
 
     def workspace_operation_lock(self, *, blocking: bool = True) -> "WorkspaceOperationLock":
         """Serialize imports against enqueue/retry and worker claims in this workspace."""
 
-        lock_path = self.root.parent / ".workspace-operation.lock"
-        if _contains_reparse_component(self.root.parent):
-            raise JobStoreError("workspace operation directory is unsafe")
-        return WorkspaceOperationLock(lock_path, blocking=blocking)
+        return WorkspaceOperationLock(
+            self._operation_lock_path,
+            blocking=blocking,
+            store=self,
+        )
+
+    def _validate_storage_paths(self) -> None:
+        if self.workspace_root is not None:
+            validate_workspace_storage_paths(
+                self.workspace_root,
+                jobs_root=self.root,
+            )
+            return
+
+        # Generic JobStore users may choose any storage directory. Keep the
+        # boundary to that root and its two lock locations, not its ancestors.
+        if (
+            not _canonical_path_matches(self.root)
+            or _is_reparse_point(self.root)
+            or _is_reparse_point(self.root.parent)
+            or _is_reparse_point(self._state_lock_path)
+            or _is_reparse_point(self._operation_lock_path)
+        ):
+            raise JobStoreError("job storage path is unsafe")
+
+    def _validate_runner_lock_path(self, path: Path) -> None:
+        self._validate_storage_paths()
+        candidate = Path(os.path.abspath(path))
+        if self.workspace_root is not None:
+            data_root = self.workspace_root / "data"
+            if not _contained_without_reparse(candidate, data_root):
+                raise JobStoreError("runner lock path is outside safe workspace data")
+        elif _is_reparse_point(candidate.parent):
+            raise JobStoreError("runner lock directory is unsafe")
+        if _is_reparse_point(candidate):
+            raise JobStoreError("runner lock path is unsafe")
 
     @property
     def has_pending_or_running(self) -> bool:
@@ -480,7 +557,7 @@ class SerialJobRunner:
     def run_next(self, *, recover: bool = True) -> JobRecord | None:
         if self.is_running:
             raise JobStateError("background runner is already active")
-        lease = _FileLockSet(self.runner_lock_paths, blocking=False)
+        lease = _FileLockSet(self.runner_lock_paths, blocking=False, store=self.store)
         try:
             lease.acquire()
         except OSError as exc:
@@ -498,7 +575,7 @@ class SerialJobRunner:
         with self._worker_lock:
             if self.is_running:
                 return False
-            lease = _FileLockSet(self.runner_lock_paths, blocking=False)
+            lease = _FileLockSet(self.runner_lock_paths, blocking=False, store=self.store)
             try:
                 lease.acquire()
             except OSError:
@@ -513,7 +590,7 @@ class SerialJobRunner:
         with self._worker_lock:
             if self.is_running:
                 return
-            lease = _FileLockSet(self.runner_lock_paths, blocking=False)
+            lease = _FileLockSet(self.runner_lock_paths, blocking=False, store=self.store)
             try:
                 lease.acquire()
             except OSError as exc:
@@ -635,13 +712,20 @@ class SerialJobRunner:
 
 
 class _CombinedLock(AbstractContextManager[None]):
-    def __init__(self, thread_lock: threading.RLock, path: Path) -> None:
+    def __init__(
+        self,
+        thread_lock: threading.RLock,
+        path: Path,
+        store: JobStore,
+    ) -> None:
         self.thread_lock = thread_lock
         self.file_lock = _FileLock(path, blocking=True)
+        self.store = store
 
     def __enter__(self) -> None:
         self.thread_lock.acquire()
         try:
+            self.store._validate_storage_paths()
             self.file_lock.acquire()
         except BaseException:
             self.thread_lock.release()
@@ -714,13 +798,23 @@ class _FileLock(AbstractContextManager[None]):
 class _FileLockSet(AbstractContextManager[None]):
     """Acquire all output-root leases as one non-overlapping runner lease."""
 
-    def __init__(self, paths: tuple[Path, ...], *, blocking: bool) -> None:
+    def __init__(
+        self,
+        paths: tuple[Path, ...],
+        *,
+        blocking: bool,
+        store: JobStore,
+    ) -> None:
         self.locks = tuple(_FileLock(path, blocking=blocking) for path in paths)
+        self.store = store
         self.acquired: list[_FileLock] = []
 
     def acquire(self) -> None:
         try:
             for lock in self.locks:
+                self.store._validate_runner_lock_path(lock.path)
+            for lock in self.locks:
+                self.store._validate_runner_lock_path(lock.path)
                 lock.acquire()
                 self.acquired.append(lock)
         except BaseException:
@@ -742,8 +836,15 @@ class _FileLockSet(AbstractContextManager[None]):
 class WorkspaceOperationLock(AbstractContextManager[None]):
     """Cross-process workspace lock shared by imports and job mutations."""
 
-    def __init__(self, path: Path, *, blocking: bool = True) -> None:
+    def __init__(
+        self,
+        path: Path,
+        *,
+        blocking: bool = True,
+        store: JobStore | None = None,
+    ) -> None:
         self.path = Path(path)
+        self.store = store
         key = os.path.normcase(str(self.path.resolve()))
         with _OPERATION_LOCKS_GUARD:
             self._thread_lock = _OPERATION_THREAD_LOCKS.setdefault(key, threading.Lock())
@@ -755,6 +856,12 @@ class WorkspaceOperationLock(AbstractContextManager[None]):
             raise BlockingIOError("workspace operation is busy")
         self._acquired_thread_lock = True
         try:
+            if self.store is not None:
+                if os.path.normcase(os.path.abspath(self.path)) != os.path.normcase(
+                    os.path.abspath(self.store._operation_lock_path)
+                ):
+                    raise JobStoreError("workspace operation lock path is unsafe")
+                self.store._validate_storage_paths()
             self._file_lock.acquire()
         except BaseException:
             self._thread_lock.release()
@@ -777,25 +884,66 @@ class WorkspaceOperationLock(AbstractContextManager[None]):
         self.release()
 
 
-def _contains_reparse_component(path: Path) -> bool:
-    current = Path(path).absolute()
+def _is_reparse_point(path: Path) -> bool:
+    candidate = Path(path)
+    try:
+        info = candidate.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    if stat.S_ISLNK(info.st_mode):
+        return True
+    if getattr(info, "st_file_attributes", 0) & getattr(
+        stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400
+    ):
+        return True
+    is_junction = getattr(candidate, "is_junction", None)
+    try:
+        return bool(is_junction()) if callable(is_junction) else False
+    except OSError:
+        return True
+
+
+def _canonical_path_matches(path: Path) -> bool:
+    candidate = Path(os.path.abspath(path))
+    try:
+        resolved = candidate.resolve(strict=False)
+    except (OSError, RuntimeError):
+        return False
+    return os.path.normcase(os.path.abspath(resolved)) == os.path.normcase(
+        os.path.abspath(candidate)
+    )
+
+
+def _contained_without_reparse(candidate: Path, root: Path) -> bool:
+    root_path = Path(os.path.abspath(root))
+    candidate_path = Path(os.path.abspath(candidate))
+    try:
+        candidate_path.relative_to(root_path)
+    except ValueError:
+        return False
+    if not _canonical_path_matches(root_path):
+        return False
+
+    current = candidate_path
     while True:
-        try:
-            info = current.lstat()
-        except OSError:
-            info = None
-        if info is not None:
-            if stat.S_ISLNK(info.st_mode):
-                return True
-            attributes = getattr(info, "st_file_attributes", 0)
-            if attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400):
-                return True
-            is_junction = getattr(current, "is_junction", None)
-            if callable(is_junction) and is_junction():
-                return True
+        if _is_reparse_point(current):
+            return False
+        if current == root_path:
+            break
         if current == current.parent:
             return False
         current = current.parent
+
+    try:
+        resolved_root = os.path.normcase(os.path.abspath(root_path.resolve(strict=False)))
+        resolved_candidate = os.path.normcase(
+            os.path.abspath(candidate_path.resolve(strict=False))
+        )
+        return os.path.commonpath((resolved_root, resolved_candidate)) == resolved_root
+    except (OSError, RuntimeError, ValueError):
+        return False
 
 
 def _record_from_payload(payload: Any) -> JobRecord:

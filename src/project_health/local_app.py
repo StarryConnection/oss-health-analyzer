@@ -113,7 +113,10 @@ def _create_local_application(
     try:
         validate_workspace_paths(root)
         runner = SerialJobRunner(
-            JobStore(root / "data" / "runtime" / "jobs"),
+            JobStore(
+                root / "data" / "runtime" / "jobs",
+                workspace_root=root,
+            ),
             paths=paths,
             model_config=model_config,
         )

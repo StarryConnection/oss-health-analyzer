@@ -104,6 +104,8 @@ def _create_junction(link: Path, target: Path) -> None:
         shell=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert link.is_junction()
@@ -809,6 +811,8 @@ def test_runtime_junction_added_after_preview_is_rejected_before_external_writes
         shell=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     if result.returncode != 0:
         pytest.skip("Windows could not create an isolated junction in the temp directory")
@@ -818,6 +822,74 @@ def test_runtime_junction_added_after_preview_is_rejected_before_external_writes
     assert error.value.code == "target_changed"
     service._write_recovery_marker(["curated/run-001"])
     assert list(external.iterdir()) == []
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires a Windows directory junction")
+def test_commit_maps_lock_acquire_junction_change_to_target_changed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = _make_curated_source(tmp_path)
+    workspace = tmp_path / "workspace"
+    service = CuratedImportService(workspace)
+    preview = service.preview(source)
+    external = tmp_path / "outside-runtime"
+    external.mkdir()
+    (external / "sentinel.txt").write_text("unchanged", encoding="utf-8")
+
+    runtime = workspace / "data" / "runtime"
+    saved_runtime = tmp_path / "runtime-before-link"
+    source_before = _tree_snapshot(source)
+    external_before = _tree_snapshot(external)
+    target_before_lock: dict[str, str] | None = None
+    injected = False
+
+    original_operation_lock = JobStore.workspace_operation_lock
+
+    def replace_runtime_after_store_init(
+        store: JobStore,
+        *,
+        blocking: bool = True,
+    ) -> object:
+        nonlocal injected, target_before_lock
+        operation_lock = original_operation_lock(store, blocking=blocking)
+        target_before_lock = _tree_snapshot(workspace)
+        runtime.rename(saved_runtime)
+        try:
+            _create_junction(runtime, external)
+        except BaseException:
+            if saved_runtime.exists() and not runtime.exists():
+                saved_runtime.rename(runtime)
+            raise
+        injected = True
+        return operation_lock
+
+    monkeypatch.setattr(
+        JobStore,
+        "workspace_operation_lock",
+        replace_runtime_after_store_init,
+    )
+    observed_error: Exception | None = None
+    try:
+        try:
+            service.commit(preview["preview_id"])
+        except Exception as exc:
+            observed_error = exc
+    finally:
+        _remove_junction(runtime)
+        if saved_runtime.exists():
+            saved_runtime.rename(runtime)
+
+    assert injected
+    assert target_before_lock is not None
+    assert _tree_snapshot(source) == source_before
+    assert _tree_snapshot(external) == external_before
+    assert _tree_snapshot(workspace) == target_before_lock
+    assert isinstance(observed_error, CuratedImportError), (
+        type(observed_error).__name__ if observed_error is not None else None
+    )
+    assert observed_error.code == "target_changed"
+    assert observed_error.status_code == 409
 
 
 @pytest.mark.skipif(os.name != "nt", reason="requires a Windows directory junction")
@@ -833,6 +905,8 @@ def test_source_repository_junction_is_skipped_without_reading_outside_tree(
         shell=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     if result.returncode != 0:
         pytest.skip("Windows could not create an isolated junction in the temp directory")
