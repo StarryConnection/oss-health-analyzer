@@ -1,4 +1,4 @@
-# Plan61 复审补充实施与验收（2026-10-02至10-04）
+# Plan61 复审补充实施与验收（2026-10-02至10-05）
 
 本记录承接 [61.1–61.6 计划](../plans/plan61_review_remediation_2026-10-02.md)。当前状态为实施中，开工 HEAD `a72fd63`、工作树与暂存区干净。此前 [普通用户无数据恢复](desktop_empty_data_fix_2026-10-02.md) 保持历史完成，本轮处理 R01–R05 的代码与集成交付。
 
@@ -8,8 +8,8 @@
 | 61.2 运行身份与详情同步 | 33项及build通过，独立复审通过；最新6a原生March保持、A失效选B、空态清理及八文件恢复通过 | `c83c567` |
 | 61.3 clean 构建预检 | 两engine15项及边界脚本通过，独立审查无阻塞 | `f242c45` |
 | 61.4 导入核对刷新结果 | 39项/build、旧pair迟到与独立审查通过；最新6a原生唯一POST断连、三种失败与两路成功恢复通过，ledger事件1 | `c6088d4` |
-| 61.5 阻塞文案 | 前端41/desktop41/build与独立复审通过；最新6a原生running1时两入口disabled，0任务其他阻塞尚待原生授权恢复 | `c1109a0` |
-| 61.6 集成与正式包 | 六项集成exit0；clean66新包身份/真实资源一致、原生R02/R04及宽页通过；最新只读浏览器7场景exit0/0、21图逐张审阅，390低高度月份应用取消/620621定位/1440恢复通过，621外框轻微裁切登记；原生最窄/其他阻塞/当前链自然关闭/最终保护仍待 | 最新构建源 `66bf1bc`；尚未整体完成 |
+| 61.5 阻塞文案 | 前端41/desktop41/build与独立复审通过；最新6a原生running1时两入口disabled；三种0任务阻塞及恢复API-only实测通过，两入口中性反馈尚待原生授权恢复 | `c1109a0` |
+| 61.6 集成与正式包 | 六项集成exit0；clean66新包身份/真实资源一致、原生R02/R04及宽页通过；最新只读浏览器7场景exit0/0、21图逐张审阅，390低高度月份应用取消/620621定位/1440恢复通过，621外框轻微裁切登记；R05三种0/0 API检查exit0；原生最窄/0任务两入口反馈/当前链自然关闭/最终保护仍待 | 最新构建源 `66bf1bc`；尚未整体完成 |
 
 实施责任：三位已授权的 `gpt-6-luna / max` 子代理分别完成后端、前端和构建脚本；主代理审查、保护复核、文档及独立范围提交，视觉验收复用子代理。证据保存在 ignored 的 `build/acceptance/plan61-remediation-20261002/`，本机截图不提交。
 
@@ -355,6 +355,28 @@ D冻结服务abfa3452…在独立19163及browser-qa/workspace-empty启动；启�
 
 执行视觉子代理逐张查看21图并复核SHA/尺寸，[独立视觉记录](../../build/acceptance/plan61-remediation-20261002/browser-qa/latest-exe-readonly-20261004/results-20261004T132207897Z/visual-review.json) SHA `4a217bf76972b859cb3eb9a9d6b79b45985e1da923998ee3cd1723a3020ec706`。第二名视觉代理另看4张新增关键图，主代理也逐张查看这4图并复读实际geometry。首次March画面为“2024-03 — 请选择结束月份”，应用呈disabled；真实断言确认生效范围仍5月，第二次同March后只有March，取消仍保留March。620图dialog left/top12、right608/bottom832，fixed；621实际left=-4/top73.75/right577/bottom407.75，absolute，panel z20，文字/控件全部可读，轻微外框与阴影裁切不称无裁切通过。1440恢复后的根/body宽1440，两帧稳定后和后续稳定检查一致；最后宽图处于页面中段，顶部构图仍以初始宽图为依据。此处只接受7个自动化场景及如实限定的视觉结果，不替代原生用例。
 
-61.1–61.5代码补修已完成。61.6仍需完成：原生最窄的含数据页面；queued/running均0时的坏任务、恢复标记及持锁阻塞（中性原因、两个入口门禁、可恢复）；当前541e链及自有proxy正常退出并核对实际退出码/19161和19164释放；最后一次125保护项比较，以及最新6a与保留22df包摘要核对。`protected-after.json`尚未生成，不能用旧interim或12:20自有8文件稳定性核对代替最终保护。
+61.1–61.5代码补修已完成。queued/running均0时的坏任务、恢复标记及持锁阻塞已完成下述API-only检查。61.6仍需完成：原生最窄的含数据页面；这三种0/0状态在原生界面的中性原因、两个入口门禁及恢复；当前541e链及自有proxy正常退出并核对实际退出码/19161和19164释放；最后一次125保护项比较，以及最新6a与保留22df包摘要核对。`protected-after.json`尚未生成，不能用旧interim或自有8文件稳定性核对代替最终保护。
 
-原生依赖项需要用户恢复窗口并处理应用控制授权，尚未收到该次恢复的回复；失败时点的旧控件、旧坐标不会继续使用。当前隔离实例、dispatcher原session5536与proxy原TTY77088由执行代理保留，未强杀或重启，未写剩余R05夹具。长暂停白屏仍登记根因未知。八份管理文档按已验证阶段同步，整体Plan61保持实施中；新文档提交不改变正式包来自clean66的身份，不触发重建。
+原生依赖项需要用户恢复窗口并处理应用控制授权，尚未收到该次恢复的回复；失败时点的旧控件、旧坐标不会继续使用。当前隔离实例、dispatcher原session5536与proxy原TTY77088由执行代理保留，未强杀或重启。后续R05夹具只用于下述API检查，已全部清理，没有恢复原生UI操作。长暂停白屏仍登记根因未知。八份管理文档按已验证阶段同步，整体Plan61保持实施中；新文档提交不改变正式包来自clean66的身份，不触发重建。
+
+### R05：零任务阻塞的 API-only 实测（2026-10-05，本机时区）
+
+这一步独立验证最新6a EXE的固定回环服务，不启动浏览器、不调用native bridge或生产CLI。以[18:11进程身份交接](../../build/acceptance/plan61-remediation-20261002/native-qa/harness-evidence-66bf-native/root-latest-native-readonly-handoff-20261004T181110055Z.json)确认原541e四进程身份、普通Starry owner、EXE6a和唯一127.0.0.1:19161子进程监听均匹配。执行时Git为clean `3cc361b`；PowerShell同块实际确认Starry非管理员及固定Node/Python/runner/helper哈希。Node直接执行方式记录实际退出码，不提供额外Node PID或句柄观察器证明。
+
+首次[API失败记录](../../build/acceptance/plan61-remediation-20261002/browser-qa/latest-exe-readonly-20261004/results-r05-api-20261004T174250921Z/acceptance.json) SHA `02c99c04b2601dceaaf4e4313320c7b68ebbbb823cc70e31e7a3d4f195bc513c`，actual Node1。坏job场景本身passed、helper创建/删除各0，移除后恢复；随后marker创建返回的stdout无法解析，stage仍沿用前一恢复步骤。旧报告没有该marker action实际exit/stderr，不能补造字段或误称恢复失败。离线[修正路径裸import复现](../../build/acceptance/plan61-remediation-20261002/native-qa/backend-marker-diagnostic/curated-import-bare-import-result-rootcorrected.json)实际1，确认Python -I -S导入curated_import时在api/curated顶层缺少dotenv；无构造器、workspace、HTTP或env内容读取。首次探针自己repo层级算错也保留，不作为依赖证据。
+
+仅在ignored QA工具中改为生产同形四字段marker、同目录独占temp和Windows rename拒绝覆盖；shared operation lock、路径/reparse与SHA删除门槛保留。主代理及独立reviewer另修复“open失败仍清理未owned temp”的边界，最终helper SHA `4b7d076072e6e48f4d390b53c0305f2a2f814d7b7f44c07891bb6ebb5d3b390e`；diagnostic runner SHA `4ffb57e70491144bd747e7e6147c2b127d0b826a9ce8af28f3e4fe999881df11`，解析前保存actual exit/输出字节行数及脱敏stderr分类。旧helpers、旧失败记录均保留，产品源码和正式包未改或重建。
+
+获批的第二轮只执行一次。[API实际报告](../../build/acceptance/plan61-remediation-20261002/browser-qa/latest-exe-readonly-20261004/results-r05-api-20261004T181326340Z/acceptance.json) SHA `395196d2357879e63d7816b884edb9df82c0c557b69fc4f33f884d0eb711364d`，UTC18:13:26.341至18:13:28.763，Node/外层实际0、同步完成，无tool session；status passed、三case通过、17个GET、failures为空。包身份保持0.2.1/clean66/076dae3b/EXE6a，helper与runner前后哈希不变。
+
+[执行结果摘要](../../build/acceptance/plan61-remediation-20261002/browser-qa/latest-exe-readonly-20261004/results-r05-api-20261004T181326340Z/execution-result.json) SHA `94d1353413ef886f8bfcb0acfab228d6320b44276499eb5788a581fdae4bd5c9`来自已返回的原exec_command输出，没有补跑进程或API查询。它记录同块PowerShell身份、Node/外层实际退出码与前后哈希，并将未独立观察的Node PID、owner、创建时间、Python-after SHA及单独stderr流留空；不将摘要称作额外OS生命周期证明。
+
+| 隔离故障 | queued/running | worker / can_import | jobs API | provenance |
+|---|---|---|---|---|
+| 坏job JSON | 0/0 | false / false | 503 job_storage_unavailable | known |
+| 恢复marker | 0/0 | false / false | 200空 | unavailable |
+| 持有operation lock | 0/0 | false / false | 200空 | known |
+
+初态、每次清理后及最终共五次核对均passed，can_import=true、worker=false、2运行/6月、jobs空。源与目标各8文件及2084B ledger SHA `ad46e09ed834064a03697b64578dd289c14759b33b3b93e0c0ae5483f146302f`逐次保持，jobJSON0，marker/坏job已移除。四次create/remove自然exit0、stdout各1非空JSON行、stderr无；持锁helper40232只通过本次stdin release并自然close0，state released。报告未保存session token、HTML、API正文或raw stderr。
+
+主代理复读并核对完整报告，独立reviewer另核事实。这只接受后端API契约与私有夹具恢复；原生两个入口的中性提示、disabled与恢复、最窄窗口及最终125保护仍待，整体61.6未通过。

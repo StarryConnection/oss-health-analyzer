@@ -1,5 +1,12 @@
 # 项目进度
 
+## 2026-10-05：R05 零任务阻塞 API 验收通过
+
+- 固定最新6a EXE服务的三项隔离API检查通过，Node与外层实际exit0，17个GET。坏任务JSON保持0/0、worker=false、can_import=false，jobs返回503/job_storage_unavailable；恢复标记和持有工作区操作锁时同样禁止导入，jobs仍200空。三次清理及最终检查均恢复can_import=true。
+- 源/副本各8文件、2084B ledger及其SHA逐次保持；四次创建/删除helper均自然exit0、单行JSON、stderr空，持锁helper released并自然exit0。主代理复读并核对[API原始报告](build/acceptance/plan61-remediation-20261002/browser-qa/latest-exe-readonly-20261004/results-r05-api-20261004T181326340Z/acceptance.json)。
+- 首轮API actual1只完成坏任务分支，失败记录保留。离线复现验收helper在Python -I -S下额外导入dotenv失败；仅修ignored辅助脚本的marker生成、临时文件所有权和诊断记录，产品源码及正式包未改、未重建。
+- API结果不替代原生视觉：0/0时两入口禁用和中性提示、最窄窗口、541e/native/proxy自然退出及最终125项保护仍未完成。后续应用控制恢复因app approval timeout仍待用户回复；先前窗口恢复答复已用于当时验收。下文保留各阶段当时状态。
+
 ## 2026-10-04：最新6a包原生与真实浏览器继续验收
 
 - 普通Explorer隔离原生6498实例真实完成R02：March刷新保持、移A选B、空列表清理、八副本恢复；R04唯一POST回复断连、三种读取失败和两路恢复通过，清单事件1/8副本逐项一致。合法running1夹具下两个入口保持disabled，未采集/切换；宽页由两名视觉子代理审阅。
