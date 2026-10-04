@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-Plan61 复审补充的五项修复已经实现并分别提交：工作区内部链接保护、运行与详情同步、clean 构建预检、导入结果核对以及阻塞提示。全量 Python **576 passed、1 skipped、2 warnings**，前端 **41 项通过**；`0.2.1` 候选包位于 `dist/windows-plan61-20261002`，来自干净源码 `f7d8de6`。真实隔离桌面与浏览器验收仍未收口：390px看板记录了页面横向溢出，正在定位；原生其余门槛和最终保护待验。逐项实现、构建与验收证据见[Plan61 复审补充记录](docs/experiments/plan61_review_remediation_acceptance_2026-10-02.md)。
+Plan61 复审补充的五项修复已经实现并分别提交：工作区内部链接保护、运行与详情同步、clean 构建预检、导入结果核对以及阻塞提示。全量 Python **576 passed、1 skipped、2 warnings**，前端 **41 项通过**。最新 `0.2.1` 候选包位于 `dist/windows-plan61-20261003`，来自干净提交 `66bf1bc`。新包已实际验证隔离原生运行切换、月份保持、空态恢复、唯一导入后的失败核对与恢复，以及活动任务门禁。最新只读浏览器验收的7个场景全部通过，Node/启动器均exit0：390px页面与局部13列表格、390×480月份应用和取消、620/621定位断点及1440px恢复均已执行；21张截图逐张审阅，另一视觉子代理独立复核关键画面。621px弹层有轻微外框裁切，控件可见，详情如实记录。61.6仍在进行：原生最窄、零任务其他阻塞、当前实例自然退出与最终保护未完成。原生控制工具的一次恢复报应用控制授权超时，需用户恢复窗口并处理授权后继续。逐项证据及前四轮失败原件见[Plan61 复审补充记录](docs/experiments/plan61_review_remediation_acceptance_2026-10-02.md)。
 
 计划 57–60 的 `0.2.0` 正式包、526项Python/26项前端测试，以及最终EXE导入、工作区恢复、快捷方式、端口冲突和正常关闭实测，保留在[桌面优化交付记录](docs/experiments/desktop_optimization_delivery_2026-10-02.md)。该包位于 `dist/windows-plan60-20261002`；以下 Plan56/55 段落同样为历史记录。
 
@@ -85,10 +85,10 @@ Hive v2 月度活动面板是独立于 Python 主看板的可选只读入口：A
 
 查看已有项目结果，可使用已通过元数据回读和实际启动验收的 [0.2.0 已有结果快捷方式](dist/windows-plan60-20261002/ProjectHealthStudio-已有项目结果.lnk)，它显式打开同目录的 `workspace`。使用本轮新包时，按下面的命令显式打开同一个已有成果目录。
 
-当前 [ProjectHealthStudio.exe](dist/windows-plan61-20261002/ProjectHealthStudio.exe) 为版本 `0.2.1`，17,149,628 bytes，SHA-256 `22df6034621b5551142a96ddb0228064348df38dddf16047cc5d845dcddef22b`。从仓库根目录显式打开已保留的成果工作区：
+当前 [ProjectHealthStudio.exe](dist/windows-plan61-20261003/ProjectHealthStudio.exe) 为版本 `0.2.1`，17,149,114 bytes，SHA-256 `6a70a8b60adcc0f2410be7cc9e3359dd462caceb94fd1e0e7e14aa180ce96a61`，来自 clean `66bf1bcce06f0c77057af93950c66c774755a1af`。旧0.2.1候选及历史0.2.0成果包均保留。新包隔离原生验收已执行，集成交付仍待剩余门槛完成；可从仓库根目录显式打开已保留的成果工作区：
 
 ```powershell
-& '.\dist\windows-plan61-20261002\ProjectHealthStudio.exe' `
+& '.\dist\windows-plan61-20261003\ProjectHealthStudio.exe' `
   --project-root "$PWD\dist\windows-plan60-20261002\workspace"
 ```
 

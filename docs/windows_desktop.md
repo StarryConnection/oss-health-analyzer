@@ -2,14 +2,14 @@
 
 Windows 桌面版用 pywebview 显示本地工作台，并在同一进程内启动 loopback-only FastAPI 服务。它不需要 Vite 或 Node.js 才能运行；Node.js 只用于开发与构建前端。
 
-## 当前候选包：0.2.1（Plan61 图形验收未收口）
+## 当前候选包：0.2.1（Plan61 集成验收进行中）
 
-正式包为 `dist\windows-plan61-20261002\ProjectHealthStudio.exe`，17,149,628 bytes，SHA-256 为 `22df6034621b5551142a96ddb0228064348df38dddf16047cc5d845dcddef22b`。构建来自干净源码 `f7d8de692a6dd7a1c5bd57879c9c9a077724dce8`，build ID 为 `plan61-20261003T052650Z-0cbe62b5`；构建身份和实际 EXE、JS/CSS 哈希已核对。后续验收文档提交不会改变包内源码身份。
+最新候选包为 `dist\windows-plan61-20261003\ProjectHealthStudio.exe`，17,149,114 bytes，SHA-256 为 `6a70a8b60adcc0f2410be7cc9e3359dd462caceb94fd1e0e7e14aa180ce96a61`。构建来自干净源码 `66bf1bcce06f0c77057af93950c66c774755a1af`，build ID 为 `plan61-20261003T133949Z-076dae3b`；PE版本、构建身份、实际 EXE、JS/CSS 哈希和新包实际服务资源已核对。新包在普通Explorer上下文、隔离工作区与私有配置下已执行原生验收，运行切换/空态恢复、唯一导入及失败核对恢复、活动计数门禁通过。旧 `windows-plan61-20261002` 候选继续保留；后续文档提交不会改变新包内clean66源码身份。
 
-本轮补齐工作区内部路径与锁保护、选择变化后详情刷新、构建前 clean 检查、导入不确定结果的双读取核对和准确阻塞提示。576 项 Python 测试与41项前端测试通过；390px真实看板记录页面横向溢出，正在定位，原生其余门槛及最终保护待验。完整状态见 [Plan61 复审补充记录](experiments/plan61_review_remediation_acceptance_2026-10-02.md)。候选包不附带验收合成数据。已有成果仍在 `dist\windows-plan60-20261002\workspace`，可以从仓库根目录显式打开：
+本轮补齐工作区内部路径与锁保护、选择变化后详情刷新、构建前 clean 检查、导入不确定结果的双读取核对和准确阻塞提示。576项 Python 测试及41项前端测试通过；窄屏选择器修复另经41项前端验证与clean正式构建。最新 EXE 的只读浏览器验收实际exit0/0，7个场景通过：宽屏与单月数据、390px稳态宽度和13列局部横滚、低高度月份应用/取消、620/621定位断点及宽屏恢复；21图由视觉子代理逐张审阅。621px外框/阴影轻微裁切已登记，文字和操作可见。前四轮工具导航、即时动画测量、低位定位和未完成草稿点击失败原件保留。原生最窄与零任务其他阻塞因应用控制授权超时待继续，当前实例自然关闭及最终保护仍待。完整状态见 [Plan61 复审补充记录](experiments/plan61_review_remediation_acceptance_2026-10-02.md)。候选包不附带验收合成数据。已有成果仍在 `dist\windows-plan60-20261002\workspace`，可从仓库根目录显式打开：
 
 ```powershell
-& '.\dist\windows-plan61-20261002\ProjectHealthStudio.exe' `
+& '.\dist\windows-plan61-20261003\ProjectHealthStudio.exe' `
   --project-root "$PWD\dist\windows-plan60-20261002\workspace"
 ```
 
@@ -52,7 +52,7 @@ Pop-Location
 .\scripts\build_desktop.ps1
 ```
 
-构建脚本默认输出到新的 `dist\windows-plan61-20261002`，工作目录为新的 `build\pyinstaller-plan61-20261002`。两者必须分别是 `dist`、`build` 的新直接子目录；已存在的目录和链接/junction 会被拒绝。重复构建时指定新的目录，例如：
+构建脚本默认目标仍为 `dist\windows-plan61-20261002` 和 `build\pyinstaller-plan61-20261002`；这两个目录已经用于首个候选。此次重建实际用了 `windows-plan61-20261003`/`pyinstaller-plan61-20261003`，也已存在。脚本要求目标分别为 `dist`、`build` 的新直接子目录，拒绝既有目录和链接/junction；再次构建须先核对新名字，例如：
 
 ```powershell
 .\scripts\build_desktop.ps1 `
@@ -93,7 +93,7 @@ python -m PyInstaller --clean --noconfirm `
 启动当前包：
 
 ```powershell
-& '.\dist\windows-plan61-20261002\ProjectHealthStudio.exe'
+& '.\dist\windows-plan61-20261003\ProjectHealthStudio.exe'
 ```
 
 服务默认绑定 `127.0.0.1:8766`，不会监听局域网地址。工作区根依次取显式 `--project-root`、启动进程的 `PROJECT_HEALTH_HOME`、程序内保存的最近工作区；都没有时使用：
@@ -110,10 +110,10 @@ python -m PyInstaller --clean --noconfirm `
 
 ```powershell
 $env:PROJECT_HEALTH_HOME = 'D:\ProjectHealthData'
-& '.\dist\windows-plan61-20261002\ProjectHealthStudio.exe'
+& '.\dist\windows-plan61-20261003\ProjectHealthStudio.exe'
 
 # 单次覆盖环境变量指定的目录
-& '.\dist\windows-plan61-20261002\ProjectHealthStudio.exe' --project-root 'E:\ProjectHealthWorkspace'
+& '.\dist\windows-plan61-20261003\ProjectHealthStudio.exe' --project-root 'E:\ProjectHealthWorkspace'
 ```
 
 可用 `--port` 指定另一个本机端口；程序不会因为端口占用而接管其他进程或自动改端口。

@@ -12,11 +12,11 @@
 | 61.3 clean 构建预检 | complete | f242c45；实际PS5.1/7各15passed、两版边界validator exit0、独立审查无阻塞 |
 | 61.4 导入核对反馈 | complete | c6088d4；39passed/build、双读取/过期/旧pair迟到与重试回归、独立审查 |
 | 61.5 阻塞说明 | complete | c1109a0；前端41/desktop41/build、共享门禁与reconcile保留、独立复审通过 |
-| 61.6 集成交付 | in_progress | Python576passed/1可选skip、前端41/六项exit0、clean f7d8de6候选0.2.1身份通过；R04原生/R02单月保持通过；390看板实测782px页面溢出待定位；其余原生门槛和最终保护仍待 |
+| 61.6 集成交付 | in_progress | 六项集成exit0（Python576/1可选skip、前端41）；clean66的03新包身份与真实服务资源一致；新包原生R02、R04、running1门禁及宽窗口经独立视觉复核；最新只读浏览器7场景exit0/0，390稳定页面/13列局部横滚/低高度月份应用取消/620621定位/1440恢复通过，21图逐张审阅；621轻微外框裁切如实登记；原生最窄/其他0任务阻塞受应用控制授权超时阻挡，当前链自然退出和最终保护待完成 |
 
 子代理沿用已授权 `gpt-6-luna / max`：backend_workspace 独占后端与相应测试，frontend_workspace 顺序完成61.2/61.4/61.5，build_remediation 独占构建脚本和打包测试。主代理负责审查、文档、保护复核及限定提交；各 worker 不回滚他人修改、不自行提交。视觉验收在代码收口后复用空闲子代理。
 
-新证据根为 `build/acceptance/plan61-remediation-20261002/`；新包候选目录为 `dist/windows-plan61-20261002/`，打包临时目录为 `build/pyinstaller-plan61-20261002/`，构建前再次查重。旧8766实例只做必要身份核对，不操作；真实最近配置、.env、原始数据、标注/实验及旧包不写入。故障注入仅使用隔离 fixture；本轮 GUI 截图与 workspace 均保持 ignored。
+证据根为 `build/acceptance/plan61-remediation-20261002/`；最新候选 `dist/windows-plan61-20261003/` 与 staging `build/pyinstaller-plan61-20261003/` 已实际生成，旧02候选保留。产品未再修改，QA工具修正不触发重建。辅助source服务已经原stdin正常停止、真实exit0及19163独占绑定确认释放；其浏览器和三GET失败继续保留。新6a原生6498实例已完成R02/R04/running门禁，长暂停后真实白屏且根因未知，正常关闭父子均自然0；新的541e实例沿用已导入隔离根和新私有profile恢复可见，宽页已审阅，应用控制工具的一次恢复返回授权超时，剩余native动作待用户处理。最新只读浏览器第五轮实际exit0/0、7场景通过且21图完成视觉审阅；前四轮exit1原件保留，621外框轻微裁切按限制记录。旧8766不操作；真实配置、.env、原始数据、标注/实验及旧包不写入，本机截图与workspace均保持ignored。当前原生链自然退出和最终保护仍待收口，八份管理文档按已验证阶段同步。
 
 # 计划61：桌面启动后无数据修复（2026-10-02）
 
