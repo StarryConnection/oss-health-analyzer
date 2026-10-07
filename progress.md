@@ -1,5 +1,16 @@
 # 项目进度
 
+## 2026-10-07：隔离补验和保护完成，正常用户原生视觉待核验
+
+- 用户处理授权后，最新6a EXE的最小窗口含数据页面及0/0两个入口的中性指引、禁用与恢复已完成；视觉子代理逐张看11图，主代理另看关键图并复读最终JSON。source参数820×600与808×594截图像素不作未经验证的单位换算，991图只算窄窗口；轻微外框截边如实保留。
+- 两次坏job创建/精确移除均exit0，无实际导入/切换；源/副本各8与2084B ledger保持，jobs空、marker无、锁探测立即释放。stage1 sidecar计数错误和局部门禁截图保留，最终以稳定stage2图及copy0/unchanged2校正。
+- ddbf父7996/子1512已于10月5日07:27:40Z持句柄自然退出0，watcher0，无signal/force。额度中断后原exec/TTY不可恢复；一次清理尝试在动作前退出，后续只读确认Node32616已不存在，未Kill，Node/原wrapper码unknown。主代理独立核对该proxy进程0、19161/19164无监听和连接、独占bind及Stop成功，实际outer0。
+
+- 最终125保护实际0、differences空，新EXE6a/sidecar/JS/CSS/新lnk及旧包保持。正常入口helper只调用一次，捕获器TextEncoder错误导致其码unknown；主代理独立核验Explorer11676→6a父33604/子22336、真实Plan60 root、唯一8766及一次GET200，7仓库/15运行/230月度记录可读。原生窗口201154激活及最大化后的工具截图仍白，两个视觉代理实看后未判通过；同次fresh状态的AX有数据而按钮坐标超界，实际屏幕现象待用户确认，AX文字不充当视觉通过。
+- 同服务辅助浏览器首轮因accessible label猜测超时，Node/outer各1；console属性采集错误原件保留。仅修QA后新目录单轮Node/outer各0、browser.close完成，首页/资料库/卡片3图由视觉代理逐张审阅，真实汇总7仓库/15运行/230月度记录/15健康度，15卡片含7个唯一仓库。jobs/capabilities/Hive GET在客户端abort，实际3条console ERR_BLOCKED_BY_CLIENT明确登记，无pageerror或未匹配请求失败；这是限定渲染结果，不转记原生通过。
+
+下文按发生时点保留历史状态；当前结论以本节和最终验收报告为准。
+
 ## 2026-10-05：R05 零任务阻塞 API 验收通过
 
 - 固定最新6a EXE服务的三项隔离API检查通过，Node与外层实际exit0，17个GET。坏任务JSON保持0/0、worker=false、can_import=false，jobs返回503/job_storage_unavailable；恢复标记和持有工作区操作锁时同样禁止导入，jobs仍200空。三次清理及最终检查均恢复can_import=true。
