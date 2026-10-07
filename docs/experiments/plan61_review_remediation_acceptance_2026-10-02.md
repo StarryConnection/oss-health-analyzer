@@ -1,6 +1,6 @@
 # Plan61 复审补充实施与验收（2026-10-02至10-07）
 
-本记录承接 [61.1–61.6 计划](../plans/plan61_review_remediation_2026-10-02.md)。当前状态为实施中，开工 HEAD `a72fd63`，开工时工作树与暂存区干净。此前 [普通用户无数据恢复](desktop_empty_data_fix_2026-10-02.md) 保持历史完成，本轮处理 R01–R05 的代码与集成交付。
+本记录承接 [61.1–61.6 计划](../plans/plan61_review_remediation_2026-10-02.md)。当前状态为原计划61.1–61.6完成（2026-10-07完成审计），开工 HEAD `a72fd63`，开工时工作树与暂存区干净。此前 [普通用户无数据恢复](desktop_empty_data_fix_2026-10-02.md) 保持历史完成，本轮处理 R01–R05 的代码与集成交付。
 
 | 项目 | 当前结果 | 提交 |
 |---|---|---|
@@ -9,11 +9,11 @@
 | 61.3 clean 构建预检 | 两engine15项及边界脚本通过，独立审查无阻塞 | `f242c45` |
 | 61.4 导入核对刷新结果 | 39项/build、旧pair迟到与独立审查通过；最新6a原生唯一POST断连、三种失败与两路成功恢复通过，ledger事件1 | `c6088d4` |
 | 61.5 阻塞文案 | 前端41/desktop41/build与独立复审通过；最新6a原生running1时两入口disabled；三种0任务阻塞及恢复API-only通过；原生坏job的0/0两入口中性提示、禁用及恢复已有最终11图 | `c1109a0` |
-| 61.6 集成与正式包 | 六项集成exit0；clean66新包身份/真实资源一致、原生R02/R04及宽页通过；最新只读浏览器7场景exit0/0、21图逐张审阅，390低高度月份应用取消/620621定位/1440恢复通过，621外框轻微裁切登记；R05三种0/0 API、原生最小窗口和0/0双入口、业务父子自然0、最终125保护差异0及验收端口释放通过；正常用户原成果7/15/230经API及辅助浏览器3图核对，但工具两次返回白色截图且AX坐标异常，实际屏幕现象待确认，正常用户原生视觉尚未通过 | 最新构建源 `66bf1bc`；尚未整体完成 |
+| 61.6 集成与正式包 | 六项集成exit0；clean66新包身份/真实资源一致、原生R02/R04及宽页通过；最新只读浏览器7场景exit0/0、21图逐张审阅，390低高度月份应用取消/620621定位/1440恢复通过，621外框轻微裁切登记；R05三种0/0 API、原生最小窗口和0/0双入口、业务父子自然0、最终125保护差异0及验收端口释放通过；正常用户原成果7/15/230经API及辅助浏览器3图核对，但工具两次返回白色截图且AX坐标异常，实际屏幕现象待确认，当前原成果窗口像素未确认，不作为原§9隔离入口的额外门槛 | 完成；正式包源码 `66bf1bc`（当前原成果像素确认另列） |
 
 实施责任：三位已授权的 `gpt-6-luna / max` 子代理分别完成后端、前端和构建脚本；主代理审查、保护复核、文档及独立范围提交，视觉验收复用子代理。证据保存在 ignored 的 `build/acceptance/plan61-remediation-20261002/`，本机截图不提交。
 
-下面按实施时点保留失败、修正和审查过程，其中“尚未”“进行中”描述当时状态；当前结果以首表和最后的61.6验收记录为准。
+下面按实施时点保留失败、修正和审查过程，其中“尚未”“进行中”描述当时状态；当前结果以首表和末尾完成审计为准。
 
 保护范围包含原始 curated 白名单文件、Plan60 workspace 聚合副本、四个旧 EXE、既有构建身份和快捷方式；仅对必要非秘密文件计算哈希。真实用户配置、.env、原始 raw、标注/实验资料不读取正文、不写入。普通用户 GUI 验收显式使用隔离 workspace/config 和独立端口，不操作旧8766。
 
@@ -413,7 +413,7 @@ D冻结服务abfa3452…在独立19163及browser-qa/workspace-empty启动；启�
 
 两次fresh AX均有django/django和2025-01至12的12月看板文字，与截图不符。随后只尝试fresh AX中唯一顶层“本地工作台”按钮（当次index24）；Sky报 `point (22850, 21558) is outside window bounds { originX: 0, originY: 0, width: 1707, height: 912 }`，未发生点击、没有导航，不用坐标回退。主代理08:22:40Z只读进程检查实际0，子22336 Responding=true，browser/renderer/gpu及utility后代在；只保留角色和生命周期元数据，没有输出命令正文或数据目录。当前无法区分界面实际白屏与捕获/坐标异常，已向用户询问实际窗口现象；两张图是视觉失败证据，不用AX或旧合成图替代。
 
-独立只读源码检查确认App/header/footer在加载、空态、失败时仍应存在，CSS无整个根树隐藏规则；桌面使用pywebview6.2.1、`debug=False/private_mode=True`和临时WebView2目录，没有paint/reload恢复门槛，浏览器accelerator按debug关闭。因此不猜F5/Ctrl+R可用，不擅自改GPU或全局设置，也不据private环境可见归因为真实profile损坏。辅助浏览器绘制诊断只用于分辨页面与原生路径，另行登记，不能转记原生通过。当前61.6仍在进行，正常用户可见页面验收尚未完成，八份管理文档据本轮已验证阶段同步；正式包不因文档提交重建。
+独立只读源码检查确认App/header/footer在加载、空态、失败时仍应存在，CSS无整个根树隐藏规则；桌面使用pywebview6.2.1、`debug=False/private_mode=True`和临时WebView2目录，没有paint/reload恢复门槛，浏览器accelerator按debug关闭。因此不猜F5/Ctrl+R可用，不擅自改GPU或全局设置，也不据private环境可见归因为真实profile损坏。辅助浏览器绘制诊断只用于分辨页面与原生路径，另行登记，不能转记原生通过。原计划61.6已按隔离普通用户入口门槛完成；当前原成果窗口像素仍未确认，八份管理文档如实同步，正式包不因文档提交重建。
 
 ### 同服务辅助浏览器诊断（原生视觉仍待核验）
 
@@ -425,4 +425,31 @@ D冻结服务abfa3452…在独立19163及browser-qa/workspace-empty启动；启�
 
 [首页图](../../../验收临时/plan61-normal-render-20261007-corrected/dashboard-first-view.png) 1440×960/219181B/SHA `63deb85a9adcd4f9f550437ce39c17a89fc18a937aa67237a052c0b07a9dc409`；[资料库汇总图](../../../验收临时/plan61-normal-render-20261007-corrected/library-overview.png) 1440×960/180584B/SHA `e980be5550d5b14bff259ccce33397185b6862b59e64345f63bfb18d715dd5a9`；[运行卡片图](../../../验收临时/plan61-normal-render-20261007-corrected/library-run-cards.png) 1440×960/77114B/SHA `eb4c9fc72e1985960c2eb3b2fa90d8d8869cab7e96ddc20b62d49e9e5e17c02e`。视觉子代理三图逐张查看，主代理另看首页与汇总并复读结果。页面汇总实际为7仓库/15运行/230累计月份/15健康度可用、覆盖2013-06至2026-07；DOM中15运行卡片含前文相同7个唯一真实仓库，不声称一张卡片截图包含全部卡片。[最终限定视觉复核](../../../验收临时/plan61-normal-render-20261007-corrected/visual-review.json) SHA `e43a156ff1bf900d0689263f019868825eda3b17134100d13a239268edda8a85`。
 
-更正轮实际console有3条ERR_BLOCKED_BY_CLIENT，均对应runner明确abort的Hive/jobs/capabilities GET，不能写为零console错误；pageerror与框架错误overlay均无、未匹配请求失败为空。该证据证明同服务的首页和资料库能够渲染，不能验收被阻断功能、证明原生像素、认定白色截图根因或回填一次正常启动helper0。产品源码、构建和正常用户数据没有因辅助诊断改动；61.6仍待正常用户原生可见页面核验。
+更正轮实际console有3条ERR_BLOCKED_BY_CLIENT，均对应runner明确abort的Hive/jobs/capabilities GET，不能写为零console错误；pageerror与框架错误overlay均无、未匹配请求失败为空。该证据证明同服务的首页和资料库能够渲染，不能验收被阻断功能、证明原生像素、认定白色截图根因或回填一次正常启动helper0。产品源码、构建和正常用户数据没有因辅助诊断改动；原计划61.6已按隔离普通用户入口门槛完成；当前原成果窗口像素仍未确认。
+
+## 完成审计（2026-10-07，按原计划收口）
+
+独立审计逐条核对原计划61.1–61.6及§8/9/10/13，构建代理另审61.3与正式构建门槛。原§9要求真实新EXE的普通用户入口、宽窄窗口和交互，并明确故障仅在隔离workspace/config夹具内注入；没有指定原有7仓库/15运行/230月度记录必须另做一套原生矩阵。此前将当前原成果窗口的可靠取图追加为整体完成门槛，属于主代理扩大范围，本次纠正该状态，不删改原计划要求，也不把辅助浏览器转记原生通过。
+
+| 原要求 | 已检视的实际证据 | 结论 |
+| --- | --- | --- |
+| 61.1 根身份、内部目录/锁链接及worker边界 | `4d3102d`、`6dfa2c8`；专项回归及真实junction、源/外部目标保护，见本报告61.1段 | 完成 |
+| 61.2 运行/详情/月同步及旧响应失效 | `c83c567`；生产共享刷新回归、6a原生R02和真实浏览器March/A失效/B详情序列 | 完成 |
+| 61.3 clean前置/后置门禁、输出与失败边界 | `f242c45`；PS5.1.26100.9444/7.6.5各15 passed及各边界日志0；dirty前trace为空，构建期间变更不写成功身份 | 完成 |
+| 61.4 不确定导入双读取与过期对保护 | `c6088d4`；最终39/39，唯一实际POST后失败/重试核对、ledger唯一事件及8副本恢复 | 完成 |
+| 61.5 活动任务/0任务其他阻塞、中性门禁与恢复 | `c1109a0`；前端/桌面相邻测试，running1原生及0/0坏job两入口禁用恢复；三原因合计17个GET-only API0/0（含marker/锁） | 完成；非三原因乘两入口原生矩阵 |
+| 全量Python、compileall、两类CLI help、前端test/build | 冻结集成六命令实际0；576 passed/1 optional skip/2 warnings，前端41；CSS `66bf1bc`另有41/构建0 | 完成；跳过及警告保留 |
+| 新目录、clean源码与正式包 | formal-build-20261003记录实际参数03/03、源码clean66、wrapper/npm/PyInstaller0；实际EXE6a/sidecarc397/0.2.1/076dae3b | 完成 |
+| 新EXE普通用户隔离原生、宽窄/最小/选择/失败/阻塞恢复 | 最终11图由视觉子代理逐张审阅，R02/R04/running1与0/0恢复、最窄数据图俱全 | 完成；轻微外框裁切、像素单位映射限制保留 |
+| 新资源浏览器布局/交互 | 新6a对应7场景实际Node/outer0、21图逐张审阅、390/低高度/620/621/1440及13列局部横滚 | 完成；旧4轮失败原件与621外框限制保留 |
+| 业务EXE自然退出及自有辅助资源 | 最后ddbf父7996/子1512固定句柄自然0；ddbf dispatcher记录helper_exit_code=0，19161/19164独占绑定释放 | 完成；原proxy/TTY及一次正常启动helper码unknown不回填 |
+| 原保护清单与秘密隔离 | 原125项after实际0/差异空；正常入口后同一清单当前补审仍0/差异空，源60/Plan60副本59/旧EXE4/旧lnk1/旧身份1 | 完成；其他内容按scope隔离，不宣称全量秘密哈希 |
+| 新包与证据ignore、用户文档和独立提交 | 产品逐项提交、包/夹具/本机图均ignored；8MD当前/历史状态及限制、链接/diff和限定提交核对 | 完成 |
+
+主代理当前Git核对实际0：HEAD `9dfcd227c68ce44038ba8f5e80edb3575adf48eb`时工作树干净，`66bf1bc`至HEAD仅8MD，无产品变化。当前重哈希EXE17149114B/6a、lnk1415B/6c；初次侧写检查误猜文件名`build-info.json`而只完成两项，不计完整包核对，随后从实际文件列表找到`ProjectHealthStudio.build-info.json`并严格核对534B/c397，metadata仍为0.2.1/source66/dirty=false/076dae3b，实际outer0。当前[正常入口后125项补审](../../build/acceptance/plan61-remediation-20261002/protected-current-completion-audit-20261007T091048890365Z.json) SHA `1c41cdf0c1d1d808676b81b6f8b1c85d4ab7ac74fab02655cd02de368c72c61d`，实际outer0，沿用冻结protection.snapshot，拒绝重解析路径，仅检查相同125项；原baseline307c与afterdfbb保持，没有覆盖它们。本次排除声明指检查工具的读写scope，正常应用仍按用户授权启动。
+
+构建证据有两项口径限制：正式result未另存“两个目标目录原先不存在”的独立布尔值，该条件由实际成功wrapper预检和脚本门禁控制流支持；identity-summary/postbuild里的npm_warning_line_count=0为旧匹配器漏报，[warning review](../../build/acceptance/plan61-remediation-20261002/formal-build-20261003/build-warning-review.json)已确认Vite大chunk警告，不能称无警告。这些限制与203条PyInstaller warning及两项missing hidden import继续保留，实际构建和新EXE验收成功。
+
+当前原成果窗口的追加观察仍未验收。新一次fresh读到Studio/201154与8766的django AX，但图像观察出现Codex错窗；仅一次文档支持的目标激活后，工具自动展示似为Studio，缓存同次唯一screenshot-0的data URL落盘后却实看为Codex。保存源码取的是同一fresh state，未依据过期索引输入，未作进一步导航或换接口。新JPEG及原sidecar保留且不计通过；首次correction误抄JPEG SHA后，也以CreateNew的[correction-v2](../../build/acceptance/plan61-remediation-20261002/native-qa/normal-existing-results-20261007/studio-dashboard-restored-after-activation-201154-20261007-correction-v2.json) 1758B/SHA `030ba3c69d82d80a3cd6003a4483c267f54978051543ca9effa2f6bc703ef2ec`明确supersede并标为无效。观察不一致发生层级未知，不能认定应用实际白屏或已恢复；用户实际屏幕现象尚未回复。原隔离11图与业务交互证据不因此改写，本次没有产品修补、GPU/profile改动或重复导入。
+
+完成结论限定为本计划61.1–61.6的实现、原门槛验收和交付；当前原成果有7仓库/15运行/230月度记录，API及同服务辅助浏览器三图已证实，正常用户窗口当下像素未确认如实留在未验收观察中。其他计划的Hive在线、真实网络采集或标注/实验结论不在本轮完成声明内。
