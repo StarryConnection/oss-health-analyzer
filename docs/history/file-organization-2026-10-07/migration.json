@@ -1,0 +1,172 @@
+{
+  "date": "2026-10-07",
+  "root": "D:\\作业\\毕设",
+  "baseline_head": "f3d965b40bd2f8001d734da0e87e637368551757",
+  "entries": [
+    {
+      "from": "_pytest-format-20260922-01",
+      "to": "归档/测试临时/计划26-29/_pytest-format-20260922-01",
+      "account": "normal"
+    },
+    {
+      "from": "_pytest-plan27-40cba86404594014821742863a5e0006",
+      "to": "归档/测试临时/计划26-29/_pytest-plan27-40cba86404594014821742863a5e0006",
+      "account": "normal"
+    },
+    {
+      "from": "_pytest-plan27-final-20260923",
+      "to": "归档/测试临时/计划26-29/_pytest-plan27-final-20260923",
+      "account": "normal"
+    },
+    {
+      "from": "_pytest-plan27-final-a29a3530ef40458cb5a94e8fa8ca4a0f",
+      "to": "归档/测试临时/计划26-29/_pytest-plan27-final-a29a3530ef40458cb5a94e8fa8ca4a0f",
+      "account": "normal"
+    },
+    {
+      "from": "_pytest-plan28-20260923",
+      "to": "归档/测试临时/计划26-29/_pytest-plan28-20260923",
+      "account": "normal"
+    },
+    {
+      "from": "_pytest-plan29-boundaries",
+      "to": "归档/测试临时/计划26-29/_pytest-plan29-boundaries",
+      "account": "normal"
+    },
+    {
+      "from": "_pytest-plan29-final",
+      "to": "归档/测试临时/计划26-29/_pytest-plan29-final",
+      "account": "normal"
+    },
+    {
+      "from": "_pytest-plan29-full",
+      "to": "归档/测试临时/计划26-29/_pytest-plan29-full",
+      "account": "normal"
+    },
+    {
+      "from": "_pytest-plan29-stage2",
+      "to": "归档/测试临时/计划26-29/_pytest-plan29-stage2",
+      "account": "normal"
+    },
+    {
+      "from": "_pytest-plan29-stage2b",
+      "to": "归档/测试临时/计划26-29/_pytest-plan29-stage2b",
+      "account": "normal"
+    },
+    {
+      "from": "_pytest-plan29-stage2c",
+      "to": "归档/测试临时/计划26-29/_pytest-plan29-stage2c",
+      "account": "normal"
+    },
+    {
+      "from": "_pytest-plan29-closeout-20260924-a",
+      "to": "归档/测试临时/计划26-29/_pytest-plan29-closeout-20260924-a",
+      "account": "sandbox"
+    },
+    {
+      "from": "_pytest-plan29-closeout-20260924-b",
+      "to": "归档/测试临时/计划26-29/_pytest-plan29-closeout-20260924-b",
+      "account": "sandbox"
+    },
+    {
+      "from": "_pytest-plan29-closeout-full2-20260924",
+      "to": "归档/测试临时/计划26-29/_pytest-plan29-closeout-full2-20260924",
+      "account": "sandbox"
+    },
+    {
+      "from": "_pytest-plan29-closeout-target2-20260924",
+      "to": "归档/测试临时/计划26-29/_pytest-plan29-closeout-target2-20260924",
+      "account": "sandbox"
+    },
+    {
+      "from": "_pytest-plan29-closeout-tests-20260924",
+      "to": "归档/测试临时/计划26-29/_pytest-plan29-closeout-tests-20260924",
+      "account": "sandbox"
+    },
+    {
+      "from": "p41",
+      "to": "归档/测试临时/计划41-43/p41",
+      "account": "sandbox"
+    },
+    {
+      "from": "p41b",
+      "to": "归档/测试临时/计划41-43/p41b",
+      "account": "sandbox"
+    },
+    {
+      "from": "p41c",
+      "to": "归档/测试临时/计划41-43/p41c",
+      "account": "sandbox"
+    },
+    {
+      "from": "p42",
+      "to": "归档/测试临时/计划41-43/p42",
+      "account": "sandbox"
+    },
+    {
+      "from": "p42b",
+      "to": "归档/测试临时/计划41-43/p42b",
+      "account": "sandbox"
+    },
+    {
+      "from": "p42c",
+      "to": "归档/测试临时/计划41-43/p42c",
+      "account": "sandbox"
+    },
+    {
+      "from": "p42d",
+      "to": "归档/测试临时/计划41-43/p42d",
+      "account": "sandbox"
+    },
+    {
+      "from": "p42e",
+      "to": "归档/测试临时/计划41-43/p42e",
+      "account": "sandbox"
+    },
+    {
+      "from": "p43",
+      "to": "归档/测试临时/计划41-43/p43",
+      "account": "sandbox"
+    },
+    {
+      "from": "p43_chain",
+      "to": "归档/测试临时/计划41-43/p43_chain",
+      "account": "sandbox"
+    },
+    {
+      "from": ".pytest_cache",
+      "to": "归档/测试临时/缓存/.pytest_cache",
+      "account": "sandbox"
+    },
+    {
+      "from": "tests",
+      "to": "归档/测试临时/空目录/tests",
+      "account": "sandbox"
+    },
+    {
+      "from": "build",
+      "to": "归档/构建临时/build",
+      "account": "sandbox"
+    },
+    {
+      "from": "p43_frontend_build",
+      "to": "归档/构建临时/p43_frontend_build",
+      "account": "sandbox"
+    },
+    {
+      "from": ".plan47-mysql-evidence",
+      "to": "归档/验收记录/Plan47",
+      "account": "sandbox"
+    },
+    {
+      "from": "验收临时",
+      "to": "归档/验收记录/Plan61",
+      "account": "sandbox"
+    },
+    {
+      "from": "_qa_thesis_format",
+      "to": "文档/参考文档/_qa_thesis_format",
+      "account": "sandbox"
+    }
+  ]
+}

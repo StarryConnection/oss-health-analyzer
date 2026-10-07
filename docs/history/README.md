@@ -8,5 +8,6 @@
 | `progress_pre_doc_reorganization.md` | 历史实施、测试和提交记录 | 原文归档 |
 | `findings_pre_doc_reorganization.md` | 历史技术发现与决策 | 原文归档 |
 | `experiment_improvement_plan_2026.md` | 实验口径与复现完善计划 | 当时尚未完成 Spark/HDFS 验证；后续计划 27–30 已完成所记载的单机验证 |
+| [2026-10-07 目录整理](file-organization-2026-10-07/README.md) | 外层历史产物归类、目录导航和迁移核验 | 独立整理记录，保留既有项目根管理文件 |
 
 当前文档整理工作使用仓库根目录的 `task_plan.md`、`progress.md` 和 `findings.md`。后续新计划应维护根目录文件，不向历史档案追加新执行日志。
