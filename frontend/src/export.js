@@ -1,5 +1,5 @@
 // Export only the successful dashboard snapshot. No requests or score calculation.
-import { coverageEvidenceLabel } from "./workspace.js";
+import { coverageEvidenceLabel, scoreExplanationMessage } from "./workspace.js";
 export const METRIC_COLUMNS = [
   ["commit_count", "count"], ["issue_opened_count", "count"],
   ["issue_closed_count", "count"], ["pr_opened_count", "count"],
@@ -68,8 +68,11 @@ function exportRows(snapshot) {
     }
     periods.add(row.period);
   }
-  for (const document of [snapshot.health, snapshot.calibratedHealth]) {
+  for (const [document, expectedModel] of [
+    [snapshot.health, "baseline-v1"], [snapshot.calibratedHealth, "calibrated-v1"]
+  ]) {
     if (document && (document.repo !== repo || document.source_run_id !== runId ||
+        document.model?.name !== expectedModel ||
         document.periods?.some(item => !periods.has(item.period)))) {
       throw new Error("模型成果与当前导出范围不一致。");
     }
@@ -153,7 +156,7 @@ function renderExplanation(document, explanation, period) {
   if (!health) return "<p>此模型没有对应月度健康度成果。</p>";
   const details = periodExplanation(explanation, period);
   if (!details?.available) return "<p>分数：" + escapeHtml(health.score) +
-    "；解释不可重建：" + escapeHtml(details?.reason ?? "未提供可重建解释") + "。</p>";
+    "；解释不可重建：" + escapeHtml(scoreExplanationMessage(details?.reason)) + "。</p>";
   const components = (details.components ?? []).map(item => "<tr><td>" +
     escapeHtml(item.label ?? item.key ?? item.name) + "</td><td>" + escapeHtml(item.score) +
     "</td><td>" + escapeHtml(item.configured_weight) + "</td><td>" +
@@ -190,7 +193,9 @@ function renderHtml(snapshot, rows) {
     escapeHtml(JSON.stringify(safeModel(document), null, 2)) + "</pre><p>provisional：" +
     escapeHtml(explanation?.provisional ?? "未声明") + "</p><ul>" +
     (explanation?.limitations ?? []).map(value => "<li>" + escapeHtml(value) + "</li>").join("") +
-    "</ul><p>不直接计分的指标：" + escapeHtml((explanation?.non_scoring_metrics ?? []).join("、")) + "。</p>" +
+    "</ul><p>不直接计分的指标：" + escapeHtml((explanation?.non_scoring_metrics ?? [])
+      .map(item => typeof item === "string" ? item : (item.label || item.key) + "（" + item.role + "）")
+      .join("、")) + "。</p>" +
     rows.map(row => "<article><h3>" + escapeHtml(row.period) + "</h3>" +
       renderExplanation(document, explanation, row.period)).join("") + "</section>").join("");
   return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">' +

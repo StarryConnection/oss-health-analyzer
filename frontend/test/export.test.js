@@ -117,6 +117,15 @@ test("multi-month exports keep both models, embedded parameters and rounding evi
     healthExplanation: { ...state.healthExplanation, model_id: "calibrated-v1" } }));
   assert.throws(() => generateDashboardExport("csv", { ...state,
     coverage: { ...state.coverage, source_run_id: "other-run" } }));
+  assert.throws(() => generateDashboardExport("csv", { ...state,
+    health: state.calibratedHealth, calibratedHealth: state.health,
+    healthExplanation: null, calibratedExplanation: state.healthExplanation }));
+  state.healthExplanation.non_scoring_metrics = [{ key: "pr_closed_count",
+    label: "已关闭 PR 数", role: "合并率分母" }];
+  state.coverage.limitations = [{ code: "invalid_records_excluded", resource: "issues", count: 3 }];
+  const html = generateDashboardExport("html", state).content;
+  assert.ok(html.includes("合并率分母") && html.includes("3"));
+  assert.ok(!html.includes("[object Object]"));
 });
 
 test("native save preserves success/cancel/failure and never falls back after bridge failure", async () => {
