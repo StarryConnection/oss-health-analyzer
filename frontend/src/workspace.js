@@ -98,6 +98,77 @@ export function runIdentity(run) {
   return `${run?.repo || ""}::${run?.source_run_id || ""}`;
 }
 
+export function coverageStatusLabel(status) {
+  const labels = {
+    full: "完整",
+    partial: "部分",
+    missing: "缺少覆盖",
+    unknown: "未知"
+  };
+  return Object.prototype.hasOwnProperty.call(labels, status) ? labels[status] : "未知";
+}
+
+const coverageResourceLabels = {
+  commits: "提交",
+  issues: "Issue",
+  pull_requests: "Pull Request",
+  contributors: "Contributor",
+  releases: "Release"
+};
+
+const coverageEvidenceLabels = {
+  source_metadata_unavailable: "缺少来源采集元数据，无法确认请求窗口。",
+  observed_months_do_not_prove_requested_window: "已观测到的指标月份无法证明来源请求窗口。",
+  scope_limited_to_supported_resources: "覆盖核验仅包含系统支持的资源类型。",
+  partial_month_window: "此月份仅部分落在来源请求窗口内。",
+  outside_requested_window: "此指标月份位于来源请求窗口之外。",
+  invalid_records_excluded: "无效记录已从结果中排除。",
+  no_materialized_metrics: "此月份没有可用的月度指标行。",
+  collector_filtered_records: "采集阶段过滤了部分记录。",
+  collection_records_excluded: "部分来源记录未进入统计。",
+  duplicate_records_removed: "重复记录已去除。"
+};
+
+export function coverageResourceLabel(resource) {
+  return Object.prototype.hasOwnProperty.call(coverageResourceLabels, resource)
+    ? coverageResourceLabels[resource]
+    : "相关资源";
+}
+
+export function coverageEvidenceLabel(evidence) {
+  const code = typeof evidence === "string" ? evidence : evidence?.code;
+  const label = Object.prototype.hasOwnProperty.call(coverageEvidenceLabels, code)
+    ? coverageEvidenceLabels[code]
+    : "存在未分类的覆盖说明。";
+  if (typeof evidence !== "object" || evidence === null) {
+    return label;
+  }
+
+  const parts = [];
+  if (typeof evidence.resource === "string" && evidence.resource) {
+    parts.push(coverageResourceLabel(evidence.resource));
+  }
+  if (Number.isFinite(evidence.count) && evidence.count >= 0) {
+    parts.push(`数量 ${evidence.count}`);
+  }
+  return parts.length ? `${parts.join("，")}：${label}` : label;
+}
+
+export function coverageStageStatusLabel(status) {
+  const labels = {
+    success: "成功",
+    partial: "部分完成",
+    failed: "失败",
+    missing: "未提供",
+    unknown: "未知",
+    skipped: "已跳过",
+    not_requested: "未请求",
+    cancelled: "已取消",
+    timeout: "超时"
+  };
+  return Object.prototype.hasOwnProperty.call(labels, status) ? labels[status] : "未知";
+}
+
 export function createRunSelectionController({
   getSelectedKey,
   setSelectedKey,

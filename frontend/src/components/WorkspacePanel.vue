@@ -467,6 +467,7 @@
           <dl>
             <div><dt>月份数</dt><dd>{{ run.period_count }}</dd></div>
             <div><dt>运行 ID</dt><dd><code :title="run.source_run_id">{{ shortRunId(run.source_run_id) }}</code></dd></div>
+            <div><dt>完整性</dt><dd>{{ coverageStatusLabel(run.coverage_status) }}</dd></div>
           </dl>
           <button class="primary-button" type="button" @click="emit('open-run', run)">在数据看板查看</button>
         </article>
@@ -567,6 +568,7 @@ import {
   filterRuns,
   formatRunDateTime,
   formatRunPeriodRange,
+  coverageStatusLabel,
   jobStageLabel,
   jobStatusLabel,
   reconcileWorkspaceRefresh,

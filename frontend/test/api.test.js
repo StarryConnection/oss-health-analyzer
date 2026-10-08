@@ -7,6 +7,7 @@ import {
   createRepositoryAnalysisJob,
   fetchRecentControlJobs,
   fetchControlWorkspace,
+  fetchCoverage,
   hasControlSession,
   importCuratedResults,
   isSameOriginControlBase,
@@ -163,6 +164,37 @@ test("workspace status uses the protected same-origin control API", async () => 
   assert.equal(calls[0].options.method, "GET");
   assert.equal(calls[0].options.headers["X-Project-Health-Session"], SESSION_VALUE);
   assert.deepEqual(result.workspace, { name: "ProjectHealth" });
+});
+
+
+test("coverage reads use the selected run and month range", async () => {
+  const calls = [];
+  const response = {
+    version: 1,
+    repo: "pallets/flask",
+    source_run_id: "run /one",
+    requested_window: null,
+    status: "unknown",
+    periods: [],
+    resources: {},
+    limitations: ["source_metadata_unavailable"]
+  };
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return jsonResponse(response);
+  };
+
+  const result = await fetchCoverage("pallets/flask", "run /one", {
+    startPeriod: "2025-02",
+    endPeriod: "2025-04"
+  });
+
+  assert.deepEqual(result, response);
+  assert.equal(
+    calls[0].url,
+    "/api/v1/projects/pallets/flask/runs/run%20%2Fone/coverage?start_period=2025-02&end_period=2025-04"
+  );
+  assert.equal(calls[0].options.method, "GET");
 });
 
 

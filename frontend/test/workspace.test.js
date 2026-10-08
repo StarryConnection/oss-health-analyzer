@@ -4,6 +4,10 @@ import test from "node:test";
 import {
   canCancelJob,
   canRetryJob,
+  coverageEvidenceLabel,
+  coverageResourceLabel,
+  coverageStageStatusLabel,
+  coverageStatusLabel,
   createRunSelectionController,
   filterRuns,
   formatRunDateTime,
@@ -19,6 +23,51 @@ import {
   workspaceActionGate,
   workspaceStatusRefreshEffect
 } from "../src/workspace.js";
+
+test("coverage card labels preserve unknown status for legacy or malformed rows", () => {
+  assert.equal(coverageStatusLabel("full"), "完整");
+  assert.equal(coverageStatusLabel("partial"), "部分");
+  assert.equal(coverageStatusLabel("missing"), "缺少覆盖");
+  assert.equal(coverageStatusLabel("unknown"), "未知");
+  assert.equal(coverageStatusLabel(undefined), "未知");
+  assert.equal(coverageStatusLabel("unexpected"), "未知");
+});
+
+test("coverage evidence translates known codes and never exposes unknown implementation keys", () => {
+  for (const code of [
+    "source_metadata_unavailable",
+    "observed_months_do_not_prove_requested_window",
+    "scope_limited_to_supported_resources",
+    "partial_month_window",
+    "outside_requested_window",
+    "invalid_records_excluded",
+    "no_materialized_metrics",
+    "collector_filtered_records",
+    "collection_records_excluded",
+    "duplicate_records_removed"
+  ]) {
+    const label = coverageEvidenceLabel(code);
+    assert.ok(label.length > 0);
+    assert.equal(label.includes(code), false);
+  }
+
+  assert.equal(
+    coverageEvidenceLabel({ code: "invalid_records_excluded", resource: "issues", count: 7 }),
+    "Issue，数量 7：无效记录已从结果中排除。"
+  );
+  assert.equal(
+    coverageEvidenceLabel({ code: "future_internal_code", resource: "future_resource", count: 0 }),
+    "相关资源，数量 0：存在未分类的覆盖说明。"
+  );
+  assert.equal(coverageEvidenceLabel({ code: "future_internal_code" }).includes("future_internal_code"), false);
+});
+
+test("coverage resource and stage statuses have human-readable fallbacks", () => {
+  assert.equal(coverageResourceLabel("pull_requests"), "Pull Request");
+  assert.equal(coverageResourceLabel("future_resource"), "相关资源");
+  assert.equal(coverageStageStatusLabel("success"), "成功");
+  assert.equal(coverageStageStatusLabel("future_stage"), "未知");
+});
 
 function selectionFixture(initialKey = "") {
   const state = {

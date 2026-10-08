@@ -136,6 +136,12 @@ export function fetchHealth(
   );
 }
 
+export function fetchCoverage(repo, runId, { startPeriod = "", endPeriod = "" } = {}) {
+  return requestJson(
+    withPeriodQuery(projectPath(repo, runId, "coverage"), startPeriod, endPeriod)
+  );
+}
+
 export function fetchExperimentReports() {
   return requestJson("/reports/experiments");
 }

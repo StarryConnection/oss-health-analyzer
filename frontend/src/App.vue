@@ -259,6 +259,13 @@
             <span v-else class="range-caption">{{ rangeCaption }}</span>
           </div>
 
+          <CoveragePanel
+            :coverage="coverage"
+            :message="coverageMessage"
+            :loading="loading"
+            :error="coverageError"
+          />
+
           <div class="summary-grid">
             <article class="summary-card primary-card">
               <div class="card-label">健康度总分 <span class="info-dot">i</span></div>
@@ -528,6 +535,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import AnalysisWizard from "./components/AnalysisWizard.vue";
 import ChartPanel from "./components/ChartPanel.vue";
+import CoveragePanel from "./components/CoveragePanel.vue";
 import ExperimentPanel from "./components/ExperimentPanel.vue";
 import FluentSelect from "./components/FluentSelect.vue";
 import HiveActivityPanel from "./components/HiveActivityPanel.vue";
@@ -545,6 +553,7 @@ import {
   fetchAnnotationReports,
   fetchExperimentReport,
   fetchExperimentReports,
+  fetchCoverage,
   fetchHealth,
   fetchHiveReport,
   fetchHiveReports,
@@ -572,6 +581,7 @@ const summary = ref(null);
 const metrics = ref(null);
 const health = ref(null);
 const calibratedHealth = ref(null);
+const coverage = ref(null);
 const experimentReports = ref([]);
 const annotationReports = ref([]);
 const selectedExperimentReportId = ref("");
@@ -592,6 +602,7 @@ const globalError = ref("");
 const runsListError = ref("");
 const healthError = ref("");
 const calibratedHealthError = ref("");
+const coverageError = ref("");
 const reportsError = ref("");
 const hiveReportsError = ref("");
 const filterError = ref("");
@@ -602,6 +613,16 @@ let hiveDetailRequestSerial = 0;
 let systemMediaQuery = null;
 
 const selectedRun = computed(() => runs.value.find((run) => runKey(run) === selectedKey.value) || null);
+const coverageMessage = computed(() => {
+  const messages = {
+    full: "已记录资源满足请求窗口的完整性条件；这不表示覆盖 GitHub 的所有事件。",
+    partial: "部分请求窗口或资源的采集、处理证据不完整。请结合逐月状态和统计限制阅读。",
+    missing: "所选窗口缺少可用的来源采集证据。当前指标行仍按已保存结果显示。",
+    unknown: "当前成果没有足够来源信息确认覆盖范围；旧成果会保留为完整性未知。"
+  };
+  const status = coverage.value?.status;
+  return Object.prototype.hasOwnProperty.call(messages, status) ? messages[status] : messages.unknown;
+});
 const runSelection = createRunSelectionController({
   getSelectedKey: () => selectedKey.value,
   setSelectedKey: (key) => { selectedKey.value = key; },
@@ -939,11 +960,13 @@ function resetSelectedRunDetails() {
   globalError.value = "";
   healthError.value = "";
   calibratedHealthError.value = "";
+  coverageError.value = "";
   filterError.value = "";
   summary.value = null;
   metrics.value = null;
   health.value = null;
   calibratedHealth.value = null;
+  coverage.value = null;
   startPeriod.value = "";
   endPeriod.value = "";
   availablePeriods.value = [];
@@ -1395,11 +1418,13 @@ async function loadDetails({ preserveCurrent = false } = {}) {
   globalError.value = "";
   healthError.value = "";
   calibratedHealthError.value = "";
+  coverageError.value = "";
   if (!preserveCurrent) {
     summary.value = null;
     metrics.value = null;
     health.value = null;
     calibratedHealth.value = null;
+    coverage.value = null;
     if (!startPeriod.value && !endPeriod.value) {
       availablePeriods.value = [];
     }
@@ -1415,10 +1440,11 @@ async function loadDetails({ preserveCurrent = false } = {}) {
       fetchSummary(run.repo, run.source_run_id),
       fetchMetrics(run.repo, run.source_run_id, query),
       fetchHealth(run.repo, run.source_run_id, { ...query, model: "baseline-v1" }),
-      fetchHealth(run.repo, run.source_run_id, { ...query, model: "calibrated-v1" })
+      fetchHealth(run.repo, run.source_run_id, { ...query, model: "calibrated-v1" }),
+      fetchCoverage(run.repo, run.source_run_id, query)
     ]),
     (results) => {
-      const [summaryResult, metricsResult, healthResult, calibratedHealthResult] = results;
+      const [summaryResult, metricsResult, healthResult, calibratedHealthResult, coverageResult] = results;
       const fatalErrors = [];
       if (summaryResult.status === "fulfilled") {
         summary.value = summaryResult.value;
@@ -1442,6 +1468,27 @@ async function loadDetails({ preserveCurrent = false } = {}) {
         calibratedHealth.value = calibratedHealthResult.value;
       } else {
         calibratedHealthError.value = calibratedHealthErrorMessage(calibratedHealthResult.reason);
+      }
+
+      if (coverageResult.status === "fulfilled") {
+        const resultCoverage = coverageResult.value;
+        const validCoverage = Boolean(
+          resultCoverage &&
+          typeof resultCoverage === "object" &&
+          !Array.isArray(resultCoverage) &&
+          resultCoverage.version === 1 &&
+          resultCoverage.repo === run.repo &&
+          resultCoverage.source_run_id === run.source_run_id &&
+          ["full", "partial", "missing", "unknown"].includes(resultCoverage.status) &&
+          Array.isArray(resultCoverage.periods)
+        );
+        if (!validCoverage) {
+          coverageError.value = "覆盖响应结构或运行身份无效，请重新读取。";
+        } else {
+          coverage.value = resultCoverage;
+        }
+      } else {
+        coverageError.value = "来源覆盖读取失败：" + (coverageResult.reason?.message || "未知错误");
       }
 
       if (fatalErrors.length) {

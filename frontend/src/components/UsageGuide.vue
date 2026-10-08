@@ -115,6 +115,10 @@ python -m project_health app</code></pre>
                 <span class="action-mark">05</span>
                 <div><h4>切换主题</h4><p>页面右上角可选择浅色、深色或跟随系统。主题设置用于当前界面，不会改变本地分析数据。</p></div>
               </article>
+              <article class="action-item">
+                <span class="action-mark">06</span>
+                <div><h4>核对数据覆盖</h4><p>看板会说明所选窗口的来源完整性、逐月覆盖和统计限制。已观测为 0、没有可计算值、没有月度成果行和来源未知是不同状态；覆盖完整只表示已声明资源满足请求窗口，不表示包含 GitHub 的所有事件。</p></div>
+              </article>
             </div>
           </template>
 
@@ -129,6 +133,7 @@ python -m project_health app</code></pre>
               <p><strong>0 与 null 不同：</strong>0 表示在当前口径下已观察到计数为零；null 表示缺少比率分母、时长样本或可用分数。不要把 null 当作 0。</p>
               <p><strong>Issue / PR 的统计队列：</strong>创建数从采集窗口内创建的记录开始；它们只有在关闭或合并时间也落入窗口时才计入相应动作。窗口前创建的 Issue / PR 不进入该创建队列的关闭、合并统计。</p>
               <p><strong>Contributor：</strong>Contributor 数是采集时的快照，不是历史每月人数，也不能据此计算人数增减。</p>
+              <p><strong>覆盖与缺行：</strong>覆盖说明只针对明确记录的采集资源和请求窗口；“完整”不代表覆盖 GitHub 的所有事件。没有月度行、来源未知和已观测为 0 是不同情况，不能互相替代。</p>
             </div>
 
             <ol class="metric-list" aria-label="13 项月度指标">
