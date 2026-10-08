@@ -199,7 +199,7 @@
               </section>
             </div>
             <div v-if="!availablePeriods.length" class="period-picker-placeholder">
-              {{ selectedRun ? "正在准备月份范围…" : "暂无可选月份" }}
+              {{ periodRangeEmptyLabel }}
             </div>
           </div>
         </div>
@@ -831,9 +831,15 @@ const periodMonthPageLabel = computed(() => {
   }
   return years.length === 1 ? years[0] : years[0] + " — " + years[years.length - 1];
 });
+const periodRangeEmptyLabel = computed(() => {
+  if (!selectedRun.value) {
+    return "暂无可选月份";
+  }
+  return loading.value ? "正在准备月份范围…" : "暂无月份成果";
+});
 const periodRangeLabel = computed(() => {
   if (!availablePeriods.value.length) {
-    return selectedRun.value ? "正在准备月份范围…" : "暂无可选月份";
+    return periodRangeEmptyLabel.value;
   }
   const start = startPeriod.value || availablePeriods.value[0];
   const end = endPeriod.value || availablePeriods.value[availablePeriods.value.length - 1];
