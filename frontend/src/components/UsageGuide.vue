@@ -119,6 +119,10 @@ python -m project_health app</code></pre>
                 <span class="action-mark">06</span>
                 <div><h4>核对数据覆盖</h4><p>看板会说明所选窗口的来源完整性、逐月覆盖和统计限制。已观测为 0、没有可计算值、没有月度成果行和来源未知是不同状态；覆盖完整只表示已声明资源满足请求窗口，不表示包含 GitHub 的所有事件。</p></div>
               </article>
+              <article class="action-item">
+                <span class="action-mark">07</span>
+                <div><h4>解释与保存当前范围</h4><p>在“评分解释”展开逐月输入、有效权重、分项贡献和月差，也可用 Enter 或空格展开。选择运行及月份，等待读取完成后，在“月度明细数据”导出 CSV 或 HTML。CSV 保留 0 与空值，HTML 可用系统浏览器打开并按 Ctrl+P 打印或另存 PDF。桌面版通过原生另存为保存；浏览器下载后请检查下载结果。</p></div>
+              </article>
             </div>
           </template>
 
@@ -207,6 +211,10 @@ python -m project_health.ingestion.cli `
               <details class="faq-item">
                 <summary>为什么看不到健康度？</summary>
                 <p>当前运行可能没有对应的健康度结果文件。健康度缺失不会触发后台重算；运行摘要、月度指标等可用数据仍可显示。</p>
+              </details>
+              <details class="faq-item">
+                <summary>为什么导出按钮不可用？</summary>
+                <p>先选择有月度成果的运行及范围，并等待读取完成。覆盖或评分解释读取失败时，请按提示重新读取；旧桌面包不支持原生报告保存时，请使用新版。取消保存不会写文件；保存失败可换一个可写位置重试。单份原生报告支持最多 8 MiB 内容。</p>
               </details>
               <details class="faq-item">
                 <summary>API 请求失败如何处理？</summary>
