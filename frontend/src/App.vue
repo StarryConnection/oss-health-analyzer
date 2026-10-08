@@ -637,6 +637,16 @@ let hiveDetailRequestSerial = 0;
 let systemMediaQuery = null;
 
 const selectedRun = computed(() => runs.value.find((run) => runKey(run) === selectedKey.value) || null);
+const coverageMessage = computed(() => {
+  const messages = {
+    full: "已记录资源满足请求窗口的完整性条件；这不表示覆盖 GitHub 的所有事件。",
+    partial: "部分请求窗口或资源的采集、处理证据不完整。请结合逐月状态和统计限制阅读。",
+    missing: "所选窗口缺少可用的来源采集证据。当前指标行仍按已保存结果显示。",
+    unknown: "当前成果没有足够来源信息确认覆盖范围；旧成果会保留为完整性未知。"
+  };
+  const status = coverage.value?.status;
+  return Object.prototype.hasOwnProperty.call(messages, status) ? messages[status] : messages.unknown;
+});
 const runSelection = createRunSelectionController({
   getSelectedKey: () => selectedKey.value,
   setSelectedKey: (key) => { selectedKey.value = key; },
