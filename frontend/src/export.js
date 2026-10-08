@@ -1,0 +1,259 @@
+// Export only the successful dashboard snapshot. No requests or score calculation.
+import { coverageEvidenceLabel } from "./workspace.js";
+export const METRIC_COLUMNS = [
+  ["commit_count", "count"], ["issue_opened_count", "count"],
+  ["issue_closed_count", "count"], ["pr_opened_count", "count"],
+  ["pr_closed_count", "count"], ["pr_merged_count", "count"],
+  ["pr_merge_rate", "ratio"], ["active_contributor_count", "count"],
+  ["release_count", "count"], ["issue_closed_duration_sample_count", "count"],
+  ["issue_closed_median_days", "days"], ["pr_merged_duration_sample_count", "count"],
+  ["pr_merged_median_days", "days"]
+];
+const COMPONENTS = ["activity", "collaboration", "responsiveness"];
+const MODEL_FIELDS = [
+  "name", "score_range", "component_weights", "activity_caps",
+  "active_contributor_cap", "duration_cap_days", "level_thresholds", "trend_threshold"
+];
+const STATUS_LABELS = { full: "完整", partial: "部分", missing: "缺少覆盖", unknown: "未知" };
+const LIMITATIONS = [
+  "0 是原始指标值；null 表示没有可计算值；缺少月份成果不会补写为 0。",
+  "完整只指既定资源和请求窗口的证据满足条件，不表示覆盖 GitHub 的所有事件。",
+  "贡献者与发布包含快照口径；时长按创建月份队列统计，受采集截止时间影响。",
+  "评分解释采用成果内嵌参数；解释可重建不代表模型已经校准可信。"
+];
+
+function safeModel(document) {
+  if (!document?.model) return null;
+  return Object.fromEntries(MODEL_FIELDS.filter(key => key in document.model)
+    .map(key => [key, document.model[key]]));
+}
+
+function csvCell(value) {
+  if (value == null) return "";
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new Error("导出中含有无效数值。");
+    return String(value);
+  }
+  let text = typeof value === "object" ? JSON.stringify(value) : String(value);
+  // Text that spreadsheet software could execute is quoted as literal text.
+  // Numeric negative values take the number branch above.
+  if (/^[\s\u0000-\u001f]*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text)) text = "'" + text;
+  return /[",\r\n]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
+}
+
+function escapeHtml(value) {
+  if (value == null) return "—";
+  return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
+
+function periodExplanation(document, period) {
+  return document?.periods?.find(item => item.period === period) ?? null;
+}
+
+function exportRows(snapshot) {
+  const { repo, runId, startPeriod = "", endPeriod = "", metrics } = snapshot;
+  if (!repo || !runId || !Array.isArray(metrics?.items) || !metrics.items.length) {
+    throw new Error("当前没有可导出的月度成果。");
+  }
+  if (metrics.repo !== repo || metrics.source_run_id !== runId ||
+      snapshot.summary?.repo !== repo || snapshot.summary?.source_run_id !== runId) {
+    throw new Error("导出选择与已加载成果不一致，请重新读取。");
+  }
+  const periods = new Set();
+  for (const row of metrics.items) {
+    if (row.repo !== repo || row.source_run_id !== runId || periods.has(row.period) ||
+        (startPeriod && row.period < startPeriod) || (endPeriod && row.period > endPeriod)) {
+      throw new Error("导出范围与已加载月份不一致，请重新读取。");
+    }
+    periods.add(row.period);
+  }
+  for (const document of [snapshot.health, snapshot.calibratedHealth]) {
+    if (document && (document.repo !== repo || document.source_run_id !== runId ||
+        document.periods?.some(item => !periods.has(item.period)))) {
+      throw new Error("模型成果与当前导出范围不一致。");
+    }
+  }
+  const coverage = snapshot.coverage;
+  if (!coverage || coverage.repo !== repo || coverage.source_run_id !== runId ||
+      coverage.periods?.some(item => (startPeriod && item.period < startPeriod) ||
+        (endPeriod && item.period > endPeriod))) {
+    throw new Error("覆盖依据与当前运行或范围不一致。");
+  }
+  for (const [document, explanation] of [
+    [snapshot.health, snapshot.healthExplanation],
+    [snapshot.calibratedHealth, snapshot.calibratedExplanation]
+  ]) {
+    if (explanation && (!document || explanation.repo !== repo ||
+        explanation.source_run_id !== runId || explanation.model_id !== document.model?.name ||
+        explanation.periods?.some(item => !document.periods?.some(row => row.period === item.period)))) {
+      throw new Error("评分解释与当前模型成果不一致。");
+    }
+  }
+  return [...metrics.items].sort((a, b) => a.period.localeCompare(b.period));
+}
+
+function modelCells(document, explanation, period) {
+  const health = periodExplanation(document, period);
+  const details = periodExplanation(explanation, period);
+  const components = Array.isArray(details?.components) ? details.components : [];
+  return [
+    document?.model?.name ?? "", safeModel(document), explanation?.provisional,
+    health?.score, ...COMPONENTS.map(key => health?.components?.[key]),
+    details?.available ?? false, details?.reason, details?.inputs ?? null, details?.change ?? null,
+    explanation?.limitations ?? null, explanation?.non_scoring_metrics ?? null,
+    ...COMPONENTS.flatMap(key => {
+      const item = components.find(component => (component.key ?? component.name) === key);
+      return [item?.effective_weight, item?.contribution];
+    }),
+    details?.rounding_difference
+  ];
+}
+
+function modelHeaders(prefix) {
+  return [
+    prefix + "_model_id", prefix + "_model_parameters_json", prefix + "_provisional",
+    prefix + "_score", ...COMPONENTS.map(key => prefix + "_" + key + "_score"),
+    prefix + "_explanation_available", prefix + "_explanation_reason", prefix + "_input_evidence_json",
+    prefix + "_contribution_change_json", prefix + "_model_limitations_json", prefix + "_non_scoring_metrics_json",
+    ...COMPONENTS.flatMap(key => [prefix + "_" + key + "_effective_weight",
+      prefix + "_" + key + "_contribution"]),
+    prefix + "_rounding_difference"
+  ];
+}
+
+function renderCsv(snapshot, rows) {
+  const coverage = snapshot.coverage ?? {};
+  const headers = [
+    "export_schema_version", "repo", "source_run_id", "generated_at_utc", "selected_start_period", "selected_end_period",
+    "period", "period_start_utc", "period_end_utc",
+    ...METRIC_COLUMNS.map(([key]) => key), "coverage_status", "coverage_reasons_json",
+    "requested_start_utc", "requested_end_utc", "resource_evidence_json",
+    "statistical_limitations_json", ...modelHeaders("baseline_v1"), ...modelHeaders("calibrated_v1")
+  ];
+  const lines = [headers];
+  for (const row of rows) {
+    const month = periodExplanation(coverage, row.period);
+    lines.push([
+      1, snapshot.repo, snapshot.runId, snapshot.summary.generated_at, snapshot.startPeriod || rows[0].period,
+      snapshot.endPeriod || rows.at(-1).period, row.period, row.period_start, row.period_end,
+      ...METRIC_COLUMNS.map(([key]) => row[key]), month?.status ?? "unknown",
+      month?.reasons ?? [], coverage.requested_window?.start, coverage.requested_window?.end_exclusive,
+      coverage.resources ?? null, [...LIMITATIONS, ...(coverage.limitations ?? [])],
+      ...modelCells(snapshot.health, snapshot.healthExplanation, row.period),
+      ...modelCells(snapshot.calibratedHealth, snapshot.calibratedExplanation, row.period)
+    ]);
+  }
+  // BOM helps common Windows spreadsheet programs detect UTF-8; null is an empty cell.
+  return "\ufeff" + lines.map(line => line.map(csvCell).join(",")).join("\r\n") + "\r\n";
+}
+
+function renderExplanation(document, explanation, period) {
+  const health = periodExplanation(document, period);
+  if (!health) return "<p>此模型没有对应月度健康度成果。</p>";
+  const details = periodExplanation(explanation, period);
+  if (!details?.available) return "<p>分数：" + escapeHtml(health.score) +
+    "；解释不可重建：" + escapeHtml(details?.reason ?? "未提供可重建解释") + "。</p>";
+  const components = (details.components ?? []).map(item => "<tr><td>" +
+    escapeHtml(item.label ?? item.key ?? item.name) + "</td><td>" + escapeHtml(item.score) +
+    "</td><td>" + escapeHtml(item.configured_weight) + "</td><td>" +
+    escapeHtml(item.effective_weight) + "</td><td>" + escapeHtml(item.contribution) + "</td></tr>").join("");
+  const inputs = (details.inputs ?? []).map(item => "<tr><td>" +
+    escapeHtml(item.label ?? item.field ?? item.key) + "</td><td>" + escapeHtml(item.value) +
+    "</td><td>" + escapeHtml(item.unit) + "</td><td>" + escapeHtml(item.rule) +
+    "</td><td>" + escapeHtml(item.cap) + "</td></tr>").join("");
+  return "<p>总分 " + escapeHtml(health.score) + "；贡献合计 " +
+    escapeHtml(details.contribution_sum) + "；舍入差额 " +
+    escapeHtml(details.rounding_difference) + "。</p>" +
+    "<table><thead><tr><th>分项</th><th>分项得分</th><th>配置权重</th><th>有效权重</th><th>贡献</th></tr></thead><tbody>" +
+    components + "</tbody></table><table><thead><tr><th>输入</th><th>值</th><th>单位</th><th>规则</th><th>上限</th></tr></thead><tbody>" +
+    inputs + "</tbody></table>" +
+    (details.change ? "<p>月间贡献变化：" + escapeHtml(JSON.stringify(details.change)) + "</p>" : "");
+}
+
+function renderHtml(snapshot, rows) {
+  const coverage = snapshot.coverage ?? {};
+  const headings = ["月份", ...METRIC_COLUMNS.map(([key, unit]) => key + " (" + unit + ")"),
+    "覆盖状态", "baseline-v1 总分", "calibrated-v1 总分"];
+  const table = rows.map(row => {
+    const month = periodExplanation(coverage, row.period);
+    const cells = [row.period, ...METRIC_COLUMNS.map(([key]) => row[key]),
+      STATUS_LABELS[month?.status] ?? "未知",
+      periodExplanation(snapshot.health, row.period)?.score,
+      periodExplanation(snapshot.calibratedHealth, row.period)?.score];
+    return "<tr>" + cells.map(value => "<td>" + escapeHtml(value) + "</td>").join("") + "</tr>";
+  }).join("");
+  const models = [
+    ["baseline-v1", snapshot.health, snapshot.healthExplanation],
+    ["calibrated-v1", snapshot.calibratedHealth, snapshot.calibratedExplanation]
+  ].map(([name, document, explanation]) => "<section><h2>" + name + " 评分解释</h2><p>内嵌模型参数：</p><pre>" +
+    escapeHtml(JSON.stringify(safeModel(document), null, 2)) + "</pre><p>provisional：" +
+    escapeHtml(explanation?.provisional ?? "未声明") + "</p><ul>" +
+    (explanation?.limitations ?? []).map(value => "<li>" + escapeHtml(value) + "</li>").join("") +
+    "</ul><p>不直接计分的指标：" + escapeHtml((explanation?.non_scoring_metrics ?? []).join("、")) + "。</p>" +
+    rows.map(row => "<article><h3>" + escapeHtml(row.period) + "</h3>" +
+      renderExplanation(document, explanation, row.period)).join("") + "</section>").join("");
+  return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">' +
+    "<title>项目健康度报告</title><style>body{font:14px/1.6 system-ui,sans-serif;margin:24px;color:#17233b}" +
+    "h1,h2,h3,p,pre,td,th{overflow-wrap:anywhere}table{border-collapse:collapse;width:100%;margin:16px 0}" +
+    "th,td{border:1px solid #bbb;padding:6px;text-align:left}thead{display:table-header-group}" +
+    "pre{white-space:pre-wrap}section{margin-top:24px}.table-scroll{overflow:auto}" +
+    "@page{size:A4 landscape;margin:14mm}@media print{body{margin:0;font-size:9pt}" +
+    ".table-scroll{overflow:visible}table{font-size:7pt}tr{break-inside:avoid}h2,h3{break-after:avoid}" +
+    "section{break-before:page}article{break-inside:auto}}</style></head><body><h1>项目健康度报告</h1>" +
+    "<p>仓库：" + escapeHtml(snapshot.repo) + "；运行：" + escapeHtml(snapshot.runId) + "</p>" +
+    "<p>选择范围：" + escapeHtml(snapshot.startPeriod || rows[0].period) + " 至 " +
+    escapeHtml(snapshot.endPeriod || rows.at(-1).period) + "；实际成果 " + rows.length + " 月。</p>" +
+    "<p>请求窗口（UTC，左闭右开）：" + escapeHtml(coverage.requested_window?.start) +
+    " 至 " + escapeHtml(coverage.requested_window?.end_exclusive) + "。</p>" +
+    "<p>图表替代说明：以下表格逐月列出 13 项原始指标和两套模型的总分；空值显示为 —，保留 0。</p>" +
+    "<div class=\"table-scroll\"><table><thead><tr>" + headings.map(value => "<th>" +
+    escapeHtml(value) + "</th>").join("") + "</tr></thead><tbody>" + table + "</tbody></table></div>" +
+    "<h2>覆盖依据与统计限制</h2><pre>" + escapeHtml(JSON.stringify({
+      status: coverage.status ?? "unknown", periods: coverage.periods ?? [],
+      resources: coverage.resources ?? null
+    }, null, 2)) + "</pre><ul>" + [...LIMITATIONS, ...(coverage.limitations ?? [])]
+      .map(value => "<li>" + escapeHtml(typeof value === "string" && value.includes("。")
+        ? value : coverageEvidenceLabel(value)) + "</li>").join("") + "</ul>" +
+    models + "<p>打印：保存此 HTML，使用系统浏览器打开后按 Ctrl+P，选择横向或另存为 PDF。</p></body></html>";
+}
+
+export function generateDashboardExport(format, snapshot) {
+  if (!["csv", "html"].includes(format)) throw new Error("不支持的导出格式。");
+  const rows = exportRows(snapshot);
+  const basename = (snapshot.repo + "-" + snapshot.runId + "-" +
+    (snapshot.startPeriod || rows[0].period) + "_" + (snapshot.endPeriod || rows.at(-1).period))
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").slice(0, 150);
+  return {
+    format, filename: basename + "." + format,
+    mimeType: format === "csv" ? "text/csv;charset=utf-8" : "text/html;charset=utf-8",
+    content: format === "csv" ? renderCsv(snapshot, rows) : renderHtml(snapshot, rows)
+  };
+}
+
+export async function saveDashboardExport(artifact, { bridge = globalThis.window?.pywebview?.api } = {}) {
+  try {
+    if (bridge) {
+      if (typeof bridge.save_report !== "function") {
+        return { status: "failed", message: "当前桌面版本不支持报告保存，请使用本轮新包。" };
+      }
+      const result = await bridge.save_report(artifact.format, artifact.filename, artifact.content);
+      return ["saved", "cancelled", "failed"].includes(result?.status)
+        ? result : { status: "failed", message: "无法确认报告保存结果，请重试。" };
+    }
+    const url = URL.createObjectURL(new Blob([artifact.content], { type: artifact.mimeType }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = artifact.filename;
+    document.body.append(link);
+    try { link.click(); } finally {
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    return { status: "downloaded", message: "已交给浏览器下载，请检查下载结果。" };
+  } catch {
+    return { status: "failed", message: "报告保存失败，请检查目标目录权限后重试。" };
+  }
+}
