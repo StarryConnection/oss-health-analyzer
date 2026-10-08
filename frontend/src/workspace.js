@@ -125,7 +125,7 @@ const coverageEvidenceLabels = {
   invalid_records_excluded: "无效记录已从结果中排除。",
   no_materialized_metrics: "此月份没有可用的月度指标行。",
   collector_filtered_records: "采集阶段过滤了部分记录。",
-  collection_records_excluded: "部分来源记录未进入统计。",
+  collection_records_excluded: "采集阶段按窗口和资源规则过滤了部分记录（例如 Issue 采集规则可能排除 PR）。",
   duplicate_records_removed: "重复记录已去除。"
 };
 
@@ -167,6 +167,89 @@ export function coverageStageStatusLabel(status) {
     timeout: "超时"
   };
   return Object.prototype.hasOwnProperty.call(labels, status) ? labels[status] : "未知";
+}
+
+const scoreExplanationReasons = {
+  metrics_period_ambiguous: "该月有多条指标记录，无法唯一匹配。",
+  embedded_model_unavailable: "原始健康度结果缺少可恢复的内嵌模型参数。",
+  metrics_missing: "该月没有对应的指标记录。",
+  metrics_invalid: "该月指标记录无效，无法按内嵌参数重算。",
+  metrics_period_mismatch: "指标记录月份与健康度成果月份不一致。",
+  stored_components_mismatch: "保存的分项分数与模型重算结果不一致。",
+  stored_score_mismatch: "保存的总分与模型重算结果不一致。"
+};
+
+export function scoreExplanationMessage(value) {
+  if (typeof value !== "string" || !value.trim()) {
+    return "该月无法按保存的指标和模型参数重建评分解释。";
+  }
+  if (Object.prototype.hasOwnProperty.call(scoreExplanationReasons, value)) {
+    return scoreExplanationReasons[value];
+  }
+  return /^[a-z][a-z0-9_]*$/.test(value)
+    ? "该月无法按保存的指标和模型参数重建评分解释。"
+    : value;
+}
+
+export function isOptionalHealthNotFound(error) {
+  return error?.status === 404;
+}
+
+function isMonthInRange(period, startPeriod, endPeriod) {
+  return typeof period === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(period) &&
+    (!startPeriod || period >= startPeriod) && (!endPeriod || period <= endPeriod);
+}
+
+function hasUniquePeriods(periods, { startPeriod = "", endPeriod = "" } = {}) {
+  if (!Array.isArray(periods)) {
+    return false;
+  }
+  const seen = new Set();
+  for (const item of periods) {
+    if (!isMonthInRange(item?.period, startPeriod, endPeriod) || seen.has(item.period)) {
+      return false;
+    }
+    seen.add(item.period);
+  }
+  return true;
+}
+
+export function isHealthDocumentFor(document, {
+  repo,
+  runId,
+  modelId,
+  startPeriod = "",
+  endPeriod = ""
+} = {}) {
+  return Boolean(
+    document && typeof document === "object" && !Array.isArray(document) &&
+    document.repo === repo && document.source_run_id === runId &&
+    document.model?.name === modelId &&
+    hasUniquePeriods(document.periods, { startPeriod, endPeriod })
+  );
+}
+
+export function isHealthExplanationFor(explanation, {
+  repo,
+  runId,
+  modelId,
+  startPeriod = "",
+  endPeriod = "",
+  healthPeriods
+} = {}) {
+  if (!explanation || typeof explanation !== "object" || Array.isArray(explanation) ||
+      explanation.version !== 1 || explanation.repo !== repo ||
+      explanation.source_run_id !== runId || explanation.model_id !== modelId ||
+      explanation.configuration_source !== "embedded" ||
+      !hasUniquePeriods(explanation.periods, { startPeriod, endPeriod })) {
+    return false;
+  }
+  if (!Array.isArray(healthPeriods)) {
+    return true;
+  }
+  const expectedPeriods = new Set(healthPeriods.map((item) => item?.period));
+  return explanation.periods.length === expectedPeriods.size &&
+    explanation.periods.every((item) => expectedPeriods.has(item.period));
 }
 
 export function createRunSelectionController({

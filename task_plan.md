@@ -8,7 +8,7 @@
 | 62.1 来源契约与兼容读取 | complete | 92定向、103兼容、19 API通过 | 不适用 | 不适用 |
 | 62.2 完整性展示与指南 | complete | 62专用镜像45项及build通过 | pending | pending |
 | 63.1 历史参数评分解释 | complete | 12定向及26集成通过 | 不适用 | 不适用 |
-| 63.2 解释页面与指南 | pending | pending | pending | pending |
+| 63.2 解释页面与指南 | complete | 63专用镜像49项及build通过 | pending | pending |
 | 64.1 CSV/HTML生成与字段契约 | complete | 导出6项通过 | pending | pending |
 | 64.2 页面、原生保存与指南 | pending | pending | pending | pending |
 | 70 集成、clean HEAD构建与交接 | pending | pending | pending | pending |

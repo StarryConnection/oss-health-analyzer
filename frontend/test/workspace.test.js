@@ -12,12 +12,16 @@ import {
   filterRuns,
   formatRunDateTime,
   formatRunPeriodRange,
+  isHealthDocumentFor,
+  isHealthExplanationFor,
+  isOptionalHealthNotFound,
   jobStageLabel,
   jobStatusLabel,
   reconcileWorkspaceRefresh,
   runIdentity,
   runDisplayLabel,
   shouldPollJobs,
+  scoreExplanationMessage,
   sortJobsNewestFirst,
   summarizeRuns,
   workspaceActionGate,
@@ -67,6 +71,56 @@ test("coverage resource and stage statuses have human-readable fallbacks", () =>
   assert.equal(coverageResourceLabel("future_resource"), "相关资源");
   assert.equal(coverageStageStatusLabel("success"), "成功");
   assert.equal(coverageStageStatusLabel("future_stage"), "未知");
+});
+
+test("score explanation identities require matching run, model and selected months", () => {
+  const options = {
+    repo: "pallets/flask",
+    runId: "run-001",
+    modelId: "baseline-v1",
+    startPeriod: "2025-02",
+    endPeriod: "2025-03"
+  };
+  const health = {
+    repo: options.repo,
+    source_run_id: options.runId,
+    model: { name: options.modelId },
+    periods: [{ period: "2025-02" }, { period: "2025-03" }]
+  };
+  const explanation = {
+    version: 1,
+    repo: options.repo,
+    source_run_id: options.runId,
+    model_id: options.modelId,
+    configuration_source: "embedded",
+    periods: [{ period: "2025-02" }, { period: "2025-03" }]
+  };
+
+  assert.equal(isHealthDocumentFor(health, options), true);
+  assert.equal(isHealthDocumentFor({ ...health, model: { name: "calibrated-v1" } }, options), false);
+  assert.equal(isHealthDocumentFor({ ...health, periods: [{ period: "2025-04" }] }, options), false);
+  assert.equal(isHealthExplanationFor(explanation, { ...options, healthPeriods: health.periods }), true);
+  assert.equal(isHealthExplanationFor({ ...explanation, model_id: "calibrated-v1" }, options), false);
+  assert.equal(isHealthExplanationFor({ ...explanation, source_run_id: "other-run" }, options), false);
+  assert.equal(
+    isHealthExplanationFor({ ...explanation, periods: [{ period: "2025-04" }] }, options),
+    false
+  );
+  assert.equal(
+    isHealthExplanationFor({ ...explanation, periods: [{ period: "2025-02" }] }, {
+      ...options,
+      healthPeriods: health.periods
+    }),
+    false
+  );
+});
+
+test("health explanation reason codes become Chinese and optional health 404 remains distinct", () => {
+  assert.equal(scoreExplanationMessage("stored_score_mismatch"), "保存的总分与模型重算结果不一致。");
+  assert.equal(scoreExplanationMessage("future_internal_reason"), "该月无法按保存的指标和模型参数重建评分解释。");
+  assert.equal(scoreExplanationMessage("此月没有足够数据。"), "此月没有足够数据。");
+  assert.equal(isOptionalHealthNotFound({ status: 404 }), true);
+  assert.equal(isOptionalHealthNotFound({ status: 500 }), false);
 });
 
 function selectionFixture(initialKey = "") {
@@ -335,6 +389,31 @@ test("a refresh that replaces displayed A with B clears A state and discards pen
   assert.equal((await oldARequest).status, "stale");
   assert.equal(state.selectedKey, "owner/repo::B");
   assert.deepEqual(state.details, { identity: "B" });
+});
+
+test("late coverage and score explanations from the previous month range are discarded", async () => {
+  const key = "owner/repo::A";
+  const { controller, state } = selectionFixture(key);
+  state.runs = [selectionRun("A")];
+  const apply = (details) => { state.details = details; };
+  const january = deferred();
+  const januaryLoad = controller.load(key, () => january.promise, apply);
+  const februaryPayload = {
+    range: "2025-02..2025-02",
+    coverage: { periods: [{ period: "2025-02", status: "full" }] },
+    explanation: { periods: [{ period: "2025-02", score: 81 }] }
+  };
+  const februaryLoad = controller.load(key, async () => februaryPayload, apply);
+
+  await februaryLoad;
+  january.resolve({
+    range: "2025-01..2025-01",
+    coverage: { periods: [{ period: "2025-01", status: "partial" }] },
+    explanation: { periods: [{ period: "2025-01", score: 20 }] }
+  });
+
+  assert.equal((await januaryLoad).status, "stale");
+  assert.deepEqual(state.details, februaryPayload);
 });
 
 test("late A and B detail responses cannot replace the currently selected C run", async () => {

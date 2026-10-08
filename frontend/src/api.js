@@ -136,6 +136,26 @@ export function fetchHealth(
   );
 }
 
+export function fetchHealthExplanation(
+  repo,
+  runId,
+  { startPeriod = "", endPeriod = "", model = "baseline-v1" } = {}
+) {
+  const params = new URLSearchParams();
+  if (startPeriod) {
+    params.set("start_period", startPeriod);
+  }
+  if (endPeriod) {
+    params.set("end_period", endPeriod);
+  }
+  if (model && model !== "baseline-v1") {
+    params.set("model", model);
+  }
+  const query = params.toString();
+  const path = projectPath(repo, runId, "health-explanation");
+  return requestJson(query ? path + "?" + query : path);
+}
+
 export function fetchCoverage(repo, runId, { startPeriod = "", endPeriod = "" } = {}) {
   return requestJson(
     withPeriodQuery(projectPath(repo, runId, "coverage"), startPeriod, endPeriod)

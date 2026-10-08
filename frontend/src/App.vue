@@ -383,6 +383,21 @@
           </div>
         </section>
 
+        <section class="score-explanations-grid" aria-label="逐月评分解释">
+          <ScoreExplanation
+            model-label="baseline-v1"
+            :explanation="healthExplanation"
+            :loading="loading"
+            :error="healthExplanationError"
+          />
+          <ScoreExplanation
+            model-label="calibrated-v1"
+            :explanation="calibratedHealthExplanation"
+            :loading="loading"
+            :error="calibratedExplanationError"
+          />
+        </section>
+
         <section class="charts-grid health-chart-grid">
           <ChartPanel
             title="健康度趋势"
@@ -540,11 +555,15 @@ import ExperimentPanel from "./components/ExperimentPanel.vue";
 import FluentSelect from "./components/FluentSelect.vue";
 import HiveActivityPanel from "./components/HiveActivityPanel.vue";
 import HiveWarehousePanel from "./components/HiveWarehousePanel.vue";
+import ScoreExplanation from "./components/ScoreExplanation.vue";
 import UsageGuide from "./components/UsageGuide.vue";
 import WorkspacePanel from "./components/WorkspacePanel.vue";
 import {
   createRunSelectionController,
   formatRunPeriodRange,
+  isHealthDocumentFor,
+  isHealthExplanationFor,
+  isOptionalHealthNotFound,
   runDisplayLabel
 } from "./workspace.js";
 import {
@@ -555,6 +574,7 @@ import {
   fetchExperimentReports,
   fetchCoverage,
   fetchHealth,
+  fetchHealthExplanation,
   fetchHiveReport,
   fetchHiveReports,
   fetchMetrics,
@@ -582,6 +602,8 @@ const metrics = ref(null);
 const health = ref(null);
 const calibratedHealth = ref(null);
 const coverage = ref(null);
+const healthExplanation = ref(null);
+const calibratedHealthExplanation = ref(null);
 const experimentReports = ref([]);
 const annotationReports = ref([]);
 const selectedExperimentReportId = ref("");
@@ -603,6 +625,8 @@ const runsListError = ref("");
 const healthError = ref("");
 const calibratedHealthError = ref("");
 const coverageError = ref("");
+const healthExplanationError = ref("");
+const calibratedExplanationError = ref("");
 const reportsError = ref("");
 const hiveReportsError = ref("");
 const filterError = ref("");
@@ -613,16 +637,6 @@ let hiveDetailRequestSerial = 0;
 let systemMediaQuery = null;
 
 const selectedRun = computed(() => runs.value.find((run) => runKey(run) === selectedKey.value) || null);
-const coverageMessage = computed(() => {
-  const messages = {
-    full: "已记录资源满足请求窗口的完整性条件；这不表示覆盖 GitHub 的所有事件。",
-    partial: "部分请求窗口或资源的采集、处理证据不完整。请结合逐月状态和统计限制阅读。",
-    missing: "所选窗口缺少可用的来源采集证据。当前指标行仍按已保存结果显示。",
-    unknown: "当前成果没有足够来源信息确认覆盖范围；旧成果会保留为完整性未知。"
-  };
-  const status = coverage.value?.status;
-  return Object.prototype.hasOwnProperty.call(messages, status) ? messages[status] : messages.unknown;
-});
 const runSelection = createRunSelectionController({
   getSelectedKey: () => selectedKey.value,
   setSelectedKey: (key) => { selectedKey.value = key; },
@@ -961,12 +975,16 @@ function resetSelectedRunDetails() {
   healthError.value = "";
   calibratedHealthError.value = "";
   coverageError.value = "";
+  healthExplanationError.value = "";
+  calibratedExplanationError.value = "";
   filterError.value = "";
   summary.value = null;
   metrics.value = null;
   health.value = null;
   calibratedHealth.value = null;
   coverage.value = null;
+  healthExplanation.value = null;
+  calibratedHealthExplanation.value = null;
   startPeriod.value = "";
   endPeriod.value = "";
   availablePeriods.value = [];
@@ -1352,6 +1370,37 @@ function calibratedHealthErrorMessage(error) {
   return error?.message || "候选模型结果读取失败。";
 }
 
+function resolveHealthRead(result, run, modelId, query, formatError) {
+  if (result.status === "rejected") {
+    return {
+      document: null,
+      failed: !isOptionalHealthNotFound(result.reason),
+      message: formatError(result.reason)
+    };
+  }
+  if (!isHealthDocumentFor(result.value, {
+    repo: run.repo,
+    runId: run.source_run_id,
+    modelId,
+    startPeriod: query.startPeriod,
+    endPeriod: query.endPeriod
+  })) {
+    return {
+      document: null,
+      failed: true,
+      message: "健康度响应与当前运行、范围或模型不一致，请重新读取。"
+    };
+  }
+  return { document: result.value, failed: false, message: "" };
+}
+
+function healthExplanationErrorMessage(error, modelId) {
+  if (isOptionalHealthNotFound(error)) {
+    return `${modelId} 当前运行没有可用的评分解释。`;
+  }
+  return `${modelId} 评分解释读取失败，请确认本地服务后重试。`;
+}
+
 async function loadRuns({
   preferredKey = "",
   loadSelection = true,
@@ -1419,6 +1468,10 @@ async function loadDetails({ preserveCurrent = false } = {}) {
   healthError.value = "";
   calibratedHealthError.value = "";
   coverageError.value = "";
+  healthExplanationError.value = "";
+  calibratedExplanationError.value = "";
+  healthExplanation.value = null;
+  calibratedHealthExplanation.value = null;
   if (!preserveCurrent) {
     summary.value = null;
     metrics.value = null;
@@ -1441,10 +1494,20 @@ async function loadDetails({ preserveCurrent = false } = {}) {
       fetchMetrics(run.repo, run.source_run_id, query),
       fetchHealth(run.repo, run.source_run_id, { ...query, model: "baseline-v1" }),
       fetchHealth(run.repo, run.source_run_id, { ...query, model: "calibrated-v1" }),
-      fetchCoverage(run.repo, run.source_run_id, query)
+      fetchCoverage(run.repo, run.source_run_id, query),
+      fetchHealthExplanation(run.repo, run.source_run_id, { ...query, model: "baseline-v1" }),
+      fetchHealthExplanation(run.repo, run.source_run_id, { ...query, model: "calibrated-v1" })
     ]),
     (results) => {
-      const [summaryResult, metricsResult, healthResult, calibratedHealthResult, coverageResult] = results;
+      const [
+        summaryResult,
+        metricsResult,
+        healthResult,
+        calibratedHealthResult,
+        coverageResult,
+        healthExplanationResult,
+        calibratedExplanationResult
+      ] = results;
       const fatalErrors = [];
       if (summaryResult.status === "fulfilled") {
         summary.value = summaryResult.value;
@@ -1459,17 +1522,17 @@ async function loadDetails({ preserveCurrent = false } = {}) {
       } else {
         fatalErrors.push("指标读取失败：" + (metricsResult.reason?.message || "未知错误"));
       }
-      if (healthResult.status === "fulfilled") {
-        health.value = healthResult.value;
-      } else {
-        healthError.value = healthErrorMessage(healthResult.reason);
-      }
-      if (calibratedHealthResult.status === "fulfilled") {
-        calibratedHealth.value = calibratedHealthResult.value;
-      } else {
-        calibratedHealthError.value = calibratedHealthErrorMessage(calibratedHealthResult.reason);
-      }
+      const baselineHealth = resolveHealthRead(
+        healthResult, run, "baseline-v1", query, healthErrorMessage
+      );
+      health.value = baselineHealth.document;
+      healthError.value = baselineHealth.message;
 
+      const calibratedHealthRead = resolveHealthRead(
+        calibratedHealthResult, run, "calibrated-v1", query, calibratedHealthErrorMessage
+      );
+      calibratedHealth.value = calibratedHealthRead.document;
+      calibratedHealthError.value = calibratedHealthRead.message;
       if (coverageResult.status === "fulfilled") {
         const resultCoverage = coverageResult.value;
         const validCoverage = Boolean(
@@ -1489,6 +1552,51 @@ async function loadDetails({ preserveCurrent = false } = {}) {
         }
       } else {
         coverageError.value = "来源覆盖读取失败：" + (coverageResult.reason?.message || "未知错误");
+      }
+
+      const explanationResults = [
+        [
+          healthExplanationResult,
+          "baseline-v1",
+          baselineHealth.document,
+          healthExplanation,
+          healthExplanationError
+        ],
+        [
+          calibratedExplanationResult,
+          "calibrated-v1",
+          calibratedHealthRead.document,
+          calibratedHealthExplanation,
+          calibratedExplanationError
+        ]
+      ];
+      for (const [result, modelId, healthDocument, explanationRef, errorRef] of explanationResults) {
+        if (result.status !== "fulfilled") {
+          explanationRef.value = null;
+          errorRef.value = healthExplanationErrorMessage(result.reason, modelId);
+          if (modelId === "baseline-v1") {
+          } else {
+          }
+          continue;
+        }
+
+        const validExplanation = isHealthExplanationFor(result.value, {
+          repo: run.repo,
+          runId: run.source_run_id,
+          modelId,
+          startPeriod: query.startPeriod,
+          endPeriod: query.endPeriod,
+          healthPeriods: healthDocument?.periods
+        });
+        if (!validExplanation) {
+          explanationRef.value = null;
+          errorRef.value = "评分解释响应与当前运行、范围或模型不一致，请重新读取。";
+          if (modelId === "baseline-v1") {
+          } else {
+          }
+          continue;
+        }
+        explanationRef.value = result.value;
       }
 
       if (fatalErrors.length) {

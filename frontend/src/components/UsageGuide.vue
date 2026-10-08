@@ -145,7 +145,7 @@ python -m project_health app</code></pre>
 
             <div class="model-note">
               <strong>如何理解模型结果</strong>
-              <p><code>baseline-v1</code> 是默认基线，<code>calibrated-v1</code> 是候选校准模型。标记 <code>provisional: true</code> 的实验与评估结果仍属暂定证据；可用于对照阅读，不能视为充分验证后的最终结论。</p>
+              <p><code>baseline-v1</code> 是默认基线，<code>calibrated-v1</code> 是候选校准模型。看板中的评分解释按每次结果使用的模型配置展示输入、分项贡献与舍入差额；指标上升不一定让总分上升，因为分项权重、封顶规则和可用分项都会影响结果。标记 <code>provisional: true</code> 的结果仍属暂定证据，不能视为充分验证后的最终结论。</p>
             </div>
           </template>
 

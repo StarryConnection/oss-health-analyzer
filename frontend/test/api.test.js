@@ -8,6 +8,7 @@ import {
   fetchRecentControlJobs,
   fetchControlWorkspace,
   fetchCoverage,
+  fetchHealthExplanation,
   hasControlSession,
   importCuratedResults,
   isSameOriginControlBase,
@@ -193,6 +194,37 @@ test("coverage reads use the selected run and month range", async () => {
   assert.equal(
     calls[0].url,
     "/api/v1/projects/pallets/flask/runs/run%20%2Fone/coverage?start_period=2025-02&end_period=2025-04"
+  );
+  assert.equal(calls[0].options.method, "GET");
+});
+
+
+test("health explanation reads preserve model identity and selected range", async () => {
+  const calls = [];
+  const response = {
+    version: 1,
+    repo: "pallets/flask",
+    source_run_id: "run-001",
+    model_id: "calibrated-v1",
+    configuration_source: "embedded",
+    provisional: false,
+    periods: []
+  };
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return jsonResponse(response);
+  };
+
+  const result = await fetchHealthExplanation("pallets/flask", "run-001", {
+    startPeriod: "2025-02",
+    endPeriod: "2025-04",
+    model: "calibrated-v1"
+  });
+
+  assert.deepEqual(result, response);
+  assert.equal(
+    calls[0].url,
+    "/api/v1/projects/pallets/flask/runs/run-001/health-explanation?start_period=2025-02&end_period=2025-04&model=calibrated-v1"
   );
   assert.equal(calls[0].options.method, "GET");
 });

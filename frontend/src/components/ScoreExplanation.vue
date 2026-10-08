@@ -1,0 +1,389 @@
+<template>
+  <details class="score-explanation panel">
+    <summary :aria-label="`${modelLabel} 评分解释，按 Enter 或空格展开或收起`">
+      <span>评分解释</span>
+      <span class="score-model">{{ displayedModel }}</span>
+    </summary>
+
+    <div class="score-explanation-body" aria-live="polite">
+      <p v-if="loading" class="score-state">正在读取该模型的评分解释…</p>
+      <p v-else-if="error" class="score-state error" role="alert">{{ error }}</p>
+      <p v-else-if="!explanation" class="score-state">当前运行没有可用的评分解释。</p>
+      <template v-else>
+        <div class="score-explanation-meta">
+          <span>模型配置来源：{{ configurationSourceLabel }}</span>
+          <span v-if="explanation.version">解释版本：{{ explanation.version }}</span>
+          <span v-if="explanation.provisional === true" class="provisional-badge">暂定结果</span>
+          <span v-else-if="explanation.provisional === false">非暂定标记</span>
+          <span v-else>暂定状态未提供</span>
+        </div>
+        <ul v-if="explanation.limitations?.length" class="score-limitations">
+          <li v-for="(limitation, index) in explanation.limitations" :key="index">{{ scoreExplanationMessage(limitation) }}</li>
+        </ul>
+        <p class="score-state">下列解释按月展示。当前范围总分是月度分数的平均值，不把月度贡献直接相加作为区间总分。</p>
+
+        <p v-if="!periods.length" class="score-state">当前范围没有可展示的月度解释。</p>
+        <article v-for="row in periods" :key="row.key" class="score-period">
+          <h3>{{ row.periodLabel }}</h3>
+          <p v-if="row.available === false" class="score-state">{{ scoreExplanationMessage(row.reason) }}</p>
+          <template v-else>
+            <dl class="score-totals">
+              <div><dt>月度总分</dt><dd>{{ formatNumber(row.score) }}</dd></div>
+              <div><dt>贡献合计</dt><dd>{{ formatNumber(row.contribution_sum) }}</dd></div>
+              <div><dt>舍入差额</dt><dd>{{ formatNumber(row.rounding_difference) }}</dd></div>
+            </dl>
+
+            <div v-if="row.inputs?.length" class="score-data-group">
+              <h4>输入指标</h4>
+              <dl class="score-data-list">
+                <div v-for="input in row.inputs" :key="input.key">
+                  <dt>{{ input.label || metricLabel(input.key) }}</dt>
+                  <dd>
+                    <strong>{{ input.available === false ? "不可用" : formatNumber(input.value, input.unit) }}</strong>
+                    <small>
+                      <span v-if="input.score !== null && input.score !== undefined">模型输入 {{ formatNumber(input.score) }}</span>
+                      <span v-if="input.cap !== null && input.cap !== undefined"> · 封顶 {{ formatNumber(input.cap, input.unit) }}</span>
+                      <span v-if="input.sample_count !== null && input.sample_count !== undefined"> · 样本数 {{ formatNumber(input.sample_count) }}</span>
+                      <span v-if="input.rule"> · {{ input.rule }}</span>
+                    </small>
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
+            <div v-if="row.components?.length" class="score-data-group">
+              <h4>分项与贡献</h4>
+              <div class="score-table-wrap">
+                <table class="score-table">
+                  <thead>
+                    <tr><th>分项</th><th>分项得分</th><th>配置权重</th><th>有效权重</th><th>贡献</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="component in row.components" :key="component.key">
+                      <th scope="row">{{ component.label || componentLabel(component.key) }}</th>
+                      <td>{{ component.available === false ? "不可用" : formatNumber(component.score) }}</td>
+                      <td>{{ formatNumber(component.configured_weight) }}</td>
+                      <td>{{ formatNumber(component.effective_weight) }}</td>
+                      <td>{{ formatNumber(component.contribution) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div v-if="row.change" class="score-change">
+              <p v-if="!row.change.previous_period" class="score-state">首期没有上月可比变化。</p>
+              <template v-else>
+                <p>
+                  与 {{ row.change.previous_period }} 相比，月度总分变化 {{ formatSigned(row.change.score_delta) }}。
+                  <span v-if="row.change.weight_redistributed">可用分项发生变化，模型已重分配有效权重。</span>
+                </p>
+                <div v-if="row.change.components?.length" class="score-table-wrap">
+                  <table class="score-table">
+                    <thead>
+                      <tr><th>分项</th><th>上月贡献</th><th>本月贡献</th><th>贡献变化</th><th>上月有效权重</th><th>本月有效权重</th><th>权重变化</th></tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="change in row.change.components" :key="change.key">
+                        <th scope="row">{{ change.label || componentLabel(change.key) }}</th>
+                        <td>{{ formatNumber(change.previous_contribution) }}</td>
+                        <td>{{ formatNumber(change.current_contribution) }}</td>
+                        <td>{{ formatSigned(change.delta) }}</td>
+                        <td>{{ change.previous_available ? formatNumber(change.previous_effective_weight) : "不可用" }}</td>
+                        <td>{{ change.current_available ? formatNumber(change.current_effective_weight) : "不可用" }}</td>
+                        <td>{{ formatSigned(change.effective_weight_delta) }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p class="score-state">舍入差额变化：{{ formatSigned(row.change.rounding_delta) }}</p>
+              </template>
+            </div>
+          </template>
+        </article>
+      </template>
+    </div>
+  </details>
+</template>
+
+<script setup>
+import { computed } from "vue";
+import { scoreExplanationMessage } from "../workspace.js";
+
+const props = defineProps({
+  modelLabel: { type: String, default: "健康度模型" },
+  explanation: { type: Object, default: null },
+  loading: { type: Boolean, default: false },
+  error: { type: String, default: "" }
+});
+
+const metricLabels = {
+  commit_count: "Commit 数",
+  issue_opened_count: "Issue 创建数",
+  issue_closed_count: "Issue 关闭数",
+  pr_opened_count: "PR 创建数",
+  pr_closed_count: "PR 关闭数",
+  pr_merged_count: "PR 合并数",
+  pr_merge_rate: "PR 合并率",
+  active_contributor_count: "活跃贡献者数",
+  release_count: "Release 数",
+  issue_closed_duration_sample_count: "Issue 时长样本数",
+  issue_closed_median_days: "Issue 关闭时长中位数",
+  pr_merged_duration_sample_count: "PR 时长样本数",
+  pr_merged_median_days: "PR 合并时长中位数"
+};
+
+const componentLabels = {
+  activity: "活跃度",
+  collaboration: "协作度",
+  responsiveness: "响应度"
+};
+
+const periods = computed(() =>
+  (Array.isArray(props.explanation?.periods) ? props.explanation.periods : []).map((row, index) => ({
+    ...row,
+    key: String(row?.period || index),
+    periodLabel: row?.period || `第 ${index + 1} 个月`
+  }))
+);
+
+const displayedModel = computed(() => {
+  const value = props.explanation?.model_id;
+  return value === "baseline-v1" || value === "calibrated-v1" ? value : props.modelLabel;
+});
+
+const configurationSourceLabel = computed(() => {
+  if (props.explanation?.configuration_source === "embedded") {
+    return "该结果内嵌配置";
+  }
+  return "未说明";
+});
+
+function metricLabel(key) {
+  return metricLabels[key] || "其他指标";
+}
+
+function componentLabel(key) {
+  return componentLabels[key] || "其他分项";
+}
+
+function formatSigned(value) {
+  if (value === null || value === undefined || value === "") {
+    return "不可比";
+  }
+  const formatted = formatNumber(value);
+  return Number(value) > 0 ? `+${formatted}` : formatted;
+}
+
+function formatNumber(value, unit = "") {
+  if (value === null || value === undefined || value === "") {
+    return "无可用值";
+  }
+  const formatted = String(value);
+  return unit ? `${formatted} ${unit}` : formatted;
+}
+</script>
+
+<style scoped>
+.score-explanation {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+}
+
+.score-explanation summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 48px;
+  padding: 13px 18px;
+  color: var(--navy);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.score-explanation summary:focus-visible {
+  outline: 3px solid rgba(0, 120, 212, 0.45);
+  outline-offset: 2px;
+}
+
+.score-model {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.score-explanation-body {
+  display: grid;
+  gap: 14px;
+  padding: 0 18px 18px;
+}
+
+.score-explanation-meta,
+.score-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.score-limitations {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.provisional-badge {
+  color: #9b5700;
+  font-weight: 800;
+}
+
+.score-state,
+.score-change {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.score-state.error {
+  color: #a4262c;
+}
+
+.score-period {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.score-period h3,
+.score-data-group h4 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.score-totals > div {
+  display: flex;
+  gap: 5px;
+}
+
+.score-totals dt,
+.score-data-list dt {
+  color: var(--muted);
+}
+
+.score-totals dd {
+  margin: 0;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.score-data-group {
+  display: grid;
+  gap: 7px;
+}
+
+.score-data-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.score-data-list > div {
+  display: grid;
+  grid-template-columns: minmax(130px, 0.8fr) minmax(0, 1.2fr);
+  gap: 12px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 11px;
+}
+
+.score-data-list dd {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  margin: 0;
+  color: var(--ink);
+}
+
+.score-data-list strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.score-data-list small {
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.score-change strong {
+  color: var(--ink);
+}
+
+.score-change p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.score-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.score-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  text-align: left;
+}
+
+.score-table th,
+.score-table td {
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.score-table thead th {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.score-table tbody th {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.score-table td {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 560px) {
+  .score-explanation summary {
+    padding: 12px 14px;
+  }
+
+  .score-explanation-body {
+    padding: 0 14px 14px;
+  }
+
+  .score-data-list > div {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+}
+</style>
