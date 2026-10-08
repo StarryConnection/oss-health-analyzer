@@ -27,6 +27,7 @@ def make_source_run(
     *,
     status: str = "success",
     raw_lines: dict[str, list[str]] | None = None,
+    collection_evidence: bool = False,
 ) -> tuple[Path, dict[str, bytes]]:
     source_dir = tmp_path / "raw" / "example__project" / "run-001"
     source_dir.mkdir(parents=True)
@@ -122,6 +123,21 @@ def make_source_run(
             )
         path.write_text(content, encoding="utf-8")
         before[filename] = path.read_bytes()
+    if collection_evidence:
+        manifest["resources"] = {
+            resource: {
+                "path": filename,
+                "status": "success",
+                "requests": 2,
+                "fetched": len(before[filename].splitlines()),
+                "written": len(before[filename].splitlines()),
+                "skipped": 0,
+            }
+            for resource, filename in RESOURCE_FILES.items()
+        }
+        (source_dir / "manifest.json").write_text(
+            json.dumps(manifest), encoding="utf-8"
+        )
     return source_dir, before
 
 
@@ -201,6 +217,39 @@ def test_process_run_writes_all_resources_and_preserves_raw(
 
     for filename, content in before.items():
         assert (source_dir / filename).read_bytes() == content
+
+
+def test_process_run_copies_only_successful_collection_evidence(
+    tmp_path: Path,
+) -> None:
+    source_dir, _ = make_source_run(tmp_path, collection_evidence=True)
+
+    output_dir = process_run(source_dir, tmp_path / "processed")
+    manifest = json.loads((output_dir / "manifest.json").read_text(encoding="utf-8"))
+
+    assert set(manifest["source_collection"]) == set(RESOURCE_FILES)
+    assert manifest["source_collection"]["commits"] == {
+        "status": "success",
+        "page_count": 2,
+        "fetched": 1,
+        "written": 1,
+        "skipped": 0,
+    }
+    assert all("path" not in item for item in manifest["source_collection"].values())
+
+def test_incomplete_collection_evidence_is_not_promoted_as_complete(
+    tmp_path: Path,
+) -> None:
+    source_dir, _ = make_source_run(tmp_path, collection_evidence=True)
+    manifest_path = source_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["resources"]["issues"]["status"] = "failed"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    output_dir = process_run(source_dir, tmp_path / "processed")
+    processed = json.loads((output_dir / "manifest.json").read_text(encoding="utf-8"))
+
+    assert "source_collection" not in processed
 
 
 def test_invalid_records_and_duplicates_are_counted(tmp_path: Path) -> None:

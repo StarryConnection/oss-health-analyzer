@@ -1,5 +1,7 @@
 # FastAPI 本地查询接口
 
+计划62新增安全的来源覆盖读取和资料库摘要；接口、版本化source-v1契约、旧成果未知降级、0/null/缺行区别见[软件增强指南](../../../docs/software_enhancements.md)。覆盖只读取已验证的curated摘要和月行，不扫描raw，也不补造月份指标。
+
 本目录提供本地查询 API。默认模块级入口 `project_health.api.main:app` 仍是只读服务：从 `data/curated` 读取已有的 `summary.json`、`metrics.jsonl`、健康度文件，并从 `data/reports` 读取聚合实验报告；也可显式切换到 MySQL 查询已导入的同一批 API 可见内容。只有 `python -m project_health app` 显式调用应用工厂并注入 `ControlRuntime` 时，才会注册受保护的任务控制接口。普通 Uvicorn 命令不会因环境变量自动进入控制模式。
 
 ## 数据根目录

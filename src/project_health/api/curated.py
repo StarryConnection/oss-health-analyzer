@@ -13,6 +13,7 @@ from typing import Any
 
 from dotenv import load_dotenv
 
+from project_health.analytics.coverage import coverage_summary_status, validate_source
 from project_health.analytics.health import select_health_periods
 
 from .context import current_project_root
@@ -79,7 +80,7 @@ def list_runs() -> list[dict[str, Any]]:
                     expected_run_id=run_dir.name,
                     expected_repository_dir=repository_dir.name,
                 )
-                _read_metrics(metrics_path, summary)
+                rows = _read_metrics(metrics_path, summary)
                 items.append(
                     {
                         "repo": summary["repo"],
@@ -88,6 +89,7 @@ def list_runs() -> list[dict[str, Any]]:
                         "period_end": summary["period_end"],
                         "period_count": summary["period_count"],
                         "health_available": (run_dir / "health.json").is_file(),
+                        "coverage_status": coverage_summary_status(summary, rows),
                     }
                 )
     except OSError as exc:
@@ -224,6 +226,11 @@ def _validate_summary(
 ) -> None:
     if summary.get("schema_version") != 1:
         raise CuratedDataError(500, "summary.json has an unsupported schema")
+    if "source" in summary:
+        try:
+            validate_source(summary["source"])
+        except (TypeError, ValueError) as exc:
+            raise CuratedDataError(500, "summary.json source metadata is invalid") from exc
     repo = summary.get("repo")
     if not isinstance(repo, str) or not re.fullmatch(
         r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", repo

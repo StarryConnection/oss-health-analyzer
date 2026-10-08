@@ -91,6 +91,34 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
+def add_complete_source_evidence(source_dir: Path) -> None:
+    manifest_path = source_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    collection: dict[str, dict[str, Any]] = {}
+    processing: dict[str, dict[str, Any]] = {}
+    for resource, filename in RESOURCE_FILES.items():
+        count = len((source_dir / filename).read_text(encoding="utf-8").splitlines())
+        collection[resource] = {
+            "status": "success",
+            "page_count": 1,
+            "fetched": count,
+            "written": count,
+            "skipped": 0,
+        }
+        processing[resource] = {
+            "status": "success",
+            "input_records": count,
+            "written": count,
+            "invalid": 0,
+            "duplicates": 0,
+            "skipped": 0,
+            "invalid_reasons": {},
+        }
+    manifest["source_collection"] = collection
+    manifest["resources"] = processing
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+
 def test_calculate_monthly_metrics_and_summary(tmp_path: Path) -> None:
     payloads = {
         "commits": [
@@ -221,6 +249,53 @@ def test_empty_events_produce_empty_metrics_and_snapshot_summary(tmp_path: Path)
     assert summary["period_count"] == 0
     assert summary["snapshot"]["contributor_count"] == 1
     assert summary["snapshot"]["contribution_total"] == 4
+    assert "source" not in summary
+
+
+def test_summary_contains_versioned_source_evidence_when_available(
+    tmp_path: Path,
+) -> None:
+    payloads = {
+        "commits": [record("commit", "c-1", "2026-01-20T00:00:00Z", sha="c-1")],
+        "issues": [],
+        "pull_requests": [],
+        "contributors": [],
+        "releases": [],
+    }
+    source_dir, _ = make_processed_run(
+        tmp_path,
+        payloads,
+        window=("2026-01-15T00:00:00Z", "2026-02-01T00:00:00Z"),
+    )
+    add_complete_source_evidence(source_dir)
+
+    output_dir = calculate_metrics(source_dir, tmp_path / "curated")
+    summary = json.loads((output_dir / "summary.json").read_text(encoding="utf-8"))
+
+    assert summary["schema_version"] == 1
+    assert summary["source"]["schema_version"] == 1
+    assert summary["source"]["requested_window"] == {
+        "start": "2026-01-15T00:00:00Z",
+        "end_exclusive": "2026-02-01T00:00:00Z",
+    }
+    assert summary["source"]["resources"]["commits"] == {
+        "collection": {
+            "status": "success",
+            "page_count": 1,
+            "fetched": 1,
+            "written": 1,
+            "skipped": 0,
+        },
+        "processing": {
+            "status": "success",
+            "input_records": 1,
+            "written": 1,
+            "invalid": 0,
+            "duplicates": 0,
+            "skipped": 0,
+            "invalid_reasons": {},
+        },
+    }
 
 
 def test_monthly_merge_rate_rejects_a_value_above_one(tmp_path: Path) -> None:

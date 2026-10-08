@@ -15,6 +15,7 @@ from typing import Any, Iterator, Literal
 
 from dotenv import load_dotenv
 
+from project_health.analytics.coverage import coverage_summary_status
 from project_health.analytics.health import select_health_periods
 from project_health.api import curated, reports
 
@@ -410,6 +411,7 @@ def list_runs() -> list[dict[str, Any]]:
                 "period_end": summary["period_end"],
                 "period_count": summary["period_count"],
                 "health_available": bool(health_available),
+                "coverage_status": coverage_summary_status(summary, metric_values),
             }
         )
     return items

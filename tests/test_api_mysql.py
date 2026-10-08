@@ -82,6 +82,7 @@ def test_mysql_backend_routes_all_read_endpoints_without_changing_shapes(
         "period_end": "2025-03-01T00:00:00Z",
         "period_count": 1,
         "health_available": True,
+        "coverage_status": "unknown",
     }
     monkeypatch.setattr(mysql_store, "list_runs", lambda: [run_item])
     monkeypatch.setattr(mysql_store, "get_summary", lambda *args: summary)

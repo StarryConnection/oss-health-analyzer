@@ -145,6 +145,7 @@ def test_run_list_is_sorted_and_skips_incomplete_runs(
             "period_end": "2026-03-01T00:00:00Z",
             "period_count": 2,
             "health_available": False,
+            "coverage_status": "unknown",
         },
         {
             "repo": "zeta/project",
@@ -153,6 +154,7 @@ def test_run_list_is_sorted_and_skips_incomplete_runs(
             "period_end": "2026-03-01T00:00:00Z",
             "period_count": 2,
             "health_available": True,
+            "coverage_status": "unknown",
         },
     ]
 
@@ -702,3 +704,53 @@ def test_api_does_not_modify_curated_files(
     assert response.status_code == 200
     for name, content in before.items():
         assert (run_dir / name).read_bytes() == content
+
+
+def test_coverage_endpoint_keeps_legacy_unknown_and_reports_missing_materialized_month(
+    tmp_path: Path, monkeypatch: Any,
+) -> None:
+    from project_health.analytics.coverage import RESOURCE_NAMES
+
+    root = tmp_path / "curated"
+    run_dir = make_run(root)
+    monkeypatch.setenv("CURATED_DATA_ROOT", str(root))
+    path = "/api/v1/projects/example/project/runs/run-001/coverage"
+    legacy = client.get(path)
+    assert legacy.status_code == 200
+    assert legacy.json()["status"] == "unknown"
+    assert legacy.json()["requested_window"] is None
+    assert [item["period"] for item in legacy.json()["periods"]] == ["2026-01", "2026-02"]
+
+    summary_path = run_dir / "summary.json"
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    summary["source"] = {
+        "schema_version": 1,
+        "requested_window": {
+            "start": "2026-01-15T00:00:00Z", "end_exclusive": "2026-04-01T00:00:00Z",
+        },
+        "resources": {
+            name: {
+                "collection": {"status": "success", "page_count": 1, "fetched": 20,
+                               "written": 20, "skipped": 0},
+                "processing": {"status": "success", "input_records": 20, "written": 20,
+                               "invalid": 0, "duplicates": 0, "skipped": 0, "invalid_reasons": {}},
+            } for name in RESOURCE_NAMES
+        },
+    }
+    summary_path.write_text(json.dumps(summary), encoding="utf-8")
+    before = (run_dir / "metrics.jsonl").read_bytes()
+    response = client.get(path)
+    assert response.status_code == 200
+    periods = response.json()["periods"]
+    assert [(item["period"], item["window_status"], item["status"], item["has_metrics"])
+            for item in periods] == [
+        ("2026-01", "partial", "partial", True),
+        ("2026-02", "full", "full", True),
+        ("2026-03", "full", "full", False),
+    ]
+    assert (run_dir / "metrics.jsonl").read_bytes() == before
+    filtered = client.get(path, params={"start_period": "2026-03", "end_period": "2026-03"})
+    assert filtered.status_code == 200
+    assert len(filtered.json()["periods"]) == 1
+    assert filtered.json()["periods"][0]["has_metrics"] is False
+    assert client.get(path, params={"start_period": "2026-13"}).status_code == 400

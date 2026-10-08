@@ -33,6 +33,7 @@ _SUMMARY_FIELDS = frozenset(
         "period_start", "period_end", "period_count", "totals", "snapshot",
     }
 )
+_SUMMARY_SOURCE_FIELDS = _SUMMARY_FIELDS | {"source"}
 _SUMMARY_TOTAL_FIELDS = frozenset(
     {
         "commit_count", "issue_opened_count", "issue_closed_count", "pr_opened_count",
@@ -1087,7 +1088,10 @@ def _validate_metrics_run(
     expected_repository_dir: str,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     summary = _parse_object(summary_bytes, "summary.json")
-    _require_keys(summary, _SUMMARY_FIELDS)
+    _require_keys(
+        summary,
+        _SUMMARY_SOURCE_FIELDS if "source" in summary else _SUMMARY_FIELDS,
+    )
     _require_keys(summary["totals"], _SUMMARY_TOTAL_FIELDS)
     _require_keys(summary["snapshot"], _SUMMARY_SNAPSHOT_FIELDS)
     curated._validate_summary(

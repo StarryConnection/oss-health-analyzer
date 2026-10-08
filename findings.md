@@ -1,5 +1,9 @@
 # 软件增强首轮实施发现（2026-10-08）
 
+- 62来源契约维持summary schema1，仅增加严格source-v1可选对象。采集成功正常耗尽分页才可形成证据；失败采集顶层failed会被normalizer拒绝，旧processed无分页证据时不写source。五资源/固定计数/UTC窗口/无效原因白名单均验证；当前选择范围的覆盖状态与资料库请求窗口摘要分别计算。MySQL JSON保留source、列表调用同一状态规则；Hive/Spark离线兼容通过，未运行在线服务。
+- 63解释复用既有打分helper且只读内嵌参数，API采用独立health-explanation路由；贡献差包含新增/缺失分项及舍入差。合法历史参数沿用已规定的贡献者cap默认5；不可重建参数不从当前配置补猜。
+- 64桌面禁止下载，新增原生save_report(format,filename,content)；输出路径仅来自原生保存框，不新增任意HTTP路径写接口。导出以已加载快照为准并拒绝覆盖/解释身份或模型错配，HTML限制对象用中文映射。
+
 - 实时基线是 `77bedd7`，工作树/暂存区干净，单工作树；其他相关聊天空闲。计划书、三份根记录和当前计划61完成记录已读取，62–64尚无实现。
 - 用户确认本项目使用 `gpt-6-luna / max` 子代理；规划阶段的“不使用子代理”只是历史记录，不约束本会话实施。
 - 当前工具目录含Computer Use技能及Node REPL，可按其原生runtime初始化；Browser技能未列出，前端验收按frontend-testing-debugging的regular Playwright分支，实际运行条件另核实。浏览器通过不代替原生验收。

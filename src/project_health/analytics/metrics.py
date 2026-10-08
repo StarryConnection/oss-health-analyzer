@@ -11,6 +11,8 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
+from .coverage import RESOURCE_NAMES, validate_source
+
 
 RESOURCE_FILES = {
     "commits": "commits.jsonl",
@@ -42,6 +44,7 @@ class SourceMetadata:
     source_run_id: str
     window_start: datetime | None = None
     window_end: datetime | None = None
+    source: dict[str, Any] | None = None
 
 
 @dataclass
@@ -219,7 +222,7 @@ class _Accumulator:
             row["pr_merged_duration_sample_count"] for row in month_records
         )
 
-        return {
+        summary = {
             "schema_version": 1,
             "repo": self.metadata.repo,
             "source_run_id": self.metadata.source_run_id,
@@ -235,6 +238,9 @@ class _Accumulator:
                 "collected_at": self.collected_at,
             },
         }
+        if self.metadata.source is not None:
+            summary["source"] = self.metadata.source
+        return summary
 
 
 def calculate_metrics(
@@ -303,6 +309,7 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
 
     window_start: datetime | None = None
     window_end: datetime | None = None
+    source: dict[str, Any] | None = None
     window = manifest.get("window")
     if window is not None:
         if not isinstance(window, Mapping):
@@ -316,13 +323,72 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
             raise MetricsError("source manifest window is invalid") from exc
         if window_start >= window_end:
             raise MetricsError("source manifest window must have a positive duration")
+        source = _build_source_metadata(
+            manifest,
+            window_start=window_start,
+            window_end=window_end,
+        )
 
     return SourceMetadata(
         repo=repo,
         source_run_id=source_run_id,
         window_start=window_start,
         window_end=window_end,
+        source=source,
     )
+
+
+def _build_source_metadata(
+    manifest: Mapping[str, Any],
+    *,
+    window_start: datetime,
+    window_end: datetime,
+) -> dict[str, Any] | None:
+    collection = manifest.get("source_collection")
+    processing = manifest.get("resources")
+    if (
+        not isinstance(collection, Mapping)
+        or set(collection) != set(RESOURCE_NAMES)
+        or not isinstance(processing, Mapping)
+        or set(processing) != set(RESOURCE_NAMES)
+    ):
+        return None
+
+    resources: dict[str, dict[str, Any]] = {}
+    for name in RESOURCE_NAMES:
+        collection_stats = collection.get(name)
+        processing_stats = processing.get(name)
+        if not isinstance(collection_stats, Mapping) or not isinstance(
+            processing_stats, Mapping
+        ):
+            return None
+        processing_fields = {
+            "status": processing_stats.get("status"),
+            "input_records": processing_stats.get("input_records"),
+            "written": processing_stats.get("written"),
+            "invalid": processing_stats.get("invalid"),
+            "duplicates": processing_stats.get("duplicates"),
+            "skipped": processing_stats.get("skipped"),
+            "invalid_reasons": processing_stats.get("invalid_reasons"),
+        }
+        resources[name] = {
+            "collection": dict(collection_stats),
+            "processing": processing_fields,
+        }
+
+    source = {
+        "schema_version": 1,
+        "requested_window": {
+            "start": _format_timestamp(window_start),
+            "end_exclusive": _format_timestamp(window_end),
+        },
+        "resources": resources,
+    }
+    try:
+        validate_source(source)
+    except (TypeError, ValueError):
+        return None
+    return source
 
 
 def _read_records(

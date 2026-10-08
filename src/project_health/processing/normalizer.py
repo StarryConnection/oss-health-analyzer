@@ -43,6 +43,7 @@ class SourceMetadata:
     window_start: datetime
     window_end: datetime
     collected_at: str
+    collection_evidence: dict[str, dict[str, Any]] | None = None
 
 
 def process_run(
@@ -84,6 +85,8 @@ def process_run(
         },
         "resources": {},
     }
+    if metadata.collection_evidence is not None:
+        manifest["source_collection"] = metadata.collection_evidence
     _write_manifest(destination_dir, manifest)
 
     current_resource: str | None = None
@@ -181,7 +184,42 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
         window_start=window_start,
         window_end=window_end,
         collected_at=collected_at,
+        collection_evidence=_collection_evidence(manifest),
     )
+
+
+def _collection_evidence(
+    manifest: Mapping[str, Any],
+) -> dict[str, dict[str, Any]] | None:
+    """Copy only successful page and record counts from a collection manifest."""
+
+    resources = manifest.get("resources")
+    if not isinstance(resources, Mapping) or set(resources) != set(RESOURCE_FILES):
+        return None
+
+    evidence: dict[str, dict[str, Any]] = {}
+    for resource in RESOURCE_FILES:
+        stats = resources.get(resource)
+        if not isinstance(stats, Mapping) or stats.get("status") != "success":
+            return None
+        page_count = stats.get("requests")
+        fetched = stats.get("fetched")
+        written = stats.get("written")
+        skipped = stats.get("skipped")
+        counts = (page_count, fetched, written, skipped)
+        if any(
+            isinstance(value, bool) or not isinstance(value, int) or value < 0
+            for value in counts
+        ) or page_count < 1 or fetched != written + skipped:
+            return None
+        evidence[resource] = {
+            "status": "success",
+            "page_count": page_count,
+            "fetched": fetched,
+            "written": written,
+            "skipped": skipped,
+        }
+    return evidence
 
 
 def _normalized_records(

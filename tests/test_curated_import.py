@@ -97,6 +97,43 @@ def _make_curated_source(
     return source_root
 
 
+def _source_metadata() -> dict[str, object]:
+    resources: dict[str, object] = {}
+    for name, count in {
+        "commits": 2,
+        "issues": 0,
+        "pull_requests": 0,
+        "contributors": 0,
+        "releases": 0,
+    }.items():
+        resources[name] = {
+            "collection": {
+                "status": "success",
+                "page_count": 1,
+                "fetched": count,
+                "written": count,
+                "skipped": 0,
+            },
+            "processing": {
+                "status": "success",
+                "input_records": count,
+                "written": count,
+                "invalid": 0,
+                "duplicates": 0,
+                "skipped": 0,
+                "invalid_reasons": {},
+            },
+        }
+    return {
+        "schema_version": 1,
+        "requested_window": {
+            "start": "2025-01-01T00:00:00Z",
+            "end_exclusive": "2025-03-01T00:00:00Z",
+        },
+        "resources": resources,
+    }
+
+
 def _create_junction(link: Path, target: Path) -> None:
     link.parent.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(
@@ -231,6 +268,58 @@ def test_optional_calibrated_model_is_reported_without_blocking_import(
     assert preview["can_import"] is True
     assert preview["items"][0]["models"] == ["baseline-v1"]
     assert preview["items"][0]["missing_files"] == ["health-calibrated.json"]
+
+
+def test_source_v1_metadata_is_imported_while_legacy_summary_remains_valid(
+    tmp_path: Path,
+) -> None:
+    source = _make_curated_source(tmp_path)
+    run = source / "example__project" / "run-001"
+    summary_path = run / "summary.json"
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    evidence = _source_metadata()
+    summary["source"] = evidence
+    summary_path.write_text(json.dumps(summary), encoding="utf-8")
+
+    workspace = tmp_path / "target-workspace"
+    service = CuratedImportService(workspace)
+    preview = service.preview(source)
+    assert preview["can_import"] is True
+    imported = service.commit(preview["preview_id"])
+
+    destination = workspace / "data" / "curated" / "example__project" / "run-001"
+    stored = json.loads((destination / "summary.json").read_text(encoding="utf-8"))
+    assert imported["status"] == "imported"
+    assert stored["source"] == evidence
+
+
+@pytest.mark.parametrize(
+    "damage", ("unknown_source_field", "bad_page_count", "unknown_invalid_reason")
+)
+def test_invalid_source_v1_metadata_blocks_curated_import(
+    tmp_path: Path,
+    damage: str,
+) -> None:
+    source = _make_curated_source(tmp_path)
+    summary_path = source / "example__project" / "run-001" / "summary.json"
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    evidence = _source_metadata()
+    if damage == "unknown_source_field":
+        evidence["token"] = "must-not-escape"
+    elif damage == "bad_page_count":
+        evidence["resources"]["commits"]["collection"]["page_count"] = 0
+    else:
+        evidence["resources"]["commits"]["processing"]["invalid_reasons"] = {
+            "private_text": 1
+        }
+    summary["source"] = evidence
+    summary_path.write_text(json.dumps(summary), encoding="utf-8")
+
+    preview = CuratedImportService(tmp_path / "workspace").preview(source)
+
+    assert preview["can_import"] is False
+    assert preview["items"][0]["state"] == "invalid"
+    assert "must-not-escape" not in json.dumps(preview)
 
 
 def test_unknown_curated_fields_block_import_without_echoing_sensitive_values(

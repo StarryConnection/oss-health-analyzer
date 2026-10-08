@@ -4,8 +4,8 @@
 
 | 阶段 | 实现 | 自动验证 | 浏览器 | 新EXE原生 |
 | --- | --- | --- | --- | --- |
-| 开工审计与保护 | in_progress | pending | 不适用 | 不适用 |
-| 62.1 来源契约与兼容读取 | pending | pending | 不适用 | 不适用 |
+| 开工审计与保护 | complete（可读范围） | 1201文件哈希；4目录/3文件ACL受限 | 不适用 | 不适用 |
+| 62.1 来源契约与兼容读取 | complete | 92定向、103兼容、19 API通过 | 不适用 | 不适用 |
 | 62.2 完整性展示与指南 | pending | pending | pending | pending |
 | 63.1 历史参数评分解释 | pending | pending | 不适用 | 不适用 |
 | 63.2 解释页面与指南 | pending | pending | pending | pending |

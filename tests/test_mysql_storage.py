@@ -67,6 +67,53 @@ def _metric() -> dict[str, Any]:
     }
 
 
+def _source_metadata() -> dict[str, Any]:
+    resources: dict[str, Any] = {}
+    for name in (
+        "commits",
+        "issues",
+        "pull_requests",
+        "contributors",
+        "releases",
+    ):
+        resources[name] = {
+            "collection": {
+                "status": "success",
+                "page_count": 1,
+                "fetched": 0,
+                "written": 0,
+                "skipped": 0,
+            },
+            "processing": {
+                "status": "success",
+                "input_records": 0,
+                "written": 0,
+                "invalid": 0,
+                "duplicates": 0,
+                "skipped": 0,
+                "invalid_reasons": {},
+            },
+        }
+    return {
+        "schema_version": 1,
+        "requested_window": {
+            "start": "2025-01-01T00:00:00Z",
+            "end_exclusive": "2025-04-01T00:00:00Z",
+        },
+        "resources": resources,
+    }
+
+
+def _empty_summary(run_id: str, *, with_source: bool) -> dict[str, Any]:
+    summary = _summary(run_id=run_id)
+    summary["period_start"] = None
+    summary["period_end"] = None
+    summary["period_count"] = 0
+    if with_source:
+        summary["source"] = _source_metadata()
+    return summary
+
+
 def _experiment_report() -> dict[str, Any]:
     return {
         "schema_version": 1,
@@ -479,6 +526,58 @@ def test_missing_database_objects_raise_existing_api_errors(
     with pytest.raises(reports.ReportDataError) as missing_report:
         mysql_store.get_report("experiments", "report.json")
     assert missing_report.value.status_code == 404
+
+
+def test_mysql_run_list_coverage_matches_file_backend_even_without_metrics(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    curated_root = tmp_path / "curated"
+    summaries = [
+        _empty_summary("run-001", with_source=True),
+        _empty_summary("run-002", with_source=False),
+    ]
+    entries = []
+    for summary in summaries:
+        run_dir = curated_root / "example__project" / summary["source_run_id"]
+        run_dir.mkdir(parents=True)
+        (run_dir / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
+        (run_dir / "metrics.jsonl").write_text("", encoding="utf-8")
+        entries.append(
+            (
+                summary["repo"],
+                summary["source_run_id"],
+                json.dumps(summary),
+                False,
+                None,
+            )
+        )
+
+    class ListCursor:
+        def execute(self, statement: str, params: Any = None) -> None:
+            assert "FROM curated_runs" in statement
+
+        def fetchall(self) -> list[tuple[Any, ...]]:
+            return entries
+
+        def close(self) -> None:
+            pass
+
+    class ListConnection:
+        def cursor(self) -> ListCursor:
+            return ListCursor()
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(curated, "_curated_root", lambda: curated_root)
+    monkeypatch.setattr(mysql_store, "_connect", lambda access: ListConnection())
+
+    file_items = curated.list_runs()
+    mysql_items = mysql_store.list_runs()
+
+    assert file_items == mysql_items
+    assert [item["coverage_status"] for item in mysql_items] == ["full", "unknown"]
 
 
 def test_corrupt_mysql_json_is_mapped_to_existing_api_errors(

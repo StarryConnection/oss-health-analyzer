@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from project_health import __version__
+from project_health.analytics.coverage import build_coverage
 
 from .control import ControlRuntime, create_control_router
 from .curated import CuratedDataError
@@ -37,6 +38,7 @@ class RunListItem(BaseModel):
     period_end: str | None
     period_count: int
     health_available: bool
+    coverage_status: str = "unknown"
 
 
 class RunListResponse(BaseModel):
@@ -301,6 +303,27 @@ def curated_health(
         return get_health(owner, repo, run_id, start_period, end_period, model)
     except CuratedDataError as exc:
         raise _handle_curated_error(exc) from exc
+
+
+@read_router.get(
+    "/api/v1/projects/{owner}/{repo}/runs/{run_id}/coverage",
+    response_model=dict[str, object],
+    tags=["curated"],
+)
+def curated_coverage(
+    owner: str, repo: str, run_id: str,
+    start_period: str | None = None, end_period: str | None = None,
+) -> dict[str, object]:
+    """Explain window/resource coverage without reading raw files or filling metrics."""
+    try:
+        # The existing reader validates identity and month parameters on both backends.
+        summary = get_summary(owner, repo, run_id)
+        metrics = get_metrics(owner, repo, run_id, start_period, end_period)
+        return build_coverage(summary, metrics["items"], start_period, end_period)
+    except CuratedDataError as exc:
+        raise _handle_curated_error(exc) from exc
+
+
 
 
 def create_app(control_runtime: ControlRuntime | None = None) -> FastAPI:
