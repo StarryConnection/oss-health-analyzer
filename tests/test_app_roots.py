@@ -341,7 +341,7 @@ def test_local_api_keeps_explicit_mysql_backend_available(
         response = client.get("/api/v1/runs")
 
     assert response.status_code == 200
-    assert response.json() == {"items": [run_item]}
+    assert response.json() == {"items": [{**run_item, "coverage_status": "unknown"}]}
 
 
 def test_default_api_still_loads_mysql_backend_from_cwd_dotenv(
@@ -369,7 +369,7 @@ def test_default_api_still_loads_mysql_backend_from_cwd_dotenv(
             response = client.get("/api/v1/runs")
 
         assert response.status_code == 200
-        assert response.json() == {"items": [run_item]}
+        assert response.json() == {"items": [{**run_item, "coverage_status": "unknown"}]}
         assert os.environ["API_DATA_BACKEND"] == "mysql"
     finally:
         if previous_backend is None:
