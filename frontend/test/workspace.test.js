@@ -12,8 +12,10 @@ import {
   filterRuns,
   formatRunDateTime,
   formatRunPeriodRange,
+  isCoverageDocumentFor,
   isHealthDocumentFor,
   isHealthExplanationFor,
+  isMetricsDocumentFor,
   isOptionalHealthNotFound,
   jobStageLabel,
   jobStatusLabel,
@@ -27,6 +29,50 @@ import {
   workspaceActionGate,
   workspaceStatusRefreshEffect
 } from "../src/workspace.js";
+
+test("coverage and metric responses must match the selected run and month range", () => {
+  const options = {
+    repo: "owner/repo",
+    runId: "run-001",
+    startPeriod: "2025-01",
+    endPeriod: "2025-02"
+  };
+  const coverage = {
+    version: 1,
+    repo: options.repo,
+    source_run_id: options.runId,
+    requested_window: {
+      start: "2025-01-15T00:00:00Z",
+      end_exclusive: "2025-03-01T00:00:00Z"
+    },
+    status: "partial",
+    periods: [{
+      period: "2025-01",
+      window_status: "partial",
+      status: "partial",
+      has_metrics: true,
+      reasons: ["partial_month_window"]
+    }]
+  };
+  assert.equal(isCoverageDocumentFor(coverage, options), true);
+  assert.equal(isCoverageDocumentFor({
+    ...coverage,
+    periods: [{ ...coverage.periods[0], period: "2025-03" }]
+  }, options), false);
+  assert.equal(isCoverageDocumentFor({ ...coverage, source_run_id: "other-run" }, options), false);
+
+  const metrics = {
+    repo: options.repo,
+    source_run_id: options.runId,
+    items: [{ repo: options.repo, source_run_id: options.runId, period: "2025-02" }]
+  };
+  assert.equal(isMetricsDocumentFor(metrics, options), true);
+  assert.equal(isMetricsDocumentFor({
+    ...metrics,
+    items: [{ ...metrics.items[0], period: "2025-03" }]
+  }, options), false);
+  assert.equal(isMetricsDocumentFor({ ...metrics, source_run_id: "other-run" }, options), false);
+});
 
 test("coverage card labels preserve unknown status for legacy or malformed rows", () => {
   assert.equal(coverageStatusLabel("full"), "完整");

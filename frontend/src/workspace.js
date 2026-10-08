@@ -252,6 +252,61 @@ export function isHealthExplanationFor(explanation, {
     explanation.periods.every((item) => expectedPeriods.has(item.period));
 }
 
+export function isMetricsDocumentFor(metrics, {
+  repo,
+  runId,
+  startPeriod = "",
+  endPeriod = ""
+} = {}) {
+  if (!metrics || typeof metrics !== "object" || Array.isArray(metrics) ||
+      metrics.repo !== repo || metrics.source_run_id !== runId ||
+      !Array.isArray(metrics.items)) {
+    return false;
+  }
+  const seen = new Set();
+  for (const item of metrics.items) {
+    if (item?.repo !== repo || item?.source_run_id !== runId ||
+        !isMonthInRange(item.period, startPeriod, endPeriod) || seen.has(item.period)) {
+      return false;
+    }
+    seen.add(item.period);
+  }
+  return true;
+}
+
+export function isCoverageDocumentFor(coverage, {
+  repo,
+  runId,
+  startPeriod = "",
+  endPeriod = ""
+} = {}) {
+  if (!coverage || typeof coverage !== "object" || Array.isArray(coverage) ||
+      coverage.version !== 1 || coverage.repo !== repo ||
+      coverage.source_run_id !== runId ||
+      !["full", "partial", "missing", "unknown"].includes(coverage.status) ||
+      !Array.isArray(coverage.periods)) {
+    return false;
+  }
+  if (coverage.requested_window !== null &&
+      (!coverage.requested_window || typeof coverage.requested_window !== "object" ||
+       typeof coverage.requested_window.start !== "string" ||
+       typeof coverage.requested_window.end_exclusive !== "string")) {
+    return false;
+  }
+  const seen = new Set();
+  for (const item of coverage.periods) {
+    if (!isMonthInRange(item?.period, startPeriod, endPeriod) || seen.has(item.period) ||
+        !["full", "partial", "missing", "unknown"].includes(item.window_status) ||
+        !["full", "partial", "missing", "unknown"].includes(item.status) ||
+        typeof item.has_metrics !== "boolean" || !Array.isArray(item.reasons) ||
+        item.reasons.some((reason) => typeof reason !== "string")) {
+      return false;
+    }
+    seen.add(item.period);
+  }
+  return true;
+}
+
 export function createRunSelectionController({
   getSelectedKey,
   setSelectedKey,

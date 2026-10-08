@@ -10,7 +10,7 @@
 | 63.1 历史参数评分解释 | complete | 12定向及26集成通过 | 不适用 | 不适用 |
 | 63.2 解释页面与指南 | complete | 63专用镜像49项及build通过 | pending | pending |
 | 64.1 CSV/HTML生成与字段契约 | complete | 导出6项通过 | pending | pending |
-| 64.2 页面、原生保存与指南 | pending | pending | pending | pending |
+| 64.2 页面、原生保存与指南 | complete | 前端62项/build、desktop52项及独立复核通过 | pending | pending |
 | 70 集成、clean HEAD构建与交接 | pending | pending | pending | pending |
 
 子代理先只读审计再确定独占文件边界：coverage_backend负责62后端，scoring_backend负责63计算，frontend_enhancement负责Vue页面；主代理负责导出/桌面桥接/API接入、文档、提交和验收。保护其他修改及真实数据，不启动GitHub采集、Docker、数据库或集群。使用独立ignored目录 `build/acceptance/enhancement-20261008-01a118ea/`；所有测试从其空cwd运行并显式指定repo pytest.ini/tests/PYTHONPATH。旧包和用户原实例保持。

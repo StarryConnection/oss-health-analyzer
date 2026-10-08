@@ -2,6 +2,16 @@
 
 Windows 桌面版用 pywebview 显示本地工作台，并在同一进程内启动 loopback-only FastAPI 服务。它不需要 Vite 或 Node.js 才能运行；Node.js 只用于开发与构建前端。
 
+## 0.3.0 软件增强候选
+
+计划62–64已实现来源覆盖、逐月评分解释和CSV/可打印HTML导出。新包使用原生另存为，取消不写文件，失败提供脱敏反馈，单份UTF-8内容上限8MiB。当前自动回归通过；新包实际交付身份和原生验收以本轮验收记录为准，构建前不能把历史包当作本轮结果。详细使用见[增强指南](software_enhancements.md)。
+
+本轮从clean HEAD构建到新目录，命令为：
+
+    .\scripts\build_desktop.ps1 -OutputDirectory 'dist/windows-enhancement-20261008-01a118ea' -WorkDirectory 'build/pyinstaller-enhancement-20261008-01a118ea'
+
+下列0.2.1及更早包继续保留为历史交付。
+
 ## 当前交付包：0.2.1（Plan61 原计划集成验收完成）
 
 本轮交付包为 `dist\windows-plan61-20261003\ProjectHealthStudio.exe`，17,149,114 bytes，SHA-256 为 `6a70a8b60adcc0f2410be7cc9e3359dd462caceb94fd1e0e7e14aa180ce96a61`。构建来自干净源码 `66bf1bcce06f0c77057af93950c66c774755a1af`，build ID 为 `plan61-20261003T133949Z-076dae3b`；PE版本、构建身份、实际 EXE、JS/CSS 哈希和新包实际服务资源已核对。新包在普通Explorer上下文、隔离工作区与私有配置下已执行原生验收，运行切换/空态恢复、唯一导入及失败核对恢复、活动计数门禁通过。旧 `windows-plan61-20261002` 候选继续保留；后续文档提交不会改变新包内clean66源码身份。

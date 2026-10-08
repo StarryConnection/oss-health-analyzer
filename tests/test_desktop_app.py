@@ -657,7 +657,7 @@ def test_webview_is_locked_down_and_uses_only_the_loopback_origin(
     assert isinstance(bridge, desktop_app.DesktopBridge)
     assert {
         name for name in dir(bridge) if not name.startswith("_")
-    } == {"activate_workspace", "select_curated_source", "select_workspace"}
+    } == {"activate_workspace", "select_curated_source", "select_workspace", "save_report"}
     assert webview.create_args["url"] == "http://127.0.0.1:8766/"
     assert webview.start_args == {
         "gui": "edgechromium",

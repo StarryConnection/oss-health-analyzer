@@ -438,8 +438,30 @@
               <p class="section-kicker">MONTHLY DETAILS</p>
               <h2>月度明细数据</h2>
             </div>
-            <span class="table-count">{{ periodRows.length }} 个月</span>
+            <div class="dashboard-export-tools">
+              <span class="table-count">{{ periodRows.length }} 个月</span>
+              <button
+                class="secondary-button compact"
+                type="button"
+                :disabled="!canExport || exportBusy"
+                @click="exportDashboard('csv')"
+              >{{ exportBusy ? "正在保存" : "导出 CSV" }}</button>
+              <button
+                class="secondary-button compact"
+                type="button"
+                :disabled="!canExport || exportBusy"
+                @click="exportDashboard('html')"
+              >{{ exportBusy ? "正在保存" : "导出 HTML" }}</button>
+            </div>
           </div>
+          <p
+            v-if="exportNotice"
+            id="dashboard-export-status"
+            class="dashboard-export-status"
+            :class="`status-${exportNoticeKind}`"
+            role="status"
+            aria-live="polite"
+          >{{ exportNotice }}</p>
           <div class="table-wrap">
             <table>
               <thead>
@@ -558,11 +580,19 @@ import HiveWarehousePanel from "./components/HiveWarehousePanel.vue";
 import ScoreExplanation from "./components/ScoreExplanation.vue";
 import UsageGuide from "./components/UsageGuide.vue";
 import WorkspacePanel from "./components/WorkspacePanel.vue";
+import { generateDashboardExport, saveDashboardExport } from "./export.js";
+import {
+  canExportDashboard,
+  createDashboardExportAction,
+  healthExplanationLoadMessage
+} from "./dashboardExport.js";
 import {
   createRunSelectionController,
   formatRunPeriodRange,
+  isCoverageDocumentFor,
   isHealthDocumentFor,
   isHealthExplanationFor,
+  isMetricsDocumentFor,
   isOptionalHealthNotFound,
   runDisplayLabel
 } from "./workspace.js";
@@ -627,6 +657,21 @@ const calibratedHealthError = ref("");
 const coverageError = ref("");
 const healthExplanationError = ref("");
 const calibratedExplanationError = ref("");
+const healthReadFailed = ref(false);
+const calibratedHealthReadFailed = ref(false);
+const coverageReadFailed = ref(false);
+const healthExplanationReadFailed = ref(false);
+const calibratedExplanationReadFailed = ref(false);
+const healthExplanationNotFound = ref(false);
+const calibratedExplanationNotFound = ref(false);
+const loadedDashboardIdentity = ref("");
+const exportBusy = ref(false);
+const exportNotice = ref("");
+const exportNoticeKind = ref("");
+const pywebviewPresent = ref(typeof window !== "undefined" && Boolean(window.pywebview));
+const pywebviewSaveAvailable = ref(
+  typeof window !== "undefined" && typeof window.pywebview?.api?.save_report === "function"
+);
 const reportsError = ref("");
 const hiveReportsError = ref("");
 const filterError = ref("");
@@ -637,6 +682,9 @@ let hiveDetailRequestSerial = 0;
 let systemMediaQuery = null;
 
 const selectedRun = computed(() => runs.value.find((run) => runKey(run) === selectedKey.value) || null);
+const dashboardIdentity = computed(() =>
+  [selectedKey.value, startPeriod.value, endPeriod.value].join("\u0000")
+);
 const coverageMessage = computed(() => {
   const messages = {
     full: "已记录资源满足请求窗口的完整性条件；这不表示覆盖 GitHub 的所有事件。",
@@ -646,6 +694,57 @@ const coverageMessage = computed(() => {
   };
   const status = coverage.value?.status;
   return Object.prototype.hasOwnProperty.call(messages, status) ? messages[status] : messages.unknown;
+});
+const canExport = computed(() =>
+  canExportDashboard({
+    selectedRun: selectedRun.value,
+    loadingRuns: loadingRuns.value,
+    loading: loading.value,
+    globalError: globalError.value,
+    filterError: filterError.value,
+    identity: dashboardIdentity.value,
+    loadedIdentity: loadedDashboardIdentity.value,
+    summary: summary.value,
+    metrics: metrics.value,
+    health: health.value,
+    healthReadFailed: healthReadFailed.value,
+    calibratedHealth: calibratedHealth.value,
+    calibratedHealthReadFailed: calibratedHealthReadFailed.value,
+    coverage: coverage.value,
+    coverageReadFailed: coverageReadFailed.value,
+    healthExplanation: healthExplanation.value,
+    healthExplanationReadFailed: healthExplanationReadFailed.value,
+    healthExplanationNotFound: healthExplanationNotFound.value,
+    calibratedExplanation: calibratedHealthExplanation.value,
+    calibratedExplanationReadFailed: calibratedExplanationReadFailed.value,
+    calibratedExplanationNotFound: calibratedExplanationNotFound.value,
+    pywebviewPresent: pywebviewPresent.value,
+    pywebviewSaveAvailable: pywebviewSaveAvailable.value
+  })
+);
+const dashboardExportAction = createDashboardExportAction({
+  canExport: () => canExport.value,
+  getIdentity: () => dashboardIdentity.value,
+  getSnapshot: () => ({
+    repo: selectedRun.value?.repo,
+    runId: selectedRun.value?.source_run_id,
+    startPeriod: startPeriod.value,
+    endPeriod: endPeriod.value,
+    summary: summary.value,
+    metrics: metrics.value,
+    health: health.value,
+    calibratedHealth: calibratedHealth.value,
+    coverage: coverage.value,
+    healthExplanation: healthExplanation.value,
+    calibratedExplanation: calibratedHealthExplanation.value
+  }),
+  generate: generateDashboardExport,
+  save: saveDashboardArtifact,
+  onState: ({ busy, notice, kind }) => {
+    exportBusy.value = busy;
+    exportNotice.value = notice;
+    exportNoticeKind.value = kind;
+  }
 });
 const runSelection = createRunSelectionController({
   getSelectedKey: () => selectedKey.value,
@@ -798,6 +897,8 @@ watch(themePreference, (preference) => {
     // Local storage may be unavailable in private browsing; the theme still works for this session.
   }
 });
+
+watch(dashboardIdentity, () => dashboardExportAction.invalidate(), { flush: "sync" });
 
 const currentHealth = computed(() => (filterError.value ? null : health.value));
 const currentCalibratedHealth = computed(() => (filterError.value ? null : calibratedHealth.value));
@@ -979,6 +1080,22 @@ function runKey(run) {
   return run.repo + "::" + run.source_run_id;
 }
 
+function saveDashboardArtifact(artifact) {
+  const hasPywebview = typeof window !== "undefined" && Boolean(window.pywebview);
+  const bridge = hasPywebview ? window.pywebview?.api || {} : undefined;
+  return saveDashboardExport(artifact, { bridge });
+}
+
+function refreshPywebviewAvailability() {
+  pywebviewPresent.value = typeof window !== "undefined" && Boolean(window.pywebview);
+  pywebviewSaveAvailable.value =
+    typeof window !== "undefined" && typeof window.pywebview?.api?.save_report === "function";
+}
+
+function exportDashboard(format) {
+  return dashboardExportAction.run(format);
+}
+
 function resetSelectedRunDetails() {
   loading.value = false;
   globalError.value = "";
@@ -987,6 +1104,16 @@ function resetSelectedRunDetails() {
   coverageError.value = "";
   healthExplanationError.value = "";
   calibratedExplanationError.value = "";
+  healthReadFailed.value = false;
+  calibratedHealthReadFailed.value = false;
+  coverageReadFailed.value = false;
+  healthExplanationReadFailed.value = false;
+  calibratedExplanationReadFailed.value = false;
+  healthExplanationNotFound.value = false;
+  calibratedExplanationNotFound.value = false;
+  loadedDashboardIdentity.value = "";
+  exportNotice.value = "";
+  exportNoticeKind.value = "";
   filterError.value = "";
   summary.value = null;
   metrics.value = null;
@@ -1404,13 +1531,6 @@ function resolveHealthRead(result, run, modelId, query, formatError) {
   return { document: result.value, failed: false, message: "" };
 }
 
-function healthExplanationErrorMessage(error, modelId) {
-  if (isOptionalHealthNotFound(error)) {
-    return `${modelId} 当前运行没有可用的评分解释。`;
-  }
-  return `${modelId} 评分解释读取失败，请确认本地服务后重试。`;
-}
-
 async function loadRuns({
   preferredKey = "",
   loadSelection = true,
@@ -1478,8 +1598,16 @@ async function loadDetails({ preserveCurrent = false } = {}) {
   healthError.value = "";
   calibratedHealthError.value = "";
   coverageError.value = "";
+  coverageReadFailed.value = false;
   healthExplanationError.value = "";
   calibratedExplanationError.value = "";
+  healthReadFailed.value = false;
+  calibratedHealthReadFailed.value = false;
+  healthExplanationReadFailed.value = false;
+  calibratedExplanationReadFailed.value = false;
+  healthExplanationNotFound.value = false;
+  calibratedExplanationNotFound.value = false;
+  loadedDashboardIdentity.value = "";
   healthExplanation.value = null;
   calibratedHealthExplanation.value = null;
   if (!preserveCurrent) {
@@ -1497,6 +1625,7 @@ async function loadDetails({ preserveCurrent = false } = {}) {
     startPeriod: startPeriod.value,
     endPeriod: endPeriod.value
   };
+  const requestIdentity = [key, query.startPeriod, query.endPeriod].join("\u0000");
   const result = await runSelection.load(
     key,
     () => Promise.allSettled([
@@ -1519,16 +1648,27 @@ async function loadDetails({ preserveCurrent = false } = {}) {
         calibratedExplanationResult
       ] = results;
       const fatalErrors = [];
-      if (summaryResult.status === "fulfilled") {
+      if (summaryResult.status === "fulfilled" &&
+          summaryResult.value?.repo === run.repo &&
+          summaryResult.value?.source_run_id === run.source_run_id) {
         summary.value = summaryResult.value;
+      } else if (summaryResult.status === "fulfilled") {
+        fatalErrors.push("摘要响应与当前运行不一致，请重新读取。");
       } else {
         fatalErrors.push("摘要读取失败：" + (summaryResult.reason?.message || "未知错误"));
       }
-      if (metricsResult.status === "fulfilled") {
+      if (metricsResult.status === "fulfilled" && isMetricsDocumentFor(metricsResult.value, {
+        repo: run.repo,
+        runId: run.source_run_id,
+        startPeriod: query.startPeriod,
+        endPeriod: query.endPeriod
+      })) {
         metrics.value = metricsResult.value;
         if (!startPeriod.value && !endPeriod.value) {
           availablePeriods.value = (metricsResult.value.items || []).map((item) => item.period);
         }
+      } else if (metricsResult.status === "fulfilled") {
+        fatalErrors.push("指标响应与当前运行或月份范围不一致，请重新读取。");
       } else {
         fatalErrors.push("指标读取失败：" + (metricsResult.reason?.message || "未知错误"));
       }
@@ -1536,57 +1676,90 @@ async function loadDetails({ preserveCurrent = false } = {}) {
         healthResult, run, "baseline-v1", query, healthErrorMessage
       );
       health.value = baselineHealth.document;
+      healthReadFailed.value = baselineHealth.failed;
       healthError.value = baselineHealth.message;
 
       const calibratedHealthRead = resolveHealthRead(
         calibratedHealthResult, run, "calibrated-v1", query, calibratedHealthErrorMessage
       );
       calibratedHealth.value = calibratedHealthRead.document;
+      calibratedHealthReadFailed.value = calibratedHealthRead.failed;
       calibratedHealthError.value = calibratedHealthRead.message;
       if (coverageResult.status === "fulfilled") {
         const resultCoverage = coverageResult.value;
-        const validCoverage = Boolean(
-          resultCoverage &&
-          typeof resultCoverage === "object" &&
-          !Array.isArray(resultCoverage) &&
-          resultCoverage.version === 1 &&
-          resultCoverage.repo === run.repo &&
-          resultCoverage.source_run_id === run.source_run_id &&
-          ["full", "partial", "missing", "unknown"].includes(resultCoverage.status) &&
-          Array.isArray(resultCoverage.periods)
-        );
+        const validCoverage = isCoverageDocumentFor(resultCoverage, {
+          repo: run.repo,
+          runId: run.source_run_id,
+          startPeriod: query.startPeriod,
+          endPeriod: query.endPeriod
+        });
         if (!validCoverage) {
-          coverageError.value = "覆盖响应结构或运行身份无效，请重新读取。";
+          coverageError.value = "覆盖响应与当前运行或月份范围不一致，请重新读取。";
+          coverageReadFailed.value = true;
         } else {
           coverage.value = resultCoverage;
         }
       } else {
         coverageError.value = "来源覆盖读取失败：" + (coverageResult.reason?.message || "未知错误");
+        coverageReadFailed.value = true;
       }
 
       const explanationResults = [
-        [
-          healthExplanationResult,
-          "baseline-v1",
-          baselineHealth.document,
-          healthExplanation,
-          healthExplanationError
-        ],
-        [
-          calibratedExplanationResult,
-          "calibrated-v1",
-          calibratedHealthRead.document,
-          calibratedHealthExplanation,
-          calibratedExplanationError
-        ]
+        {
+          result: healthExplanationResult,
+          modelId: "baseline-v1",
+          healthDocument: baselineHealth.document,
+          healthFailed: baselineHealth.failed,
+          explanationRef: healthExplanation,
+          errorRef: healthExplanationError,
+          notFoundRef: healthExplanationNotFound,
+          failedRef: healthExplanationReadFailed
+        },
+        {
+          result: calibratedExplanationResult,
+          modelId: "calibrated-v1",
+          healthDocument: calibratedHealthRead.document,
+          healthFailed: calibratedHealthRead.failed,
+          explanationRef: calibratedHealthExplanation,
+          errorRef: calibratedExplanationError,
+          notFoundRef: calibratedExplanationNotFound,
+          failedRef: calibratedExplanationReadFailed
+        }
       ];
-      for (const [result, modelId, healthDocument, explanationRef, errorRef] of explanationResults) {
+      for (const {
+        result,
+        modelId,
+        healthDocument,
+        healthFailed,
+        explanationRef,
+        errorRef,
+        notFoundRef,
+        failedRef
+      } of explanationResults) {
         if (result.status !== "fulfilled") {
           explanationRef.value = null;
-          errorRef.value = healthExplanationErrorMessage(result.reason, modelId);
-          if (modelId === "baseline-v1") {
+          const notFound = isOptionalHealthNotFound(result.reason);
+          notFoundRef.value = notFound;
+          failedRef.value = !notFound || Boolean(healthDocument) || healthFailed;
+          if (!healthDocument && !healthFailed && notFound) {
+            errorRef.value = healthExplanationLoadMessage(result.reason, modelId, {
+              healthMissing: true
+            });
+          } else if (healthDocument && notFound) {
+            errorRef.value = healthExplanationLoadMessage(result.reason, modelId);
+          } else if (notFound) {
+            errorRef.value = "健康度成果读取失败，评分解释无法与当前运行核对，已禁用导出。";
           } else {
+            errorRef.value = healthExplanationLoadMessage(result.reason, modelId);
           }
+          continue;
+        }
+
+        notFoundRef.value = false;
+        if (!healthDocument || healthFailed) {
+          explanationRef.value = null;
+          failedRef.value = true;
+          errorRef.value = "当前运行缺少可核对的健康度成果，但评分解释接口返回了数据，已禁用导出。";
           continue;
         }
 
@@ -1600,18 +1773,18 @@ async function loadDetails({ preserveCurrent = false } = {}) {
         });
         if (!validExplanation) {
           explanationRef.value = null;
+          failedRef.value = true;
           errorRef.value = "评分解释响应与当前运行、范围或模型不一致，请重新读取。";
-          if (modelId === "baseline-v1") {
-          } else {
-          }
           continue;
         }
+        failedRef.value = false;
         explanationRef.value = result.value;
       }
 
       if (fatalErrors.length) {
         globalError.value = fatalErrors.join("；");
       }
+      loadedDashboardIdentity.value = requestIdentity;
     }
   );
   if (result.status === "stale") {
@@ -1820,6 +1993,8 @@ function retryHiveReports() {
 
 onMounted(() => {
   themePreference.value = readThemePreference();
+  refreshPywebviewAvailability();
+  window.addEventListener("pywebviewready", refreshPywebviewAvailability);
   if (typeof window !== "undefined" && window.matchMedia) {
     systemMediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
     systemPrefersDark.value = systemMediaQuery.matches;
@@ -1838,6 +2013,10 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  dashboardExportAction.invalidate();
+  if (typeof window !== "undefined") {
+    window.removeEventListener("pywebviewready", refreshPywebviewAvailability);
+  }
   hiveListRequestSerial += 1;
   hiveDetailRequestSerial += 1;
   if (typeof document !== "undefined") {
