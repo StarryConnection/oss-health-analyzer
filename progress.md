@@ -498,3 +498,9 @@
 - 原生子代理实际查看24张图并保留26日志；root独立校验50项大小/SHA全部一致。子代理与root分别独占绑定并立即释放8766/18766成功；最后CIM新枚举拒绝，不据此声明整机普查。取消夹具仅删除精确job JSON，序列化形状错误使完整前后快照比较未验证；root另确认任务JSON0、curated59无差异。
 - 独立审查发现混合批次、真实HTTP确认与实际JobStore活动门禁测试缺口，前端worker只新增7场景，7/7和邻近85项通过；root最后隔离cwd全量526passed/1skipped/2warnings（66.52秒，exit0），编译src/tests/scripts0。仅测试新增提交572b892；产品代码/脚本/资源与干净构建92c0115保持一致，未重建EXE。
 - 最后原始59聚合文件及tracked根README、旧EXE3、新EXE、副本59均核对不变；未复制环境文件/raw/标注/报告/历史任务。启动生成的1字节reports/runtime执行锁单独计数，初次保护脚本误判与纠正记录均保留。最终入口、24项路线图门槛和文档一致性由root收口，生成材料保持Git忽略，完成后停止本轮开发。
+# 2026-10-08：计划62–64 / 70首轮开工
+
+- 读取软件增强计划书及当前Git/根管理记录；确认clean `77bedd7`、master、单工作树，62–64默认首轮，65–69保持pending。
+- 用户在本会话确认子代理及 `gpt-6-luna / max`；三个worker仅在只读审计中，未自行提交或启动服务。主代理维护记录、保护和集成。
+- 新建ignored验收根 `build/acceptance/enhancement-20261008-01a118ea/` 和空cwd。首次保护枚举由于历史thesis目录ACL失败，保留失败并改为带不可读范围的清单；初次宽范围AGENTS搜索遇归档ACL拒绝，后续缩小至实际仓库。
+- 应用coding-principles、ponytail、planning-with-files；后续前端/原生操作使用相应测试和Computer Use技能。未执行网络采集、容器/数据库或真实工作区写入。

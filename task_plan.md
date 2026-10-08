@@ -1,3 +1,22 @@
+# 计划62–64 / 70：首轮软件增强实施（2026-10-08）
+
+用户要求根据计划书开始完善项目；本轮按默认范围实施62、63、64及70，65–69仍为后续路线。开工基线为 `master` / clean `77bedd7ba54d2c66d0c422777a5b3b5a3386e00b`，单一工作树，相关其他聊天空闲。用户在本会话确认使用子代理及 `gpt-6-luna / max`。
+
+| 阶段 | 实现 | 自动验证 | 浏览器 | 新EXE原生 |
+| --- | --- | --- | --- | --- |
+| 开工审计与保护 | in_progress | pending | 不适用 | 不适用 |
+| 62.1 来源契约与兼容读取 | pending | pending | 不适用 | 不适用 |
+| 62.2 完整性展示与指南 | pending | pending | pending | pending |
+| 63.1 历史参数评分解释 | pending | pending | 不适用 | 不适用 |
+| 63.2 解释页面与指南 | pending | pending | pending | pending |
+| 64.1 CSV/HTML生成与字段契约 | pending | pending | pending | pending |
+| 64.2 页面、原生保存与指南 | pending | pending | pending | pending |
+| 70 集成、clean HEAD构建与交接 | pending | pending | pending | pending |
+
+子代理先只读审计再确定独占文件边界：coverage_backend负责62后端，scoring_backend负责63计算，frontend_enhancement负责Vue页面；主代理负责导出/桌面桥接/API接入、文档、提交和验收。保护其他修改及真实数据，不启动GitHub采集、Docker、数据库或集群。使用独立ignored目录 `build/acceptance/enhancement-20261008-01a118ea/`；所有测试从其空cwd运行并显式指定repo pytest.ini/tests/PYTHONPATH。旧包和用户原实例保持。
+
+本轮错误与限制：初次全目录AGENTS搜索遇归档临时目录ACL拒绝，缩小到实际仓库及祖先后未发现额外AGENTS；首次保护枚举被 `data/reports/thesis/health-v1-2024-2025` ACL拒绝中止，改为记录可读取文件哈希及不可读取目录，不能声称保护清单覆盖所有文件。以下规划和既有计划记录保留历史。
+
 # 计划62–70：软件增强路线图准备（2026-10-08）
 
 ## 当前状态：计划书编制完成，增强功能尚未实施
