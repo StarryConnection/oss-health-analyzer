@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from project_health import __version__
 from project_health.analytics.coverage import build_coverage
+from project_health.analytics.health_explanation import explain_health
 
 from .control import ControlRuntime, create_control_router
 from .curated import CuratedDataError
@@ -324,6 +325,26 @@ def curated_coverage(
         raise _handle_curated_error(exc) from exc
 
 
+@read_router.get(
+    "/api/v1/projects/{owner}/{repo}/runs/{run_id}/health-explanation",
+    response_model=dict[str, object],
+    tags=["curated"],
+)
+def curated_health_explanation(
+    owner: str, repo: str, run_id: str,
+    start_period: str | None = None, end_period: str | None = None,
+    model: str = "baseline-v1",
+) -> dict[str, object]:
+    """Return temporary scoring evidence using only this result's embedded model."""
+    try:
+        health = get_health(owner, repo, run_id, start_period, end_period, model)
+        metrics = get_metrics(owner, repo, run_id, start_period, end_period)
+        return {
+            "repo": health["repo"], "source_run_id": health["source_run_id"],
+            **explain_health(metrics["items"], health),
+        }
+    except CuratedDataError as exc:
+        raise _handle_curated_error(exc) from exc
 
 
 def create_app(control_runtime: ControlRuntime | None = None) -> FastAPI:

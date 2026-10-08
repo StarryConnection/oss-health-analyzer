@@ -754,3 +754,34 @@ def test_coverage_endpoint_keeps_legacy_unknown_and_reports_missing_materialized
     assert len(filtered.json()["periods"]) == 1
     assert filtered.json()["periods"][0]["has_metrics"] is False
     assert client.get(path, params={"start_period": "2026-13"}).status_code == 400
+
+
+def test_scoring_explanation_endpoint_preserves_scores_and_uses_selected_periods(
+    tmp_path: Path, monkeypatch: Any,
+) -> None:
+    root = tmp_path / "curated"
+    run_dir = make_run(root)
+    monkeypatch.setenv("CURATED_DATA_ROOT", str(root))
+    before = {item.name: item.read_bytes() for item in run_dir.iterdir() if item.is_file()}
+    base = "/api/v1/projects/example/project/runs/run-001/"
+    original = client.get(base + "health").json()
+    response = client.get(base + "health-explanation")
+    assert response.status_code == 200
+    explanation = response.json()
+    assert explanation["repo"] == "example/project"
+    assert explanation["source_run_id"] == "run-001"
+    assert explanation["model_id"] == original["model"]["name"]
+    assert explanation["configuration_source"] == "embedded"
+    assert [item["score"] for item in explanation["periods"]] == [
+        item["score"] for item in original["periods"]
+    ]
+    for item in explanation["periods"]:
+        assert item["available"] is True
+        assert abs(item["contribution_sum"] + item["rounding_difference"] - item["score"]) < 1e-6
+    filtered = client.get(base + "health-explanation",
+                          params={"start_period": "2026-02", "end_period": "2026-02"})
+    assert filtered.status_code == 200
+    assert [item["period"] for item in filtered.json()["periods"]] == ["2026-02"]
+    assert filtered.json()["periods"][0]["change"]["previous_period"] is None
+    assert client.get(base + "health-explanation", params={"model": "calibrated-v1"}).status_code == 404
+    assert {item.name: item.read_bytes() for item in run_dir.iterdir() if item.is_file()} == before
