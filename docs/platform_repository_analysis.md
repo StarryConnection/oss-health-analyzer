@@ -2,6 +2,8 @@
 
 本功能按 [Gitee 71–75](plans/gitee_repository_analysis_plan_2026-10-11.md) 与 [GitLab 76–80](plans/gitlab_repository_analysis_plan_2026-10-11.md) 实施。现有 GitHub v1 成果继续使用原目录、指标和模型；新平台使用统一 v2 身份。两模型是迁移应用，尚未针对本平台校准。65–69、模型重训及跨平台同屏比较不在本轮范围内。
 
+2026-10-11已完成自动、合成、浏览器及原生验收：独立Gitee0.4.0/GitLab0.5.0包均从clean提交构建，保存、取消、占用失败保留和无PAT离线重开通过。实际证据和包身份见[Gitee验收](experiments/gitee_repository_analysis_acceptance_2026-10-11.md)、[GitLab验收](experiments/gitlab_repository_analysis_acceptance_2026-10-11.md)；后续获准真实样本分别按[Gitee交接](plans/gitee_repository_analysis_handoff_2026-10-11.md)、[GitLab交接](plans/gitlab_repository_analysis_handoff_2026-10-11.md)补做联网验收。
+
 ## 在界面中新建分析
 
 1. 打开“新增分析”，选择 Gitee 或 GitLab、相应实例及 UTC 日期窗口。Gitee 使用 `owner/repo`；GitLab 可使用 `group/subgroup/project`。也可填该实例上的 HTTPS 仓库 URL。

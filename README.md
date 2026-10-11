@@ -6,7 +6,9 @@
 
 ## 当前状态
 
-Gitee / GitLab 计划71–80的公共 v2 管线、实例与会话凭据、受保护读取、严格离线导入及前端导出已实施，正完成浏览器与 clean 新 EXE 验收。691项 Python 全量回归通过（1条件跳过、2既有警告），前端77项与构建通过；六个合成场景已贯通采集到双模型/API及12份CSV/HTML。GitLab原生无id资源键、覆盖文案与窄屏离线导出已修正，最终包重新从clean提交构建。0.4.0为 Gitee 验收版本，GitLab 按计划单独推进0.5.0；共享实现并行完成，两平台分别记录证据。使用方式及 v2 契约见 [新平台指南](docs/platform_repository_analysis.md)。真实联网样本尚未提供，保持待验收；新平台模型为迁移应用，尚未针对本平台校准。以下保留此前交付历史。
+Gitee / GitLab 计划71–80的功能、自动回归、合成完整管线、浏览器与独立新 EXE 原生验收已完成。当前源码版本 **0.5.0**；[Gitee最终0.4.0包](dist/windows-gitee-20261011-01a129b9-02/ProjectHealthStudio.exe)来自clean `1c60525`，[GitLab独立0.5.0包](dist/windows-gitlab-20261011-01a129b9-01/ProjectHealthStudio.exe)来自clean `d2396f3`，两平台分别保留包与证据。691项 Python通过（1条件跳过、2既有警告）、前端77/77及构建通过；六个合成场景贯通采集到双模型/API和12份导出，独立2339断言无差异，16项浏览器交互通过。两包实际完成原生CSV/HTML保存、取消、占用失败保留及无PAT离线重开；1244项真实配置/数据/旧包保护核对无变化，本轮实例正常退出、专用端口释放。
+
+使用方式见[新平台指南](docs/platform_repository_analysis.md)，构建身份、分层结论及限制见[Gitee验收](docs/experiments/gitee_repository_analysis_acceptance_2026-10-11.md)与[GitLab验收](docs/experiments/gitlab_repository_analysis_acceptance_2026-10-11.md)，接续见[Gitee交接](docs/plans/gitee_repository_analysis_handoff_2026-10-11.md)与[GitLab交接](docs/plans/gitlab_repository_analysis_handoff_2026-10-11.md)。真实公开、私有及自建实例联网尚无获准样本，保持待验收；新平台模型为迁移应用，尚未针对本平台校准。65–69仍待实施。以下保留此前交付历史。
 
 软件增强首轮 **62–64 / 70 已完成**：看板与资料库显示来源覆盖和统计限制，双模型提供逐月评分输入、有效权重及贡献说明，当前筛选范围可导出 CSV 和离线可打印 HTML。版本为 **0.3.0**，最新包位于 `dist/windows-enhancement-20261008-01a118ea-02`，来自 clean `4241af9`。Python 集成回归 **620 passed、1 skipped、2 warnings**，前端 **62 项通过**；浏览器19场景通过，默认渲染新EXE实测覆盖状态、评分键盘操作、最小窗口、单月/多月原生保存、取消、文件占用失败及同配置重开。离线HTML的11页A4打印经逐页审阅，两个默认实例父子自然退出0，专用端口已释放。具体证据与限制见[本轮验收记录](docs/experiments/software_enhancement_acceptance_2026-10-11.md)，使用方法见[增强指南](docs/software_enhancements.md)，接续状态见[交接说明](docs/plans/software_enhancement_handoff_2026-10-11.md)。计划65–69保留待实施。
 

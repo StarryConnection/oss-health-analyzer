@@ -1,3 +1,15 @@
+# 2026-10-11：Gitee / GitLab功能及独立桌面包交付
+
+- 71–80功能、自动回归、合成完整管线、浏览器和原生完成；真实公开/私有及自建实例联网保留待验收。当前源码0.5.0，65–69、模型重训和同屏跨平台比较未实施。
+- 最终完整回归691 passed / 1条件skipped / 2既有warnings（74.01秒，exit0），前端77/77、build、compileall及13CLI help通过。Edge155的16项实际交互通过，六场景12导出独立2339断言0差异；5项机器原因码展示观察保留。
+- Gitee0.4.0最终02从clean1c60525构建，GitLab0.5.0独立01从cleand2396f3构建；实际版本/源码/build ID/EXE/JS-CSS与sidecar及staging一致。两包均原生保存CSV/HTML且与同一API snapshot逐字节匹配，取消不写、占用失败保留旧目标并清临时文件、无PAT同配置离线重开通过。实际HTML禁JS断网、1440/390布局和长身份/17列表格已审阅；本轮系统打印及逐页PDF未验收。
+- 1244个真实.env/config/data/旧dist文件最终0变化，初始不可读/reparse0；两平台各24合成curated0变化。最终包前后真实宿主偏好哈希相同；首候选之前无独立宿主偏好哈希，所有原生轮次使用隔离profile，范围限制明确保留。
+- source03/04及Gitee01/02/03、GitLab01/02业务父子实际退出0；本轮主要进程0，19271/19274/19275独占绑定成功后释放。旧包、旧候选、初次失败与UTF-8/长路径环境修正日志保留。
+- 分平台[Gitee验收](docs/experiments/gitee_repository_analysis_acceptance_2026-10-11.md)、[GitLab验收](docs/experiments/gitlab_repository_analysis_acceptance_2026-10-11.md)及[Gitee交接](docs/plans/gitee_repository_analysis_handoff_2026-10-11.md)、[GitLab交接](docs/plans/gitlab_repository_analysis_handoff_2026-10-11.md)已落盘，使用指南/原计划状态/索引/根管理记录同步。最终文档主题限定提交，不改写两个包的clean源码身份。
+- 收尾文档14份、102处本地链接、围栏/编码/行末/换行及原计划正文/根历史保留检查通过；两个EXE及sidecar身份再次匹配。视觉执行worker只读复核四份验收/交接中的77前端、16浏览器、离线宽窄与原生/打印范围，无事实冲突；主代理完成差异检查和白名单提交。
+
+以下保留实施过程的历史结果与当时未完成状态。
+
 # 2026-10-11：计划71–80实施开工
 
 - 续接最后验收：695d4a3 修复 GitLab 原生无 id 的 Release/contributor 去重，采集与端到端43项定向通过；688项此前全量已通过，修复后的完整回归继续。0.4候选01原生保存/取消/失败保留及自然关闭0已验证，因窄屏导出与覆盖文案问题重新修复并将构建独立02，不覆盖候选01。

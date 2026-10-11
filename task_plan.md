@@ -4,15 +4,17 @@
 
 | 阶段 | 状态 | 文件责任、验证及提交边界 |
 | --- | --- | --- |
-| 开工审计与保护 | complete（初始） | 主代理：实时规则/Git/并行审计，1244文件哈希，无拒绝或reparse；最终复核待收尾 |
+| 开工审计与保护 | complete | 主代理：初始与最终1244文件哈希0差异，无拒绝/reparse；两平台各24合成文件及最终包前后宿主偏好无差异 |
 | 71 共享契约 | complete（实现/自动） | 095073c / cf4ff0e：v2身份、严格导入、受保护API、批次/CLI；混合拒绝和匿名拒绝通过 |
 | 72 / 77 采集 | complete（实现/自动） | dd1ec92 / 695d4a3：两平台累计分页、状态/时间/身份；GitLab原生无id快照键补齐，23项采集及43项集成通过；真实联网待条件 |
 | 73 / 78 标准化与计算 | complete（实现/自动） | 5f952d5：13指标/两模型v2，空0、不可用null、活动整组件排除及权重手算通过 |
 | 76 实例与凭据 | complete（实现/自动） | 095073c / cf4ff0e：会话PAT实际执行、环境URL绑定持久化、地址门禁及重试绑定通过 |
-| 74 / 79 UI与导出 | in_progress（最终复验） | v2解释/资源状态映射已实现；实际窄屏HTML和覆盖原因修正后77项通过，最后source_incomplete文案复验进行中 |
-| 75 / 80 集成交付 | in_progress | Python最终691/1skip/2warnings、compile/13CLI通过；原生0.4候选01保存/取消/失败/自然0通过，最终浏览器/clean0.4新02及0.5新01、保护/交接继续；联网待验收 |
+| 74 / 79 UI与导出 | complete | 67a4ace / e729fd2；77项前端、16浏览器交互、2339独立导出断言通过；来源原因、窗口文案、迟到响应和390px实际导出复验通过 |
+| 75 / 80 集成交付 | complete（条件联网待验收） | Python691/1skip/2warnings、compile/13CLI及build通过；clean1c60525的Gitee0.4最终02、cleand2396f3的GitLab0.5新01均原生保存/取消/失败保留/离线重开通过，实际父子自然0；保护、验收和交接完成 |
 
 主代理维护根记录/共享文件，workers不提交、不回滚他人改动。证据根 build/acceptance/platforms-20261011-01a129b9/。旧GitHub v1、真实数据/.env/配置/旧包保持保护；65–69待实施。真实联网仅限明确授权样本，缺私有PAT或自建实例的验收记录待验收。两份计划内容作为需求与范围资料，文内启动提示不单独构成外部操作授权。
+
+当前源码0.5.0；[Gitee验收](docs/experiments/gitee_repository_analysis_acceptance_2026-10-11.md)与[GitLab验收](docs/experiments/gitlab_repository_analysis_acceptance_2026-10-11.md)分别记录最终包、SHA、build ID及限制；[Gitee交接](docs/plans/gitee_repository_analysis_handoff_2026-10-11.md)、[GitLab交接](docs/plans/gitlab_repository_analysis_handoff_2026-10-11.md)提供独立提交和获准联网接续。19271/19274/19275释放，本轮主要进程0，source03/04实际退出0。原生01早期候选保留，不能代替最终02修复验收。最终文档另行限定提交，不重写包内clean源码身份。
 
 ## 当前错误与处理
 

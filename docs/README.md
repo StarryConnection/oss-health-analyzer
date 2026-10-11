@@ -7,6 +7,8 @@
 - [项目总览与快速开始](../README.md)：项目当前能力、数据流、运行方式和关键目录树。
 - [毕设目录职责与存放规则](workspace_layout.md)：整个毕设目录的软件、文档、数据、发布包与历史归档导航。
 - [开发手册](DEVELOPMENT.md)：环境配置、测试、敏感信息和提交约定。
+- [Gitee / GitLab分析指南](platform_repository_analysis.md)：已实现的平台/实例、v2身份、凭据、缺失指标、控制读取、导入与CSV/HTML。
+- [Gitee 0.4.0验收](experiments/gitee_repository_analysis_acceptance_2026-10-11.md)与[GitLab 0.5.0验收](experiments/gitlab_repository_analysis_acceptance_2026-10-11.md)：自动、合成、浏览器和原生通过；真实联网分项待验收。
 - [系统架构说明](architecture/system_overview.md)：模块职责、数据契约和实现边界。
 - [第二阶段：本地应用工作台与统一 CLI](stage2_local_studio.md)：计划 46–55 的范围、验收、安全边界和提交顺序。
 - [Windows 桌面版](windows_desktop.md)：打包、运行、凭据输入、数据根目录与 WebView2 浏览器模式。
@@ -23,8 +25,10 @@
 
 - [软件增强计划书：计划 62–70](plans/software_enhancement_roadmap_2026-10-08.md)：完整性、评分解释、界面导出及后续比较/恢复/社区指标/性能路线。默认首轮 62–64 与 70 已交付，65–69 仍待实施。
 - [软件增强首轮交接](plans/software_enhancement_handoff_2026-10-11.md)：0.3.0 已交付范围、构建身份、分层验收与已知限制。
-- [Gitee 仓库分析计划书：计划 71–75](plans/gitee_repository_analysis_plan_2026-10-11.md)：公开/授权私有仓库、共享平台契约、缺失指标与评分、界面导出及分层验收。计划书完成，功能待实施。
-- [GitLab 仓库分析计划书：计划 76–80](plans/gitlab_repository_analysis_plan_2026-10-11.md)：GitLab.com / HTTPS 自建实例、公开/internal/授权私有仓库、实例隔离及兼容矩阵；依赖计划 71 公共契约。计划书完成，功能待实施。
+- [Gitee 仓库分析计划书：计划 71–75](plans/gitee_repository_analysis_plan_2026-10-11.md)：共享契约、采集、缺失评分及导出已实施，独立0.4.0包已验收；真实公开/私有联网待验收。
+- [Gitee功能交接](plans/gitee_repository_analysis_handoff_2026-10-11.md)：最终包、提交、公共契约、保护和获准样本接续步骤。
+- [GitLab 仓库分析计划书：计划 76–80](plans/gitlab_repository_analysis_plan_2026-10-11.md)：官方/HTTPS自建实例、子组与MR、凭据隔离已实施，独立0.5.0包已验收；四类真实联网及服务器兼容性待验收。
+- [GitLab功能交接](plans/gitlab_repository_analysis_handoff_2026-10-11.md)：复用Gitee公共基础的实际状态、原生字段、兼容矩阵及待验收条件。
 
 ## 实验和论文支撑
 
