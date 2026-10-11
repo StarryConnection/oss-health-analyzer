@@ -169,6 +169,31 @@ def _load_batch_manifest(
             )
             continue
 
+        source_error = None
+        if source_status == "partial_failure":
+            has_error = "error" in raw_item
+            has_error_type = "error_type" in raw_item
+            if has_error != has_error_type:
+                raise PipelineError(
+                    f"input batch manifest partial item {index} error fields are invalid"
+                )
+            if has_error:
+                error_type = raw_item.get("error_type")
+                error = raw_item.get("error")
+                if (
+                    error_type != "PartialCollectionError"
+                    or not isinstance(error, str)
+                    or not error.strip()
+                    or len(error) > 4096
+                ):
+                    raise PipelineError(
+                        f"input batch manifest partial item {index} error is invalid"
+                    )
+                source_error = {
+                    "type": error_type,
+                    "message": _sanitize_error(error),
+                }
+
         run_id = raw_item.get("run_id")
         run_directory = raw_item.get("run_directory")
         if not _is_safe_name(run_id):
@@ -191,7 +216,7 @@ def _load_batch_manifest(
                 run_id=run_id,
                 run_directory=expected_directory,
                 raw_directory=raw_directory,
-                source_error=None,
+                source_error=source_error,
                 repository_identity=identity,
             )
         )
@@ -238,6 +263,15 @@ def _run_item(
             }
         )
         return result
+
+    if item.source_error is not None:
+        result["errors"].append(
+            {
+                "stage": "source_collection",
+                "type": item.source_error["type"],
+                "message": item.source_error["message"],
+            }
+        )
 
     try:
         processed_directory = process_run(item.raw_directory, processed_root)

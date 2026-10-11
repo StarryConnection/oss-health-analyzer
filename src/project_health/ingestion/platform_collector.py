@@ -137,7 +137,9 @@ class PlatformRestClient:
             if not valid_budget:
                 raise ValueError("retry_wait_budget must be a finite non-negative number")
         if not isinstance(token, str) or not token.strip():
-            raise ValueError("a non-empty platform token is required")
+            raise ValueError(
+                "a session token is required for this platform instance; set it in the local session and retry"
+            )
 
         self.platform = platform
         self.instance_url = instance_url.rstrip("/")
@@ -245,7 +247,10 @@ class PlatformRestClient:
             if url in visited:
                 raise PlatformApiError("pagination repeated a page URL")
             if len(visited) >= max_pages:
-                raise PlatformApiError(f"pagination limit reached before the last page ({max_pages})")
+                raise PlatformApiError(
+                    f"pagination limit reached before the last page ({max_pages}); "
+                    "increase max_pages and retry to complete this resource"
+                )
             visited.add(url)
             if on_request is not None:
                 on_request(len(visited))
@@ -334,11 +339,21 @@ class PlatformRestClient:
                     raise PlatformApiError("platform returned an invalid JSON response") from exc
             except HTTPError as exc:
                 if self._should_retry(exc.code, exc.headers) and attempt < self.max_retries:
+                    try:
+                        delay = self._retry_delay(exc.headers, attempt)
+                    except PlatformApiError as retry_error:
+                        if retry_error.status is not None:
+                            raise
+                        raise PlatformApiError(
+                            f"{retry_error} (HTTP {exc.code})", status=exc.code
+                        ) from None
                     waited_seconds = self._wait_before_retry(
-                        self._retry_delay(exc.headers, attempt), waited_seconds
+                        delay, waited_seconds, status=exc.code
                     )
                     continue
-                raise PlatformApiError(f"{self.platform} returned HTTP {exc.code}", status=exc.code) from None
+                raise PlatformApiError(
+                    self._http_error_message(exc.code, exc.headers), status=exc.code
+                ) from None
             except (URLError, TimeoutError, OSError) as exc:
                 reason = exc.reason if isinstance(exc, URLError) else exc
                 if isinstance(reason, ssl.SSLError):
@@ -361,6 +376,35 @@ class PlatformRestClient:
             or lowered.get("x-ratelimit-remaining") == "0"
         )
 
+    def _http_error_message(self, status: int, headers: Mapping[str, str]) -> str:
+        if status == 401:
+            return (
+                f"{self.platform} returned HTTP 401; authentication was rejected. "
+                "Set or refresh the session token for this instance, then retry."
+            )
+        if status == 403:
+            if self._should_retry(status, headers):
+                return (
+                    f"{self.platform} returned HTTP 403; access may be denied or rate-limited. "
+                    "Verify the token permissions and repository access, then retry after the limit resets."
+                )
+            return (
+                f"{self.platform} returned HTTP 403; verify the token permissions and "
+                "repository access, then retry."
+            )
+        if status == 404:
+            return (
+                f"{self.platform} returned HTTP 404; the repository or resource may be missing "
+                "or hidden from this account. Verify the path, instance URL, and access; "
+                "the response cannot distinguish these causes."
+            )
+        if status == 429:
+            return (
+                f"{self.platform} returned HTTP 429; the server is rate-limiting requests. "
+                "Retry later."
+            )
+        return f"{self.platform} returned HTTP {status}"
+
     def _retry_delay(self, headers: Mapping[str, str], attempt: int) -> float:
         lowered = {key.lower(): value for key, value in headers.items()}
         retry_after = lowered.get("retry-after")
@@ -370,7 +414,10 @@ class PlatformRestClient:
                 try:
                     return float(int(retry_after.lstrip("0") or "0"))
                 except (OverflowError, ValueError):
-                    raise PlatformApiError("Retry-After delay exceeds the supported wait range") from None
+                    raise PlatformApiError(
+                        "Retry-After delay is outside the supported wait range; "
+                        "the request was stopped instead of retrying early; retry later"
+                    ) from None
             try:
                 retry_at = parsedate_to_datetime(retry_after)
                 if retry_at.tzinfo is None:
@@ -387,12 +434,17 @@ class PlatformRestClient:
                 pass
         return float(min(60, 2**attempt))
 
-    def _wait_before_retry(self, seconds: float, waited_seconds: float) -> float:
+    def _wait_before_retry(
+        self, seconds: float, waited_seconds: float, *, status: int | None = None
+    ) -> float:
         self._check_cancelled()
         budget = self._retry_wait_budget
         if budget is not None and seconds > budget - waited_seconds:
+            status_hint = f" after HTTP {status}" if status is not None else ""
             raise PlatformApiError(
                 "configured per-request retry-wait budget would be exceeded"
+                f"{status_hint}; no retry was sent early; retry later",
+                status=status,
             )
         self._wait(seconds)
         return waited_seconds + seconds
@@ -568,7 +620,10 @@ def collect_platform_repository(
                 _check_cancelled(cancel_requested)
                 remaining_pages = max_pages - stats["requests"]
                 if remaining_pages <= 0:
-                    reason = f"resource page limit reached before state {request_spec.label} was requested"
+                    reason = (
+                        f"resource page limit reached before state {request_spec.label} was requested; "
+                        "increase max_pages and retry to complete this resource"
+                    )
                     incomplete_reasons.append(reason)
                     stats["end_reached"] = False
                     for pending in requests[request_index:]:

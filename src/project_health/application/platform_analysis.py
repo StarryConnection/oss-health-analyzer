@@ -13,6 +13,9 @@ from .analysis import AnalysisCancelled, AnalysisPlan, _check_cancelled
 from .platform_registry import PlatformRegistry
 
 
+_PARTIAL_RESOURCE_NAMES = ("commits", "issues", "pull_requests", "contributors", "releases")
+
+
 def collect_platform_batch(plan: AnalysisPlan, raw_root: Path, *, token=None, cancel_check=None) -> Path:
     from project_health.ingestion.platform_collector import collect_platform_repository
 
@@ -31,8 +34,13 @@ def collect_platform_batch(plan: AnalysisPlan, raw_root: Path, *, token=None, ca
                                               token=selected_token, cancel_requested=cancel_check)
             manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
             _check_cancelled(cancel_check)
-            items.append({"repo": repo, "status": manifest["status"], "run_id": run.name,
-                          "run_directory": f"{run.parent.name}/{run.name}", "repository_identity": manifest["repository_identity"]})
+            item = {"repo": repo, "status": manifest["status"], "run_id": run.name,
+                    "run_directory": f"{run.parent.name}/{run.name}", "repository_identity": manifest["repository_identity"]}
+            if manifest["status"] == "partial_failure":
+                message = _partial_resource_message(manifest, selected_token, raw_root, run)
+                if message:
+                    item.update(error_type="PartialCollectionError", error=message)
+            items.append(item)
         except AnalysisCancelled:
             raise
         except Exception as exc:
@@ -48,3 +56,27 @@ def collect_platform_batch(plan: AnalysisPlan, raw_root: Path, *, token=None, ca
     partial.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     partial.replace(target)
     return batch_dir
+
+
+def _partial_resource_message(manifest, token, raw_root: Path, run: Path) -> str | None:
+    resources = manifest.get("resources")
+    if not isinstance(resources, dict):
+        return None
+    paths = (str(raw_root), str(raw_root.resolve()), str(run), str(run.resolve()),
+             str(Path.cwd()), str(Path.cwd().resolve()))
+    reasons = []
+    for name in _PARTIAL_RESOURCE_NAMES:
+        resource = resources.get(name)
+        if not isinstance(resource, dict) or resource.get("status") not in {"incomplete", "unavailable"}:
+            continue
+        reason = resource.get("reason")
+        if isinstance(reason, str) and reason.strip():
+            safe_reason = sanitize_error_message(reason, secrets=(token,), paths=paths)
+            reasons.append(f"{name}: {safe_reason}")
+    if not reasons:
+        return None
+    return sanitize_error_message(
+        "Collection is partial. " + "; ".join(reasons),
+        secrets=(token,),
+        paths=paths,
+    )
