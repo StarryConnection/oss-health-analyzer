@@ -2,6 +2,8 @@
 
 本项目默认使用普通本地 Python 环境。Spark/HDFS 是可选验证和单运行物化路径，不是 Python 开发和测试的前置条件。
 
+Gitee / GitLab 的统一身份、v2 成果、CLI 批次、实例/PAT 边界与 files 后端限制见 [新平台分析指南](platform_repository_analysis.md)。开发及验收从隔离空 cwd 执行；完整测试的 PYTHONPATH 同时包含软件仓库 `src` 与仓库根，以导入既有 scripts 测试辅助模块。新平台哈希目录较长，验收 basetemp 使用短且被 Git 忽略的目录，首次路径限制失败须保留日志。
+
 ## 环境准备
 
 建议使用 Python 3.10 或更高版本。

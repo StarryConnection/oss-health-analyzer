@@ -1,3 +1,16 @@
+# 2026-10-11：计划71–80实施开工
+
+- 当前实现分五次限定提交：095073c身份/凭据、5f952d5分析v2、dd1ec92采集、cf4ff0e控制/导入/CLI、67a4ace前端/导出指南。前端冻结75项通过及build成功；浏览器发现并修复v2 explanation.version旧校验和collection状态映射。clean0.4.0构建准备中，原生/联网状态分别记录，不提前标通过。
+- 续接实施（用户已明确批准续接计划）：三个 worker 按原独占范围和 gpt-6-luna / max 恢复。214 Python 定向、73 前端及生产 build 为中断复验结果，完整 v2 链路当时在 metrics 的 v1 门禁失败，不能算新平台端到端验收。
+- 本轮开始补齐 metrics / health 的 v2 窗口、null 和组件排除，主代理修复 GitHub 会话 PAT 执行及自建 GitLab 环境 PAT 地址绑定重启保持，继续受保护读取与严格导入。
+- 当前真实 .env、config、data、旧 dist 共 1244 项可读文件建立 SHA256 清单；没有不可读或 reparse 项。清单及后续复核放在 ignored evidence 根。新增测试/成果只在隔离目录生成。
+- 新平台 raw→processed→13指标→双模型→受控API/解释→CSV/HTML 合成全链路已通过，六场景12导出位于 api-exports；同repo同run不同身份离线导入和匿名拒绝通过。首次 v2 health.source 白名单与 batch.partial_failure 门禁失败已修复并保留日志。
+- 本轮完整 Python 回归：687 passed / 1 skipped / 2既有弃用warnings（python-full10.log，70.43秒）。此前 full09 缺 scripts 导入路径已修正验收 PYTHONPATH；深层 Windows >260 字符临时路径和漏建短路径父目录的失败保留，短ignored basetemp复验通过。合法 collection.skipped（窗口过滤、去重）不再误判不完整；真正缺时间/ID仍null。
+
+- 读取两计划、项目AGENTS/开发约定与历史记录，核对实际clean master0a98311/单worktree/空闲相关聊天。
+- 用户确认子代理及gpt-6-luna/max，已分配三项有界独占任务。主代理负责公共契约、受保护API/导入/任务/配置、集成和提交。
+- 使用coding-principles、planning-with-files-zh、ponytail；证据根build/acceptance/platforms-20261011-01a129b9，测试空cwd不读真实.env。
+- 两次过量工具输出已改为小段读取；不存在settings.py改由rg定位。尚未采集真实仓库、构建新包或宣称验收。
 # 项目进度
 
 ## 2026-10-11：Gitee / GitLab 计划书落盘，功能待实施
