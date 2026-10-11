@@ -12,6 +12,9 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+from project_health.platforms import validate_repository_identity
+from .coverage import validate_source
+
 
 DEFAULT_MODEL_NAME = "baseline-v1"
 MODEL_NAME = DEFAULT_MODEL_NAME
@@ -416,22 +419,50 @@ def _read_input(source_dir: Path) -> tuple[Mapping[str, Any], list[dict[str, Any
 
     repo = summary.get("repo")
     source_run_id = summary.get("source_run_id")
-    if not isinstance(repo, str) or not _REPOSITORY_PATTERN.fullmatch(repo):
-        raise HealthError("summary repo must use the owner/name format")
+    if not isinstance(repo, str) or not repo.strip():
+        raise HealthError("summary repo is missing")
     if not isinstance(source_run_id, str) or not source_run_id:
         raise HealthError("summary source_run_id is missing")
     if source_run_id != source_dir.name:
         raise HealthError("source_run_id does not match the input directory")
-    expected_parent = repo.replace("/", "__", 1)
-    if source_dir.parent.name != expected_parent:
-        raise HealthError("repository directory does not match summary repo")
-    if summary.get("schema_version") != 1:
-        raise HealthError("summary schema_version must be 1")
+    schema_version = summary.get("schema_version")
+    if isinstance(schema_version, bool) or not isinstance(schema_version, int):
+        raise HealthError("summary schema_version is invalid")
+    if schema_version == 1:
+        if _REPOSITORY_PATTERN.fullmatch(repo) is None:
+            raise HealthError("summary repo must use the owner/name format")
+        expected_parent = repo.replace("/", "__", 1)
+        if source_dir.parent.name != expected_parent:
+            raise HealthError("repository directory does not match summary repo")
+        repository_identity = None
+    elif schema_version == 2:
+        try:
+            repository_identity = validate_repository_identity(summary.get("repository_identity"))
+        except (TypeError, ValueError) as exc:
+            raise HealthError("summary repository_identity is invalid") from exc
+        if repository_identity["path"] != repo:
+            raise HealthError("summary repo does not match repository_identity")
+        if source_dir.parent.name != repository_identity["repository_id"]:
+            raise HealthError("repository directory does not match repository_identity")
+        try:
+            if summary.get("source") is None:
+                raise ValueError("v2 summary source is missing")
+            validate_source(summary.get("source"))
+        except (TypeError, ValueError) as exc:
+            raise HealthError("summary source is invalid") from exc
+    else:
+        raise HealthError("summary schema_version is unsupported")
     if summary.get("granularity") != "month":
         raise HealthError("summary granularity must be month")
 
     period_count = _non_negative_int(summary.get("period_count"), "period_count")
-    rows = _read_metric_rows(metrics_path, repo, source_run_id)
+    rows = _read_metric_rows(
+        metrics_path,
+        repo,
+        source_run_id,
+        schema_version=schema_version,
+        repository_id=repository_identity["repository_id"] if repository_identity else None,
+    )
     if period_count != len(rows):
         raise HealthError("summary period_count does not match metrics rows")
 
@@ -455,6 +486,9 @@ def _read_metric_rows(
     path: Path,
     repo: str,
     source_run_id: str,
+    *,
+    schema_version: int = 1,
+    repository_id: str | None = None,
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     try:
@@ -474,7 +508,14 @@ def _read_metric_rows(
                 ) from exc
             if not isinstance(row, dict):
                 raise HealthError(f"metrics.jsonl:{line_number} must be an object")
-            _validate_metric_row(row, repo, source_run_id, line_number)
+            _validate_metric_row(
+                row,
+                repo,
+                source_run_id,
+                line_number,
+                schema_version=schema_version,
+                repository_id=repository_id,
+            )
             rows.append(row)
     return rows
 
@@ -484,14 +525,19 @@ def _validate_metric_row(
     repo: str,
     source_run_id: str,
     line_number: int,
+    *,
+    schema_version: int = 1,
+    repository_id: str | None = None,
 ) -> None:
     location = f"metrics.jsonl:{line_number}"
-    if row.get("schema_version") != 1:
-        raise HealthError(f"{location} schema_version must be 1")
+    if row.get("schema_version") != schema_version:
+        raise HealthError(f"{location} schema_version does not match the summary")
     if row.get("repo") != repo:
         raise HealthError(f"{location} has an unexpected repo")
     if row.get("source_run_id") != source_run_id:
         raise HealthError(f"{location} has an unexpected source_run_id")
+    if schema_version == 2 and row.get("repository_id") != repository_id:
+        raise HealthError(f"{location} has an unexpected repository_id")
 
     period = row.get("period")
     period_start = _parse_timestamp(row.get("period_start"), "period_start", location)
@@ -501,7 +547,10 @@ def _validate_metric_row(
         raise HealthError(f"{location} period boundaries are invalid")
 
     for field_name in _COUNT_FIELDS:
-        _non_negative_int(row.get(field_name), field_name, location)
+        value = row.get(field_name)
+        if schema_version == 2 and value is None:
+            continue
+        _non_negative_int(value, field_name, location)
     for field_name in _OPTIONAL_NUMBER_FIELDS:
         value = row.get(field_name)
         if value is None:
@@ -513,13 +562,20 @@ def _validate_metric_row(
         if field_name == "pr_merge_rate" and value > 1:
             raise HealthError(f"{location} pr_merge_rate must be between 0 and 1")
 
+    for sample_field, median_field in (
+        ("issue_closed_duration_sample_count", "issue_closed_median_days"),
+        ("pr_merged_duration_sample_count", "pr_merged_median_days"),
+    ):
+        if row[sample_field] is None and row[median_field] is not None:
+            raise HealthError(f"{location} {median_field} cannot exist without sample coverage")
+
     if row["issue_closed_duration_sample_count"] == 0 and row["issue_closed_median_days"] is not None:
         raise HealthError(f"{location} issue duration has no samples")
     if row["pr_merged_duration_sample_count"] == 0 and row["pr_merged_median_days"] is not None:
         raise HealthError(f"{location} PR duration has no samples")
-    if row["issue_closed_duration_sample_count"] > 0 and row["issue_closed_median_days"] is None:
+    if row["issue_closed_duration_sample_count"] is not None and row["issue_closed_duration_sample_count"] > 0 and row["issue_closed_median_days"] is None:
         raise HealthError(f"{location} issue duration is missing its median")
-    if row["pr_merged_duration_sample_count"] > 0 and row["pr_merged_median_days"] is None:
+    if row["pr_merged_duration_sample_count"] is not None and row["pr_merged_duration_sample_count"] > 0 and row["pr_merged_median_days"] is None:
         raise HealthError(f"{location} PR duration is missing its median")
 
 
@@ -590,8 +646,8 @@ def _build_result(
         else None
     )
 
-    return {
-        "schema_version": 1,
+    result = {
+        "schema_version": summary.get("schema_version", 1),
         "repo": summary["repo"],
         "source_run_id": summary["source_run_id"],
         "generated_at": _format_timestamp(datetime.now(timezone.utc)),
@@ -616,21 +672,34 @@ def _build_result(
         },
         "periods": periods,
     }
+    if summary.get("schema_version") == 2:
+        result["repository_identity"] = summary["repository_identity"]
+        if summary.get("source") is not None:
+            result["source"] = summary["source"]
+    return result
 
 
 def _component_scores(
     row: Mapping[str, Any],
     config: HealthModelConfig,
 ) -> dict[str, float | None]:
-    activity = _average(
-        _capped_score(row[field_name], cap)
-        for field_name, cap in config.activity_caps.items()
+    activity_inputs = [row.get(field_name) for field_name in config.activity_caps]
+    activity = (
+        _average(
+            _capped_score(row[field_name], cap)
+            for field_name, cap in config.activity_caps.items()
+        )
+        if all(value is not None for value in activity_inputs)
+        else None
     )
 
-    collaboration_values = [
-        _capped_score(row["active_contributor_count"], config.active_contributor_cap),
-    ]
-    if row["pr_merge_rate"] is not None:
+    active_contributor_count = row.get("active_contributor_count")
+    collaboration_values = (
+        [_capped_score(active_contributor_count, config.active_contributor_cap)]
+        if active_contributor_count is not None
+        else []
+    )
+    if row.get("pr_merge_rate") is not None:
         collaboration_values.append(round(float(row["pr_merge_rate"]) * 100, 2))
 
     responsiveness_values = [
@@ -640,7 +709,11 @@ def _component_scores(
     responsiveness = _average(value for value in responsiveness_values if value is not None)
     return {
         "activity": activity,
-        "collaboration": _average(collaboration_values),
+        "collaboration": (
+            _average(collaboration_values)
+            if active_contributor_count is not None
+            else None
+        ),
         "responsiveness": responsiveness,
     }
 

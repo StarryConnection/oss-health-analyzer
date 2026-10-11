@@ -6,12 +6,13 @@ import json
 import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median
 from typing import Any
 
 from .coverage import RESOURCE_NAMES, validate_source
+from project_health.platforms import validate_repository_identity
 
 
 RESOURCE_FILES = {
@@ -30,6 +31,15 @@ _RESOURCE_NAMES = {
     "releases": "release",
 }
 _REPOSITORY_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_PROCESSING_FIELDS = (
+    "status",
+    "input_records",
+    "written",
+    "invalid",
+    "duplicates",
+    "skipped",
+    "invalid_reasons",
+)
 
 
 class MetricsError(RuntimeError):
@@ -45,6 +55,8 @@ class SourceMetadata:
     window_start: datetime | None = None
     window_end: datetime | None = None
     source: dict[str, Any] | None = None
+    schema_version: int = 1
+    repository_identity: dict[str, str] | None = None
 
 
 @dataclass
@@ -69,6 +81,18 @@ class _Accumulator:
         self.collected_at: str | None = None
         self.contributor_count = 0
         self.contribution_total = 0
+        self.snapshot_at: str | None = None
+        self.resource_complete = {
+            resource: _resource_is_complete(metadata, resource)
+            for resource in RESOURCE_NAMES
+        }
+        self.activity_identity_complete = metadata.schema_version == 1 or all(
+            metadata.source["resources"][resource]["actor_identity"]["status"] == "complete"
+            for resource in ("commits", "issues", "pull_requests", "releases")
+        )
+        if metadata.source is not None:
+            snapshot = metadata.source["resources"]["contributors"]["collection"].get("snapshot_at")
+            self.snapshot_at = snapshot
 
     def add(self, resource: str, record: Mapping[str, Any]) -> None:
         collected_at = _parse_timestamp(record["collected_at"], "collected_at")
@@ -136,11 +160,21 @@ class _Accumulator:
         return self.buckets.setdefault(month, _MonthBucket())
 
     def month_records(self) -> list[dict[str, Any]]:
-        if not self.period_timestamps:
+        if self.metadata.schema_version == 2:
+            assert self.metadata.window_start is not None and self.metadata.window_end is not None
+            current = _month_start(self.metadata.window_start)
+            requested_months: list[datetime] = []
+            while current < self.metadata.window_end:
+                requested_months.append(current)
+                current = _next_month(current)
+            if not requested_months:
+                return []
+            first_month, last_month = requested_months[0], requested_months[-1]
+        elif not self.period_timestamps:
             return []
-
-        first_month = _month_start(min(self.period_timestamps))
-        last_month = _month_start(max(self.period_timestamps))
+        else:
+            first_month = _month_start(min(self.period_timestamps))
+            last_month = _month_start(max(self.period_timestamps))
         records: list[dict[str, Any]] = []
         current = first_month
         while current <= last_month:
@@ -154,38 +188,53 @@ class _Accumulator:
                 raise MetricsError("monthly PR merge rate is outside 0..1")
             records.append(
                 {
-                    "schema_version": 1,
+                    "schema_version": self.metadata.schema_version,
                     "repo": self.metadata.repo,
                     "source_run_id": self.metadata.source_run_id,
                     "period": current.strftime("%Y-%m"),
                     "period_start": _format_timestamp(current),
                     "period_end": _format_timestamp(next_month),
-                    "commit_count": bucket.commit_count,
-                    "issue_opened_count": bucket.issue_opened_count,
-                    "issue_closed_count": bucket.issue_closed_count,
-                    "pr_opened_count": bucket.pr_opened_count,
-                    "pr_closed_count": bucket.pr_closed_count,
-                    "pr_merged_count": bucket.pr_merged_count,
-                    "pr_merge_rate": pr_merge_rate,
-                    "active_contributor_count": len(bucket.active_contributors),
-                    "release_count": bucket.release_count,
-                    "issue_closed_duration_sample_count": len(
-                        bucket.issue_closed_durations
+                    "commit_count": self._known_count("commits", bucket.commit_count),
+                    "issue_opened_count": self._known_count("issues", bucket.issue_opened_count),
+                    "issue_closed_count": self._known_count("issues", bucket.issue_closed_count),
+                    "pr_opened_count": self._known_count("pull_requests", bucket.pr_opened_count),
+                    "pr_closed_count": self._known_count("pull_requests", bucket.pr_closed_count),
+                    "pr_merged_count": self._known_count("pull_requests", bucket.pr_merged_count),
+                    "pr_merge_rate": pr_merge_rate if self.resource_complete["pull_requests"] else None,
+                    "active_contributor_count": (
+                        len(bucket.active_contributors)
+                        if self.activity_identity_complete
+                        and all(self.resource_complete[name] for name in ("commits", "issues", "pull_requests", "releases"))
+                        else None
                     ),
-                    "issue_closed_median_days": _median(
-                        bucket.issue_closed_durations
+                    "release_count": self._known_count("releases", bucket.release_count),
+                    "issue_closed_duration_sample_count": (
+                        len(bucket.issue_closed_durations) if self.resource_complete["issues"] else None
                     ),
-                    "pr_merged_duration_sample_count": len(
-                        bucket.pr_merged_durations
+                    "issue_closed_median_days": (
+                        _median(bucket.issue_closed_durations) if self.resource_complete["issues"] else None
                     ),
-                    "pr_merged_median_days": _median(bucket.pr_merged_durations),
+                    "pr_merged_duration_sample_count": (
+                        len(bucket.pr_merged_durations) if self.resource_complete["pull_requests"] else None
+                    ),
+                    "pr_merged_median_days": (
+                        _median(bucket.pr_merged_durations) if self.resource_complete["pull_requests"] else None
+                    ),
+                    **({"repository_id": self.metadata.repository_identity["repository_id"]}
+                       if self.metadata.repository_identity is not None else {}),
                 }
             )
             current = next_month
         return records
 
     def summary(self, month_records: list[dict[str, Any]]) -> dict[str, Any]:
-        if self.period_timestamps:
+        if self.metadata.schema_version == 2:
+            assert self.metadata.window_start is not None and self.metadata.window_end is not None
+            first_month = _month_start(self.metadata.window_start)
+            last_month = _month_start(self.metadata.window_end - timedelta(microseconds=1))
+            period_start = _format_timestamp(first_month) if month_records else None
+            period_end = _format_timestamp(_next_month(last_month)) if month_records else None
+        elif self.period_timestamps:
             first_month = _month_start(min(self.period_timestamps))
             last_month = _next_month(_month_start(max(self.period_timestamps)))
             period_start = _format_timestamp(first_month)
@@ -203,27 +252,48 @@ class _Accumulator:
             "pr_merged_count",
             "release_count",
         )
-        totals = {field_name: sum(row[field_name] for row in month_records) for field_name in count_fields}
-        total_pr_merge_rate = _ratio(
-            totals["pr_merged_count"],
-            totals["pr_closed_count"],
+        totals = {
+            field_name: _sum_known(row[field_name] for row in month_records)
+            for field_name in count_fields
+        }
+        total_pr_merge_rate = (
+            _ratio(totals["pr_merged_count"], totals["pr_closed_count"])
+            if totals["pr_merged_count"] is not None and totals["pr_closed_count"] is not None
+            else None
         )
         if total_pr_merge_rate is not None and total_pr_merge_rate > 1:
             raise MetricsError("summary PR merge rate is outside 0..1")
         totals["pr_merge_rate"] = total_pr_merge_rate
-        totals["active_contributor_peak"] = max(
-            (row["active_contributor_count"] for row in month_records),
-            default=0,
+        totals["active_contributor_peak"] = _max_known(
+            row["active_contributor_count"] for row in month_records
         )
-        totals["issue_closed_duration_sample_count"] = sum(
+        totals["issue_closed_duration_sample_count"] = _sum_known(
             row["issue_closed_duration_sample_count"] for row in month_records
         )
-        totals["pr_merged_duration_sample_count"] = sum(
+        totals["pr_merged_duration_sample_count"] = _sum_known(
             row["pr_merged_duration_sample_count"] for row in month_records
         )
 
+        if self.metadata.schema_version == 2:
+            for resource, fields in {
+                "commits": ("commit_count",),
+                "issues": ("issue_opened_count", "issue_closed_count", "issue_closed_duration_sample_count"),
+                "pull_requests": ("pr_opened_count", "pr_closed_count", "pr_merged_count", "pr_merged_duration_sample_count"),
+                "releases": ("release_count",),
+            }.items():
+                if not self.resource_complete[resource]:
+                    for field_name in fields:
+                        totals[field_name] = None
+            if not self.resource_complete["pull_requests"]:
+                totals["pr_merge_rate"] = None
+            if not self.activity_identity_complete or any(
+                not self.resource_complete[name]
+                for name in ("commits", "issues", "pull_requests", "releases")
+            ):
+                totals["active_contributor_peak"] = None
+
         summary = {
-            "schema_version": 1,
+            "schema_version": self.metadata.schema_version,
             "repo": self.metadata.repo,
             "source_run_id": self.metadata.source_run_id,
             "generated_at": _format_timestamp(datetime.now(timezone.utc)),
@@ -233,14 +303,21 @@ class _Accumulator:
             "period_count": len(month_records),
             "totals": totals,
             "snapshot": {
-                "contributor_count": self.contributor_count,
-                "contribution_total": self.contribution_total,
-                "collected_at": self.collected_at,
+                "contributor_count": self._known_count("contributors", self.contributor_count),
+                "contribution_total": self._known_count("contributors", self.contribution_total),
+                "collected_at": self.snapshot_at or self.collected_at,
             },
         }
+        if self.metadata.repository_identity is not None:
+            summary["repository_identity"] = self.metadata.repository_identity
         if self.metadata.source is not None:
             summary["source"] = self.metadata.source
         return summary
+
+    def _known_count(self, resource: str, value: int) -> int | None:
+        if self.metadata.schema_version == 2 and not self.resource_complete[resource]:
+            return None
+        return value
 
 
 def calculate_metrics(
@@ -261,16 +338,20 @@ def calculate_metrics(
             "processed run is missing resource files: " + ", ".join(missing_files)
         )
 
-    destination_dir = (
-        Path(output_root) / _repository_slug(metadata.repo) / metadata.source_run_id
+    repository_slug = (
+        metadata.repository_identity["repository_id"]
+        if metadata.repository_identity is not None
+        else _repository_slug(metadata.repo)
     )
+    destination_dir = Path(output_root) / repository_slug / metadata.source_run_id
     if destination_dir.exists():
         raise MetricsError(f"output directory already exists: {destination_dir}")
 
     accumulator = _Accumulator(metadata)
     for resource, filename in RESOURCE_FILES.items():
         for record in _read_records(source_dir / filename, resource, metadata):
-            accumulator.add(resource, record)
+            if metadata.schema_version == 1 or accumulator.resource_complete[resource]:
+                accumulator.add(resource, record)
 
     month_records = accumulator.month_records()
     summary = accumulator.summary(month_records)
@@ -293,20 +374,30 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
         raise MetricsError(f"unable to read source manifest: {manifest_path}") from exc
     if not isinstance(manifest, Mapping):
         raise MetricsError("source manifest must be a JSON object")
-    if manifest.get("status") != "success":
-        raise MetricsError("source manifest status must be success")
-
     repo = manifest.get("repo")
     source_run_id = manifest.get("source_run_id")
-    if not isinstance(repo, str) or not _REPOSITORY_PATTERN.fullmatch(repo):
-        raise MetricsError("source manifest repo must use the owner/name format")
+    schema_version = manifest.get("schema_version", 1)
+    if isinstance(schema_version, bool) or schema_version not in {1, 2}:
+        raise MetricsError("source manifest schema_version is unsupported")
+    if manifest.get("status") != "success":
+        raise MetricsError("source manifest status must be success")
+    repository_identity: dict[str, str] | None = None
+    if schema_version == 1:
+        if not isinstance(repo, str) or not _REPOSITORY_PATTERN.fullmatch(repo):
+            raise MetricsError("source manifest repo must use the owner/name format")
+    else:
+        try:
+            repository_identity = validate_repository_identity(manifest.get("repository_identity"))
+        except (TypeError, ValueError) as exc:
+            raise MetricsError("source manifest repository identity is invalid") from exc
+        if repo != repository_identity["path"]:
+            raise MetricsError("source manifest repo does not match repository identity")
+        if source_dir.parent.name != repository_identity["repository_id"]:
+            raise MetricsError("repository directory does not match repository identity")
     if not isinstance(source_run_id, str) or not source_run_id:
         raise MetricsError("source manifest source_run_id is missing")
     if source_run_id != source_dir.name:
         raise MetricsError("source_run_id does not match the input directory")
-    if manifest.get("schema_version") != 1:
-        raise MetricsError("source manifest schema_version must be 1")
-
     window_start: datetime | None = None
     window_end: datetime | None = None
     source: dict[str, Any] | None = None
@@ -323,11 +414,17 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
             raise MetricsError("source manifest window is invalid") from exc
         if window_start >= window_end:
             raise MetricsError("source manifest window must have a positive duration")
-        source = _build_source_metadata(
-            manifest,
-            window_start=window_start,
-            window_end=window_end,
-        )
+        try:
+            source = _build_source_metadata(
+                manifest,
+                window_start=window_start,
+                window_end=window_end,
+                schema_version=schema_version,
+            )
+        except ValueError as exc:
+            raise MetricsError("processed source metadata is invalid") from exc
+    elif schema_version == 2:
+        raise MetricsError("v2 source manifest window is missing")
 
     return SourceMetadata(
         repo=repo,
@@ -335,6 +432,8 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
         window_start=window_start,
         window_end=window_end,
         source=source,
+        schema_version=schema_version,
+        repository_identity=repository_identity,
     )
 
 
@@ -343,6 +442,7 @@ def _build_source_metadata(
     *,
     window_start: datetime,
     window_end: datetime,
+    schema_version: int = 1,
 ) -> dict[str, Any] | None:
     collection = manifest.get("source_collection")
     processing = manifest.get("resources")
@@ -352,9 +452,38 @@ def _build_source_metadata(
         or not isinstance(processing, Mapping)
         or set(processing) != set(RESOURCE_NAMES)
     ):
+        if schema_version == 2:
+            raise ValueError("v2 processed manifest resource evidence is incomplete")
         return None
 
     resources: dict[str, dict[str, Any]] = {}
+    if schema_version == 2:
+        for name in RESOURCE_NAMES:
+            collection_stats = collection.get(name)
+            processing_stats = processing.get(name)
+            if not isinstance(collection_stats, Mapping) or not isinstance(processing_stats, Mapping):
+                raise ValueError(f"v2 source metadata for {name} is missing")
+            actor_identity = processing_stats.get("actor_identity")
+            if not isinstance(actor_identity, Mapping):
+                raise ValueError(f"v2 actor identity evidence for {name} is missing")
+            resources[name] = {
+                "collection": dict(collection_stats),
+                "processing": {
+                    field_name: processing_stats.get(field_name)
+                    for field_name in (*_PROCESSING_FIELDS, "filtered", "filter_reasons")
+                },
+                "actor_identity": dict(actor_identity),
+            }
+        source = {
+            "schema_version": 2,
+            "requested_window": {
+                "start": _format_timestamp(window_start),
+                "end_exclusive": _format_timestamp(window_end),
+            },
+            "resources": resources,
+        }
+        return validate_source(source)
+
     for name in RESOURCE_NAMES:
         collection_stats = collection.get(name)
         processing_stats = processing.get(name)
@@ -425,8 +554,8 @@ def _validate_record(
     line_number: int,
 ) -> None:
     location = f"{filename}:{line_number}"
-    if record.get("schema_version") != 1:
-        raise MetricsError(f"{location} schema_version must be 1")
+    if record.get("schema_version") != metadata.schema_version:
+        raise MetricsError(f"{location} schema_version does not match the source")
     if record.get("resource") != _RESOURCE_NAMES[resource]:
         raise MetricsError(f"{location} has an unexpected resource")
     if record.get("repo") != metadata.repo:
@@ -458,11 +587,11 @@ def _validate_record(
             raise MetricsError(f"{location} sha is invalid")
         return
     if resource == "issues":
-        _validate_number(record, location)
+        _validate_number(record, location, allow_string=metadata.schema_version == 2)
         _validate_optional_time(record, "closed_at", location)
         return
     if resource == "pull_requests":
-        _validate_number(record, location)
+        _validate_number(record, location, allow_string=metadata.schema_version == 2)
         _validate_optional_time(record, "closed_at", location)
         _validate_optional_time(record, "merged_at", location)
         return
@@ -473,10 +602,17 @@ def _validate_record(
     raise MetricsError(f"{location} has an unsupported resource")
 
 
-def _validate_number(record: Mapping[str, Any], location: str) -> None:
+def _validate_number(
+    record: Mapping[str, Any], location: str, *, allow_string: bool = False
+) -> None:
     number = record.get("number")
-    if isinstance(number, bool) or not isinstance(number, int) or number < 0:
-        raise MetricsError(f"{location} number must be a non-negative integer")
+    if isinstance(number, bool):
+        raise MetricsError(f"{location} number is invalid")
+    if isinstance(number, int) and number >= 0:
+        return
+    if allow_string and isinstance(number, str) and number.strip():
+        return
+    raise MetricsError(f"{location} number is invalid")
 
 
 def _validate_optional_text(value: Any, field_name: str, location: str) -> None:
@@ -548,6 +684,32 @@ def _ratio(numerator: int, denominator: int) -> float | None:
     if denominator == 0:
         return None
     return round(numerator / denominator, 4)
+
+
+def _resource_is_complete(metadata: SourceMetadata, resource: str) -> bool:
+    if metadata.schema_version == 1:
+        return True
+    if metadata.source is None:
+        return False
+    evidence = metadata.source["resources"][resource]
+    return (
+        evidence["collection"]["status"] == "complete"
+        and evidence["processing"]["invalid"] == 0
+    )
+
+
+def _sum_known(values: Iterator[int | None] | Any) -> int | None:
+    values = list(values)
+    if any(value is None for value in values):
+        return None
+    return sum(values)
+
+
+def _max_known(values: Iterator[int | None] | Any) -> int | None:
+    values = list(values)
+    if any(value is None for value in values):
+        return None
+    return max(values, default=0)
 
 
 def _repository_slug(repo: str) -> str:

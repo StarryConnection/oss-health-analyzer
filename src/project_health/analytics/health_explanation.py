@@ -14,9 +14,12 @@ from .health import (
     _duration_score,
     _weighted_score,
 )
+from .coverage import validate_source
+from project_health.platforms import validate_repository_identity
 
 
 _COMPONENTS = ("activity", "collaboration", "responsiveness")
+_UNSET = object()
 _COMPONENT_LABELS = {
     "activity": "活动",
     "collaboration": "协作",
@@ -56,6 +59,21 @@ def explain_health(
     if not isinstance(model_id, str):
         model_id = None
     config = _model_config(model, model_id)
+    schema_version = health_document.get("schema_version", 1)
+    identity = None
+    source_resources = None
+    if schema_version == 2:
+        try:
+            identity = validate_repository_identity(health_document.get("repository_identity"))
+            source = validate_source(health_document.get("source"))
+            if source["schema_version"] != 2:
+                raise ValueError("health source schema_version is invalid")
+            source_resources = source["resources"]
+        except (TypeError, ValueError):
+            identity = None
+            source_resources = None
+    elif schema_version != 1:
+        schema_version = 0
     provisional = health_document.get("provisional")
     if not isinstance(provisional, bool):
         provisional = None
@@ -66,6 +84,8 @@ def explain_health(
     ]
     if provisional is None:
         limitations.insert(0, "源健康度结果未提供 provisional 标记，本解释不推断其状态。")
+    if schema_version == 2:
+        limitations.append("该平台数据使用通用迁移模型，模型尚未针对平台差异单独校准。")
 
     source_periods = health_document.get("periods")
     if not isinstance(source_periods, list):
@@ -86,18 +106,32 @@ def explain_health(
             reason = "embedded_model_unavailable"
         elif row is None:
             reason = "metrics_missing"
-        elif not _metrics_row_is_valid(row, config):
+        elif not _metrics_row_is_valid(
+            row,
+            config,
+            schema_version=schema_version,
+            repository_id=identity["repository_id"] if identity else None,
+            repo=health_document.get("repo"),
+            source_run_id=health_document.get("source_run_id"),
+        ):
             reason = "metrics_invalid"
         else:
             reason = None
 
-        item = _explain_period(period, row, config, reason)
+        item = _explain_period(
+            period,
+            row,
+            config,
+            reason,
+            source_resources=source_resources,
+            schema_version=schema_version,
+        )
         item["change"] = _change(item, previous)
         explained.append(item)
         previous = item
 
-    return {
-        "version": 1,
+    result = {
+        "version": 2 if schema_version == 2 else 1,
         "model_id": model_id,
         "configuration_source": "embedded",
         "provisional": provisional,
@@ -105,6 +139,14 @@ def explain_health(
         "non_scoring_metrics": [dict(item) for item in _NON_SCORING_METRICS],
         "periods": explained,
     }
+    if schema_version == 2 and identity is not None:
+        result.update({
+            "schema_version": 2,
+            "repository_identity": identity,
+            "repo": health_document.get("repo"),
+            "source_run_id": health_document.get("source_run_id"),
+        })
+    return result
 
 
 def _model_config(model: Any, model_id: str | None) -> HealthModelConfig | None:
@@ -144,10 +186,34 @@ def _index_metrics(
     return indexed, duplicates
 
 
-def _metrics_row_is_valid(row: Mapping[str, Any], config: HealthModelConfig) -> bool:
-    count_fields = (*config.activity_caps, "active_contributor_count")
+def _metrics_row_is_valid(
+    row: Mapping[str, Any],
+    config: HealthModelConfig,
+    *,
+    schema_version: int = 1,
+    repository_id: str | None = None,
+    repo: Any = None,
+    source_run_id: Any = None,
+) -> bool:
+    if schema_version == 2 and (
+        row.get("schema_version") != 2
+        or row.get("repository_id") != repository_id
+        or row.get("repo") != repo
+        or row.get("source_run_id") != source_run_id
+    ):
+        return False
+    count_fields = (
+        "commit_count", "issue_opened_count", "issue_closed_count",
+        "pr_opened_count", "pr_closed_count", "pr_merged_count",
+        "active_contributor_count", "release_count",
+        "issue_closed_duration_sample_count", "pr_merged_duration_sample_count",
+    ) if schema_version == 2 else (*config.activity_caps, "active_contributor_count")
     for field in count_fields:
         value = row.get(field)
+        if schema_version == 2 and field not in row:
+            return False
+        if schema_version == 2 and value is None:
+            continue
         if (
             isinstance(value, bool)
             or not isinstance(value, int)
@@ -163,6 +229,13 @@ def _metrics_row_is_valid(row: Mapping[str, Any], config: HealthModelConfig) -> 
         duration = row.get(field)
         if duration is not None and not _finite_number(duration, minimum=0.0):
             return False
+    if schema_version == 2:
+        for sample_field, median_field in (
+            ("issue_closed_duration_sample_count", "issue_closed_median_days"),
+            ("pr_merged_duration_sample_count", "pr_merged_median_days"),
+        ):
+            if row[sample_field] is None and row.get(median_field) is not None:
+                return False
     return True
 
 
@@ -171,6 +244,9 @@ def _explain_period(
     row: Mapping[str, Any] | None,
     config: HealthModelConfig | None,
     reason: str | None,
+    *,
+    source_resources: Mapping[str, Any] | None = None,
+    schema_version: int = 1,
 ) -> dict[str, Any]:
     inputs = _input_explanations(row, config, calculate=reason is None) if row is not None else []
     stored_score = period.get("score")
@@ -191,7 +267,12 @@ def _explain_period(
                 reason = "stored_score_mismatch"
 
     if reason is None and config is not None and calculated is not None:
-        components = _component_explanations(stored_components, config)
+        unavailable_reasons = (
+            _component_unavailable_reasons(row, source_resources)
+            if schema_version == 2
+            else None
+        )
+        components = _component_explanations(stored_components, config, unavailable_reasons)
         contributions = [
             item["contribution"]
             for item in components
@@ -219,7 +300,13 @@ def _explain_period(
         "available": False,
         "reason": reason or "embedded_model_unavailable",
         "inputs": inputs,
-        "components": _unavailable_components(stored_components, config),
+        "components": _unavailable_components(
+            stored_components,
+            config,
+            _component_unavailable_reasons(row, source_resources)
+            if schema_version == 2 and row is not None
+            else None,
+        ),
         "score": stored_score,
         "contribution_sum": None,
         "rounding_difference": None,
@@ -244,7 +331,7 @@ def _input_explanations(
                 value,
                 cap,
                 "min(value / cap, 1) × 100" if cap is not None else None,
-                _capped_score(value, cap) if calculate and cap is not None else None,
+                _capped_score(value, cap) if calculate and cap is not None and value is not None else None,
             )
         )
 
@@ -258,7 +345,7 @@ def _input_explanations(
             value,
             cap,
             "min(value / cap, 1) × 100" if cap is not None else None,
-            _capped_score(value, cap) if calculate and cap is not None else None,
+            _capped_score(value, cap) if calculate and cap is not None and value is not None else None,
         )
     )
 
@@ -306,7 +393,7 @@ def _input(
     rule: str | None,
     score: float | None,
     *,
-    sample_count: Any = None,
+    sample_count: Any = _UNSET,
 ) -> dict[str, Any]:
     result = {
         "key": key,
@@ -318,7 +405,7 @@ def _input(
         "score": score,
         "available": value is not None,
     }
-    if sample_count is not None:
+    if sample_count is not _UNSET:
         result["sample_count"] = sample_count
     return result
 
@@ -343,6 +430,7 @@ def _scores_match(stored: Any, calculated: float | None) -> bool:
 def _component_explanations(
     stored: Mapping[str, Any],
     config: HealthModelConfig,
+    unavailable_reasons: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     available = {
         key for key in _COMPONENTS if stored.get(key) is not None
@@ -373,6 +461,8 @@ def _component_explanations(
                 ),
                 "contribution": contribution,
                 "available": is_available,
+                **({"unavailable_reason": unavailable_reasons.get(key)}
+                   if unavailable_reasons is not None and not is_available else {}),
             }
         )
     return result
@@ -381,6 +471,7 @@ def _component_explanations(
 def _unavailable_components(
     stored: Any,
     config: HealthModelConfig | None,
+    unavailable_reasons: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     values = stored if isinstance(stored, Mapping) else {}
     return [
@@ -394,9 +485,73 @@ def _unavailable_components(
             "effective_weight": None,
             "contribution": None,
             "available": values.get(key) is not None,
+            **({"unavailable_reason": unavailable_reasons.get(key)}
+               if unavailable_reasons is not None and values.get(key) is None else {}),
         }
         for key in _COMPONENTS
     ]
+
+
+def _component_unavailable_reasons(
+    row: Mapping[str, Any],
+    resources: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    def reasons_for(names: Iterable[str]) -> list[dict[str, str]]:
+        reasons: list[dict[str, str]] = []
+        for name in names:
+            evidence = resources.get(name) if resources is not None else None
+            if not isinstance(evidence, Mapping):
+                reasons.append({"resource": name, "reason": "source_metadata_unavailable"})
+                continue
+            collection = evidence.get("collection")
+            processing = evidence.get("processing")
+            actors = evidence.get("actor_identity")
+            if isinstance(collection, Mapping) and collection.get("status") != "complete":
+                reasons.append({
+                    "resource": name,
+                    "reason": str(collection.get("reason") or f"resource_{collection.get('status')}"),
+                })
+            elif isinstance(processing, Mapping) and processing.get("invalid", 0) > 0:
+                reasons.append({"resource": name, "reason": "invalid_records_excluded"})
+            elif isinstance(actors, Mapping) and actors.get("status") != "complete":
+                reasons.append({
+                    "resource": name,
+                    "reason": str(actors.get("reason") or "stable_actor_identity_unavailable"),
+                })
+        return reasons
+
+    result: dict[str, Any] = {}
+    activity_missing = [
+        field for field in ("commit_count", "issue_opened_count", "pr_opened_count", "release_count")
+        if row.get(field) is None
+    ]
+    if activity_missing:
+        mapping = {
+            "commit_count": "commits",
+            "issue_opened_count": "issues",
+            "pr_opened_count": "pull_requests",
+            "release_count": "releases",
+        }
+        result["activity"] = {
+            "code": "required_activity_input_missing",
+            "inputs": activity_missing,
+            "resources": reasons_for([mapping[field] for field in activity_missing]),
+        }
+
+    if row.get("active_contributor_count") is None:
+        result["collaboration"] = {
+            "code": "reliable_active_contributor_count_unavailable",
+            "resources": reasons_for(("commits", "issues", "pull_requests", "releases")),
+        }
+
+    if row.get("issue_closed_median_days") is None and row.get("pr_merged_median_days") is None:
+        source_reasons = reasons_for(("issues", "pull_requests"))
+        result["responsiveness"] = {
+            "code": "response_duration_unavailable",
+            "resources": source_reasons,
+            "detail": "no_duration_samples" if not source_reasons else None,
+        }
+    return result
 
 
 def _change(

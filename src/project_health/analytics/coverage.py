@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 import re
 from typing import Any
 
+from project_health.platforms import validate_repository_identity
+
 
 SOURCE_SCHEMA_VERSION = 1
 RESOURCE_NAMES = (
@@ -34,6 +36,28 @@ _PROCESSING_FIELDS = frozenset(
         "invalid_reasons",
     }
 )
+_V2_COLLECTION_FIELDS = frozenset(
+    {
+        "status",
+        "page_count",
+        "fetched",
+        "written",
+        "skipped",
+        "end_reached",
+        "time_field",
+        "snapshot_at",
+        "reason",
+        "state_requests",
+    }
+)
+_V2_REQUIRED_COLLECTION_FIELDS = frozenset(
+    {"status", "page_count", "fetched", "written", "skipped", "end_reached"}
+)
+_V2_PROCESSING_FIELDS = _PROCESSING_FIELDS | frozenset(
+    {"filtered", "filter_reasons"}
+)
+_V2_RESOURCE_FIELDS = frozenset({"collection", "processing", "actor_identity"})
+_ACTOR_IDENTITY_FIELDS = frozenset({"status", "reason"})
 _PERIOD_PATTERN = re.compile(r"^(\d{4})-(\d{2})$")
 _INVALID_REASON_CODES = frozenset(
     {
@@ -55,17 +79,15 @@ _LATEST_EXCLUSIVE_BOUNDARY = datetime(9999, 12, 1, tzinfo=timezone.utc)
 
 
 def validate_source(source: Any) -> dict[str, Any]:
-    """Validate and return the fixed source-v1 object used by curated summaries."""
+    """Validate a fixed source-v1 or source-v2 completeness object."""
 
-    if not isinstance(source, Mapping) or set(source) != _SOURCE_FIELDS:
+    if not isinstance(source, Mapping):
         raise ValueError("summary source fields are invalid")
     version = source.get("schema_version")
-    if (
-        isinstance(version, bool)
-        or not isinstance(version, int)
-        or version != SOURCE_SCHEMA_VERSION
-    ):
+    if isinstance(version, bool) or not isinstance(version, int) or version not in {1, 2}:
         raise ValueError("summary source schema_version is unsupported")
+    if set(source) != _SOURCE_FIELDS:
+        raise ValueError("summary source fields are invalid")
 
     window = source.get("requested_window")
     if not isinstance(window, Mapping) or set(window) != _WINDOW_FIELDS:
@@ -82,6 +104,9 @@ def validate_source(source: Any) -> dict[str, Any]:
     resources = source.get("resources")
     if not isinstance(resources, Mapping) or set(resources) != set(RESOURCE_NAMES):
         raise ValueError("summary source resources are invalid")
+    if version == 2:
+        return _validate_v2_source_resources(source, resources)
+
     for name in RESOURCE_NAMES:
         entry = resources.get(name)
         if not isinstance(entry, Mapping) or set(entry) != _RESOURCE_FIELDS:
@@ -146,6 +171,161 @@ def validate_source(source: Any) -> dict[str, Any]:
     return dict(source)
 
 
+def _validate_v2_source_resources(
+    source: Mapping[str, Any],
+    resources: Mapping[str, Any],
+) -> dict[str, Any]:
+    for name in RESOURCE_NAMES:
+        entry = resources.get(name)
+        if not isinstance(entry, Mapping) or set(entry) != _V2_RESOURCE_FIELDS:
+            raise ValueError(f"summary source resource {name} is invalid")
+        collection = entry.get("collection")
+        if (
+            not isinstance(collection, Mapping)
+            or set(collection) - _V2_COLLECTION_FIELDS
+            or not _V2_REQUIRED_COLLECTION_FIELDS <= set(collection)
+        ):
+            raise ValueError(f"summary source resource {name} collection is invalid")
+        status = collection.get("status")
+        if not isinstance(status, str) or status not in {"complete", "unavailable", "incomplete"}:
+            raise ValueError(f"summary source resource {name} collection status is invalid")
+        page_count, fetched, written, skipped = (
+            collection.get("page_count"),
+            collection.get("fetched"),
+            collection.get("written"),
+            collection.get("skipped"),
+        )
+        for field_name, value in (
+            ("page_count", page_count),
+            ("fetched", fetched),
+            ("written", written),
+            ("skipped", skipped),
+        ):
+            _require_nonnegative_int(value, f"{name} {field_name}")
+        if fetched != written + skipped:
+            raise ValueError(f"summary source resource {name} collection counts are inconsistent")
+        if not isinstance(collection.get("end_reached"), bool):
+            raise ValueError(f"summary source resource {name} end_reached is invalid")
+        reason = collection.get("reason")
+        if status == "complete" and not collection["end_reached"]:
+            raise ValueError(f"summary source resource {name} is falsely complete")
+        if status == "complete" and page_count < 1:
+            raise ValueError(f"summary source resource {name} has no completion request")
+        if status != "complete" and (not isinstance(reason, str) or not reason.strip()):
+            raise ValueError(f"summary source resource {name} reason is missing")
+        time_field = collection.get("time_field")
+        if time_field is not None and (not isinstance(time_field, str) or not time_field.strip()):
+            raise ValueError(f"summary source resource {name} time_field is invalid")
+        snapshot_at = collection.get("snapshot_at")
+        if snapshot_at is not None:
+            _parse_utc_timestamp(snapshot_at, f"{name} snapshot_at")
+        _validate_state_requests(name, collection.get("state_requests"))
+
+        processing = entry.get("processing")
+        if not isinstance(processing, Mapping) or set(processing) != _V2_PROCESSING_FIELDS:
+            raise ValueError(f"summary source resource {name} processing is invalid")
+        if processing.get("status") != "success":
+            raise ValueError(f"summary source resource {name} processing is incomplete")
+        input_records = processing.get("input_records")
+        normalized = processing.get("written")
+        invalid = processing.get("invalid")
+        duplicates = processing.get("duplicates")
+        processing_skipped = processing.get("skipped")
+        filtered = processing.get("filtered")
+        for field_name, value in (
+            ("input_records", input_records),
+            ("written", normalized),
+            ("invalid", invalid),
+            ("duplicates", duplicates),
+            ("skipped", processing_skipped),
+            ("filtered", filtered),
+        ):
+            _require_nonnegative_int(value, f"{name} {field_name}")
+        if (
+            input_records != normalized + invalid + duplicates + filtered
+            or processing_skipped != invalid + duplicates + filtered
+            or input_records != written
+        ):
+            raise ValueError(f"summary source resource {name} processing counts are inconsistent")
+        invalid_reasons = processing.get("invalid_reasons")
+        _validate_reason_counts(name, invalid_reasons, _INVALID_REASON_CODES, invalid)
+        filter_reasons = processing.get("filter_reasons")
+        _validate_reason_counts(
+            name,
+            filter_reasons,
+            {"outside_source_window", "future_release", "release_not_yet_published"},
+            filtered,
+        )
+
+        actor_identity = entry.get("actor_identity")
+        if not isinstance(actor_identity, Mapping) or set(actor_identity) != _ACTOR_IDENTITY_FIELDS:
+            raise ValueError(f"summary source resource {name} actor_identity is invalid")
+        actor_status = actor_identity.get("status")
+        actor_reason = actor_identity.get("reason")
+        if not isinstance(actor_status, str) or actor_status not in {"complete", "incomplete", "unavailable"}:
+            raise ValueError(f"summary source resource {name} actor identity status is invalid")
+        if actor_status == "complete":
+            if actor_reason is not None:
+                raise ValueError(f"summary source resource {name} complete actor identity has a reason")
+        elif not isinstance(actor_reason, str) or not actor_reason.strip():
+            raise ValueError(f"summary source resource {name} actor identity reason is missing")
+
+    return dict(source)
+
+
+def _validate_state_requests(resource: str, value: Any) -> None:
+    if value is None:
+        return
+    if not isinstance(value, Mapping):
+        raise ValueError(f"summary source resource {resource} state_requests is invalid")
+    if not value:
+        raise ValueError(f"summary source resource {resource} state_requests is empty")
+    for label, state in value.items():
+        expected = {"status", "page_count", "fetched", "end_reached", "reason"}
+        if (
+            not isinstance(label, str)
+            or not label.strip()
+            or not isinstance(state, Mapping)
+            or set(state) - expected
+            or not {"status", "page_count", "fetched", "end_reached"} <= set(state)
+        ):
+            raise ValueError(f"summary source resource {resource} state request is invalid")
+        status = state.get("status")
+        if not isinstance(status, str) or status not in {"complete", "incomplete"}:
+            raise ValueError(f"summary source resource {resource} state status is invalid")
+        _require_nonnegative_int(state.get("page_count"), f"{resource} state page_count")
+        _require_nonnegative_int(state.get("fetched"), f"{resource} state fetched")
+        if not isinstance(state.get("end_reached"), bool):
+            raise ValueError(f"summary source resource {resource} state end_reached is invalid")
+        reason = state.get("reason")
+        if status == "complete" and not state["end_reached"]:
+            raise ValueError(f"summary source resource {resource} state is falsely complete")
+        if status == "complete" and state["page_count"] < 1:
+            raise ValueError(f"summary source resource {resource} state has no completion request")
+        if status == "incomplete" and (not isinstance(reason, str) or not reason.strip()):
+            raise ValueError(f"summary source resource {resource} state reason is missing")
+
+
+def _validate_reason_counts(
+    resource: str,
+    value: Any,
+    allowed_codes: set[str] | frozenset[str],
+    expected_total: int,
+) -> None:
+    if not isinstance(value, Mapping):
+        raise ValueError(f"summary source resource {resource} reason counts are invalid")
+    total = 0
+    for reason, count in value.items():
+        if not isinstance(reason, str) or reason not in allowed_codes:
+            raise ValueError(f"summary source resource {resource} reason code is invalid")
+        _require_nonnegative_int(count, f"{resource} reason count")
+        if count == 0:
+            raise ValueError(f"summary source resource {resource} reason count is invalid")
+        total += count
+    if total != expected_total:
+        raise ValueError(f"summary source resource {resource} reason counts are inconsistent")
+
+
 def coverage_summary_status(
     summary: Mapping[str, Any],
     metric_rows: Sequence[Mapping[str, Any]] | None = None,
@@ -157,6 +337,18 @@ def coverage_summary_status(
     if source is None:
         return "unknown"
     source = validate_source(source)
+    if source["schema_version"] == 2:
+        start, end = _source_bounds(source)
+        if not _is_month_boundary(start) or not _is_month_boundary(end):
+            return "partial"
+        for resource in source["resources"].values():
+            if (
+                resource["collection"]["status"] != "complete"
+                or resource["processing"]["invalid"] > 0
+                or resource["actor_identity"]["status"] != "complete"
+            ):
+                return "partial"
+        return "full"
     start, end = _source_bounds(source)
     if not _is_month_boundary(start) or not _is_month_boundary(end):
         return "partial"
@@ -178,14 +370,23 @@ def build_coverage(
 
     _validate_period_filter(start_period, end_period)
     metric_periods = _metric_periods(metric_rows)
-    source_value = summary.get("source")
-    source = validate_source(source_value) if source_value is not None else None
     selected_metric_periods = {
         period
         for period in metric_periods
         if _period_selected(period, start_period, end_period)
     }
-
+    source_value = summary.get("source")
+    source = validate_source(source_value) if source_value is not None else None
+    if source is not None and source["schema_version"] == 2:
+        return _build_v2_coverage(
+            summary,
+            source,
+            metric_rows,
+            metric_periods,
+            selected_metric_periods,
+            start_period,
+            end_period,
+        )
     if source is None:
         periods = [
             {
@@ -304,6 +505,116 @@ def build_coverage(
         "source_run_id": summary.get("source_run_id"),
         "requested_window": requested_window,
         "status": overall_status,
+        "periods": periods,
+        "resources": resources,
+        "limitations": limitations,
+    }
+
+
+def _build_v2_coverage(
+    summary: Mapping[str, Any],
+    source: Mapping[str, Any],
+    metric_rows: Sequence[Mapping[str, Any]],
+    metric_periods: set[str],
+    selected_metric_periods: set[str],
+    start_period: str | None,
+    end_period: str | None,
+) -> dict[str, Any]:
+    del metric_rows
+    identity = validate_repository_identity(summary.get("repository_identity"))
+    if identity["path"] != summary.get("repo"):
+        raise ValueError("summary repository_identity does not match repo")
+    start, end = _source_bounds(source)
+    selected_periods = {
+        period
+        for period in (_window_periods(start, end) | metric_periods)
+        if _period_selected(period, start_period, end_period)
+    }
+    resources: dict[str, dict[str, Any]] = {}
+    limitations: list[dict[str, Any]] = [
+        {"code": "scope_limited_to_supported_resources"}
+    ]
+    any_incomplete = False
+    has_invalid = False
+    for name in RESOURCE_NAMES:
+        evidence = source["resources"][name]
+        collection = evidence["collection"]
+        processing = evidence["processing"]
+        actor_identity = evidence["actor_identity"]
+        reasons: list[str] = []
+        resource_status = "full"
+        if collection["status"] == "unavailable":
+            resource_status = "partial"
+            reasons.append("resource_unavailable")
+            limitations.append({"code": "resource_unavailable", "resource": name, "reason": collection.get("reason")})
+        elif collection["status"] == "incomplete":
+            resource_status = "partial"
+            reasons.append("collection_incomplete")
+            limitations.append({"code": "collection_incomplete", "resource": name, "reason": collection.get("reason")})
+        if processing["invalid"] > 0:
+            resource_status = "partial"
+            has_invalid = True
+            reasons.append("invalid_records_excluded")
+            limitations.append({"code": "invalid_records_excluded", "resource": name, "count": processing["invalid"]})
+        if actor_identity["status"] != "complete":
+            resource_status = "partial"
+            reasons.append("actor_identity_incomplete")
+            limitations.append({"code": "actor_identity_incomplete", "resource": name, "reason": actor_identity.get("reason")})
+        if collection["skipped"] > 0:
+            limitations.append({"code": "collection_records_excluded", "resource": name, "count": collection["skipped"]})
+        if processing["duplicates"] > 0:
+            limitations.append({"code": "duplicate_records_removed", "resource": name, "count": processing["duplicates"]})
+        resources[name] = {
+            "status": resource_status,
+            "collection": collection,
+            "processing": processing,
+            "actor_identity": actor_identity,
+            "reasons": reasons,
+        }
+        any_incomplete |= resource_status != "full"
+
+    periods: list[dict[str, Any]] = []
+    for period in sorted(selected_periods):
+        window_status = _window_status(period, start, end)
+        reasons = []
+        if window_status == "partial":
+            reasons.append("partial_month_window")
+        if window_status == "missing":
+            reasons.append("outside_requested_window")
+        if has_invalid:
+            reasons.append("invalid_records_excluded")
+        if any_incomplete:
+            reasons.append("source_incomplete")
+        has_metrics = period in selected_metric_periods
+        if not has_metrics and window_status in {"full", "partial"}:
+            reasons.append("no_materialized_metrics")
+        if window_status == "missing":
+            status = "missing"
+        elif window_status == "unknown":
+            status = "unknown"
+        elif window_status == "partial" or any_incomplete or has_invalid:
+            status = "partial"
+        else:
+            status = "full"
+        periods.append({
+            "period": period,
+            "window_status": window_status,
+            "status": status,
+            "has_metrics": has_metrics,
+            "reasons": reasons,
+        })
+
+    status = _aggregate_status(periods)
+    if any_incomplete and status == "full":
+        status = "partial"
+    return {
+        "version": 2,
+        "schema_version": 2,
+        "repository_identity": identity,
+        "repo": summary.get("repo"),
+        "source_run_id": summary.get("source_run_id"),
+        "requested_window": dict(source["requested_window"]),
+        "status": status,
         "periods": periods,
         "resources": resources,
         "limitations": limitations,

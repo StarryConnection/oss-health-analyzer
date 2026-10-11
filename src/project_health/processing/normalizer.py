@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from project_health.platforms import validate_repository_identity
+
 
 RESOURCE_FILES = {
     "commits": "commits.jsonl",
@@ -44,6 +46,9 @@ class SourceMetadata:
     window_end: datetime
     collected_at: str
     collection_evidence: dict[str, dict[str, Any]] | None = None
+    schema_version: int = 1
+    repository_identity: dict[str, str] | None = None
+    source_status: str = "success"
 
 
 def process_run(
@@ -58,17 +63,25 @@ def process_run(
 
     missing_files = [
         filename
-        for filename in RESOURCE_FILES.values()
+        for resource, filename in RESOURCE_FILES.items()
         if not (source_dir / filename).is_file()
+        and not (
+            metadata.schema_version == 2
+            and metadata.collection_evidence is not None
+            and metadata.collection_evidence[resource]["status"] == "unavailable"
+        )
     ]
     if missing_files:
         raise ProcessingError(
             "source run is missing resource files: " + ", ".join(missing_files)
         )
 
-    destination_dir = (
-        destination_root / _repository_slug(metadata.repo) / metadata.source_run_id
+    repository_slug = (
+        metadata.repository_identity["repository_id"]
+        if metadata.repository_identity is not None
+        else _repository_slug(metadata.repo)
     )
+    destination_dir = destination_root / repository_slug / metadata.source_run_id
     if destination_dir.exists():
         raise ProcessingError(f"output directory already exists: {destination_dir}")
     destination_dir.mkdir(parents=True)
@@ -77,7 +90,7 @@ def process_run(
         "status": "running",
         "repo": metadata.repo,
         "source_run_id": metadata.source_run_id,
-        "schema_version": 1,
+        "schema_version": metadata.schema_version,
         "processed_at": _format_timestamp(datetime.now(timezone.utc)),
         "window": {
             "start": _format_timestamp(metadata.window_start),
@@ -85,6 +98,9 @@ def process_run(
         },
         "resources": {},
     }
+    if metadata.repository_identity is not None:
+        manifest["repository_identity"] = metadata.repository_identity
+        manifest["source_status"] = metadata.source_status
     if metadata.collection_evidence is not None:
         manifest["source_collection"] = metadata.collection_evidence
     _write_manifest(destination_dir, manifest)
@@ -95,18 +111,17 @@ def process_run(
     try:
         for resource, filename in RESOURCE_FILES.items():
             current_resource = resource
-            current_stats = _new_stats(filename)
+            current_stats = _new_stats(filename, metadata.schema_version)
             input_path = source_dir / filename
             output_path = destination_dir / filename
 
             try:
                 current_stats["written"] = _write_jsonl_atomic(
                     output_path,
-                    _normalized_records(
-                        input_path,
-                        resource,
-                        metadata,
-                        current_stats,
+                    (
+                        _normalized_records(input_path, resource, metadata, current_stats)
+                        if input_path.is_file()
+                        else iter(())
                     ),
                 )
             except Exception:
@@ -150,12 +165,32 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
 
     if not isinstance(manifest, Mapping):
         raise ProcessingError("source manifest must be a JSON object")
-    if manifest.get("status") != "success":
-        raise ProcessingError("source manifest status must be success")
-
-    repo = manifest.get("repo")
-    if not isinstance(repo, str) or not _REPOSITORY_PATTERN.fullmatch(repo):
-        raise ProcessingError("source manifest repo must use the owner/name format")
+    schema_version = manifest.get("schema_version", 1)
+    if isinstance(schema_version, bool) or schema_version not in {1, 2}:
+        raise ProcessingError("source manifest schema_version is unsupported")
+    if schema_version == 1:
+        if manifest.get("status") != "success":
+            raise ProcessingError("source manifest status must be success")
+        repo = manifest.get("repo")
+        if not isinstance(repo, str) or not _REPOSITORY_PATTERN.fullmatch(repo):
+            raise ProcessingError("source manifest repo must use the owner/name format")
+        repository_identity = None
+        collection_evidence = _collection_evidence(manifest)
+        source_status = "success"
+    else:
+        source_status = manifest.get("status")
+        if not isinstance(source_status, str) or source_status not in {"success", "partial_failure"}:
+            raise ProcessingError("v2 source manifest status is unsupported")
+        try:
+            repository_identity = validate_repository_identity(
+                manifest.get("repository_identity")
+            )
+        except (TypeError, ValueError) as exc:
+            raise ProcessingError("source manifest repository identity is invalid") from exc
+        repo = manifest.get("repo")
+        if repo != repository_identity["path"]:
+            raise ProcessingError("source manifest repo does not match repository identity")
+        collection_evidence = _platform_collection_evidence(manifest)
 
     window = manifest.get("window")
     if not isinstance(window, Mapping):
@@ -184,7 +219,10 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
         window_start=window_start,
         window_end=window_end,
         collected_at=collected_at,
-        collection_evidence=_collection_evidence(manifest),
+        collection_evidence=collection_evidence,
+        schema_version=schema_version,
+        repository_identity=repository_identity,
+        source_status=source_status,
     )
 
 
@@ -222,6 +260,133 @@ def _collection_evidence(
     return evidence
 
 
+def _platform_collection_evidence(
+    manifest: Mapping[str, Any],
+) -> dict[str, dict[str, Any]]:
+    resources = manifest.get("resources")
+    expected = {"repository", *RESOURCE_FILES}
+    if not isinstance(resources, Mapping) or set(resources) != expected:
+        raise ProcessingError("v2 source manifest resources are invalid")
+    repository = resources.get("repository")
+    if not isinstance(repository, Mapping) or repository.get("status") != "complete":
+        raise ProcessingError("v2 source manifest repository detail is incomplete")
+
+    evidence: dict[str, dict[str, Any]] = {}
+    for name in RESOURCE_FILES:
+        stats = resources.get(name)
+        if not isinstance(stats, Mapping):
+            raise ProcessingError(f"v2 source manifest resource {name} is invalid")
+        status = stats.get("status")
+        if not isinstance(status, str) or status not in {"complete", "unavailable", "incomplete"}:
+            raise ProcessingError(f"v2 source manifest resource {name} status is invalid")
+        pages = stats.get("pages")
+        requests = stats.get("requests")
+        fetched, written, skipped = (
+            stats.get("fetched"),
+            stats.get("written"),
+            stats.get("skipped"),
+        )
+        for field_name, value in (
+            ("pages", pages),
+            ("requests", requests),
+            ("fetched", fetched),
+            ("written", written),
+            ("skipped", skipped),
+        ):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ProcessingError(f"v2 source manifest resource {name} {field_name} is invalid")
+        end_reached = stats.get("end_reached")
+        if not isinstance(end_reached, bool):
+            raise ProcessingError(f"v2 source manifest resource {name} end_reached is invalid")
+        if pages != requests or fetched != written + skipped:
+            raise ProcessingError(f"v2 source manifest resource {name} counts are inconsistent")
+        if status == "complete" and pages < 1:
+            raise ProcessingError(f"v2 source manifest resource {name} has no completion request")
+        if status == "complete" and not end_reached:
+            raise ProcessingError(f"v2 source manifest resource {name} is falsely complete")
+        reason = stats.get("reason")
+        if status != "complete" and (not isinstance(reason, str) or not reason.strip()):
+            raise ProcessingError(f"v2 source manifest resource {name} reason is missing")
+
+        item: dict[str, Any] = {
+            "status": status,
+            "page_count": pages,
+            "fetched": fetched,
+            "written": written,
+            "skipped": skipped,
+            "end_reached": end_reached,
+        }
+        for field_name in ("time_field", "snapshot_at", "reason"):
+            value = stats.get(field_name)
+            if value is not None:
+                if not isinstance(value, str) or not value.strip():
+                    raise ProcessingError(
+                        f"v2 source manifest resource {name} {field_name} is invalid"
+                    )
+                if field_name == "snapshot_at":
+                    try:
+                        item[field_name] = _format_timestamp(_parse_timestamp(value))
+                    except ValueError as exc:
+                        raise ProcessingError(
+                            f"v2 source manifest resource {name} snapshot_at is invalid"
+                        ) from exc
+                else:
+                    item[field_name] = value
+        state_requests = stats.get("state_requests")
+        if state_requests is not None:
+            item["state_requests"] = _platform_state_requests(name, state_requests)
+            state_complete = all(
+                state["status"] == "complete"
+                for state in item["state_requests"].values()
+            )
+            if status == "complete" and not state_complete:
+                raise ProcessingError(
+                    f"v2 source manifest resource {name} state statuses are inconsistent"
+                )
+        evidence[name] = item
+    return evidence
+
+
+def _platform_state_requests(resource: str, value: Any) -> dict[str, dict[str, Any]]:
+    if not isinstance(value, Mapping):
+        raise ProcessingError(f"v2 source manifest resource {resource} state_requests is invalid")
+    if not value:
+        raise ProcessingError(f"v2 source manifest resource {resource} state_requests is empty")
+    result: dict[str, dict[str, Any]] = {}
+    for label, item in value.items():
+        if not isinstance(label, str) or not label.strip() or not isinstance(item, Mapping):
+            raise ProcessingError(f"v2 source manifest resource {resource} state request is invalid")
+        allowed = {"status", "requests", "pages", "fetched", "end_reached", "reason"}
+        if set(item) - allowed or not {"status", "requests", "pages", "fetched", "end_reached"} <= set(item):
+            raise ProcessingError(f"v2 source manifest resource {resource} state request fields are invalid")
+        status = item["status"]
+        if status not in {"complete", "incomplete"}:
+            raise ProcessingError(f"v2 source manifest resource {resource} state request status is invalid")
+        for field_name in ("requests", "pages", "fetched"):
+            count = item[field_name]
+            if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+                raise ProcessingError(f"v2 source manifest resource {resource} state request count is invalid")
+        if item["requests"] != item["pages"] or not isinstance(item["end_reached"], bool):
+            raise ProcessingError(f"v2 source manifest resource {resource} state request counts are inconsistent")
+        reason = item.get("reason")
+        if status == "complete" and not item["end_reached"]:
+            raise ProcessingError(f"v2 source manifest resource {resource} complete state is invalid")
+        if status == "complete" and item["pages"] < 1:
+            raise ProcessingError(f"v2 source manifest resource {resource} complete state has no request")
+        if status == "incomplete" and (not isinstance(reason, str) or not reason.strip()):
+            raise ProcessingError(f"v2 source manifest resource {resource} state reason is missing")
+        state = {
+            "status": status,
+            "page_count": item["pages"],
+            "fetched": item["fetched"],
+            "end_reached": item["end_reached"],
+        }
+        if reason is not None:
+            state["reason"] = reason
+        result[label] = state
+    return result
+
+
 def _normalized_records(
     input_path: Path,
     resource: str,
@@ -251,7 +416,14 @@ def _normalized_records(
             try:
                 normalized = _normalize_record(resource, raw, metadata)
             except RecordInvalid as exc:
-                _mark_invalid(stats, exc.reason)
+                if metadata.schema_version == 2 and exc.reason in {
+                    "outside_source_window",
+                    "future_release",
+                    "release_not_yet_published",
+                }:
+                    _mark_filtered(stats, exc.reason)
+                else:
+                    _mark_invalid(stats, exc.reason)
                 continue
 
             record_id = normalized["record_id"]
@@ -260,6 +432,10 @@ def _normalized_records(
                 stats["skipped"] += 1
                 continue
             seen.add(record_id)
+            if "actor_events" in stats and resource != "contributors":
+                stats["actor_events"] += 1
+                if normalized.get("actor_login") is not None:
+                    stats["identified_actors"] += 1
             yield normalized
 
 
@@ -268,6 +444,8 @@ def _normalize_record(
     raw: Any,
     metadata: SourceMetadata,
 ) -> dict[str, Any]:
+    if metadata.schema_version == 2:
+        return _normalize_platform_record(resource, raw, metadata)
     if not isinstance(raw, dict):
         raise RecordInvalid("not_object")
 
@@ -282,6 +460,276 @@ def _normalize_record(
     if resource == "releases":
         return _normalize_release(raw, metadata)
     raise ProcessingError(f"unsupported resource: {resource}")
+
+
+def _normalize_platform_record(
+    resource: str,
+    raw: Any,
+    metadata: SourceMetadata,
+) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise RecordInvalid("not_object")
+    if resource == "commits":
+        return _normalize_platform_commit(raw, metadata)
+    if resource == "issues":
+        return _normalize_platform_issue(raw, metadata)
+    if resource == "pull_requests":
+        return _normalize_platform_pull_request(raw, metadata)
+    if resource == "contributors":
+        return _normalize_platform_contributor(raw, metadata)
+    if resource == "releases":
+        return _normalize_platform_release(raw, metadata)
+    raise ProcessingError(f"unsupported resource: {resource}")
+
+
+def _normalize_platform_commit(
+    raw: dict[str, Any], metadata: SourceMetadata
+) -> dict[str, Any]:
+    platform = metadata.repository_identity["platform"]
+    if platform == "gitlab":
+        event_time = _first_valid_time(raw.get("authored_date"), raw.get("committed_date"))
+        author_user = None
+        committer_user = None
+        author_date_basis = (
+            "authored_date"
+            if _valid_timestamp(raw.get("authored_date")) is not None
+            else "committed_date"
+        )
+        author_name = _optional_text(raw.get("author_name"))
+        committer_name = _optional_text(raw.get("committer_name"))
+    else:
+        commit = raw.get("commit")
+        author = commit.get("author") if isinstance(commit, Mapping) else None
+        committer = commit.get("committer") if isinstance(commit, Mapping) else None
+        authored_date = author.get("date") if isinstance(author, Mapping) else None
+        committed_date = committer.get("date") if isinstance(committer, Mapping) else None
+        event_time = _first_valid_time(authored_date, committed_date)
+        author_user = raw.get("author")
+        committer_user = raw.get("committer")
+        author_date_basis = "commit.author.date" if _valid_timestamp(authored_date) else "commit.committer.date"
+        author_name = _optional_text(author.get("name")) if isinstance(author, Mapping) else None
+        committer_name = _optional_text(committer.get("name")) if isinstance(committer, Mapping) else None
+
+    if event_time is None:
+        raise RecordInvalid("invalid_timestamp")
+    _ensure_in_window(event_time, metadata)
+    record_id = _stable_id(raw, "sha", fallback_value=raw.get("id"))
+    actor_login = _platform_actor_login(metadata, author_user) or _platform_actor_login(
+        metadata, committer_user
+    )
+    result = _base_record(
+        resource="commit",
+        record_id=record_id,
+        event_time=event_time,
+        actor_login=actor_login,
+        raw=raw,
+        metadata=metadata,
+    )
+    result.update(
+        {
+            "sha": record_id,
+            "author_login": actor_login,
+            "committer_login": _platform_actor_login(metadata, committer_user),
+            "author_name": author_name,
+            "committer_name": committer_name,
+            "event_time_basis": author_date_basis,
+        }
+    )
+    return result
+
+
+def _normalize_platform_issue(
+    raw: dict[str, Any], metadata: SourceMetadata
+) -> dict[str, Any]:
+    number = _display_number(raw.get("number") if raw.get("number") is not None else raw.get("iid"))
+    record_id = _stable_id(raw, "id")
+    event_time = _required_time(raw.get("created_at"))
+    _ensure_in_window(event_time, metadata)
+    state = _optional_text(raw.get("state"))
+    if metadata.repository_identity["platform"] == "gitee":
+        if state not in {"open", "progressing", "closed", "rejected"}:
+            raise RecordInvalid("missing_required_field" if state is None else "invalid_field_type")
+        if state in {"closed", "rejected"}:
+            finished_at = _format_timestamp(_required_time(raw.get("finished_at")))
+        else:
+            finished_at = None
+        closed_at_basis = "finished_at" if finished_at is not None else None
+    else:
+        # A current open state may represent a reopened issue; do not infer a
+        # completed event from a stale close timestamp.
+        if state not in {"opened", "open", "closed"}:
+            raise RecordInvalid("missing_required_field" if state is None else "invalid_field_type")
+        closed_at = raw.get("closed_at")
+        if state == "closed":
+            finished_at = _format_timestamp(_required_time(closed_at))
+        else:
+            finished_at = None
+        closed_at_basis = "closed_at" if finished_at is not None else None
+    actor_login = _platform_actor_login(metadata, raw.get("user")) or _platform_actor_login(
+        metadata, raw.get("author")
+    )
+    result = _base_record(
+        resource="issue",
+        record_id=record_id,
+        event_time=event_time,
+        actor_login=actor_login,
+        raw=raw,
+        metadata=metadata,
+    )
+    result.update(
+        {
+            "number": number,
+            "title": _optional_text(raw.get("title")),
+            "state": state,
+            "updated_at": _format_optional(raw.get("updated_at")),
+            "closed_at": _format_optional(finished_at),
+            "closed_at_basis": closed_at_basis,
+            "author_login": actor_login,
+        }
+    )
+    return result
+
+
+def _normalize_platform_pull_request(
+    raw: dict[str, Any], metadata: SourceMetadata
+) -> dict[str, Any]:
+    number = _display_number(raw.get("number") if raw.get("number") is not None else raw.get("iid"))
+    record_id = _stable_id(raw, "id")
+    event_time = _required_time(raw.get("created_at"))
+    _ensure_in_window(event_time, metadata)
+    state = _optional_text(raw.get("state"))
+    platform = metadata.repository_identity["platform"]
+    merged_at = raw.get("merged_at")
+    native_closed_at = raw.get("closed_at")
+    closed_at_basis = "closed_at" if native_closed_at is not None else None
+    allowed_states = {"open", "opened", "closed", "merged"}
+    if state not in allowed_states:
+        raise RecordInvalid("missing_required_field" if state is None else "invalid_field_type")
+    if state in {"open", "opened"}:
+        native_closed_at = None
+        merged_at = None
+        closed_at_basis = None
+    elif state == "closed":
+        native_closed_at = _format_timestamp(_required_time(native_closed_at))
+        merged_at = None
+        closed_at_basis = "closed_at"
+    else:
+        merged_at = _format_timestamp(_required_time(merged_at))
+        if platform == "gitlab" and native_closed_at is None:
+            native_closed_at = merged_at
+            closed_at_basis = "merged_at_fallback"
+        else:
+            native_closed_at = _format_timestamp(_required_time(native_closed_at))
+            closed_at_basis = "closed_at"
+    actor_login = _platform_actor_login(metadata, raw.get("user")) or _platform_actor_login(
+        metadata, raw.get("author")
+    )
+    result = _base_record(
+        resource="pull_request",
+        record_id=record_id,
+        event_time=event_time,
+        actor_login=actor_login,
+        raw=raw,
+        metadata=metadata,
+    )
+    result.update(
+        {
+            "number": number,
+            "title": _optional_text(raw.get("title")),
+            "state": state,
+            "draft": _optional_bool(raw.get("draft")),
+            "updated_at": _format_optional(raw.get("updated_at")),
+            "closed_at": _format_optional(native_closed_at),
+            "closed_at_basis": closed_at_basis,
+            "merged_at": _format_optional(merged_at),
+            "author_login": actor_login,
+        }
+    )
+    return result
+
+
+def _normalize_platform_contributor(
+    raw: dict[str, Any], metadata: SourceMetadata
+) -> dict[str, Any]:
+    login = _optional_text(raw.get("login", raw.get("username")))
+    account_id = raw.get("id")
+    if account_id is not None:
+        record_id = _as_identifier(account_id)
+    else:
+        name = _optional_text(raw.get("name"))
+        email = _optional_text(raw.get("email"))
+        if not login and not name and not email:
+            raise RecordInvalid("missing_id")
+        # Contributor responses are a snapshot; this key is only for de-duplication
+        # within that snapshot and never joins an event actor to a platform account.
+        record_id = "snapshot:" + "|".join((login or "", name or "", email or ""))
+    contributions = raw.get("contributions", raw.get("commits"))
+    contributions = _required_int(contributions)
+    actor_login = _platform_actor_login(metadata, raw)
+    result = _base_record(
+        resource="contributor",
+        record_id=record_id,
+        event_time=None,
+        actor_login=actor_login,
+        raw=raw,
+        metadata=metadata,
+    )
+    result.update(
+        {
+            "user_id": _optional_int(account_id) if account_id is not None else None,
+            "login": login,
+            "contributions": contributions,
+        }
+    )
+    return result
+
+
+def _normalize_platform_release(
+    raw: dict[str, Any], metadata: SourceMetadata
+) -> dict[str, Any]:
+    platform = metadata.repository_identity["platform"]
+    published_value = raw.get("published_at")
+    basis = "published_at"
+    if platform == "gitlab":
+        published_value = raw.get("released_at")
+        basis = "released_at"
+        if published_value is None:
+            raise RecordInvalid("release_not_yet_published")
+    if platform == "gitee" and published_value is None:
+        published_value = raw.get("created_at")
+        basis = "created_at_fallback"
+    event_time = _valid_timestamp(published_value)
+    if event_time is None:
+        raise RecordInvalid("invalid_timestamp")
+    collected_at = _parse_timestamp(metadata.collected_at)
+    if event_time > collected_at:
+        raise RecordInvalid("future_release")
+    _ensure_in_window(event_time, metadata)
+    fallback = raw.get("tag_name")
+    record_id = _stable_id(raw, "id", fallback_value=fallback)
+    actor_login = _platform_actor_login(metadata, raw.get("author"))
+    result = _base_record(
+        resource="release",
+        record_id=record_id,
+        event_time=event_time,
+        actor_login=actor_login,
+        raw=raw,
+        metadata=metadata,
+    )
+    result.update(
+        {
+            "release_id": _optional_int(raw.get("id")),
+            "tag_name": _optional_text(raw.get("tag_name")),
+            "name": _optional_text(raw.get("name")),
+            "created_at": _format_optional(raw.get("created_at")),
+            "published_at": _format_timestamp(event_time),
+            "event_time_basis": basis,
+            "draft": _optional_bool(raw.get("draft")),
+            "prerelease": _optional_bool(raw.get("prerelease")),
+            "author_login": actor_login,
+        }
+    )
+    return result
 
 
 def _normalize_commit(raw: dict[str, Any], metadata: SourceMetadata) -> dict[str, Any]:
@@ -461,7 +909,7 @@ def _base_record(
     metadata: SourceMetadata,
 ) -> dict[str, Any]:
     return {
-        "schema_version": 1,
+        "schema_version": metadata.schema_version,
         "resource": resource,
         "repo": metadata.repo,
         "source_run_id": metadata.source_run_id,
@@ -535,6 +983,52 @@ def _actor_login(value: Any) -> str | None:
     if not isinstance(value, Mapping):
         raise RecordInvalid("invalid_actor")
     return _optional_text(value.get("login"))
+
+
+def _platform_actor_login(
+    metadata: SourceMetadata,
+    value: Any,
+) -> str | None:
+    if not isinstance(value, Mapping):
+        return None
+    account_id = value.get("id")
+    if isinstance(account_id, bool) or not isinstance(account_id, (int, str)):
+        return None
+    identity = metadata.repository_identity
+    if identity is None:
+        return None
+    try:
+        canonical_id = _as_identifier(account_id)
+    except RecordInvalid:
+        return None
+    if not canonical_id.isdecimal():
+        return None
+    return f"{identity['platform']}:{identity['instance_url']}:{canonical_id.lstrip('0') or '0'}"
+
+
+def _display_number(value: Any) -> int | str:
+    if isinstance(value, bool):
+        raise RecordInvalid("invalid_id")
+    if isinstance(value, int):
+        if value < 0:
+            raise RecordInvalid("invalid_id")
+        return value
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    raise RecordInvalid("missing_id")
+
+
+def _valid_timestamp(value: Any) -> datetime | None:
+    if value is None:
+        return None
+    try:
+        return _parse_timestamp(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _first_valid_time(*values: Any) -> datetime | None:
+    return next((parsed for value in values if (parsed := _valid_timestamp(value))), None)
 
 
 def _nested_time(value: Any, field: str) -> datetime | None:
@@ -621,8 +1115,8 @@ def _branch_ref(value: Any) -> str | None:
     return _optional_text(value.get("ref"))
 
 
-def _new_stats(filename: str) -> dict[str, Any]:
-    return {
+def _new_stats(filename: str, schema_version: int = 1) -> dict[str, Any]:
+    stats = {
         "path": filename,
         "input_records": 0,
         "written": 0,
@@ -631,6 +1125,9 @@ def _new_stats(filename: str) -> dict[str, Any]:
         "skipped": 0,
         "invalid_reasons": {},
     }
+    if schema_version == 2:
+        stats.update({"filtered": 0, "filter_reasons": {}, "actor_events": 0, "identified_actors": 0})
+    return stats
 
 
 def _mark_invalid(stats: dict[str, Any], reason: str) -> None:
@@ -640,9 +1137,26 @@ def _mark_invalid(stats: dict[str, Any], reason: str) -> None:
     reasons[reason] = reasons.get(reason, 0) + 1
 
 
+def _mark_filtered(stats: dict[str, Any], reason: str) -> None:
+    stats["filtered"] += 1
+    stats["skipped"] += 1
+    reasons = stats["filter_reasons"]
+    reasons[reason] = reasons.get(reason, 0) + 1
+
+
 def _public_stats(stats: dict[str, Any]) -> dict[str, Any]:
-    result = dict(stats)
+    result = {key: value for key, value in stats.items() if not key.startswith("_") and key not in {"actor_events", "identified_actors"}}
     result["invalid_reasons"] = dict(sorted(stats["invalid_reasons"].items()))
+    if "filtered" in stats:
+        result["filter_reasons"] = dict(sorted(stats["filter_reasons"].items()))
+        events = stats["actor_events"]
+        identified = stats["identified_actors"]
+        actor_status = "complete"
+        actor_reason = None
+        if identified < events:
+            actor_status = "incomplete" if identified else "unavailable"
+            actor_reason = "stable_actor_id_missing" if identified else "stable_actor_id_unavailable"
+        result["actor_identity"] = {"status": actor_status, "reason": actor_reason}
     return result
 
 
