@@ -568,7 +568,7 @@
         :reload-runs="loadRuns"
         :view-preference-tab="workspacePreferenceTab"
         :view-preference-search="workspacePreferenceSearch"
-        :view-preference-reset-available="viewPreferenceWorkspaceReady"
+        :view-preference-reset-available="viewPreferenceWorkspaceReady && viewPreferencesReady"
         :workspace-id="viewPreferenceWorkspaceId || ''"
         :diagnostic-coverage="diagnosticCoverage"
         @show-analysis="setActiveView('analysis')"
@@ -614,11 +614,8 @@ import ScoreExplanation from "./components/ScoreExplanation.vue";
 import UsageGuide from "./components/UsageGuide.vue";
 import WorkspacePanel from "./components/WorkspacePanel.vue";
 import { generateDashboardExport, saveDashboardExport } from "./export.js";
-import {
-  clearViewPreferences,
-  loadViewPreferences,
-  saveViewPreferences
-} from "./viewPreferences.js";
+import { defaultViewPreferences } from "./viewPreferences.js";
+import { createNativeViewPreferences } from "./nativeViewPreferences.js";
 import {
   createViewPreferenceRestoreLifecycle,
   mergeChangedViewPreferences,
@@ -694,6 +691,12 @@ const viewPreferenceMessage = ref("");
 const viewPreferenceMessageKind = ref("info");
 const viewPreferenceRestore = createViewPreferenceRestoreLifecycle();
 const manuallyChangedViewPreferenceFields = new Set();
+const viewPreferenceStorage = createNativeViewPreferences();
+let viewPreferenceSavedBaseline = defaultViewPreferences();
+let viewPreferenceScopeGeneration = 0;
+let viewPreferenceOperationGeneration = 0;
+let viewPreferenceLoadAbortController = null;
+let viewPreferenceDisposed = false;
 const focusJobId = ref("");
 const systemPrefersDark = ref(false);
 const summary = ref(null);
@@ -1430,12 +1433,13 @@ function markViewPreferenceInteraction(...fields) {
   return viewPreferenceRestore.interactionToken();
 }
 
-function persistCurrentViewPreferences() {
-  if (!viewPreferencesReady.value || !viewPreferenceWorkspaceId.value ||
-      viewPreferencesCleared.value) {
-    return false;
-  }
-  const current = {
+function isCurrentViewPreferenceScope(workspaceId, scopeGeneration) {
+  return !viewPreferenceDisposed && workspaceId === viewPreferenceWorkspaceId.value &&
+    scopeGeneration === viewPreferenceScopeGeneration;
+}
+
+function currentViewPreferenceValues() {
+  return {
     runIdentity: selectedRun.value ? runKey(selectedRun.value) : "",
     periodRange: {
       startPeriod: startPeriod.value,
@@ -1445,76 +1449,108 @@ function persistCurrentViewPreferences() {
     tab: workspacePreferenceTab.value,
     search: workspacePreferenceSearch.value
   };
+}
+
+async function persistCurrentViewPreferences() {
+  if (!viewPreferencesReady.value || !viewPreferenceWorkspaceId.value ||
+      viewPreferencesCleared.value) {
+    return false;
+  }
+  const workspaceId = viewPreferenceWorkspaceId.value;
+  const scopeGeneration = viewPreferenceScopeGeneration;
   if (!viewPreferencesRestorationCompleted.value && !manuallyChangedViewPreferenceFields.size) {
     return false;
   }
+  const current = currentViewPreferenceValues();
   const preferences = viewPreferencesRestorationCompleted.value
     ? current
     : mergeChangedViewPreferences(
-      loadViewPreferences(viewPreferenceWorkspaceId.value),
+      viewPreferenceSavedBaseline,
       current,
       manuallyChangedViewPreferenceFields
     );
-  const saved = saveViewPreferences(viewPreferenceWorkspaceId.value, preferences);
-  if (!saved) {
-    setViewPreferenceMessage(
-      "本机视图偏好保存失败；当前页面仍可使用，但关闭后不会保留本次设置。",
-      "error"
-    );
-  } else if (viewPreferenceMessage.value) {
-    viewPreferenceMessage.value = "";
+  const operation = ++viewPreferenceOperationGeneration;
+  const result = await viewPreferenceStorage.save(workspaceId, preferences);
+  if (!isCurrentViewPreferenceScope(workspaceId, scopeGeneration) ||
+      operation !== viewPreferenceOperationGeneration) {
+    return false;
   }
-  return saved;
+  if (result.status === "saved") {
+    viewPreferenceSavedBaseline = preferences;
+    if (viewPreferenceMessage.value) {
+      viewPreferenceMessage.value = "";
+    }
+    return true;
+  }
+  setViewPreferenceMessage(
+    result.message || "视图偏好保存失败；当前页面仍可使用，但关闭后可能不会保留。",
+    "error"
+  );
+  return false;
 }
 
-function updateWorkspacePreferenceTab(tab) {
-  if (!WORKSPACE_TABS.has(tab)) {
-    return;
-  }
-  markViewPreferenceInteraction("tab");
-  workspacePreferenceTab.value = tab;
-  persistCurrentViewPreferences();
-}
-
-function updateWorkspacePreferenceSearch(search) {
-  if (typeof search !== "string") {
-    return;
-  }
-  markViewPreferenceInteraction("search");
-  workspacePreferenceSearch.value = search;
-  persistCurrentViewPreferences();
-}
-
-function resetWorkspaceViewPreferences() {
+async function resetWorkspaceViewPreferences() {
   if (!viewPreferenceWorkspaceReady.value || !viewPreferenceWorkspaceId.value) {
-    setViewPreferenceMessage("未读取到可信的工作区身份，无法重置本机视图偏好。", "error");
-    return;
+    setViewPreferenceMessage("未读取到可信的工作区身份，无法重置视图偏好。", "error");
+    return false;
   }
+  if (!viewPreferencesReady.value) {
+    setViewPreferenceMessage("工作区视图偏好尚未读取，暂时无法重置。", "error");
+    return false;
+  }
+  const workspaceId = viewPreferenceWorkspaceId.value;
+  const scopeGeneration = viewPreferenceScopeGeneration;
+  const previousBaseline = viewPreferenceSavedBaseline;
   viewPreferenceRestore.noteUserAction();
-  const cleared = clearViewPreferences(viewPreferenceWorkspaceId.value);
-  if (cleared) {
-    viewPreferencesCleared.value = true;
-    manuallyChangedViewPreferenceFields.clear();
+  manuallyChangedViewPreferenceFields.clear();
+  viewPreferencesCleared.value = true;
+  viewPreferenceSavedBaseline = defaultViewPreferences();
+  const operation = ++viewPreferenceOperationGeneration;
+  const result = await viewPreferenceStorage.clear(workspaceId);
+  if (!isCurrentViewPreferenceScope(workspaceId, scopeGeneration) ||
+      operation !== viewPreferenceOperationGeneration) {
+    return false;
+  }
+  if (result.status === "cleared") {
     setViewPreferenceMessage(
       "已清除此工作区的视图偏好；当前页面、数据与分析结果未改动。下次启动将使用默认视图。",
       "success"
     );
-  } else {
-    viewPreferencesCleared.value = false;
-    setViewPreferenceMessage(
-      "未能清除此工作区的视图偏好；当前页面、数据与分析结果未改动。",
-      "error"
-    );
+    return true;
   }
+  viewPreferencesCleared.value = false;
+  viewPreferenceSavedBaseline = previousBaseline;
+  setViewPreferenceMessage(
+    result.message || "未能清除此工作区的视图偏好；当前页面、数据与分析结果未改动。",
+    "error"
+  );
+  return false;
+}
+
+function updateWorkspacePreferenceTab(tab) {
+  if (!WORKSPACE_TABS.has(tab)) return;
+  markViewPreferenceInteraction("tab");
+  workspacePreferenceTab.value = tab;
+  void persistCurrentViewPreferences();
+}
+
+function updateWorkspacePreferenceSearch(search) {
+  if (typeof search !== "string") return;
+  markViewPreferenceInteraction("search");
+  workspacePreferenceSearch.value = search;
+  void persistCurrentViewPreferences();
 }
 
 async function restoreCurrentWorkspaceViewPreferences() {
   if (!hasControlSession()) {
     return;
   }
+  viewPreferenceLoadAbortController?.abort();
+  const loadAbortController = new AbortController();
+  viewPreferenceLoadAbortController = loadAbortController;
   const bootstrap = viewPreferenceRestore.begin();
   const [workspaceResult, listResult] = await Promise.allSettled([
-    fetchControlWorkspace(),
+    fetchControlWorkspace({ signal: loadAbortController.signal }),
     loadRuns()
   ]);
   if (!viewPreferenceRestore.isCurrentRequest(bootstrap)) {
@@ -1539,13 +1575,41 @@ async function restoreCurrentWorkspaceViewPreferences() {
     viewPreferenceRestore.finishRequest(bootstrap);
     return;
   }
+  const scopeGeneration = ++viewPreferenceScopeGeneration;
   viewPreferenceWorkspaceId.value = workspaceId;
   viewPreferenceWorkspaceReady.value = true;
+  viewPreferencesReady.value = false;
+  viewPreferencesRestorationCompleted.value = false;
+  viewPreferencesCleared.value = false;
+
+  const loaded = await viewPreferenceStorage.load(workspaceId, {
+    signal: loadAbortController.signal
+  });
+  if (viewPreferenceLoadAbortController === loadAbortController) {
+    viewPreferenceLoadAbortController = null;
+  }
+  if (!viewPreferenceRestore.isCurrentRequest(bootstrap) ||
+      !isCurrentViewPreferenceScope(workspaceId, scopeGeneration)) {
+    return;
+  }
+  if (loaded.status === "cancelled") {
+    viewPreferenceRestore.finishRequest(token);
+    return;
+  }
+  if (loaded.status !== "loaded") {
+    setViewPreferenceMessage(
+      loaded.message || "视图偏好读取失败；本次未恢复或保存偏好。",
+      "error"
+    );
+    viewPreferenceRestore.finishRequest(token);
+    return;
+  }
+  viewPreferenceSavedBaseline = loaded.preferences;
   viewPreferencesReady.value = true;
 
   if (!viewPreferenceRestore.isCurrent(token)) {
     if (manuallyChangedViewPreferenceFields.size) {
-      persistCurrentViewPreferences();
+      await persistCurrentViewPreferences();
     }
     viewPreferenceRestore.finishRequest(token);
     return;
@@ -1561,7 +1625,7 @@ async function restoreCurrentWorkspaceViewPreferences() {
     return;
   }
 
-  const preferences = loadViewPreferences(workspaceId);
+  const preferences = loaded.preferences;
   const matchedRun = matchRunIdentity(runs.value, preferences.runIdentity, runIdentity);
   if (preferences.runIdentity && !matchedRun) {
     setViewPreferenceMessage("已保存的运行已不在当前清单中；保留当前运行并继续使用。", "info");
@@ -1570,7 +1634,8 @@ async function restoreCurrentWorkspaceViewPreferences() {
       userInitiated: false,
       force: true
     });
-    if (!viewPreferenceRestore.isCurrent(token)) {
+    if (!viewPreferenceRestore.isCurrent(token) ||
+        !isCurrentViewPreferenceScope(workspaceId, scopeGeneration)) {
       viewPreferenceRestore.finishRequest(token);
       return;
     }
@@ -1584,7 +1649,8 @@ async function restoreCurrentWorkspaceViewPreferences() {
           endPeriod.value = periodRange.endPeriod;
           if (periodRange.startPeriod || periodRange.endPeriod) {
             await loadDetails();
-            if (!viewPreferenceRestore.isCurrent(token)) {
+            if (!viewPreferenceRestore.isCurrent(token) ||
+                !isCurrentViewPreferenceScope(workspaceId, scopeGeneration)) {
               viewPreferenceRestore.finishRequest(token);
               return;
             }
@@ -1606,7 +1672,8 @@ async function restoreCurrentWorkspaceViewPreferences() {
     setViewPreferenceMessage("已保存的月份范围没有对应的运行，已保留全部月份。", "info");
   }
 
-  if (!viewPreferenceRestore.isCurrent(token)) {
+  if (!viewPreferenceRestore.isCurrent(token) ||
+      !isCurrentViewPreferenceScope(workspaceId, scopeGeneration)) {
     viewPreferenceRestore.finishRequest(token);
     return;
   }
@@ -1635,7 +1702,7 @@ function setActiveView(view, { userInitiated = true } = {}) {
     }
   }
   if (userInitiated) {
-    persistCurrentViewPreferences();
+    void persistCurrentViewPreferences();
   }
 }
 
@@ -1651,7 +1718,7 @@ function handleHashChange() {
   markViewPreferenceInteraction("view");
   activeView.value = readViewFromHash();
   closePeriodPicker();
-  persistCurrentViewPreferences();
+  void persistCurrentViewPreferences();
 }
 
 function rememberCreatedJob(job) {
@@ -1664,7 +1731,7 @@ function showJobInWorkspace(job) {
   workspacePreferenceTab.value = "tasks";
   workspacePreferenceSearch.value = "";
   setActiveView("workspace", { userInitiated: false });
-  persistCurrentViewPreferences();
+  void persistCurrentViewPreferences();
 }
 
 async function openRunFromWorkspace(run) {
@@ -1696,7 +1763,7 @@ async function openRunFromWorkspace(run) {
   markViewPreferenceInteraction("runIdentity", "periodRange", "view");
   void selectRun(key, { userInitiated: false, force: true });
   setActiveView("dashboard", { userInitiated: false });
-  persistCurrentViewPreferences();
+  void persistCurrentViewPreferences();
 }
 
 function readThemePreference() {
@@ -2427,6 +2494,11 @@ onMounted(() => {
 onBeforeUnmount(() => {
   dashboardExportAction.invalidate();
   viewPreferenceRestore.cancel();
+  viewPreferenceDisposed = true;
+  viewPreferenceScopeGeneration += 1;
+  viewPreferenceOperationGeneration += 1;
+  viewPreferenceLoadAbortController?.abort();
+  viewPreferenceLoadAbortController = null;
   if (typeof window !== "undefined") {
     window.removeEventListener("pywebviewready", refreshPywebviewAvailability);
   }

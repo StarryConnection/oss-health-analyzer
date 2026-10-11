@@ -27,6 +27,12 @@ from dotenv import load_dotenv
 import uvicorn
 
 from project_health import local_app
+from project_health.desktop_view_preferences import (
+    ViewPreferenceError,
+    clear_view_preferences,
+    load_view_preferences,
+    save_view_preferences,
+)
 
 
 DEFAULT_DESKTOP_PORT = 8766
@@ -396,6 +402,49 @@ class DesktopBridge:
 
     def _bind_window(self, window) -> None:
         self._window = window
+
+    def _view_preference_access(self, workspace_id: str) -> dict[str, str] | None:
+        if not self._authorized_window():
+            return self._failed("unauthorized_origin", "请从本应用窗口操作。")
+        if self._runtime is None or self._session.restart_root is not None:
+            return self._failed("workspace_unavailable", "当前工作区不可用，请重新打开后操作。")
+        try:
+            trusted_id = self._runtime.workspace_status([])["workspace"]["id"]
+        except Exception:
+            return self._failed("workspace_unavailable", "当前工作区身份尚未确认。")
+        if not isinstance(workspace_id, str) or workspace_id != trusted_id:
+            return self._failed("workspace_mismatch", "工作区身份已变化，请重新读取。")
+        return None
+
+    def load_view_preferences(self, workspace_id: str) -> dict[str, object]:
+        denied = self._view_preference_access(workspace_id)
+        if denied is not None:
+            return denied
+        try:
+            preferences = load_view_preferences(workspace_id, self._session.original_environment)
+            return {"status": "loaded", "preferences": preferences}
+        except ViewPreferenceError:
+            return self._failed("preference_read_failed", "本机视图偏好读取失败，本次使用默认视图。")
+
+    def save_view_preferences(self, workspace_id: str, payload: object) -> dict[str, str]:
+        denied = self._view_preference_access(workspace_id)
+        if denied is not None:
+            return denied
+        try:
+            save_view_preferences(workspace_id, payload, self._session.original_environment)
+            return {"status": "saved"}
+        except ViewPreferenceError:
+            return self._failed("preference_save_failed", "本机视图偏好保存失败，请重试。")
+
+    def clear_view_preferences(self, workspace_id: str) -> dict[str, str]:
+        denied = self._view_preference_access(workspace_id)
+        if denied is not None:
+            return denied
+        try:
+            clear_view_preferences(workspace_id, self._session.original_environment)
+            return {"status": "cleared"}
+        except ViewPreferenceError:
+            return self._failed("preference_clear_failed", "本机视图偏好重置失败，请重试。")
 
     def select_curated_source(self) -> dict[str, str]:
         if not self._authorized_window():

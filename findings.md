@@ -1,5 +1,7 @@
 # 2026-10-12：四轮实施开工发现
 
+- R1原生候选01（clean adb6ea3、0.6.0、SHA256 02abf2c1…）实际在同profile/同工作区重开后回看板，未恢复关闭前guide；两次真实截图位于 r1/native/01、02，业务/包装父子均实际exit0且19277独占bind后释放。根因为既有private_mode=True使localStorage不能跨进程；保持私密模式，补仅白名单视图偏好的原生存储，不把候选01算R1交付通过。候选和首失败证据保留。
+
 - R1-04主代理审阅发现用户在初始读取期间手动导航会同时丢弃可信工作区ID，以及资料库open-run等待详情后无代次保护地导航。已交原独占worker最小修正；未把定向helper/build通过当浏览器完成。
 - Browser插件/skill不在当前会话列表，使用既有regular Playwright/Edge。配置依赖的Playwright为1.62.1、Edge155.0.4283.45；Node REPL的ESM入口缺省导出失败，现有Node CJS require已验证可用，不安装依赖。Python普通环境无Playwright，此缺包检查不记为浏览器验收。
 

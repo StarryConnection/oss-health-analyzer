@@ -17,6 +17,10 @@
 
 JSON总长度最多4096字符。未知字段不序列化；不保存路径、PAT、session或原始请求。非法字段各自回默认，坏JSON、旧版本、工作区不匹配和超大存储整体回默认。存储被禁用、读写/删除失败不会阻止成果加载；写入或删除返回布尔结果。此版本不迁移未知旧结构。
 
+桌面WebView保持私密模式。`nativeViewPreferences.js`使用三个固定原生方法加载、保存和清除白名单偏好；浏览器继续使用上述localStorage键。WebView2通过[官方JavaScript WebView接口](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/javascript/webview)确认原生环境，并等待偏好桥就绪；桥缺失或失败时不降级到浏览器存储并声称已持久化。原生写入与清除串行，迟到操作结果不会更新另一工作区或已卸载页面。
+
+桌面文件固定为 `%LOCALAPPDATA%/ProjectHealthStudio/view-preferences/<workspace.id>.json`，使用启动前环境确定根目录。每次操作核验当前受保护工作区ID、窗口来源和重启状态；不接受任意路径。后端只允许完整v1七字段、JSON最多4096字符/16KiB，不持久化搜索里的凭据或本机路径；坏文件回默认，链接/reparse/hardlink拒绝，保存原子替换，失败保留旧目标。它不包含PAT、session、原始请求、成果或目录路径。
+
 服务端2项隔离测试通过（首次受限执行中止记录保留，复验日志 `r1/root/workspace-id02.log`）；辅助模块8项新增测试及33项既有工作台测试通过（`r1/frontend/node-test.log`）。这些结果不代替页面恢复或原生重开验证。
 
 页面先读取当前工作区身份与运行清单，再按完整稳定身份匹配唯一运行。成功读取详情后才用该运行的可用月份验证已保存范围；运行已删除、月份不合法或读取失败时保留当前可用选择，并显示原因。只读页面没有可信工作区ID时不恢复或保存偏好。

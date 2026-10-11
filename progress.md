@@ -1,5 +1,11 @@
 # 2026-10-12：四轮项目推进实施开工
 
+- 原生偏好修复后的完整Python回归747 passed/3条件skipped/2第三方warnings，69.30秒、exit0（r1/regression/python-full02.log）；3跳过为旧目录symlink及新增文件/目录symlink权限，实际Windows junction/hardlink另有通过证据。源码继续冻结，准备候选02，不把尚未重验的原生列passed。
+
+- 接管额度中断后的文件，补回两项尚未写完的分类/搜索事件处理，以及卸载取消和迟到原生桥辨识；保留子代理首轮存储失败证据。原生偏好/桥定向77 passed/2符号链接条件skip（实际junction/hardlink拒绝已通过），前端117项通过，新生产构建591模块/exit0；完整Python复验与候选02继续。旧source01/02实际exit0，未把中断浏览器清单当全场景通过。
+
+- R1 clean adb6ea3新候选01构建exit0；实际原生重开发现视图偏好丢失，候选01不作为通过包。准备修复native白名单偏好桥并构建新候选02，保留private_mode=True。首原生01/02各包装/业务实际退出0，19277独占bind确认释放；Browser第一次沙箱Edge启动失败已保留，提升权限headed成功后继续真实场景。
+
 - R1源码升级0.6.0，Python/frontend/lock/Windows四处版本一致；b0d394c集成自动验证通过后准备clean新目录包。版本提交只表示构建基线，不提前表示浏览器或新EXE验收完成。
 
 - R1-04/06纳入实际npm入口后108项通过；诊断集成生产构建590模块/exit0，保留既有大chunk提示。构建前附带定位命令误用了frontend cwd下的repo相对路径，只有该定位报不存在；生产构建日志 `r1/root/diagnostic-ui-build01.log` 独立记录实际成功，不将定位检查计为通过。

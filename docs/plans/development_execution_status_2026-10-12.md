@@ -9,11 +9,11 @@
 | R1-01 完整Retry-After | implemented / targeted_passed | 完整服务器等待、可取消及每请求累计预算；GitHub既有行为复用。34项离线定向测试通过，日志 `r1/ingestion/pytest-a02.log`；真实服务器仍待R1-07 |
 | R1-02 样本与失败清单 | implemented / targeted_passed | [六类授权预检](../experiments/platform_online_precheck_2026-10-12.md)均pending、真实版本未知。最小fix c63135d及五类合成/pipeline22项通过；partial资源原因已进入任务item.errors，未伪造鉴权细分原因 |
 | R1-03 查看偏好辅助 | implemented / targeted_passed | v1白名单辅助8项及既有workspace33项通过；受保护稳定 `workspace.id` 的2项隔离API测试通过。[冻结契约](../workspace_view_preferences.md)，页面恢复另属R1-04 |
-| R1-04 查看恢复集成 | implemented / targeted_passed | 可信ID绑定、清单/月份核验、按手动字段保存、当前偏好重置；生命周期/工作台41项通过，构建成功。浏览器/原生另属R1-08 |
+| R1-04 查看恢复集成 | implemented / targeted_passed | 可信ID/清单/月份核验与竞态；原生首候选重开失败已修复为私密WebView白名单持久化。前端117/117、原生模块/桥77通过2条件skip，真实junction/hardlink通过；新包复验继续 |
 | R1-05 诊断生成器 | implemented / targeted_passed | 严格白名单冻结快照/HTML转义；4项测试通过并纳入实际npm入口。[契约](../diagnostic_reports.md)，预览和原生保存另属R1-06/08 |
 | R1-06 诊断预览保存 | implemented / targeted_passed | 受保护快照读取、冻结HTML预览/保存、失败保留和工作区取消；动作9项/API取消19项定向通过。浏览器与新EXE保存另属R1-08 |
 | R1-07 六类联网 | pending（用户选择） | Gitee公开/私有、GitLab官方公开/私有、自建公开/私有均待样本/实例/只读授权 |
-| R1-08 第1轮交付 | in_progress | Python711 passed/1条件skip/2弃用warning，compileall和11CLI help exit0；前端集成、浏览器与clean新包/原生继续 |
+| R1-08 第1轮交付 | in_progress | 修复后完整Python747 passed/3条件skip/2弃用warning，前端117/117及build成功；首原生候选重开失败已保留，clean候选02/浏览器和原生复验继续 |
 | R2-01 结构筛选排序 | pending | R1交接后复用现有搜索和清单，unknown独立 |
 | R2-02 收藏别名备注 | pending | 偏好体系内按可信工作区/稳定身份，纯文本和有界存储 |
 | R2-03 比较契约 | pending | 同平台同实例2–4仓库或同仓库双run，月份/参数/组件/来源可比性 |

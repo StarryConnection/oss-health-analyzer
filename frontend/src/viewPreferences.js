@@ -20,6 +20,7 @@ const SEARCH_SECRET_PATTERNS = [
   /\bbearer\s+\S+/i,
   /\bhttps?:\/\/\S+/i
 ];
+const LOCAL_PATH_PATTERN = /(?:^|[\s"'(])(?:[a-z]:[\\/]|\\\\|\/\S|\.\.?[\\/]|~[\\/]|file:[\\/])/i;
 
 const VIEWS = new Set(["dashboard", "analysis", "workspace", "guide"]);
 const TABS = new Set(["tasks", "data", "diagnostics"]);
@@ -101,7 +102,7 @@ function normalizeSearch(value) {
   }
   const search = value.trim();
   if (!search || search.length > MAX_SEARCH_LENGTH || /[\u0000-\u001f\u007f]/.test(search) ||
-      hasSensitiveText(search) || hasLongOpaqueValue(search)) {
+      hasSensitiveText(search) || hasLongOpaqueValue(search) || LOCAL_PATH_PATTERN.test(search)) {
     return "";
   }
   return search;

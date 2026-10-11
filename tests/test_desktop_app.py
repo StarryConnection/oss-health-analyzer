@@ -419,6 +419,63 @@ def _desktop_bridge(tmp_path: Path, runtime, selected_path: Path | None = None):
     return bridge, session, window
 
 
+def test_native_view_preferences_are_bound_to_the_current_workspace_and_origin(tmp_path: Path) -> None:
+    workspace_id = "workspace-" + "a" * 64
+
+    class Runtime:
+        def workspace_status(self, runs):
+            assert runs == []
+            return {"workspace": {"id": workspace_id}}
+
+    bridge, session, window = _desktop_bridge(tmp_path, Runtime())
+    payload = {
+        "version": 1, "workspaceId": workspace_id,
+        "runIdentity": "acme/demo::run-1",
+        "periodRange": {"startPeriod": "2025-01", "endPeriod": "2025-02"},
+        "view": "workspace", "tab": "data", "search": "demo",
+    }
+    assert bridge.load_view_preferences(workspace_id) == {"status": "loaded", "preferences": None}
+    assert bridge.save_view_preferences(workspace_id, payload) == {"status": "saved"}
+    assert bridge.load_view_preferences(workspace_id)["preferences"] == payload
+    wrong_id = "workspace-" + "b" * 64
+    for method, args in (
+        (bridge.load_view_preferences, (wrong_id,)),
+        (bridge.save_view_preferences, (wrong_id, payload)),
+        (bridge.clear_view_preferences, (wrong_id,)),
+    ):
+        assert method(*args)["code"] == "workspace_mismatch"
+    window.get_current_url = lambda: "https://example.com/"
+    assert bridge.clear_view_preferences(workspace_id)["code"] == "unauthorized_origin"
+    assert bridge.load_view_preferences(workspace_id)["code"] == "unauthorized_origin"
+    window.get_current_url = lambda: "http://127.0.0.1:8766/"
+    session.restart_root = tmp_path / "next"
+    assert bridge.clear_view_preferences(workspace_id)["code"] == "workspace_unavailable"
+    session.restart_root = None
+    assert bridge.load_view_preferences(workspace_id)["preferences"] == payload
+    assert bridge.clear_view_preferences(workspace_id) == {"status": "cleared"}
+    assert bridge.load_view_preferences(workspace_id)["preferences"] is None
+
+
+def test_native_view_preferences_do_not_expose_storage_failure_details(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workspace_id = "workspace-" + "a" * 64
+    runtime = SimpleNamespace(workspace_status=lambda _: {"workspace": {"id": workspace_id}})
+    bridge, _session, _window = _desktop_bridge(tmp_path, runtime)
+
+    def failed(*_args):
+        raise desktop_app.ViewPreferenceError("safe_failure") from OSError("private-path-token")
+
+    monkeypatch.setattr(desktop_app, "load_view_preferences", failed)
+    monkeypatch.setattr(desktop_app, "save_view_preferences", failed)
+    monkeypatch.setattr(desktop_app, "clear_view_preferences", failed)
+    responses = [bridge.load_view_preferences(workspace_id),
+                 bridge.save_view_preferences(workspace_id, {}),
+                 bridge.clear_view_preferences(workspace_id)]
+    assert all(item["status"] == "failed" for item in responses)
+    assert "private-path-token" not in repr(responses)
+
+
 def test_native_source_chooser_returns_only_a_windowless_opaque_ticket(
     tmp_path: Path,
 ) -> None:
@@ -657,7 +714,10 @@ def test_webview_is_locked_down_and_uses_only_the_loopback_origin(
     assert isinstance(bridge, desktop_app.DesktopBridge)
     assert {
         name for name in dir(bridge) if not name.startswith("_")
-    } == {"activate_workspace", "select_curated_source", "select_workspace", "save_report"}
+    } == {
+        "activate_workspace", "select_curated_source", "select_workspace", "save_report",
+        "load_view_preferences", "save_view_preferences", "clear_view_preferences",
+    }
     assert webview.create_args["url"] == "http://127.0.0.1:8766/"
     assert webview.start_args == {
         "gui": "edgechromium",

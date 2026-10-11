@@ -140,6 +140,17 @@ test("only bounded known fields are persisted; invalid fields fall back independ
   assert.doesNotMatch(serialized, /workspacePath|private\\project|ghp_example|session-secret|Authorization|example\.invalid/);
 });
 
+test("local paths are excluded from saved search while repository slugs remain usable", () => {
+  const storage = createMemoryStorage();
+  for (const search of ["D:\\private\\repo", "\\\\host\\share", "/private/repo", "./private", "../private", "~/private", "file:///D:/private", "look in D:/private"]) {
+    assert.equal(saveViewPreferences(WORKSPACE_A, { search }, storage), true);
+    assert.equal(loadViewPreferences(WORKSPACE_A, storage).search, "");
+    assert.doesNotMatch(storage.values.get(keyFor(WORKSPACE_A)), /private|host|share/);
+  }
+  assert.equal(saveViewPreferences(WORKSPACE_A, { search: "acme/demo" }, storage), true);
+  assert.equal(loadViewPreferences(WORKSPACE_A, storage).search, "acme/demo");
+});
+
 test("invalid workspace IDs are rejected without deriving identity from names or paths", () => {
   const storage = createMemoryStorage();
   for (const workspaceId of ["", " workspace-a", "workspace-abc", `workspace-${"A".repeat(64)}`, "C:\\private", "https://host/workspace"]) {

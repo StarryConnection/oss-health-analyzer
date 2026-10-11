@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test test/analysisWizard.test.js test/api.test.js test/workspace.test.js test/export.test.js test/dashboardExport.test.js test/viewPreferences.test.js test/viewPreferenceLifecycle.test.js test/diagnostics.test.js test/diagnosticReportAction.test.js"
+    "test": "node --test test/analysisWizard.test.js test/api.test.js test/workspace.test.js test/export.test.js test/dashboardExport.test.js test/viewPreferences.test.js test/viewPreferenceLifecycle.test.js test/nativeViewPreferences.test.js test/diagnostics.test.js test/diagnosticReportAction.test.js"
   },
   "dependencies": {
     "echarts": "^5.6.0",
