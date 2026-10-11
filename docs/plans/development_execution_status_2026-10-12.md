@@ -13,11 +13,11 @@
 | R1-05 诊断生成器 | implemented / targeted_passed | 严格白名单冻结快照/HTML转义；4项测试通过并纳入实际npm入口。[契约](../diagnostic_reports.md)，预览和原生保存另属R1-06/08 |
 | R1-06 诊断预览保存 | implemented / targeted_passed | 受保护快照读取、冻结HTML预览/保存、失败保留和工作区取消；动作9项/API取消19项定向通过。浏览器与新EXE保存另属R1-08 |
 | R1-07 六类联网 | pending（用户选择） | Gitee公开/私有、GitLab官方公开/私有、自建公开/私有均待样本/实例/只读授权 |
-| R1-08 第1轮交付 | in_progress | 修复后完整Python747 passed/3条件skip/2弃用warning，前端117/117及build成功；首原生候选重开失败已保留，clean候选02/浏览器和原生复验继续 |
-| R2-01 结构筛选排序 | pending | R1交接后复用现有搜索和清单，unknown独立 |
-| R2-02 收藏别名备注 | pending | 偏好体系内按可信工作区/稳定身份，纯文本和有界存储 |
-| R2-03 比较契约 | pending | 同平台同实例2–4仓库或同仓库双run，月份/参数/组件/来源可比性 |
-| R2-04 比较读取生命周期 | pending | 现有受保护接口，逐项失败、取消和过期请求 |
+| R1-08 第1轮交付 | in_progress | 完整Python747 passed/3条件skip/2弃用warning；新增R2辅助纳入后前端151/151，主题生产构建成功。浏览器全流程7场景与主题2场景通过；候选02实际重开/诊断保存通过但暗色缺陷登记，修复465bd3f后clean候选03继续 |
+| R2-01 结构筛选排序 | helper_verified / UI_pending | 88a847c；复用全文搜索，unknown独立，窗口交集及稳定UTC时间/身份排序，5项新测试已进入实际npm；[契约](../run_library_organization.md) |
+| R2-02 收藏别名备注 | storage_verified / integration_pending | af8d955；可信工作区/稳定身份、純文本、64KiB与条目限制、原子存储，前端10项与Python联合66通过4条件skip。原生桥/页面/重开尚待接入 |
+| R2-03 比较契约 | implemented / targeted_passed | fd21c77；同平台同实例2–4仓库或稳定同仓库双run，月份/参数/组件/来源可比性；12项手算/身份/纯度测试通过，实际合成API形状另已核对。[契约](../comparison_contract.md) |
+| R2-04 比较读取生命周期 | helper_verified / API_UI_pending | 81ab561；最多4项/2并发、逐项失败重试、取消与过期请求7项通过；真正API的AbortSignal与页面接入仍待完成 |
 | R2-05 比较UI | pending | 表格/趋势/解释，宽窄/键盘，无跨平台排名 |
 | R2-06 比较导出 | pending（纳入离线交付） | 当前四轮整体推进包含本地CSV/HTML比较快照，保留原生安全保存 |
 | R2-07 第2轮交付 | pending | 新minor实际版本、clean包、收藏/比较/导出原生与交接 |

@@ -1,5 +1,6 @@
 # 2026-10-12：四轮实施开工发现
 
+- R2纯比较中的“同仓双run”应核验稳定platform/instance_url/remote_id/repository_id，不将可变path/visibility用于同仓关联；每个artifact仍与自身完整身份严格一致。已由12项测试和实际合成API形状核对冻结。四个辅助模块进入151项npm入口，尚未接入UI，不能计为第二轮整体完成。
 - R1原生候选01（clean adb6ea3、0.6.0、SHA256 02abf2c1…）实际在同profile/同工作区重开后回看板，未恢复关闭前guide；两次真实截图位于 r1/native/01、02，业务/包装父子均实际exit0且19277独占bind后释放。根因为既有private_mode=True使localStorage不能跨进程；保持私密模式，补仅白名单视图偏好的原生存储，不把候选01算R1交付通过。候选和首失败证据保留。
 
 - R1-04主代理审阅发现用户在初始读取期间手动导航会同时丢弃可信工作区ID，以及资料库open-run等待详情后无代次保护地导航。已交原独占worker最小修正；未把定向helper/build通过当浏览器完成。
