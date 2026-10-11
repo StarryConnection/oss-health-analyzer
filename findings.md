@@ -1,5 +1,8 @@
 # 计划71–80实施审计（2026-10-11）
 
+- 实际导出/原生验收追加发现：GitLab 原生 Release/contributor 可以没有 id，旧通用去重门禁误判 incomplete；695d4a3 使用平台限定 tag_name 与 name/email 快照键，43项采集/全链路定向通过，后者不用于月活身份。旧候选包保留，正式包重新从 clean 提交构建。
+- 第一轮0.4候选原生 CSV 19813 bytes / HTML 34102 bytes 与同一 API snapshot 逐字节一致；保存、取消、占用失败保留旧目标及临时清理通过，业务父子自然0。离线390px身份长串横溢及 coverage 原因/月份窗口标签需修复后重新验收，不能沿用旧截图作为最终新包证明。
+- 最新全量首次复跑遇 junction 测试子进程 UTF-8 输出被 GBK 解码，额外线程异常使1项失败（690通过）；恢复明确 PYTHONUTF8=1 后复跑，保留 python-final17.log，未删测试或放宽断言。首轮新增断言误读 processed manifest 的 source_collection 位置，已校正为实际结构并43项通过。
 - v2分析断点已修复：source.schema_version=2在metrics/health/解释端到端受支持，保持13指标和原两模型；完整空资源为0/无时长样本null，资源不可用/截断为null，活动缺必需输入整组件排除、协作缺可靠身份排除、可用权重归一化。
 - 合成浏览器发现两个仅自动构建无法证明的问题：v2解释version被旧校验拒绝造成导出禁用，collection complete/incomplete/unavailable显示未知；已修复，75项前端通过并开始冻结静态页复验。任务取消使用仅测试用传输延迟，页面/控制API响应由产品产生。
 - Git根/HEAD实际核对为 D:\作业\毕设\项目 / clean0a98311，产品0.3.0，单工作树，相关聊天空闲；两计划尚未落实产品。

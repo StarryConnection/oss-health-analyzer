@@ -1,5 +1,7 @@
 # 2026-10-11：计划71–80实施开工
 
+- 续接最后验收：695d4a3 修复 GitLab 原生无 id 的 Release/contributor 去重，采集与端到端43项定向通过；688项此前全量已通过，修复后的完整回归继续。0.4候选01原生保存/取消/失败保留及自然关闭0已验证，因窄屏导出与覆盖文案问题重新修复并将构建独立02，不覆盖候选01。
+- 恢复 PYTHONUTF8=1、显式 ignored cache_dir 后完整最终回归691 passed / 1 skipped / 2既有warnings（python-final18.log，74.01秒），退出0；新增后端compileall通过，13条CLI help此前验证通过且CLI代码未再修改。skip为当前Windows目录symlink权限条件；不把它算通过。
 - 当前实现分五次限定提交：095073c身份/凭据、5f952d5分析v2、dd1ec92采集、cf4ff0e控制/导入/CLI、67a4ace前端/导出指南。前端冻结75项通过及build成功；浏览器发现并修复v2 explanation.version旧校验和collection状态映射。clean0.4.0构建准备中，原生/联网状态分别记录，不提前标通过。
 - 续接实施（用户已明确批准续接计划）：三个 worker 按原独占范围和 gpt-6-luna / max 恢复。214 Python 定向、73 前端及生产 build 为中断复验结果，完整 v2 链路当时在 metrics 的 v1 门禁失败，不能算新平台端到端验收。
 - 本轮开始补齐 metrics / health 的 v2 窗口、null 和组件排除，主代理修复 GitHub 会话 PAT 执行及自建 GitLab 环境 PAT 地址绑定重启保持，继续受保护读取与严格导入。
