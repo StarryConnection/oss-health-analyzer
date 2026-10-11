@@ -69,7 +69,9 @@ export function sortJobsNewestFirst(jobs) {
 export function summarizeRuns(runs) {
   const items = Array.isArray(runs) ? runs : [];
   return {
-    repositoryCount: new Set(items.map((item) => item.repo)).size,
+    repositoryCount: new Set(items.map((item) => item?.schema_version === 2
+      ? `v2:${item.repository_identity?.repository_id || ""}`
+      : `v1:${item?.repo || ""}`)).size,
     runCount: items.length,
     periodCount: items.reduce(
       (total, item) => total + (Number.isInteger(item?.period_count) ? item.period_count : 0),
@@ -77,6 +79,16 @@ export function summarizeRuns(runs) {
     ),
     healthCount: items.filter((item) => item?.health_available === true).length
   };
+}
+
+export function platformLimitationsFromResponse(response) {
+  if (!Array.isArray(response?.platform_limitations)) {
+    return [];
+  }
+  return [...new Set(response.platform_limitations
+    .filter((item) => typeof item === "string")
+    .map((item) => item.trim())
+    .filter(Boolean))];
 }
 
 export function filterRuns(runs, query) {
@@ -88,14 +100,51 @@ export function filterRuns(runs, query) {
     return items;
   }
   return items.filter((item) =>
-    `${item?.repo || ""} ${item?.source_run_id || ""}`
+    `${item?.repo || ""} ${item?.source_run_id || ""} ${item?.repository_identity?.platform || ""} ${item?.repository_identity?.instance_url || ""} ${item?.repository_identity?.remote_id || ""} ${item?.repository_identity?.path || ""} ${item?.repository_identity?.visibility || ""}`
       .toLocaleLowerCase()
       .includes(normalizedQuery)
   );
 }
 
+const REPOSITORY_IDENTITY_FIELDS = Object.freeze([
+  "platform",
+  "instance_url",
+  "remote_id",
+  "path",
+  "visibility",
+  "repository_id"
+]);
+
+export function isV2RepositoryIdentity(identity) {
+  return Boolean(
+    identity && typeof identity === "object" && !Array.isArray(identity) &&
+    REPOSITORY_IDENTITY_FIELDS.every((field) => typeof identity[field] === "string") &&
+    identity.platform && identity.repository_id
+  );
+}
+
+export function sameRepositoryIdentity(left, right) {
+  return isV2RepositoryIdentity(left) && isV2RepositoryIdentity(right) &&
+    REPOSITORY_IDENTITY_FIELDS.every((field) => left[field] === right[field]);
+}
+
 export function runIdentity(run) {
+  if (run?.schema_version === 2) {
+    if (!isV2RepositoryIdentity(run.repository_identity)) {
+      return "";
+    }
+    return repositoryRunKey(
+      run.repository_identity?.repository_id,
+      run.source_run_id
+    );
+  }
   return `${run?.repo || ""}::${run?.source_run_id || ""}`;
+}
+
+export function repositoryRunKey(repositoryId, runId) {
+  const repository = String(repositoryId ?? "").trim();
+  const run = String(runId ?? "").trim();
+  return repository && run ? JSON.stringify([repository, run]) : "";
 }
 
 export function coverageStatusLabel(status) {
@@ -129,13 +178,16 @@ const coverageEvidenceLabels = {
   duplicate_records_removed: "重复记录已去除。"
 };
 
-export function coverageResourceLabel(resource) {
+export function coverageResourceLabel(resource, pullRequestLabel = "PR") {
+  if (resource === "pull_requests" && pullRequestLabel === "MR") {
+    return "MR";
+  }
   return Object.prototype.hasOwnProperty.call(coverageResourceLabels, resource)
     ? coverageResourceLabels[resource]
     : "相关资源";
 }
 
-export function coverageEvidenceLabel(evidence) {
+export function coverageEvidenceLabel(evidence, pullRequestLabel = "PR") {
   const code = typeof evidence === "string" ? evidence : evidence?.code;
   const label = Object.prototype.hasOwnProperty.call(coverageEvidenceLabels, code)
     ? coverageEvidenceLabels[code]
@@ -146,7 +198,7 @@ export function coverageEvidenceLabel(evidence) {
 
   const parts = [];
   if (typeof evidence.resource === "string" && evidence.resource) {
-    parts.push(coverageResourceLabel(evidence.resource));
+    parts.push(coverageResourceLabel(evidence.resource, pullRequestLabel));
   }
   if (Number.isFinite(evidence.count) && evidence.count >= 0) {
     parts.push(`数量 ${evidence.count}`);
@@ -156,6 +208,9 @@ export function coverageEvidenceLabel(evidence) {
 
 export function coverageStageStatusLabel(status) {
   const labels = {
+    complete: "完整",
+    incomplete: "不完整",
+    unavailable: "不可用",
     success: "成功",
     partial: "部分完成",
     failed: "失败",
@@ -167,6 +222,28 @@ export function coverageStageStatusLabel(status) {
     timeout: "超时"
   };
   return Object.prototype.hasOwnProperty.call(labels, status) ? labels[status] : "未知";
+}
+
+export function coverageResourceRows(resources, pullRequestLabel = "PR") {
+  const entries = Array.isArray(resources)
+    ? resources.map((value, index) => [String(value?.key || value?.name || value?.resource || index), value])
+    : resources && typeof resources === "object" ? Object.entries(resources) : [];
+  return entries.map(([key, value]) => {
+    const stages = [
+      ["collection", "采集", value?.collection],
+      ["processing", "处理", value?.processing]
+    ].filter(([, , stage]) => stage && typeof stage === "object");
+    const detail = stages.map(([id, label, stage]) => {
+      const fields = id === "collection"
+        ? [["page_count", "页"], ["fetched", "获取"], ["written", "写入"], ["skipped", "跳过"]]
+        : [["input_records", "输入"], ["written", "写入"], ["invalid", "无效"], ["duplicates", "重复"], ["filtered", "过滤"], ["skipped", "跳过"]];
+      const counts = fields
+        .filter(([field]) => stage[field] !== null && stage[field] !== undefined)
+        .map(([field, fieldLabel]) => `${fieldLabel} ${stage[field]}`);
+      return `${label} ${coverageStageStatusLabel(stage.status)}${counts.length ? "（" + counts.join("，") + "）" : ""}`;
+    }).join("；") || "状态未知";
+    return { key, label: coverageResourceLabel(key, pullRequestLabel), detail };
+  });
 }
 
 const scoreExplanationReasons = {
@@ -217,12 +294,15 @@ function hasUniquePeriods(periods, { startPeriod = "", endPeriod = "" } = {}) {
 export function isHealthDocumentFor(document, {
   repo,
   runId,
+  repositoryId = "",
+  repositoryIdentity = null,
   modelId,
   startPeriod = "",
   endPeriod = ""
 } = {}) {
   return Boolean(
     document && typeof document === "object" && !Array.isArray(document) &&
+    matchesRepositoryId(document, repositoryId, repositoryIdentity) &&
     document.repo === repo && document.source_run_id === runId &&
     document.model?.name === modelId &&
     hasUniquePeriods(document.periods, { startPeriod, endPeriod })
@@ -232,13 +312,16 @@ export function isHealthDocumentFor(document, {
 export function isHealthExplanationFor(explanation, {
   repo,
   runId,
+  repositoryId = "",
+  repositoryIdentity = null,
   modelId,
   startPeriod = "",
   endPeriod = "",
   healthPeriods
 } = {}) {
   if (!explanation || typeof explanation !== "object" || Array.isArray(explanation) ||
-      explanation.version !== 1 || explanation.repo !== repo ||
+      explanation.version !== (repositoryId ? 2 : 1) || explanation.repo !== repo ||
+      !matchesRepositoryId(explanation, repositoryId, repositoryIdentity) ||
       explanation.source_run_id !== runId || explanation.model_id !== modelId ||
       explanation.configuration_source !== "embedded" ||
       !hasUniquePeriods(explanation.periods, { startPeriod, endPeriod })) {
@@ -255,10 +338,13 @@ export function isHealthExplanationFor(explanation, {
 export function isMetricsDocumentFor(metrics, {
   repo,
   runId,
+  repositoryId = "",
+  repositoryIdentity = null,
   startPeriod = "",
   endPeriod = ""
 } = {}) {
   if (!metrics || typeof metrics !== "object" || Array.isArray(metrics) ||
+      !matchesRepositoryId(metrics, repositoryId, repositoryIdentity) ||
       metrics.repo !== repo || metrics.source_run_id !== runId ||
       !Array.isArray(metrics.items)) {
     return false;
@@ -266,6 +352,7 @@ export function isMetricsDocumentFor(metrics, {
   const seen = new Set();
   for (const item of metrics.items) {
     if (item?.repo !== repo || item?.source_run_id !== runId ||
+        (repositoryId && (item?.schema_version !== 2 || item?.repository_id !== repositoryId)) ||
         !isMonthInRange(item.period, startPeriod, endPeriod) || seen.has(item.period)) {
       return false;
     }
@@ -277,11 +364,16 @@ export function isMetricsDocumentFor(metrics, {
 export function isCoverageDocumentFor(coverage, {
   repo,
   runId,
+  repositoryId = "",
+  repositoryIdentity = null,
   startPeriod = "",
   endPeriod = ""
 } = {}) {
   if (!coverage || typeof coverage !== "object" || Array.isArray(coverage) ||
-      coverage.version !== 1 || coverage.repo !== repo ||
+      (repositoryId
+        ? coverage.version !== 2 || !matchesRepositoryId(coverage, repositoryId, repositoryIdentity)
+        : coverage.version !== 1 || !matchesRepositoryId(coverage, "")) ||
+      coverage.repo !== repo ||
       coverage.source_run_id !== runId ||
       !["full", "partial", "missing", "unknown"].includes(coverage.status) ||
       !Array.isArray(coverage.periods)) {
@@ -305,6 +397,15 @@ export function isCoverageDocumentFor(coverage, {
     seen.add(item.period);
   }
   return true;
+}
+
+function matchesRepositoryId(document, repositoryId, repositoryIdentity = null) {
+  if (repositoryId) {
+    return document?.schema_version === 2 && (repositoryIdentity
+      ? sameRepositoryIdentity(document?.repository_identity, repositoryIdentity)
+      : document?.repository_identity?.repository_id === repositoryId);
+  }
+  return document?.schema_version !== 2;
 }
 
 export function createRunSelectionController({
@@ -541,5 +642,13 @@ export function runDisplayLabel(run) {
     : "月份未知";
   const runId = String(run?.source_run_id || "");
   const shortId = runId.length > 8 ? `…${runId.slice(-8)}` : runId || "运行 ID 未知";
-  return `${run?.repo || "未知仓库"} · ${formatRunPeriodRange(run)} · ${monthCount} · ${shortId}`;
+  const identity = run?.schema_version === 2 ? run.repository_identity : null;
+  const repositoryLabel = isV2RepositoryIdentity(identity)
+    ? `${platformLabel(identity.platform)} · ${identity.instance_url}${identity.path ? "/" + identity.path : ""}`
+    : run?.repo || "未知仓库";
+  return `${repositoryLabel} · ${formatRunPeriodRange(run)} · ${monthCount} · ${shortId}`;
+}
+
+function platformLabel(platform) {
+  return { github: "GitHub", gitee: "Gitee", gitlab: "GitLab" }[platform] || "代码托管平台";
 }

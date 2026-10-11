@@ -1,0 +1,86 @@
+# Gitee / GitLab 仓库分析使用与数据契约
+
+本功能按 [Gitee 71–75](plans/gitee_repository_analysis_plan_2026-10-11.md) 与 [GitLab 76–80](plans/gitlab_repository_analysis_plan_2026-10-11.md) 实施。现有 GitHub v1 成果继续使用原目录、指标和模型；新平台使用统一 v2 身份。两模型是迁移应用，尚未针对本平台校准。65–69、模型重训及跨平台同屏比较不在本轮范围内。
+
+## 在界面中新建分析
+
+1. 打开“新增分析”，选择 Gitee 或 GitLab、相应实例及 UTC 日期窗口。Gitee 使用 `owner/repo`；GitLab 可使用 `group/subgroup/project`。也可填该实例上的 HTTPS 仓库 URL。
+2. 自建 GitLab 先登记实例名称、ID 与 HTTPS 基址。非默认端口、部署前缀受支持，例如 `https://git.example:8443/gitlab`；仓库 URL 必须处于该基址之下。账号信息、查询参数、片段、编码斜杠及歧义路径被拒绝。
+3. 在当前会话设置所选实例的 PAT，核对“就绪”后预检并创建任务。PAT 只存于服务会话内存，关闭程序后清除；浏览器、任务文件、导出和实例配置不保存 PAT。
+4. 在任务列表查看串行采集及处理结果。取消在安全边界生效；失败或部分失败可创建新重试任务，原任务保留。重试绑定原平台、实例 ID 和规范 URL。
+5. 在资料库按平台、实例和仓库身份选择成果。查看来源覆盖、13 项月指标、两模型及评分解释，再导出 CSV 或离线 HTML。已保存或导入的成果不需要在线 PAT。
+
+Gitee 固定为 `https://gitee.com`；GitLab.com 默认 ID 为 `gitlab-com`。自建 ID 使用小写字母开头、字母数字和连字符，最长64字符。排队或运行任务依赖某实例时，该实例只能改名称，不能改地址或删除。地址变更会清除该实例原会话凭据，并使原任务的重试失效。
+
+可用环境变量为 `GITHUB_TOKEN`、`GITEE_TOKEN`、`GITLAB_TOKEN`，或自建 `GITLAB_TOKEN_<实例ID大写并将连字符换为下划线>`。环境 PAT 的初始 URL 绑定是非秘密配置，随实例配置保存；改址、重启、删除重建都不会自动把旧环境 PAT 转发到新地址。改址后可显式为新地址设置会话 PAT，或使用新的实例 ID 和相应环境变量。内置实例地址不能编辑。
+
+## CLI 与批次
+
+从所选数据工作区运行，保持 `PYTHONPATH` 指向软件仓库的 `src`。`--dry-run` 不联网、不写成果，也不要求 PAT；`--enqueue` 只保存任务，`jobs run-next` 才执行。
+
+```powershell
+python -m project_health analyze --platform gitee --repo acme/demo --since 2025-01-01 --until 2025-01-31 --dry-run --json
+python -m project_health analyze --platform gitlab --instance-id my-lab --repo group/sub/demo --since 2025-01-01 --until 2025-01-31 --enqueue --json
+python -m project_health jobs run-next --json
+python -m project_health retry <job-id> --json
+python -m project_health analyze --batch-id <local-batch-id> --json
+python -m project_health batch --config batch-v2.json --dry-run --json
+```
+
+v2 批次配置必须包含以下全部字段，不接受 token 或其他字段；实例须已在当前工作区登记，URL 必须与登记值一致。一批最多50个仓库，同一资源的 `max_pages` 为累计上限，Gitee 多状态请求共享额度。页数截断产出不完整来源及部分失败状态。
+
+```json
+{
+  "schema_version": 2,
+  "platform": "gitlab",
+  "instance_id": "gitlab-com",
+  "instance_url": "https://gitlab.com",
+  "repositories": ["group/sub/demo"],
+  "since": "2025-01-01",
+  "until": "2025-01-31",
+  "per_page": 100,
+  "max_pages": 100
+}
+```
+
+旧 `schema_version:1` GitHub 批次配置保持兼容，不可夹入新平台字段。新平台本地 batch 可使用现有 `--batch-id` 只重做标准化与计算；这不联网。
+
+## 身份、存储与受保护读取
+
+`repository_identity` 精确包含六个字符串字段：`platform`、`instance_url`、`remote_id`、`path`、`visibility`、`repository_id`。URL 规范化 HTTPS host、默认443端口与末尾斜杠，保留部署前缀；remote_id 为规范十进制。完整 SHA256 计算式为 `platform + "\n" + instance_url + "\n" + remote_id`；repository_id 为 `platform + "-" + sha256`。同实例远端 ID 不随路径改名变化，不同平台和实例始终隔离。
+
+新平台 raw/processed/curated 目录为 `<repository_id>/<run_id>/`。curated 四类文件仍为 `summary.json`、`metrics.jsonl`、`health.json`、`health-calibrated.json`；summary 与 health 携带统一身份，metrics 每行携带 repository_id。health.source 与 summary.source 一致，历史解释使用文件内嵌模型参数。
+
+| 读取用途 | 路由 |
+| --- | --- |
+| 平台、实例与凭据就绪状态 | `GET /api/v1/control/platforms` |
+| 会话 PAT 设置/清除 | `PUT /api/v1/control/credentials` |
+| 自建实例保存/删除 | `PUT / DELETE /api/v1/control/instances/{instance_id}` |
+| 成果列表（含旧 GitHub 与新平台） | `GET /api/v1/control/runs` |
+| 新平台详情 | `GET /api/v1/control/repositories/{repository_id}/runs/{run_id}/{kind}` |
+
+kind 固定为 summary、metrics、coverage、health、health-explanation；月筛选使用 start_period/end_period，模型使用 baseline-v1 或 calibrated-v1。这些 control 路由统一验证会话及 Host/Origin。旧匿名列表和 `owner/repo` 详情入口排除全部新平台成果，即使仓库为公开，也不从旧入口读取。
+
+导入仍只接收四类成果，逐文件验证版本、身份、目录、字段白名单、窗口、source 和两模型。来源中的同名同 run_id 项按 repository_id 隔离；不同身份或版本混入同一运行会拒绝整个预览批次。导入不自动登记实例，不设置凭据，不联网。
+
+## 指标、缺失与评分
+
+13 项指标、UTC 半开窗口和两模型公式保持。commit 使用作者日期优先；Gitee Issue 号可为字符串，closed/rejected 的完成时间取 finished_at；GitLab MR 用原生 merged_at/closed_at，仅 merged 状态缺 closed_at 时回退 merged_at。未来 Release 不计入已发布活动。GitLab contributor name/email 是全历史快照，不能拼成平台账号或月活人数。
+
+| 情况 | 月指标与评分语义 |
+| --- | --- |
+| 请求窗口完整且资源确实为空 | 计数0，无时长样本的中位数null；v2 明确输出请求覆盖月份 |
+| 资源关闭、不可用、请求失败、分页截断、非法必需时间/ID | 受影响指标null，source/coverage 保留原因；部分记录不作为正式计数 |
+| 合法窗口过滤或可安全去重 | 保留过滤/重复证据，不把完整资源误判不完整 |
+| 无法可靠确认活动账号身份 | active_contributor_count 为null，协作组件排除 |
+| 活动组件缺任一必需输入 | 整个活动组件为null |
+| 部分组件可用 | 总分按原权重对可用组件重新归一化，解释列出有效权重及贡献 |
+| 没有可用组件、没有成果行 | 不给假分，不把缺行补成0 |
+
+仅覆盖部分自然月的日期窗口由 coverage 单独说明，不能把“完整采集请求窗口”解释为覆盖整个月。保存已有成果不因当前 PAT 或模型配置变化而改写。
+
+## 导出与后端限制
+
+旧 GitHub CSV v1 列顺序保持；新平台 CSV export_schema_version/schema_version 均为2，增加 platform、instance_url、remote_id、repository_path、visibility、repository_id、source_evidence_json；后续为运行、生成时间、选中窗口、13指标、覆盖/原因/资源证据和两模型解释。null 导出为空字段，0保持0，JSON证据列保留结构。HTML 包含完整身份、窗口、资源完成情况、缺失原因和“迁移应用，尚未针对本平台校准”，可离线打开、打印；不包含 PAT/会话值。桌面保存复用原生对话框和原子替换桥接，取消或写入失败不冒充成功。
+
+当前新平台只支持 Python 计算与 files 读取。MySQL 新平台预检/详情明确提示不支持，列表保留旧成果并显示限制；MySQL import/save 不接受 v2。Spark/Hive 的既有 v1 路线不承诺新平台 v2 支持，不启动数据库、集群或模型重训来绕过限制。真实公开/私有/自建实例联网仍须用明确授权样本分别验收，合成测试不证明真实联网通过。

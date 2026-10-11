@@ -223,6 +223,94 @@ export function fetchControlWorkspace() {
   return requestControlJson("/workspace");
 }
 
+export function fetchControlPlatforms() {
+  return requestControlJson("/platforms");
+}
+
+export function setControlCredential({ platform, instance_id, token }) {
+  return requestControlJson("/credentials", {
+    method: "PUT",
+    payload: { platform, instance_id, token }
+  });
+}
+
+export function saveControlInstance(instanceId, { name, base_url }) {
+  return requestControlJson(`/instances/${encodeURIComponent(instanceId)}`, {
+    method: "PUT",
+    payload: { name, base_url }
+  });
+}
+
+export function deleteControlInstance(instanceId) {
+  return requestControlJson(`/instances/${encodeURIComponent(instanceId)}`, {
+    method: "DELETE"
+  });
+}
+
+export function fetchControlRuns() {
+  return requestControlJson("/runs");
+}
+
+function repositoryRunPath(repositoryId, runId, resource) {
+  return (
+    "/repositories/" + encodeURIComponent(repositoryId) +
+    "/runs/" + encodeURIComponent(runId) +
+    "/" + resource
+  );
+}
+
+export function fetchRepositorySummary(repositoryId, runId) {
+  return requestControlJson(repositoryRunPath(repositoryId, runId, "summary"));
+}
+
+export function fetchRepositoryMetrics(
+  repositoryId,
+  runId,
+  { startPeriod = "", endPeriod = "" } = {}
+) {
+  return requestControlJson(
+    withPeriodQuery(repositoryRunPath(repositoryId, runId, "metrics"), startPeriod, endPeriod)
+  );
+}
+
+export function fetchRepositoryHealth(
+  repositoryId,
+  runId,
+  { startPeriod = "", endPeriod = "", model = "baseline-v1" } = {}
+) {
+  const params = new URLSearchParams();
+  if (startPeriod) params.set("start_period", startPeriod);
+  if (endPeriod) params.set("end_period", endPeriod);
+  if (model && model !== "baseline-v1") params.set("model", model);
+  const query = params.toString();
+  const path = repositoryRunPath(repositoryId, runId, "health");
+  return requestControlJson(query ? path + "?" + query : path);
+}
+
+export function fetchRepositoryHealthExplanation(
+  repositoryId,
+  runId,
+  { startPeriod = "", endPeriod = "", model = "baseline-v1" } = {}
+) {
+  const params = new URLSearchParams();
+  if (startPeriod) params.set("start_period", startPeriod);
+  if (endPeriod) params.set("end_period", endPeriod);
+  if (model && model !== "baseline-v1") params.set("model", model);
+  const query = params.toString();
+  const path = repositoryRunPath(repositoryId, runId, "health-explanation");
+  return requestControlJson(query ? path + "?" + query : path);
+}
+
+export function fetchRepositoryCoverage(
+  repositoryId,
+  runId,
+  { startPeriod = "", endPeriod = "" } = {}
+) {
+  return requestControlJson(
+    withPeriodQuery(repositoryRunPath(repositoryId, runId, "coverage"), startPeriod, endPeriod)
+  );
+}
+
 export function fetchControlJobs({ status = "", offset = 0, limit = 100, order = "" } = {}) {
   const params = new URLSearchParams({
     offset: String(offset),

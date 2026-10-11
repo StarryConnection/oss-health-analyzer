@@ -112,6 +112,7 @@ import { scoreExplanationMessage } from "../workspace.js";
 
 const props = defineProps({
   modelLabel: { type: String, default: "健康度模型" },
+  pullRequestLabel: { type: String, default: "PR" },
   explanation: { type: Object, default: null },
   loading: { type: Boolean, default: false },
   error: { type: String, default: "" }
@@ -160,7 +161,8 @@ const configurationSourceLabel = computed(() => {
 });
 
 function metricLabel(key) {
-  return metricLabels[key] || "其他指标";
+  const label = metricLabels[key] || "其他指标";
+  return props.pullRequestLabel === "MR" ? label.replaceAll("PR", "MR") : label;
 }
 
 function componentLabel(key) {

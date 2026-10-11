@@ -5,7 +5,8 @@ import {
   completeMonthRange,
   normalizeRepositoryInput,
   parseRepositoryLines,
-  validateAnalysisDraft
+  validateAnalysisDraft,
+  validateGitLabInstanceDraft
 } from "../src/analysisWizard.js";
 
 
@@ -38,14 +39,76 @@ test("repository inputs accept owner names and canonical GitHub URLs", () => {
 });
 
 
+test("Gitee accepts only official repository URLs while GitLab accepts registered nested paths", () => {
+  assert.equal(
+    normalizeRepositoryInput("https://gitee.com/open-source/project.git", { platform: "gitee" }),
+    "open-source/project"
+  );
+  assert.throws(
+    () => normalizeRepositoryInput("https://example.com/open-source/project", { platform: "gitee" }),
+    /gitee.com/
+  );
+  assert.equal(
+    normalizeRepositoryInput("group/subgroup/project", { platform: "gitlab" }),
+    "group/subgroup/project"
+  );
+  assert.equal(
+    normalizeRepositoryInput("https://gitlab.example.edu:8443/gitlab/group/subgroup/project.git", {
+      platform: "gitlab",
+      instance: { base_url: "https://gitlab.example.edu:8443/gitlab" }
+    }),
+    "group/subgroup/project"
+  );
+  assert.equal(
+    normalizeRepositoryInput("https://gitlab.example.edu:443/gitlab/group/_project", {
+      platform: "gitlab",
+      instance: { base_url: "https://gitlab.example.edu/gitlab/" }
+    }),
+    "group/_project"
+  );
+  assert.throws(
+    () => normalizeRepositoryInput("https://gitlab.example.edu/other/group/project", {
+      platform: "gitlab",
+      instance: { base_url: "https://gitlab.example.edu:8443/gitlab" }
+    }),
+    /当前已登记实例/
+  );
+  assert.throws(
+    () => normalizeRepositoryInput("https://gitlab.example.edu:8443/gitlab/group%2Fsubgroup/project", {
+      platform: "gitlab",
+      instance: { base_url: "https://gitlab.example.edu:8443/gitlab" }
+    }),
+    /不明确的路径/
+  );
+  assert.throws(
+    () => normalizeRepositoryInput("https://user:secret@gitlab.example.edu:8443/gitlab/group/project", {
+      platform: "gitlab",
+      instance: { base_url: "https://gitlab.example.edu:8443/gitlab" }
+    }),
+    /GitLab 仓库 URL/
+  );
+  assert.throws(
+    () => normalizeRepositoryInput("https://gitlab.example.edu/gitlab/group/subgroup/../project", {
+      platform: "gitlab",
+      instance: { base_url: "https://gitlab.example.edu/gitlab" }
+    }),
+    /不明确的路径/
+  );
+  assert.throws(
+    () => normalizeRepositoryInput("group/foo..bar", { platform: "gitlab" }),
+    /GitLab 仓库必须/
+  );
+});
+
+
 test("repository inputs reject credentials, extra paths and duplicates", () => {
   assert.throws(
     () => normalizeRepositoryInput("https://user:secret@github.com/owner/repo"),
-    /只接受标准/
+    /必须是无账号信息/
   );
   assert.throws(
     () => normalizeRepositoryInput("https://github.com/owner/repo/issues"),
-    /必须指向一个/
+    /owner\/repo 格式/
   );
   assert.throws(
     () => parseRepositoryLines("fastapi/fastapi\nFASTAPI/FASTAPI"),
@@ -77,12 +140,68 @@ test("valid analysis form produces the strict control API payload", () => {
   assert.equal(result.valid, true);
   assert.deepEqual(result.errors, {});
   assert.deepEqual(result.payload, {
+    platform: "github",
+    instance_id: "github-com",
     repositories: ["fastapi/fastapi"],
     since: "2025-01-01",
     until: "2025-12-31",
     per_page: 50,
     max_pages: 20
   });
+});
+
+
+test("analysis payload binds a platform and instance without including credentials", () => {
+  const result = validateAnalysisDraft({
+    platform: "gitlab",
+    instanceId: "school-lab",
+    repositoriesText: "group/subgroup/project",
+    since: "2025-01-01",
+    until: "2025-12-31",
+    perPage: "50",
+    maxPages: "20",
+    token: "must-never-enter-task-payload"
+  });
+
+  assert.equal(result.valid, true);
+  assert.equal(result.payload.platform, "gitlab");
+  assert.equal(result.payload.instance_id, "school-lab");
+  assert.equal("token" in result.payload, false);
+});
+
+
+test("GitLab instance settings accept HTTPS prefixes and reject ambiguous URLs", () => {
+  assert.deepEqual(validateGitLabInstanceDraft({
+    id: "school-lab",
+    name: "School GitLab",
+    baseUrl: "https://gitlab.example.edu:8443/GitLab/"
+  }), {
+    id: "school-lab",
+    name: "School GitLab",
+    baseUrl: "https://gitlab.example.edu:8443/GitLab"
+  });
+  assert.equal(validateGitLabInstanceDraft({
+    id: "i".repeat(64), name: "GitLab", baseUrl: "https://gitlab.example.edu:443/gitlab/"
+  }).baseUrl, "https://gitlab.example.edu/gitlab");
+  for (const baseUrl of [
+    "http://gitlab.example.edu",
+    "https://user:secret@gitlab.example.edu",
+    "https://gitlab.example.edu/path/../admin",
+    "https://gitlab.example.edu/path%2Fother",
+    "https://gitlab.example.edu/path?token=x",
+    "https://gitlab.example.edu/path#fragment",
+    "https://gitlab.example.edu:0/gitlab",
+    "https://gitlab.example.edu./gitlab",
+    "https://gitlab.example.edu//gitlab"
+  ]) {
+    assert.throws(
+      () => validateGitLabInstanceDraft({ id: "school-lab", name: "School", baseUrl }),
+      /GitLab 实例|HTTPS URL/
+    );
+  }
+  assert.throws(() => validateGitLabInstanceDraft({
+    id: "x".repeat(65), name: "GitLab", baseUrl: "https://gitlab.example.edu"
+  }), /实例 ID/);
 });
 
 

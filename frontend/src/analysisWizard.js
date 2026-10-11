@@ -1,5 +1,11 @@
-const REPOSITORY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+const REPOSITORY_SEGMENT_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const DEFAULT_INSTANCE_IDS = Object.freeze({
+  github: "github-com",
+  gitee: "gitee-com",
+  gitlab: "gitlab-com"
+});
+const SUPPORTED_PLATFORMS = new Set(Object.keys(DEFAULT_INSTANCE_IDS));
 
 export const WINDOW_PRESETS = Object.freeze([6, 12, 24]);
 
@@ -24,56 +30,70 @@ export function completeMonthRange(monthCount, today = new Date()) {
   };
 }
 
-export function normalizeRepositoryInput(value) {
+export function normalizeRepositoryInput(value, { platform = "github", instance = null } = {}) {
   if (typeof value !== "string" || !value.trim()) {
     throw new TypeError("仓库不能为空。");
   }
+  if (!SUPPORTED_PLATFORMS.has(platform)) {
+    throw new TypeError("请选择受支持的数据来源。");
+  }
   let candidate = value.trim();
   if (candidate.includes("://")) {
+    if (hasAmbiguousUrlPath(candidate) || candidate.includes("?") || candidate.includes("#")) {
+      throw new TypeError("仓库 URL 含有不明确的路径、查询参数或片段。");
+    }
     let parsed;
     try {
       parsed = new URL(candidate);
     } catch {
       throw new TypeError("仓库 URL 无效。");
     }
-    if (
-      parsed.protocol !== "https:" ||
-      parsed.hostname.toLowerCase() !== "github.com" ||
-      parsed.port ||
-      parsed.username ||
-      parsed.password ||
-      parsed.search ||
-      parsed.hash
-    ) {
-      throw new TypeError("只接受标准 https://github.com/owner/repo URL。");
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.search || parsed.hash) {
+      throw new TypeError(platform === "gitlab"
+        ? "GitLab 仓库 URL 必须是无账号信息、查询参数和片段的 HTTPS 地址。"
+        : "仓库 URL 必须是无账号信息、查询参数和片段的 HTTPS 地址。");
     }
-    const parts = parsed.pathname.replace(/^\/+|\/+$/g, "").split("/");
-    if (parts.length !== 2 || parts.some((part) => !part)) {
-      throw new TypeError("仓库 URL 必须指向一个 owner/repo。");
+    if (platform === "gitlab") {
+      const base = parseGitLabInstanceBase(instance?.base_url);
+      if (!base || parsed.origin !== base.origin ||
+          (base.path && parsed.pathname !== base.path && !parsed.pathname.startsWith(base.path + "/"))) {
+        throw new TypeError("GitLab 仓库 URL 必须匹配当前已登记实例。");
+      }
+      candidate = pathAfterPrefix(parsed.pathname, base.path);
+    } else {
+      const expectedHost = platform === "gitee" ? "gitee.com" : "github.com";
+      if (parsed.hostname.toLowerCase() !== expectedHost || parsed.port) {
+        throw new TypeError(`只接受标准 https://${expectedHost}/ 仓库 URL。`);
+      }
+      candidate = parsed.pathname.replace(/^\/+|\/+$/g, "");
     }
-    candidate = parts.join("/");
   }
   if (candidate.endsWith(".git")) {
     candidate = candidate.slice(0, -4);
   }
-  if (!REPOSITORY_PATTERN.test(candidate)) {
-    throw new TypeError("仓库必须使用 owner/repo 格式。");
+  const parts = candidate.split("/");
+  const minimumParts = 2;
+  if (parts.length < minimumParts || (platform !== "gitlab" && parts.length !== 2) ||
+      parts.some((part) => !REPOSITORY_SEGMENT_PATTERN.test(part) || part.includes(".."))) {
+    throw new TypeError(platform === "gitlab"
+      ? "GitLab 仓库必须使用 group/project 或 group/subgroup/project 路径。"
+      : "仓库必须使用 owner/repo 格式。");
   }
-  return candidate;
+  return parts.join("/");
 }
 
-export function parseRepositoryLines(value) {
+export function parseRepositoryLines(value, options = {}) {
   const lines = String(value || "")
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
   if (!lines.length) {
-    throw new TypeError("请至少填写一个 GitHub 仓库。");
+    throw new TypeError("请至少填写一个仓库。");
   }
   if (lines.length > 50) {
     throw new TypeError("一次最多分析 50 个仓库。");
   }
-  const repositories = lines.map(normalizeRepositoryInput);
+  const repositories = lines.map((line) => normalizeRepositoryInput(line, options));
   const seen = new Set();
   for (const repository of repositories) {
     const identity = repository.toLowerCase();
@@ -85,11 +105,50 @@ export function parseRepositoryLines(value) {
   return repositories;
 }
 
-export function validateAnalysisDraft(draft) {
+export function validateGitLabInstanceDraft({ id, name, baseUrl } = {}) {
+  const instanceId = String(id || "").trim();
+  const displayName = String(name || "").trim();
+  const address = String(baseUrl || "").trim();
+  if (!/^[a-z][a-z0-9-]{0,63}$/.test(instanceId)) {
+    throw new TypeError("实例 ID 必须以小写字母开头，只能包含小写字母、数字和连字符。");
+  }
+  if (!displayName || displayName.length > 80) {
+    throw new TypeError("实例显示名称不能为空且不能超过 80 个字符。");
+  }
+  let parsed;
+  try {
+    parsed = new URL(address);
+  } catch {
+    throw new TypeError("GitLab 实例基址 URL 无效。");
+  }
+  const rawPath = rawUrlPath(address);
+  if (parsed.protocol !== "https:" || !parsed.hostname || parsed.hostname.endsWith(".") ||
+      parsed.username || parsed.password || parsed.search || parsed.hash ||
+      address.includes("?") || address.includes("#") ||
+      (parsed.port && (Number(parsed.port) < 1 || Number(parsed.port) > 65535)) ||
+      parsed.pathname.includes("%") || hasAmbiguousUrlPath(address, rawPath)) {
+    throw new TypeError("实例基址必须是无凭据、查询参数、片段或编码歧义的 HTTPS URL。");
+  }
+  return {
+    id: instanceId,
+    name: displayName,
+    baseUrl: parsed.href.replace(/\/+$/g, "")
+  };
+}
+
+export function validateAnalysisDraft(draft, { instance = null } = {}) {
   const errors = {};
+  const platform = draft.platform || "github";
+  const instanceId = String(draft.instanceId || DEFAULT_INSTANCE_IDS[platform] || "").trim();
   let repositories = [];
   try {
-    repositories = parseRepositoryLines(draft.repositoriesText);
+    if (!SUPPORTED_PLATFORMS.has(platform)) {
+      throw new TypeError("请选择受支持的数据来源。");
+    }
+    if (!instanceId) {
+      throw new TypeError("请选择一个平台实例。");
+    }
+    repositories = parseRepositoryLines(draft.repositoriesText, { platform, instance });
   } catch (error) {
     errors.repositories = error.message;
   }
@@ -119,6 +178,8 @@ export function validateAnalysisDraft(draft) {
     valid: Object.keys(errors).length === 0,
     errors,
     payload: {
+      platform,
+      instance_id: instanceId,
       repositories,
       since,
       until,
@@ -126,6 +187,44 @@ export function validateAnalysisDraft(draft) {
       max_pages: maxPages
     }
   };
+}
+
+function parseGitLabInstanceBase(value) {
+  if (typeof value !== "string" || !value.trim()) {
+    return null;
+  }
+  try {
+    const base = new URL(value);
+    if (base.protocol !== "https:" || base.username || base.password || base.search || base.hash ||
+        value.includes("?") || value.includes("#") || base.hostname.endsWith(".") ||
+        (base.port && (Number(base.port) < 1 || Number(base.port) > 65535)) ||
+        base.pathname.includes("%") || hasAmbiguousUrlPath(value)) {
+      return null;
+    }
+    return {
+      origin: base.origin,
+      path: base.pathname.replace(/\/+$/g, "")
+    };
+  } catch {
+    return null;
+  }
+}
+
+function rawUrlPath(value) {
+  const schemeEnd = value.indexOf("://");
+  if (schemeEnd < 0) return value;
+  const authorityEnd = value.indexOf("/", schemeEnd + 3);
+  return authorityEnd < 0 ? "/" : value.slice(authorityEnd).split(/[?#]/, 1)[0];
+}
+
+function hasAmbiguousUrlPath(value, path = rawUrlPath(value)) {
+  return value.includes("\\") || value.includes("%") || path.includes("//") ||
+    /(^|\/)\.{1,2}(?:\/|$)/.test(path);
+}
+
+function pathAfterPrefix(pathname, prefix) {
+  const value = prefix ? pathname.slice(prefix.length) : pathname;
+  return value.replace(/^\/+|\/+$/g, "");
 }
 
 function isIsoDate(value) {

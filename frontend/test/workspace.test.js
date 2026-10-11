@@ -5,6 +5,7 @@ import {
   canCancelJob,
   canRetryJob,
   coverageEvidenceLabel,
+  coverageResourceRows,
   coverageResourceLabel,
   coverageStageStatusLabel,
   coverageStatusLabel,
@@ -17,11 +18,15 @@ import {
   isHealthExplanationFor,
   isMetricsDocumentFor,
   isOptionalHealthNotFound,
+  isV2RepositoryIdentity,
   jobStageLabel,
   jobStatusLabel,
+  platformLimitationsFromResponse,
   reconcileWorkspaceRefresh,
+  repositoryRunKey,
   runIdentity,
   runDisplayLabel,
+  sameRepositoryIdentity,
   shouldPollJobs,
   scoreExplanationMessage,
   sortJobsNewestFirst,
@@ -83,6 +88,15 @@ test("coverage card labels preserve unknown status for legacy or malformed rows"
   assert.equal(coverageStatusLabel("unexpected"), "未知");
 });
 
+test("run-list platform limitations are sanitized and remain independent of run items", () => {
+  assert.deepEqual(platformLimitationsFromResponse({
+    items: [],
+    platform_limitations: [" MySQL does not support v2 results ", "", null, 5, "MySQL does not support v2 results"]
+  }), ["MySQL does not support v2 results"]);
+  assert.deepEqual(platformLimitationsFromResponse({ items: [] }), []);
+  assert.deepEqual(platformLimitationsFromResponse({ platform_limitations: "unavailable" }), []);
+});
+
 test("coverage evidence translates known codes and never exposes unknown implementation keys", () => {
   for (const code of [
     "source_metadata_unavailable",
@@ -114,9 +128,41 @@ test("coverage evidence translates known codes and never exposes unknown impleme
 
 test("coverage resource and stage statuses have human-readable fallbacks", () => {
   assert.equal(coverageResourceLabel("pull_requests"), "Pull Request");
+  assert.equal(coverageEvidenceLabel({ code: "invalid_records_excluded", resource: "pull_requests" }, "MR"),
+    "MR：无效记录已从结果中排除。");
   assert.equal(coverageResourceLabel("future_resource"), "相关资源");
   assert.equal(coverageStageStatusLabel("success"), "成功");
+  assert.equal(coverageStageStatusLabel("complete"), "完整");
+  assert.equal(coverageStageStatusLabel("incomplete"), "不完整");
+  assert.equal(coverageStageStatusLabel("unavailable"), "不可用");
   assert.equal(coverageStageStatusLabel("future_stage"), "未知");
+});
+
+test("v2 coverage resources label collection outcomes and retain filtered and skipped counts", () => {
+  assert.deepEqual(coverageResourceRows({
+    pull_requests: {
+      collection: { status: "incomplete", page_count: 2, fetched: 5, written: 3, skipped: 2 },
+      processing: { status: "success", input_records: 5, written: 3, invalid: 0, duplicates: 0, filtered: 2, skipped: 0 }
+    },
+    commits: {
+      collection: { status: "unavailable", fetched: 0, skipped: 0 },
+      processing: { status: "success", input_records: 0, written: 0, filtered: 0, skipped: 0 }
+    }
+  }, "MR"), [
+    {
+      key: "pull_requests",
+      label: "MR",
+      detail: "采集 不完整（页 2，获取 5，写入 3，跳过 2）；处理 成功（输入 5，写入 3，无效 0，重复 0，过滤 2，跳过 0）"
+    },
+    {
+      key: "commits",
+      label: "提交",
+      detail: "采集 不可用（获取 0，跳过 0）；处理 成功（输入 0，写入 0，过滤 0，跳过 0）"
+    }
+  ]);
+  assert.deepEqual(coverageResourceRows({ issues: { collection: { status: "complete", fetched: 1 } } }), [
+    { key: "issues", label: "Issue", detail: "采集 完整（获取 1）" }
+  ]);
 });
 
 test("score explanation identities require matching run, model and selected months", () => {
@@ -195,6 +241,120 @@ function selectionFixture(initialKey = "") {
 function selectionRun(id) {
   return { repo: "owner/repo", source_run_id: id };
 }
+
+test("v2 run selection is scoped by repository ID and run ID", () => {
+  const firstIdentity = {
+    platform: "gitlab",
+    instance_url: "https://gitlab.example.edu/gitlab",
+    remote_id: "301",
+    path: "group/subgroup/project",
+    visibility: "private",
+    repository_id: "repository-gitlab-a"
+  };
+  const first = {
+    schema_version: 2,
+    repo: "group/project",
+    source_run_id: "run-001",
+    repository_identity: firstIdentity
+  };
+  const samePathOtherInstance = {
+    ...first,
+    repository_identity: { ...firstIdentity, repository_id: "repository-gitlab-b" }
+  };
+
+  assert.notEqual(runIdentity(first), runIdentity(samePathOtherInstance));
+  assert.equal(runIdentity(first), repositoryRunKey("repository-gitlab-a", "run-001"));
+  assert.equal(runIdentity({ ...first, repository_identity: {} }), "");
+  assert.equal(isV2RepositoryIdentity(firstIdentity), true);
+  assert.equal(sameRepositoryIdentity(firstIdentity, { ...firstIdentity, path: "other/project" }), false);
+  assert.match(runDisplayLabel(first), /GitLab · https:\/\/gitlab\.example\.edu\/gitlab/);
+  assert.equal(repositoryRunKey(" repository-a ", " run-001 "), repositoryRunKey("repository-a", "run-001"));
+  assert.notEqual(repositoryRunKey("repository::a", "run-1"), repositoryRunKey("repository", "a::run-1"));
+});
+
+
+test("v2 result validation preserves repository identity and nullable coverage semantics", () => {
+  const repositoryIdentity = {
+    platform: "gitlab",
+    instance_url: "https://gitlab.example.edu/gitlab",
+    remote_id: "301",
+    path: "group/subgroup/project",
+    visibility: "private",
+    repository_id: "repository-gitlab-a"
+  };
+  const options = {
+    repo: "group/subgroup/project",
+    runId: "run-001",
+    repositoryId: repositoryIdentity.repository_id,
+    repositoryIdentity,
+    startPeriod: "2025-01",
+    endPeriod: "2025-02"
+  };
+  const coverage = {
+    schema_version: 2,
+    version: 2,
+    repository_identity: repositoryIdentity,
+    repo: options.repo,
+    source_run_id: options.runId,
+    requested_window: null,
+    status: "partial",
+    periods: [{
+      period: "2025-01",
+      window_status: "partial",
+      status: "partial",
+      has_metrics: false,
+      reasons: ["resource_incomplete"]
+    }]
+  };
+  const metrics = {
+    schema_version: 2,
+    repository_identity: repositoryIdentity,
+    repo: options.repo,
+    source_run_id: options.runId,
+    items: [{
+      schema_version: 2,
+      repository_id: options.repositoryId,
+      repo: options.repo,
+      source_run_id: options.runId,
+      period: "2025-02",
+      commit_count: 0,
+      pr_merged_count: null
+    }]
+  };
+  const health = {
+    schema_version: 2,
+    repository_identity: repositoryIdentity,
+    repo: options.repo,
+    source_run_id: options.runId,
+    model: { name: "baseline-v1" },
+    periods: [{ period: "2025-02" }]
+  };
+  const explanation = {
+    schema_version: 2,
+    repository_identity: repositoryIdentity,
+    version: 2,
+    repo: options.repo,
+    source_run_id: options.runId,
+    model_id: "baseline-v1",
+    configuration_source: "embedded",
+    periods: [{ period: "2025-02" }]
+  };
+
+  assert.equal(isCoverageDocumentFor(coverage, options), true);
+  assert.equal(isCoverageDocumentFor({ ...coverage, version: 1 }, options), false);
+  assert.equal(isMetricsDocumentFor(metrics, options), true);
+  assert.equal(isMetricsDocumentFor({
+    ...metrics,
+    items: [{ ...metrics.items[0], repository_id: "another-repository" }]
+  }, options), false);
+  assert.equal(isHealthDocumentFor(health, { ...options, modelId: "baseline-v1" }), true);
+  assert.equal(isHealthExplanationFor(explanation, { ...options, modelId: "baseline-v1" }), true);
+  assert.equal(isHealthExplanationFor({ ...explanation, version: 1 }, { ...options, modelId: "baseline-v1" }), false);
+  assert.equal(isHealthDocumentFor({ ...health, repository_identity: { ...repositoryIdentity, path: "other/project" } }, {
+    ...options,
+    modelId: "baseline-v1"
+  }), false);
+});
 
 function deferred() {
   let resolve;

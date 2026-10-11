@@ -1,5 +1,10 @@
 // Export only the successful dashboard snapshot. No requests or score calculation.
-import { coverageEvidenceLabel, scoreExplanationMessage } from "./workspace.js";
+import {
+  coverageEvidenceLabel,
+  isV2RepositoryIdentity,
+  sameRepositoryIdentity,
+  scoreExplanationMessage
+} from "./workspace.js";
 export const METRIC_COLUMNS = [
   ["commit_count", "count"], ["issue_opened_count", "count"],
   ["issue_closed_count", "count"], ["pr_opened_count", "count"],
@@ -17,10 +22,31 @@ const MODEL_FIELDS = [
 const STATUS_LABELS = { full: "完整", partial: "部分", missing: "缺少覆盖", unknown: "未知" };
 const LIMITATIONS = [
   "0 是原始指标值；null 表示没有可计算值；缺少月份成果不会补写为 0。",
-  "完整只指既定资源和请求窗口的证据满足条件，不表示覆盖 GitHub 的所有事件。",
+  "完整只指既定资源和请求窗口的证据满足条件，不表示覆盖所选平台的所有事件。",
   "贡献者与发布包含快照口径；时长按创建月份队列统计，受采集截止时间影响。",
+  "时长样本数为 0 表示无样本；缺少月份行和 null 不等于真实零值。",
   "评分解释采用成果内嵌参数；解释可重建不代表模型已经校准可信。"
 ];
+
+function v2Identity(snapshot) {
+  return snapshot?.schemaVersion === 2 ? snapshot.repositoryIdentity : null;
+}
+
+function matchesSnapshotIdentity(document, identity) {
+  return Boolean(
+    document?.schema_version === 2 &&
+    sameRepositoryIdentity(document.repository_identity, identity)
+  );
+}
+
+function snapshotLimitations(snapshot, coverage) {
+  const warnings = [...LIMITATIONS, ...(coverage.limitations ?? [])];
+  const platform = v2Identity(snapshot)?.platform;
+  if (platform === "gitee" || platform === "gitlab") {
+    warnings.push("健康度模型为迁移应用，尚未针对该平台校准。");
+  }
+  return warnings;
+}
 
 function safeModel(document) {
   if (!document?.model) return null;
@@ -53,16 +79,36 @@ function periodExplanation(document, period) {
 
 function exportRows(snapshot) {
   const { repo, runId, startPeriod = "", endPeriod = "", metrics } = snapshot;
+  const identity = v2Identity(snapshot);
+  const isV2 = snapshot?.schemaVersion === 2;
   if (!repo || !runId || !Array.isArray(metrics?.items) || !metrics.items.length) {
     throw new Error("当前没有可导出的月度成果。");
+  }
+  if (isV2 && !isV2RepositoryIdentity(identity)) {
+    throw new Error("导出缺少完整的平台仓库身份。");
   }
   if (metrics.repo !== repo || metrics.source_run_id !== runId ||
       snapshot.summary?.repo !== repo || snapshot.summary?.source_run_id !== runId) {
     throw new Error("导出选择与已加载成果不一致，请重新读取。");
   }
+  const identityDocuments = [snapshot.summary, metrics, snapshot.health,
+    snapshot.calibratedHealth, snapshot.coverage, snapshot.healthExplanation,
+    snapshot.calibratedExplanation];
+  if (isV2 && (identityDocuments.slice(0, 2).some((document) =>
+      !matchesSnapshotIdentity(document, identity)) ||
+      identityDocuments.slice(2).some((document) =>
+        document && !matchesSnapshotIdentity(document, identity)))) {
+    throw new Error("导出成果的平台身份与当前运行不一致。");
+  }
+  if (!isV2 && [snapshot.summary, metrics, snapshot.health, snapshot.calibratedHealth,
+    snapshot.coverage, snapshot.healthExplanation, snapshot.calibratedExplanation]
+    .some((document) => document?.schema_version === 2)) {
+    throw new Error("旧版导出不能混入 v2 平台成果。");
+  }
   const periods = new Set();
   for (const row of metrics.items) {
     if (row.repo !== repo || row.source_run_id !== runId || periods.has(row.period) ||
+        (isV2 && (row.schema_version !== 2 || row.repository_id !== identity.repository_id)) ||
         (startPeriod && row.period < startPeriod) || (endPeriod && row.period > endPeriod)) {
       throw new Error("导出范围与已加载月份不一致，请重新读取。");
     }
@@ -79,6 +125,7 @@ function exportRows(snapshot) {
   }
   const coverage = snapshot.coverage;
   if (!coverage || coverage.repo !== repo || coverage.source_run_id !== runId ||
+      (isV2 ? coverage.version !== 2 : coverage.version === 2) ||
       coverage.periods?.some(item => (startPeriod && item.period < startPeriod) ||
         (endPeriod && item.period > endPeriod))) {
     throw new Error("覆盖依据与当前运行或范围不一致。");
@@ -127,8 +174,17 @@ function modelHeaders(prefix) {
 
 function renderCsv(snapshot, rows) {
   const coverage = snapshot.coverage ?? {};
+  const identity = v2Identity(snapshot);
+  const isV2 = snapshot.schemaVersion === 2;
+  const prefixHeaders = isV2 ? [
+    "export_schema_version", "schema_version", "platform", "instance_url", "remote_id",
+    "repository_path", "visibility", "repository_id", "repo", "source_run_id",
+    "generated_at_utc", "selected_start_period", "selected_end_period", "source_evidence_json"
+  ] : [
+    "export_schema_version", "repo", "source_run_id", "generated_at_utc", "selected_start_period", "selected_end_period"
+  ];
   const headers = [
-    "export_schema_version", "repo", "source_run_id", "generated_at_utc", "selected_start_period", "selected_end_period",
+    ...prefixHeaders,
     "period", "period_start_utc", "period_end_utc",
     ...METRIC_COLUMNS.map(([key]) => key), "coverage_status", "coverage_reasons_json",
     "requested_start_utc", "requested_end_utc", "resource_evidence_json",
@@ -137,12 +193,25 @@ function renderCsv(snapshot, rows) {
   const lines = [headers];
   for (const row of rows) {
     const month = periodExplanation(coverage, row.period);
+    const evidence = {
+      source: snapshot.summary.source ?? snapshot.summary.source_metadata ?? null,
+      resources: coverage.resources ?? null,
+      periods: coverage.periods ?? []
+    };
+    const prefixCells = isV2 ? [
+      2, 2, identity.platform, identity.instance_url, identity.remote_id, identity.path,
+      identity.visibility, identity.repository_id, snapshot.repo, snapshot.runId,
+      snapshot.summary.generated_at, snapshot.startPeriod || rows[0].period,
+      snapshot.endPeriod || rows.at(-1).period, evidence
+    ] : [
+      1, snapshot.repo, snapshot.runId, snapshot.summary.generated_at,
+      snapshot.startPeriod || rows[0].period, snapshot.endPeriod || rows.at(-1).period
+    ];
     lines.push([
-      1, snapshot.repo, snapshot.runId, snapshot.summary.generated_at, snapshot.startPeriod || rows[0].period,
-      snapshot.endPeriod || rows.at(-1).period, row.period, row.period_start, row.period_end,
+      ...prefixCells, row.period, row.period_start, row.period_end,
       ...METRIC_COLUMNS.map(([key]) => row[key]), month?.status ?? "unknown",
       month?.reasons ?? [], coverage.requested_window?.start, coverage.requested_window?.end_exclusive,
-      coverage.resources ?? null, [...LIMITATIONS, ...(coverage.limitations ?? [])],
+      coverage.resources ?? null, snapshotLimitations(snapshot, coverage),
       ...modelCells(snapshot.health, snapshot.healthExplanation, row.period),
       ...modelCells(snapshot.calibratedHealth, snapshot.calibratedExplanation, row.period)
     ]);
@@ -176,6 +245,25 @@ function renderExplanation(document, explanation, period) {
 
 function renderHtml(snapshot, rows) {
   const coverage = snapshot.coverage ?? {};
+  const identity = v2Identity(snapshot);
+  const isV2 = snapshot.schemaVersion === 2;
+  const isGitLab = identity?.platform === "gitlab";
+  const limitations = snapshotLimitations(snapshot, coverage);
+  const sourceEvidence = {
+    source: snapshot.summary?.source ?? snapshot.summary?.source_metadata ?? null,
+    resources: coverage.resources ?? null,
+    periods: coverage.periods ?? []
+  };
+  const coverageDetails = (coverage.periods ?? []).map((month) =>
+    "<article><h3>" + escapeHtml(month.period) + "</h3><p>窗口状态：" +
+    escapeHtml(STATUS_LABELS[month.window_status] ?? "未知") + "；" +
+    (month.has_metrics ? "已有月度指标行" : "没有月度指标行") +
+    (month.status && month.status !== month.window_status
+      ? "；月份状态：" + escapeHtml(STATUS_LABELS[month.status] ?? "未知") : "") +
+    "</p><ul>" + (month.reasons ?? []).map((reason) =>
+      "<li>" + escapeHtml(coverageEvidenceLabel(reason, isGitLab ? "MR" : "PR")) + "</li>"
+    ).join("") + "</ul></article>"
+  ).join("");
   const headings = ["月份", ...METRIC_COLUMNS.map(([key, unit]) => key + " (" + unit + ")"),
     "覆盖状态", "baseline-v1 总分", "calibrated-v1 总分"];
   const table = rows.map(row => {
@@ -209,26 +297,39 @@ function renderHtml(snapshot, rows) {
     ".table-scroll{overflow:visible}table{font-size:7pt}tr{break-inside:avoid}h2,h3{break-after:avoid}" +
     "section{break-before:page}article{break-inside:auto}}</style></head><body><h1>项目健康度报告</h1>" +
     "<p>仓库：" + escapeHtml(snapshot.repo) + "；运行：" + escapeHtml(snapshot.runId) + "</p>" +
+    (isV2 ? "<h2>仓库身份</h2><dl>" + [
+      ["schema_version", 2], ["platform", identity.platform], ["instance_url", identity.instance_url],
+      ["remote_id", identity.remote_id], ["path", identity.path], ["visibility", identity.visibility],
+      ["repository_id", identity.repository_id]
+    ].map(([key, value]) => "<dt>" + escapeHtml(key) + "</dt><dd>" + escapeHtml(value) + "</dd>").join("") +
+      "</dl>" : "") +
+    (isGitLab ? "<p>合并请求指标沿用 PR 字段名，在 GitLab 中对应 MR。</p>" : "") +
     "<p>选择范围：" + escapeHtml(snapshot.startPeriod || rows[0].period) + " 至 " +
     escapeHtml(snapshot.endPeriod || rows.at(-1).period) + "；实际成果 " + rows.length + " 月。</p>" +
+    (snapshot.summary?.generated_at
+      ? "<p>成果生成时间（UTC）：" + escapeHtml(snapshot.summary.generated_at) + "。</p>"
+      : "") +
     "<p>请求窗口（UTC，左闭右开）：" + escapeHtml(coverage.requested_window?.start) +
     " 至 " + escapeHtml(coverage.requested_window?.end_exclusive) + "。</p>" +
     "<p>图表替代说明：以下表格逐月列出 13 项原始指标和两套模型的总分；空值显示为 —，保留 0。</p>" +
     "<div class=\"table-scroll\"><table><thead><tr>" + headings.map(value => "<th>" +
     escapeHtml(value) + "</th>").join("") + "</tr></thead><tbody>" + table + "</tbody></table></div>" +
     "<h2>覆盖依据与统计限制</h2><pre>" + escapeHtml(JSON.stringify({
-      status: coverage.status ?? "unknown", periods: coverage.periods ?? [],
-      resources: coverage.resources ?? null
-    }, null, 2)) + "</pre><ul>" + [...LIMITATIONS, ...(coverage.limitations ?? [])]
+      status: coverage.status ?? "unknown", requested_window: coverage.requested_window ?? null,
+      periods: coverage.periods ?? [], resources: coverage.resources ?? null,
+      source_evidence: sourceEvidence
+    }, null, 2)) + "</pre><h3>逐月覆盖原因</h3>" + coverageDetails + "<ul>" + limitations
       .map(value => "<li>" + escapeHtml(typeof value === "string" && value.includes("。")
-        ? value : coverageEvidenceLabel(value)) + "</li>").join("") + "</ul>" +
+        ? value : coverageEvidenceLabel(value, isGitLab ? "MR" : "PR")) + "</li>").join("") + "</ul>" +
     models + "<p>打印：保存此 HTML，使用系统浏览器打开后按 Ctrl+P，选择横向或另存为 PDF。</p></body></html>";
 }
 
 export function generateDashboardExport(format, snapshot) {
   if (!["csv", "html"].includes(format)) throw new Error("不支持的导出格式。");
   const rows = exportRows(snapshot);
-  const basename = (snapshot.repo + "-" + snapshot.runId + "-" +
+  const identity = v2Identity(snapshot);
+  const repositoryStem = identity ? [identity.platform, identity.repository_id, snapshot.repo].join("-") : snapshot.repo;
+  const basename = (repositoryStem + "-" + snapshot.runId + "-" +
     (snapshot.startPeriod || rows[0].period) + "_" + (snapshot.endPeriod || rows.at(-1).period))
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").slice(0, 150);
   return {

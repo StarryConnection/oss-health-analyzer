@@ -5,7 +5,7 @@
         <p class="section-kicker">LOCAL ANALYSIS WORKSPACE</p>
         <h2 id="analysis-wizard-title">新增仓库分析</h2>
         <p>
-          从 GitHub REST API 采集公开活动元数据，再由本地流水线生成指标与健康度结果。
+          从所选代码托管平台采集活动元数据，再由本地流水线生成指标与健康度结果。
           此流程不会执行 <code>git clone</code>，也不会下载仓库源代码。
         </p>
       </div>
@@ -56,24 +56,102 @@
       <div class="analysis-step-heading" tabindex="-1" ref="stepHeading">
         <p class="section-kicker">DATA SOURCE</p>
         <h2>选择数据来源</h2>
-        <p>第二阶段只接入项目已经验证的 GitHub REST API，保持指标语义与现有流水线一致。</p>
+        <p>选择 GitHub、Gitee 或 GitLab；平台和实例会随每项分析任务一同保存。</p>
       </div>
 
-      <article class="analysis-source-card selected" aria-label="GitHub REST API，已选择">
-        <div class="analysis-source-icon">GH</div>
-        <div>
-          <div class="analysis-source-title">
-            <strong>GitHub REST API</strong>
-            <span>已选择</span>
+      <div class="analysis-platform-grid" role="group" aria-label="代码托管平台">
+        <button
+          v-for="platform in platformOptions"
+          :key="platform.platform"
+          type="button"
+          class="analysis-platform-choice"
+          :class="{ selected: selectedPlatform === platform.platform }"
+          :aria-pressed="selectedPlatform === platform.platform"
+          :disabled="busy"
+          @click="selectPlatform(platform.platform)"
+        >
+          <span class="analysis-source-icon">{{ platformMark(platform.platform) }}</span>
+          <span>
+            <strong>{{ platform.label }}</strong>
+            <small>{{ platformDescription(platform.platform) }}</small>
+          </span>
+          <span v-if="selectedPlatform === platform.platform" class="analysis-platform-selected">已选择</span>
+        </button>
+      </div>
+
+      <div class="analysis-platform-settings">
+        <label class="field">
+          <span>平台实例</span>
+          <select v-model="selectedInstanceId" :disabled="busy || platformsLoading || !platformInstances.length">
+            <option v-for="instance in platformInstances" :key="instance.instance_id" :value="instance.instance_id">
+              {{ instance.name }} · {{ instance.base_url }}
+            </option>
+          </select>
+          <small>当前任务固定使用所选实例；切换实例不会转发其他实例的凭据。</small>
+        </label>
+
+        <div class="analysis-credential-box">
+          <div class="analysis-field-title">
+            <span>本地会话访问令牌</span>
+            <strong :class="currentCredentialReady ? 'credential-ready' : 'credential-missing'">
+              {{ currentCredentialReady ? "凭据已就绪" : "未配置凭据" }}
+            </strong>
           </div>
-          <p>采集 Commit、Issue、Pull Request、Contributor 和 Release 活动元数据。</p>
-          <ul>
-            <li>需要本地应用进程已安全配置 <code>GITHUB_TOKEN</code></li>
-            <li>每次运行创建新的 raw、processed、curated 与报告记录</li>
-            <li>不克隆代码、不修改 GitHub 仓库、不覆盖历史结果</li>
-          </ul>
+          <div class="analysis-credential-controls">
+            <input
+              v-model="credentialDraft"
+              type="password"
+              autocomplete="new-password"
+              :aria-label="currentPlatformLabel + ' 当前会话访问令牌'"
+              placeholder="粘贴只读 PAT（留空不更改）"
+              :disabled="!controlAvailable || credentialBusy"
+              @input="credentialError = ''; credentialMessage = ''"
+            />
+            <button class="secondary-button" type="button" :disabled="!controlAvailable || !credentialDraft || credentialBusy" @click="saveCredential">
+              {{ credentialBusy ? "正在保存" : "保存到当前会话" }}
+            </button>
+            <button class="text-button" type="button" :disabled="!controlAvailable || !currentCredentialReady || credentialBusy" @click="clearCredential">
+              清除会话 PAT
+            </button>
+          </div>
+          <small>令牌仅保存在当前本地应用会话内，不进入任务请求、URL 或浏览器存储。普通网页模式无法保存令牌。</small>
+          <p v-if="credentialMessage" class="analysis-inline-success" role="status">{{ credentialMessage }}</p>
+          <p v-if="credentialError" class="analysis-field-error" role="alert">{{ credentialError }}</p>
         </div>
-      </article>
+      </div>
+
+      <details v-if="selectedPlatform === 'gitlab'" class="analysis-advanced analysis-instance-settings">
+        <summary>自建 GitLab 实例设置</summary>
+        <p>只登记你信任的 HTTPS 实例。自建实例使用独立 ID 和会话 PAT。</p>
+        <div class="analysis-instance-form">
+          <label class="field">
+            <span>实例 ID</span>
+            <input v-model="instanceDraft.id" autocomplete="off" placeholder="例如 school-lab" />
+          </label>
+          <label class="field">
+            <span>显示名称</span>
+            <input v-model="instanceDraft.name" autocomplete="off" placeholder="例如 学校 GitLab" />
+          </label>
+          <label class="field analysis-instance-url">
+            <span>HTTPS 基址</span>
+            <input v-model="instanceDraft.baseUrl" type="url" autocomplete="url" placeholder="https://gitlab.example.edu/gitlab" />
+          </label>
+          <button class="secondary-button" type="button" :disabled="!controlAvailable || instanceBusy" @click="saveInstance">
+            {{ instanceBusy ? "正在保存" : "登记 / 更新实例" }}
+          </button>
+        </div>
+        <p v-if="instanceMessage" class="analysis-inline-success" role="status">{{ instanceMessage }}</p>
+        <p v-if="instanceError" class="analysis-field-error" role="alert">{{ instanceError }}</p>
+        <ul class="analysis-instance-list">
+          <li v-for="instance in customGitLabInstances" :key="instance.instance_id">
+            <span><strong>{{ instance.name }}</strong><small>{{ instance.instance_id }} · {{ instance.base_url }}</small></span>
+            <button class="text-button" type="button" :disabled="!controlAvailable || instanceBusy" @click="removeInstance(instance)">移除</button>
+          </li>
+          <li v-if="!customGitLabInstances.length" class="analysis-instance-empty">尚未登记自建实例。</li>
+        </ul>
+      </details>
+
+      <p v-if="platformError" class="analysis-field-error" role="alert">{{ platformError }}</p>
 
       <div class="analysis-actions end">
         <button class="primary-button" type="button" @click="advanceToInputs">
@@ -86,22 +164,22 @@
       <div class="analysis-step-heading" tabindex="-1" ref="stepHeading">
         <p class="section-kicker">REPOSITORIES & WINDOW</p>
         <h2>仓库与采集窗口</h2>
-        <p>每行填写一个 <code>owner/repo</code> 或标准 GitHub HTTPS URL；最多 50 个仓库。</p>
+        <p>每行填写一个 {{ repositoryFormat }} 或当前实例 HTTPS URL；最多 50 个仓库。</p>
       </div>
 
       <div class="analysis-form-grid">
         <label class="field analysis-repositories-field">
-          <span>GitHub 仓库</span>
+          <span>{{ currentPlatformLabel }} 仓库</span>
           <textarea
             ref="repositoryInput"
             v-model="draft.repositoriesText"
             rows="6"
-            placeholder="fastapi/fastapi&#10;https://github.com/django/django"
+            :placeholder="repositoryPlaceholder"
             :aria-invalid="Boolean(formErrors.repositories)"
             :aria-describedby="formErrors.repositories ? 'repositories-error' : 'repositories-help'"
             @input="clearFieldError('repositories')"
           ></textarea>
-          <small id="repositories-help">一行一个仓库；名称仅用于 GitHub API 请求和本地运行身份。</small>
+          <small id="repositories-help">一行一个仓库；仓库路径会绑定到上一步选择的平台实例。</small>
           <span v-if="formErrors.repositories" id="repositories-error" class="analysis-field-error">
             {{ formErrors.repositories }}
           </span>
@@ -217,7 +295,7 @@
       <div class="analysis-step-heading" tabindex="-1" ref="stepHeading">
         <p class="section-kicker">PREFLIGHT</p>
         <h2>运行前检查</h2>
-        <p>这一步只验证输入和本地应用凭据状态，不访问 GitHub、不创建任务、不写数据。</p>
+        <p>这一步只验证输入和本地应用凭据状态，不访问 {{ currentPlatformLabel }}、不创建任务、不写数据。</p>
       </div>
 
       <div v-if="preflightLoading" class="analysis-check-state" aria-live="polite">
@@ -245,13 +323,13 @@
           <span class="state-icon">{{ preflightResult.status === "ready" ? "✓" : "i" }}</span>
           <div>
             <strong>
-              {{ preflightResult.status === "ready" ? "可以创建本地分析任务" : "缺少 GitHub 采集凭据" }}
+              {{ preflightStatusTitle }}
             </strong>
             <p v-if="preflightResult.status === 'ready'">
               输入已通过本地验证。下一步仍不会执行，直到你点击最终确认按钮。
             </p>
             <p v-else>
-              本地应用进程没有可用的 GITHUB_TOKEN。请配置后重新启动应用，再次执行检查。
+              {{ preflightCredentialMessage }}
             </p>
           </div>
         </div>
@@ -309,7 +387,7 @@
       <div class="analysis-step-heading" tabindex="-1" ref="stepHeading">
         <p class="section-kicker">CONFIRM & RUN</p>
         <h2>确认创建任务</h2>
-        <p>确认后，本地后端才会开始访问 GitHub API。任务串行执行并保留历史数据。</p>
+        <p>确认后，本地后端才会开始访问所选平台 API。任务串行执行并保留历史数据。</p>
       </div>
 
       <template v-if="createdJob">
@@ -333,8 +411,13 @@
         <div class="analysis-confirm-grid">
           <article>
             <span>数据来源</span>
-            <strong>GitHub REST API 活动元数据</strong>
+            <strong>{{ currentPlatformLabel }} 活动元数据</strong>
             <small>不会执行 git clone</small>
+          </article>
+          <article>
+            <span>平台实例</span>
+            <strong>{{ currentInstance?.name || selectedInstanceId }}</strong>
+            <small>{{ currentInstance?.base_url }}</small>
           </article>
           <article>
             <span>仓库数量</span>
@@ -354,9 +437,9 @@
         </div>
 
         <div class="analysis-explicit-warning">
-          <strong>即将访问 GitHub</strong>
+          <strong>即将访问 {{ currentPlatformLabel }}</strong>
           <p>
-            点击下方按钮表示你明确要求本地应用开始采集。页面刷新、返回看板或切换标签都不会自动创建任务。
+            点击下方按钮表示你明确要求本地应用开始采集。任务只使用当前实例，页面刷新、返回看板或切换标签都不会自动创建任务。
           </p>
         </div>
 
@@ -380,17 +463,22 @@
 </template>
 
 <script setup>
-import { nextTick, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import {
   ApiError,
   createRepositoryAnalysisJob,
+  deleteControlInstance,
+  fetchControlPlatforms,
   hasControlSession,
-  preflightRepositoryAnalysis
+  preflightRepositoryAnalysis,
+  saveControlInstance,
+  setControlCredential
 } from "../api.js";
 import {
   WINDOW_PRESETS,
   completeMonthRange,
-  validateAnalysisDraft
+  validateAnalysisDraft,
+  validateGitLabInstanceDraft
 } from "../analysisWizard.js";
 
 const emit = defineEmits(["show-dashboard", "show-workspace", "job-created"]);
@@ -410,6 +498,28 @@ const draft = reactive({
   maxPages: "100"
 });
 const controlAvailable = hasControlSession();
+const platformCatalog = ref([
+  { platform: "github", label: "GitHub", default_instance_id: "github-com", credential_ready: false },
+  { platform: "gitee", label: "Gitee", default_instance_id: "gitee-com", credential_ready: false },
+  { platform: "gitlab", label: "GitLab", default_instance_id: "gitlab-com", credential_ready: false }
+]);
+const instanceCatalog = ref([
+  { platform: "github", instance_id: "github-com", name: "GitHub.com", base_url: "https://github.com", built_in: true, credential_ready: false },
+  { platform: "gitee", instance_id: "gitee-com", name: "Gitee.com", base_url: "https://gitee.com", built_in: true, credential_ready: false },
+  { platform: "gitlab", instance_id: "gitlab-com", name: "GitLab.com", base_url: "https://gitlab.com", built_in: true, credential_ready: false }
+]);
+const selectedPlatform = ref("github");
+const selectedInstanceId = ref("github-com");
+const credentialDraft = ref("");
+const credentialBusy = ref(false);
+const credentialMessage = ref("");
+const credentialError = ref("");
+const platformsLoading = ref(false);
+const platformError = ref("");
+const instanceDraft = reactive({ id: "", name: "", baseUrl: "" });
+const instanceBusy = ref(false);
+const instanceMessage = ref("");
+const instanceError = ref("");
 const currentStep = ref(1);
 const furthestStep = ref(1);
 const activePreset = ref(12);
@@ -429,6 +539,47 @@ const perPageInput = ref(null);
 const maxPagesInput = ref(null);
 const busy = ref(false);
 
+const platformOptions = computed(() => platformCatalog.value);
+const platformInstances = computed(() =>
+  instanceCatalog.value.filter((instance) => instance.platform === selectedPlatform.value)
+);
+const currentPlatform = computed(() =>
+  platformCatalog.value.find((item) => item.platform === selectedPlatform.value) || null
+);
+const currentInstance = computed(() =>
+  instanceCatalog.value.find((item) =>
+    item.platform === selectedPlatform.value && item.instance_id === selectedInstanceId.value
+  ) || null
+);
+const currentPlatformLabel = computed(() => currentPlatform.value?.label || selectedPlatform.value);
+const preflightStatusTitle = computed(() =>
+  preflightResult.value?.status === "ready"
+    ? "可以创建本地分析任务"
+    : `缺少 ${currentPlatformLabel.value} 采集凭据`
+);
+const preflightCredentialMessage = computed(() =>
+  `${currentInstance.value?.name || selectedInstanceId.value} 当前会话没有可用的访问令牌。请在第一步保存该实例的只读 PAT 后重新检查。`
+);
+const currentCredentialReady = computed(() =>
+  currentInstance.value?.credential_ready === true
+);
+const customGitLabInstances = computed(() =>
+  instanceCatalog.value.filter((instance) => instance.platform === "gitlab" && instance.built_in !== true)
+);
+const repositoryFormat = computed(() => selectedPlatform.value === "gitlab"
+  ? "group/project 或 group/subgroup/project"
+  : "owner/repo");
+const repositoryPlaceholder = computed(() => {
+  if (selectedPlatform.value === "gitee") {
+    return "openharmony/kernel_linux\nhttps://gitee.com/openharmony/kernel_linux";
+  }
+  if (selectedPlatform.value === "gitlab") {
+    const base = currentInstance.value?.base_url || "https://gitlab.com";
+    return `group/subgroup/project\n${base}/group/subgroup/project`;
+  }
+  return "fastapi/fastapi\nhttps://github.com/django/django";
+});
+
 watch([preflightLoading, createLoading], ([checking, creating]) => {
   busy.value = checking || creating;
 });
@@ -436,6 +587,206 @@ watch([preflightLoading, createLoading], ([checking, creating]) => {
 watch(currentStep, () => {
   void nextTick(() => stepHeading.value?.focus());
 });
+
+watch(selectedPlatform, (platform) => {
+  const defaultId = platformCatalog.value.find((item) => item.platform === platform)?.default_instance_id;
+  const candidates = instanceCatalog.value.filter((item) => item.platform === platform);
+  if (!candidates.some((item) => item.instance_id === selectedInstanceId.value)) {
+    selectedInstanceId.value = candidates.some((item) => item.instance_id === defaultId)
+      ? defaultId
+      : candidates[0]?.instance_id || "";
+  }
+  credentialDraft.value = "";
+  credentialMessage.value = "";
+  credentialError.value = "";
+  instanceMessage.value = "";
+  instanceError.value = "";
+  invalidatePreflight();
+});
+
+watch(selectedInstanceId, () => {
+  credentialDraft.value = "";
+  credentialMessage.value = "";
+  credentialError.value = "";
+  invalidatePreflight();
+});
+
+onMounted(() => {
+  if (controlAvailable) {
+    void loadPlatformCatalog();
+  }
+});
+
+onBeforeUnmount(() => {
+  credentialDraft.value = "";
+});
+
+async function loadPlatformCatalog() {
+  platformsLoading.value = true;
+  platformError.value = "";
+  try {
+    const response = await fetchControlPlatforms();
+    const supported = new Set(["github", "gitee", "gitlab"]);
+    if (!Array.isArray(response?.platforms) || !Array.isArray(response?.instances)) {
+      throw new ApiError("平台实例列表响应格式无效。", 0);
+    }
+    const nextPlatforms = response.platforms
+      .filter((item) => supported.has(item?.platform))
+      .map((item) => ({
+        ...item,
+        label: String(item.label || item.platform),
+        credential_ready: item.credential_ready === true
+      }));
+    const nextInstances = response.instances
+      .filter((item) => supported.has(item?.platform) && item?.instance_id && item?.base_url)
+      .map((item) => ({ ...item, credential_ready: item.credential_ready === true }));
+    if (!nextPlatforms.length || !nextInstances.length) {
+      throw new ApiError("平台实例列表为空。", 0);
+    }
+    platformCatalog.value = nextPlatforms;
+    instanceCatalog.value = nextInstances;
+    if (!nextPlatforms.some((item) => item.platform === selectedPlatform.value)) {
+      selectedPlatform.value = nextPlatforms.some((item) => item.platform === "github")
+        ? "github"
+        : nextPlatforms[0].platform;
+    }
+    const selected = nextPlatforms.find((item) => item.platform === selectedPlatform.value);
+    const selectedOptions = nextInstances.filter((item) => item.platform === selectedPlatform.value);
+    if (!selectedOptions.some((item) => item.instance_id === selectedInstanceId.value)) {
+      selectedInstanceId.value = selectedOptions.some((item) => item.instance_id === selected?.default_instance_id)
+        ? selected.default_instance_id
+        : selectedOptions[0]?.instance_id || "";
+    }
+  } catch (error) {
+    platformError.value = userMessage(error, "无法读取本地平台和实例设置。");
+  } finally {
+    platformsLoading.value = false;
+  }
+}
+
+function platformMark(platform) {
+  return { github: "GH", gitee: "GITEE", gitlab: "GL" }[platform] || "API";
+}
+
+function platformDescription(platform) {
+  return {
+    github: "GitHub.com 仓库",
+    gitee: "Gitee.com 仓库",
+    gitlab: "GitLab.com 或自建实例"
+  }[platform] || "代码托管平台";
+}
+
+function selectPlatform(platform) {
+  if (!platformOptions.value.some((item) => item.platform === platform)) {
+    return;
+  }
+  selectedPlatform.value = platform;
+  const defaults = platformCatalog.value.find((item) => item.platform === platform);
+  const candidates = instanceCatalog.value.filter((item) => item.platform === platform);
+  if (!candidates.some((item) => item.instance_id === selectedInstanceId.value)) {
+    selectedInstanceId.value = candidates.some((item) => item.instance_id === defaults?.default_instance_id)
+      ? defaults.default_instance_id
+      : candidates[0]?.instance_id || "";
+  }
+}
+
+async function saveCredential() {
+  const token = credentialDraft.value.trim();
+  if (!token || !currentInstance.value) {
+    return;
+  }
+  credentialBusy.value = true;
+  credentialError.value = "";
+  credentialMessage.value = "";
+  try {
+    await setControlCredential({
+      platform: selectedPlatform.value,
+      instance_id: selectedInstanceId.value,
+      token
+    });
+    credentialDraft.value = "";
+    credentialMessage.value = "令牌已保存在当前会话。";
+    await loadPlatformCatalog();
+  } catch (error) {
+    credentialError.value = safeErrorMessage(error, "保存令牌失败，请检查本地会话。", token);
+  } finally {
+    credentialBusy.value = false;
+  }
+}
+
+async function clearCredential() {
+  if (!currentInstance.value) {
+    return;
+  }
+  credentialBusy.value = true;
+  credentialError.value = "";
+  credentialMessage.value = "";
+  try {
+    await setControlCredential({
+      platform: selectedPlatform.value,
+      instance_id: selectedInstanceId.value,
+      token: ""
+    });
+    credentialDraft.value = "";
+    credentialMessage.value = "当前会话令牌已清除。";
+    await loadPlatformCatalog();
+  } catch (error) {
+    credentialError.value = userMessage(error, "清除令牌失败，请检查本地会话。");
+  } finally {
+    credentialBusy.value = false;
+  }
+}
+
+async function saveInstance() {
+  instanceError.value = "";
+  instanceMessage.value = "";
+  let validated;
+  try {
+    validated = validateGitLabInstanceDraft(instanceDraft);
+  } catch (error) {
+    instanceError.value = error.message;
+    return;
+  }
+  instanceBusy.value = true;
+  try {
+    await saveControlInstance(validated.id, {
+      name: validated.name,
+      base_url: validated.baseUrl
+    });
+    await loadPlatformCatalog();
+    selectedPlatform.value = "gitlab";
+    selectedInstanceId.value = validated.id;
+    instanceDraft.id = "";
+    instanceDraft.name = "";
+    instanceDraft.baseUrl = "";
+    instanceMessage.value = "GitLab 实例已登记。";
+  } catch (error) {
+    instanceError.value = userMessage(error, "保存 GitLab 实例失败。");
+  } finally {
+    instanceBusy.value = false;
+  }
+}
+
+async function removeInstance(instance) {
+  if (!instance || instance.platform !== "gitlab" || instance.built_in === true) {
+    return;
+  }
+  instanceBusy.value = true;
+  instanceError.value = "";
+  instanceMessage.value = "";
+  try {
+    await deleteControlInstance(instance.instance_id);
+    if (selectedInstanceId.value === instance.instance_id) {
+      selectedInstanceId.value = "gitlab-com";
+    }
+    await loadPlatformCatalog();
+    instanceMessage.value = "GitLab 实例已移除。";
+  } catch (error) {
+    instanceError.value = userMessage(error, "无法移除实例；它可能仍有运行中的任务。");
+  } finally {
+    instanceBusy.value = false;
+  }
+}
 
 function advanceToInputs() {
   currentStep.value = 2;
@@ -480,7 +831,11 @@ function invalidatePreflight() {
 }
 
 async function runPreflight() {
-  const validation = validateAnalysisDraft(draft);
+  const validation = validateAnalysisDraft({
+    ...draft,
+    platform: selectedPlatform.value,
+    instanceId: selectedInstanceId.value
+  }, { instance: currentInstance.value });
   replaceErrors(validation.errors);
   if (!validation.valid) {
     currentStep.value = 2;
@@ -570,6 +925,11 @@ async function focusFirstError() {
 
 function userMessage(error, fallback) {
   return error instanceof ApiError && error.message ? error.message : fallback;
+}
+
+function safeErrorMessage(error, fallback, secret) {
+  const message = userMessage(error, fallback);
+  return secret && message.includes(secret) ? fallback : message;
 }
 
 function jobStatusLabel(status) {

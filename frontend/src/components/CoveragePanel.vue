@@ -46,12 +46,12 @@
 import { computed } from "vue";
 import {
   coverageEvidenceLabel,
-  coverageResourceLabel,
-  coverageStageStatusLabel
+  coverageResourceRows
 } from "../workspace.js";
 
 const props = defineProps({
   coverage: { type: Object, default: null },
+  pullRequestLabel: { type: String, default: "PR" },
   message: { type: String, default: "当前运行没有可核验的来源完整性说明。" },
   loading: { type: Boolean, default: false },
   error: { type: String, default: "" }
@@ -64,32 +64,10 @@ const statusLabel = computed(() => props.loading ? "正在读取" : statusLabels
 const periods = computed(() => Array.isArray(props.coverage?.periods) ? props.coverage.periods : []);
 const limitations = computed(() =>
   Array.isArray(props.coverage?.limitations)
-    ? props.coverage.limitations.map(coverageEvidenceLabel)
+    ? props.coverage.limitations.map((value) => coverageEvidenceLabel(value, props.pullRequestLabel))
     : []
 );
-const resourceRows = computed(() => {
-  const resources = props.coverage?.resources;
-  const entries = Array.isArray(resources)
-    ? resources.map((value, index) => [String(value?.key || value?.name || value?.resource || index), value])
-    : resources && typeof resources === "object" ? Object.entries(resources) : [];
-  return entries.map(([key, value]) => {
-    const stages = [
-      ["collection", "采集", value?.collection],
-      ["processing", "处理", value?.processing]
-    ].filter(([, , stage]) => stage && typeof stage === "object");
-    const detail = stages.map(([id, label, stage]) => {
-      const fields = id === "collection"
-        ? [["page_count", "页"], ["fetched", "获取"], ["written", "写入"], ["skipped", "跳过"]]
-        : [["input_records", "输入"], ["written", "写入"], ["invalid", "无效"], ["duplicates", "重复"], ["skipped", "跳过"]];
-      const counts = fields
-        .filter(([field]) => stage[field] !== null && stage[field] !== undefined)
-        .map(([field, label]) => `${label} ${stage[field]}`);
-      return `${label} ${coverageStageStatusLabel(stage.status)}${counts.length ? "（" + counts.join("，") + "）" : ""}`;
-    }).join("；") || "状态未知";
-    const label = coverageResourceLabel(key);
-    return { key, label, detail };
-  });
-});
+const resourceRows = computed(() => coverageResourceRows(props.coverage?.resources, props.pullRequestLabel));
 
 function periodStatusLabel(value) {
   if (!knownStatuses.has(value)) {
@@ -99,7 +77,7 @@ function periodStatusLabel(value) {
 }
 
 function evidenceLabel(evidence) {
-  return coverageEvidenceLabel(evidence);
+  return coverageEvidenceLabel(evidence, props.pullRequestLabel);
 }
 </script>
 

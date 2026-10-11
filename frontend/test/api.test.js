@@ -5,6 +5,14 @@ import {
   ApiError,
   cancelControlJob,
   createRepositoryAnalysisJob,
+  deleteControlInstance,
+  fetchControlPlatforms,
+  fetchControlRuns,
+  fetchRepositoryCoverage,
+  fetchRepositoryHealth,
+  fetchRepositoryHealthExplanation,
+  fetchRepositoryMetrics,
+  fetchRepositorySummary,
   fetchRecentControlJobs,
   fetchControlWorkspace,
   fetchCoverage,
@@ -14,7 +22,9 @@ import {
   isSameOriginControlBase,
   preflightRepositoryAnalysis,
   previewCuratedImport,
-  retryControlJob
+  retryControlJob,
+  saveControlInstance,
+  setControlCredential
 } from "../src/api.js";
 
 
@@ -165,6 +175,98 @@ test("workspace status uses the protected same-origin control API", async () => 
   assert.equal(calls[0].options.method, "GET");
   assert.equal(calls[0].options.headers["X-Project-Health-Session"], SESSION_VALUE);
   assert.deepEqual(result.workspace, { name: "ProjectHealth" });
+});
+
+
+test("platform discovery and temporary credentials stay on protected control routes", async () => {
+  const calls = [];
+  globalThis.document = documentWithSession(SESSION_VALUE);
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return jsonResponse({ credential_ready: true });
+  };
+
+  await fetchControlPlatforms();
+  await setControlCredential({
+    platform: "gitlab",
+    instance_id: "school-lab",
+    token: "temporary-pat-value"
+  });
+
+  assert.deepEqual(calls.map(({ url, options }) => [url, options.method]), [
+    ["/api/v1/control/platforms", "GET"],
+    ["/api/v1/control/credentials", "PUT"]
+  ]);
+  assert.ok(calls.every(({ options }) => options.headers["X-Project-Health-Session"] === SESSION_VALUE));
+  assert.equal(calls[1].options.headers["Content-Type"], "application/json");
+  assert.deepEqual(JSON.parse(calls[1].options.body), {
+    platform: "gitlab",
+    instance_id: "school-lab",
+    token: "temporary-pat-value"
+  });
+  assert.equal(calls[1].url.includes("temporary-pat-value"), false);
+});
+
+
+test("custom instance settings use protected PUT and DELETE routes", async () => {
+  const calls = [];
+  globalThis.document = documentWithSession(SESSION_VALUE);
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return jsonResponse({ instance_id: "school-lab" });
+  };
+
+  await saveControlInstance("school-lab", {
+    name: "School GitLab",
+    base_url: "https://gitlab.example.edu/gitlab"
+  });
+  await deleteControlInstance("school-lab");
+
+  assert.deepEqual(calls.map(({ url, options }) => [url, options.method]), [
+    ["/api/v1/control/instances/school-lab", "PUT"],
+    ["/api/v1/control/instances/school-lab", "DELETE"]
+  ]);
+  assert.deepEqual(JSON.parse(calls[0].options.body), {
+    name: "School GitLab",
+    base_url: "https://gitlab.example.edu/gitlab"
+  });
+  assert.ok(calls.every(({ options }) => options.headers["X-Project-Health-Session"] === SESSION_VALUE));
+});
+
+
+test("v2 run discovery and details stay protected and use repository identity paths", async () => {
+  const calls = [];
+  globalThis.document = documentWithSession(SESSION_VALUE);
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return jsonResponse({ items: [] });
+  };
+
+  await fetchControlRuns();
+  await fetchRepositorySummary("repo /id", "run /one");
+  await fetchRepositoryMetrics("repo /id", "run /one", {
+    startPeriod: "2025-02",
+    endPeriod: "2025-04"
+  });
+  await fetchRepositoryHealth("repo /id", "run /one", {
+    startPeriod: "2025-02",
+    endPeriod: "2025-04",
+    model: "calibrated-v1"
+  });
+  await fetchRepositoryCoverage("repo /id", "run /one");
+  await fetchRepositoryHealthExplanation("repo /id", "run /one", {
+    model: "calibrated-v1"
+  });
+
+  assert.deepEqual(calls.map(({ url }) => url), [
+    "/api/v1/control/runs",
+    "/api/v1/control/repositories/repo%20%2Fid/runs/run%20%2Fone/summary",
+    "/api/v1/control/repositories/repo%20%2Fid/runs/run%20%2Fone/metrics?start_period=2025-02&end_period=2025-04",
+    "/api/v1/control/repositories/repo%20%2Fid/runs/run%20%2Fone/health?start_period=2025-02&end_period=2025-04&model=calibrated-v1",
+    "/api/v1/control/repositories/repo%20%2Fid/runs/run%20%2Fone/coverage",
+    "/api/v1/control/repositories/repo%20%2Fid/runs/run%20%2Fone/health-explanation?model=calibrated-v1"
+  ]);
+  assert.ok(calls.every(({ options }) => options.headers["X-Project-Health-Session"] === SESSION_VALUE));
 });
 
 

@@ -41,8 +41,79 @@ test("CSV round trip retains 13 metrics, UTF-8, zero, null and quoted reasons", 
   assert.equal(data.commit_count, "0");
   assert.equal(data.pr_merge_rate, "");
   assert.equal(data.baseline_v1_score, "");
+  assert.deepEqual(headers.slice(0, 6), ["export_schema_version", "repo", "source_run_id",
+    "generated_at_utc", "selected_start_period", "selected_end_period"]);
   assert.deepEqual(JSON.parse(data.coverage_reasons_json), ['缺少"来源",信息\n请核对']);
   assert.ok(!artifact.content.includes("SHOULD_NOT_EXPORT"));
+});
+
+function v2Snapshot(platform = "gitee", repositoryId = "repo-identity-a") {
+  const state = snapshot();
+  const repositoryIdentity = {
+    platform, instance_url: platform === "gitlab" ? "https://gitlab.example.edu/gitlab" : `https://${platform}.com`,
+    remote_id: "1042", path: "group/team/project", visibility: "private", repository_id: repositoryId
+  };
+  state.schemaVersion = 2;
+  state.repositoryIdentity = repositoryIdentity;
+  state.summary.schema_version = 2;
+  state.summary.repository_identity = repositoryIdentity;
+  state.summary.generated_at = "2026-10-11T00:00:00Z";
+  state.summary.source = { api: "v5", fetched_at: "2026-10-11T00:00:00Z" };
+  state.metrics.schema_version = 2;
+  state.metrics.repository_identity = repositoryIdentity;
+  state.metrics.items[0].schema_version = 2;
+  state.metrics.items[0].repository_id = repositoryId;
+  state.coverage = {
+    schema_version: 2, version: 2, repository_identity: repositoryIdentity,
+    repo: state.repo, source_run_id: state.runId, status: "partial",
+    requested_window: { start: "2026-01-01T00:00:00Z", end_exclusive: "2026-02-01T00:00:00Z" },
+    periods: [{ period: "2026-01", status: "partial", reasons: ["issues_incomplete", "missing_month"] }],
+    resources: [{ resource: "issues", status: "incomplete", reason: "page_limit" }],
+    limitations: ["部分来源未完成"]
+  };
+  return state;
+}
+
+test("v2 CSV prefixes the full identity and source evidence while retaining missing reasons", () => {
+  const state = v2Snapshot();
+  const [headers, values] = parseCsv(generateDashboardExport("csv", state).content);
+  assert.equal(headers.length, values.length);
+  assert.deepEqual(headers.slice(0, 14), ["export_schema_version", "schema_version", "platform",
+    "instance_url", "remote_id", "repository_path", "visibility", "repository_id", "repo",
+    "source_run_id", "generated_at_utc", "selected_start_period", "selected_end_period",
+    "source_evidence_json"]);
+  const data = Object.fromEntries(headers.map((key, index) => [key, values[index]]));
+  assert.equal(data.export_schema_version, "2");
+  assert.equal(data.schema_version, "2");
+  assert.equal(data.platform, "gitee");
+  assert.equal(data.repository_id, "repo-identity-a");
+  assert.deepEqual(JSON.parse(data.coverage_reasons_json), ["issues_incomplete", "missing_month"]);
+  assert.deepEqual(JSON.parse(data.statistical_limitations_json).slice(-1), ["健康度模型为迁移应用，尚未针对该平台校准。"]);
+  assert.ok(JSON.parse(data.source_evidence_json).resources);
+  assert.match(generateDashboardExport("html", state).content, /尚未针对该平台校准/);
+  assert.match(generateDashboardExport("html", state).content, /issues_incomplete/);
+  assert.match(generateDashboardExport("html", state).content, /<h3>逐月覆盖原因<\/h3>/);
+  assert.match(generateDashboardExport("html", state).content, /source_evidence/);
+});
+
+test("v2 GitLab exports expose MR wording and filenames distinguish identical paths per instance", () => {
+  const first = generateDashboardExport("html", v2Snapshot("gitlab", "gitlab-com-1042"));
+  const second = generateDashboardExport("html", v2Snapshot("gitlab", "self-hosted-1042"));
+  assert.match(first.content, /对应 MR/);
+  assert.notEqual(first.filename, second.filename);
+  assert.match(first.content, /https:\/\/gitlab\.example\.edu\/gitlab/);
+});
+
+test("v2 exports reject identities mixed across any document or metric row", () => {
+  const state = v2Snapshot();
+  const otherIdentity = { ...state.repositoryIdentity, repository_id: "other" };
+  assert.throws(() => generateDashboardExport("csv", { ...state,
+    coverage: { ...state.coverage, repository_identity: otherIdentity } }), /身份/);
+  assert.throws(() => generateDashboardExport("csv", { ...state,
+    metrics: { ...state.metrics, items: [{ ...state.metrics.items[0], repository_id: "other" }] } }), /范围/);
+  assert.throws(() => generateDashboardExport("html", { ...state,
+    healthExplanation: { schema_version: 2, repository_identity: otherIdentity,
+      repo: state.repo, source_run_id: state.runId } }), /身份/);
 });
 
 test("formula text is protected while genuine negative scores remain numeric", () => {

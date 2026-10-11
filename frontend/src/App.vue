@@ -206,7 +206,7 @@
 
         <div v-if="selectedRun" class="run-meta">
           <span class="meta-label">当前运行</span>
-          <strong>{{ selectedRun.repo }}</strong>
+          <strong>{{ runRepositoryLabel(selectedRun) }}</strong>
           <span>{{ selectedRun.source_run_id }}</span>
           <span class="dot-separator">·</span>
           <span>{{ formatRunPeriodRange(selectedRun) }}</span>
@@ -218,6 +218,14 @@
         </div>
         <p v-if="filterError" class="inline-error">{{ filterError }}</p>
       </section>
+
+      <aside v-if="platformLimitations.length" class="health-notice platform-limitations" role="note" aria-label="平台结果存储限制">
+        <span class="notice-icon" aria-hidden="true">i</span>
+        <div>
+          <strong>平台结果存储限制</strong>
+          <span v-for="limitation in platformLimitations" :key="limitation">{{ limitation }}</span>
+        </div>
+      </aside>
 
       <div v-if="loadingRuns" class="state-card panel">
         <span class="spinner"></span>
@@ -262,6 +270,7 @@
           <CoveragePanel
             :coverage="coverage"
             :message="coverageMessage"
+            :pull-request-label="pullRequestLabel"
             :loading="loading"
             :error="coverageError"
           />
@@ -297,17 +306,17 @@
             <article class="summary-card">
               <div class="card-label">Commit 总数</div>
               <div class="card-value">{{ formatCount(rangeTotals.commit_count) }}</div>
-              <div class="card-footnote">当前范围</div>
+              <div class="card-footnote">{{ rangeTotalsFootnote }}</div>
             </article>
             <article class="summary-card">
-              <div class="card-label">PR 合并数</div>
+              <div class="card-label">{{ pullRequestLabel }} 合并数</div>
               <div class="card-value">{{ formatCount(rangeTotals.pr_merged_count) }}</div>
-              <div class="card-footnote">当前范围</div>
+              <div class="card-footnote">{{ rangeTotalsFootnote }}</div>
             </article>
             <article class="summary-card">
               <div class="card-label">活跃贡献者峰值</div>
               <div class="card-value">{{ formatCount(rangeTotals.active_contributor_peak) }}</div>
-              <div class="card-footnote">按月峰值</div>
+              <div class="card-footnote">{{ rangeTotalsFootnote }}</div>
             </article>
             <article class="summary-card">
               <div class="card-label">Contributor 快照 <span class="info-dot">i</span></div>
@@ -327,6 +336,7 @@
         </div>
 
         <section class="model-comparison-panel panel">
+          <p v-if="calibrationNotice" class="platform-calibration-note" role="note">{{ calibrationNotice }}</p>
           <div class="model-comparison-heading">
             <div>
               <p class="section-kicker">MODEL COMPARISON</p>
@@ -386,12 +396,14 @@
         <section class="score-explanations-grid" aria-label="逐月评分解释">
           <ScoreExplanation
             model-label="baseline-v1"
+            :pull-request-label="pullRequestLabel"
             :explanation="healthExplanation"
             :loading="loading"
             :error="healthExplanationError"
           />
           <ScoreExplanation
             model-label="calibrated-v1"
+            :pull-request-label="pullRequestLabel"
             :explanation="calibratedHealthExplanation"
             :loading="loading"
             :error="calibratedExplanationError"
@@ -408,7 +420,7 @@
           />
           <ChartPanel
             title="社区活跃度"
-            subtitle="Commit、Issue、PR 创建和 Release 数量"
+            :subtitle="`Commit、Issue、${pullRequestLabel} 创建和 Release 数量`"
             :option="activityChartOption"
             :empty="!periodRows.length"
             height="360px"
@@ -418,14 +430,14 @@
         <section class="charts-grid lower-chart-grid">
           <ChartPanel
             title="协作度分析"
-            subtitle="活跃贡献者、PR 合并率与处理数量"
+            :subtitle="`活跃贡献者、${pullRequestLabel} 合并率与处理数量`"
             :option="collaborationChartOption"
             :empty="!periodRows.length"
             height="320px"
           />
           <ChartPanel
             title="响应度分析"
-            subtitle="Issue 关闭与 PR 合并的中位时长（天）"
+            :subtitle="`Issue 关闭与 ${pullRequestLabel} 合并的中位时长（天）`"
             :option="responsivenessChartOption"
             :empty="!periodRows.length"
             height="320px"
@@ -473,11 +485,11 @@
                   <th>候选等级</th>
                   <th>Commit</th>
                   <th>Issue</th>
-                  <th>PR</th>
+                  <th>{{ pullRequestLabel }}</th>
                   <th>活跃贡献者</th>
-                  <th>PR 合并率</th>
+                  <th>{{ pullRequestLabel }} 合并率</th>
                   <th>Issue 关闭时长</th>
-                  <th>PR 合并时长</th>
+                  <th>{{ pullRequestLabel }} 合并时长</th>
                   <th>Release</th>
                 </tr>
               </thead>
@@ -501,8 +513,8 @@
                   <td>{{ formatCount(row.pr_opened_count) }}</td>
                   <td>{{ formatCount(row.active_contributor_count) }}</td>
                   <td>{{ formatRate(row.pr_merge_rate) }}</td>
-                  <td>{{ formatDays(row.issue_closed_median_days) }}</td>
-                  <td>{{ formatDays(row.pr_merged_median_days) }}</td>
+                  <td>{{ formatDays(row.issue_closed_median_days, row.issue_closed_duration_sample_count) }}</td>
+                  <td>{{ formatDays(row.pr_merged_median_days, row.pr_merged_duration_sample_count) }}</td>
                   <td>{{ formatCount(row.release_count) }}</td>
                 </tr>
                 <tr v-if="!periodRows.length">
@@ -562,7 +574,7 @@
     </main>
 
     <footer class="footer">
-      <span>看板与资料库保持只读；新增或重试任务仅在明确操作后访问 GitHub API。</span>
+      <span>看板与资料库保持只读；新增或重试任务仅在明确操作后访问所选平台 API。</span>
       <span>毕业设计 · 开源软件项目活跃度与健康度趋势评估</span>
     </footer>
   </div>
@@ -592,12 +604,17 @@ import {
   isCoverageDocumentFor,
   isHealthDocumentFor,
   isHealthExplanationFor,
+  isV2RepositoryIdentity,
   isMetricsDocumentFor,
   isOptionalHealthNotFound,
+  platformLimitationsFromResponse,
+  sameRepositoryIdentity,
+  runIdentity,
   runDisplayLabel
 } from "./workspace.js";
 import {
   ApiError,
+  fetchControlRuns,
   fetchAnnotationReport,
   fetchAnnotationReports,
   fetchExperimentReport,
@@ -609,7 +626,13 @@ import {
   fetchHiveReports,
   fetchMetrics,
   fetchRuns,
-  fetchSummary
+  fetchSummary,
+  fetchRepositoryCoverage,
+  fetchRepositoryHealth,
+  fetchRepositoryHealthExplanation,
+  fetchRepositoryMetrics,
+  fetchRepositorySummary,
+  hasControlSession
 } from "./api.js";
 
 const VIEW_IDS = new Set(["dashboard", "analysis", "workspace", "guide"]);
@@ -644,6 +667,7 @@ const hiveReports = ref([]);
 const selectedHiveReportKey = ref("");
 const hiveReport = ref(null);
 const loadingRuns = ref(false);
+const platformLimitations = ref([]);
 const loading = ref(false);
 const reportsListLoading = ref(false);
 const reportsDetailLoading = ref(false);
@@ -682,18 +706,37 @@ let hiveDetailRequestSerial = 0;
 let systemMediaQuery = null;
 
 const selectedRun = computed(() => runs.value.find((run) => runKey(run) === selectedKey.value) || null);
+const pullRequestLabel = computed(() =>
+  selectedRun.value?.repository_identity?.platform === "gitlab" ? "MR" : "PR"
+);
+const calibrationNotice = computed(() => {
+  const platform = selectedRun.value?.repository_identity?.platform;
+  return ["gitee", "gitlab"].includes(platform)
+    ? "健康度模型为迁移应用，尚未针对该平台校准；分数只说明现有模型如何处理当前可用数据。"
+    : "";
+});
 const dashboardIdentity = computed(() =>
   [selectedKey.value, startPeriod.value, endPeriod.value].join("\u0000")
 );
 const coverageMessage = computed(() => {
   const messages = {
-    full: "已记录资源满足请求窗口的完整性条件；这不表示覆盖 GitHub 的所有事件。",
+    full: "已记录资源满足请求窗口的完整性条件；这不表示覆盖所选平台的所有事件。",
     partial: "部分请求窗口或资源的采集、处理证据不完整。请结合逐月状态和统计限制阅读。",
     missing: "所选窗口缺少可用的来源采集证据。当前指标行仍按已保存结果显示。",
-    unknown: "当前成果没有足够来源信息确认覆盖范围；旧成果会保留为完整性未知。"
+    unknown: "当前成果没有足够来源信息确认覆盖范围；完整性未知不表示真实零值。"
   };
   const status = coverage.value?.status;
   return Object.prototype.hasOwnProperty.call(messages, status) ? messages[status] : messages.unknown;
+});
+const rangeTotalsFootnote = computed(() => {
+  const missing = (coverage.value?.periods || []).filter((item) =>
+    item?.has_metrics === false &&
+    (!startPeriod.value || item.period >= startPeriod.value) &&
+    (!endPeriod.value || item.period <= endPeriod.value)
+  ).length;
+  return missing
+    ? `${missing} 个月份缺少指标行；数值仅汇总已有行`
+    : "当前范围";
 });
 const canExport = computed(() =>
   canExportDashboard({
@@ -728,6 +771,10 @@ const dashboardExportAction = createDashboardExportAction({
   getSnapshot: () => ({
     repo: selectedRun.value?.repo,
     runId: selectedRun.value?.source_run_id,
+    schemaVersion: selectedRun.value?.schema_version === 2 ? 2 : 1,
+    repositoryIdentity: selectedRun.value?.schema_version === 2
+      ? selectedRun.value.repository_identity
+      : null,
     startPeriod: startPeriod.value,
     endPeriod: endPeriod.value,
     summary: summary.value,
@@ -774,7 +821,7 @@ const activeTheme = computed(() => {
 });
 const activeViewInfo = computed(() => ({
   dashboard: { title: "本地只读数据", detail: "数据来自本地文件 · 不写入源数据" },
-  analysis: { title: "显式本地任务", detail: "最终确认后才访问 GitHub" },
+  analysis: { title: "显式本地任务", detail: "最终确认后才访问所选平台" },
   workspace: { title: "本地应用状态", detail: "任务、数据与诊断集中查看" },
   guide: { title: "内置使用说明", detail: "查看操作方法与数据边界" }
 }[activeView.value] || { title: "本地只读数据", detail: "不写入源数据" }));
@@ -970,7 +1017,7 @@ const rangeTotals = computed(() => {
   return {
     commit_count: sumField(rows, "commit_count"),
     pr_merged_count: sumField(rows, "pr_merged_count"),
-    active_contributor_peak: Math.max(...rows.map((row) => row.active_contributor_count))
+    active_contributor_peak: maxField(rows, "active_contributor_count")
   };
 });
 
@@ -1016,11 +1063,12 @@ const healthChartOption = computed(() => {
 const activityChartOption = computed(() => {
   const rows = periodRows.value;
   const palette = chartPalette.value;
+  const pullRequest = pullRequestLabel.value;
   return baseChartOption({
     series: [
       barSeries("Commit", rows.map((row) => row.commit_count), palette.primary),
       barSeries("新建 Issue", rows.map((row) => row.issue_opened_count), palette.teal),
-      barSeries("新建 PR", rows.map((row) => row.pr_opened_count), palette.slate),
+      barSeries(`新建 ${pullRequest}`, rows.map((row) => row.pr_opened_count), palette.slate),
       barSeries("Release", rows.map((row) => row.release_count), palette.amber)
     ]
   });
@@ -1029,6 +1077,7 @@ const activityChartOption = computed(() => {
 const collaborationChartOption = computed(() => {
   const rows = periodRows.value;
   const palette = chartPalette.value;
+  const pullRequest = pullRequestLabel.value;
   return baseChartOption({
     yAxis: [
       {
@@ -1049,10 +1098,10 @@ const collaborationChartOption = computed(() => {
     ],
     series: [
       barSeries("活跃贡献者", rows.map((row) => row.active_contributor_count), palette.primary),
-      barSeries("PR 关闭数", rows.map((row) => row.pr_closed_count), palette.slate),
-      barSeries("PR 合并数", rows.map((row) => row.pr_merged_count), palette.teal),
+      barSeries(`${pullRequest} 关闭数`, rows.map((row) => row.pr_closed_count), palette.slate),
+      barSeries(`${pullRequest} 合并数`, rows.map((row) => row.pr_merged_count), palette.teal),
       {
-        name: "PR 合并率",
+        name: `${pullRequest} 合并率`,
         type: "line",
         yAxisIndex: 1,
         smooth: true,
@@ -1070,6 +1119,7 @@ const collaborationChartOption = computed(() => {
 const responsivenessChartOption = computed(() => {
   const rows = periodRows.value;
   const palette = chartPalette.value;
+  const pullRequest = pullRequestLabel.value;
   return baseChartOption({
     yAxis: {
       min: 0,
@@ -1077,13 +1127,34 @@ const responsivenessChartOption = computed(() => {
     },
     series: [
       lineSeries("Issue 关闭中位数（天）", rows.map((row) => row.issue_closed_median_days ?? null), palette.primary),
-      lineSeries("PR 合并中位数（天）", rows.map((row) => row.pr_merged_median_days ?? null), palette.amber)
+      lineSeries(`${pullRequest} 合并中位数（天）`, rows.map((row) => row.pr_merged_median_days ?? null), palette.amber)
     ]
   });
 });
 
 function runKey(run) {
-  return run.repo + "::" + run.source_run_id;
+  return runIdentity(run);
+}
+
+function runRepositoryLabel(run) {
+  const identity = run?.repository_identity;
+  if (!isV2RepositoryIdentity(identity)) {
+    return run?.repo || "未知仓库";
+  }
+  const platform = { github: "GitHub", gitee: "Gitee", gitlab: "GitLab" }[identity.platform] || identity.platform;
+  return `${platform} · ${identity.path || run.repo} · ${identity.instance_url}`;
+}
+
+function detailMatchesRun(document, run) {
+  if (!document || document.repo !== run?.repo ||
+      document.source_run_id !== run?.source_run_id) {
+    return false;
+  }
+  if (run.schema_version === 2) {
+    return document.schema_version === 2 &&
+      sameRepositoryIdentity(document.repository_identity, run.repository_identity);
+  }
+  return document.schema_version !== 2;
 }
 
 function saveDashboardArtifact(artifact) {
@@ -1368,7 +1439,17 @@ function updateSystemTheme(event) {
 }
 
 function sumField(rows, field) {
-  return rows.reduce((total, row) => total + (Number(row[field]) || 0), 0);
+  if (rows.some((row) => typeof row[field] !== "number" || !Number.isFinite(row[field]))) {
+    return null;
+  }
+  return rows.reduce((total, row) => total + row[field], 0);
+}
+
+function maxField(rows, field) {
+  if (!rows.length || rows.some((row) => typeof row[field] !== "number" || !Number.isFinite(row[field]))) {
+    return null;
+  }
+  return Math.max(...rows.map((row) => row[field]));
 }
 
 function baseChartOption({ yAxis = {}, series = [] }) {
@@ -1433,7 +1514,7 @@ function barSeries(name, data, color) {
 }
 
 function formatScore(value) {
-  return value === null || value === undefined || Number.isNaN(Number(value)) ? "暂无数据" : Number(value).toFixed(1);
+  return value === null || value === undefined || Number.isNaN(Number(value)) ? "未知 / 不可用" : Number(value).toFixed(1);
 }
 
 function latestComponentScore(result, component) {
@@ -1445,15 +1526,18 @@ function latestComponentScore(result, component) {
 }
 
 function formatCount(value) {
-  return value === null || value === undefined ? "暂无数据" : Number(value).toLocaleString("zh-CN");
+  return value === null || value === undefined ? "未知 / 不可用" : Number(value).toLocaleString("zh-CN");
 }
 
 function formatRate(value) {
-  return value === null || value === undefined ? "暂无数据" : (Number(value) * 100).toFixed(1) + "%";
+  return value === null || value === undefined ? "未知 / 不可用" : (Number(value) * 100).toFixed(1) + "%";
 }
 
-function formatDays(value) {
-  return value === null || value === undefined ? "暂无数据" : Number(value).toFixed(2) + " 天";
+function formatDays(value, sampleCount) {
+  if (value === null || value === undefined) {
+    return sampleCount === 0 ? "无样本" : "未知 / 不可用";
+  }
+  return Number(value).toFixed(2) + " 天";
 }
 
 function deltaClass(value) {
@@ -1524,6 +1608,8 @@ function resolveHealthRead(result, run, modelId, query, formatError) {
   if (!isHealthDocumentFor(result.value, {
     repo: run.repo,
     runId: run.source_run_id,
+    repositoryId: run.schema_version === 2 ? run.repository_identity.repository_id : "",
+    repositoryIdentity: run.schema_version === 2 ? run.repository_identity : null,
     modelId,
     startPeriod: query.startPeriod,
     endPeriod: query.endPeriod
@@ -1544,16 +1630,22 @@ async function loadRuns({
 } = {}) {
   const requestId = runSelection.beginListRequest();
   loadingRuns.value = true;
+  platformLimitations.value = [];
   runsListError.value = "";
   globalError.value = "";
   try {
-    const response = await fetchRuns();
+    const response = hasControlSession() ? await fetchControlRuns() : await fetchRuns();
     if (!runSelection.isCurrentListRequest(requestId)) {
       return { status: "stale", requestId };
     }
     if (!response || !Array.isArray(response.items)) {
       throw new ApiError("运行列表响应结构无效。", 0);
     }
+    if (response.items.some((run) => run?.schema_version === 2 &&
+        (!isV2RepositoryIdentity(run.repository_identity) || !run.source_run_id || !run.repo))) {
+      throw new ApiError("v2 运行缺少完整的平台身份，已拒绝显示以避免混用结果。", 0);
+    }
+    platformLimitations.value = platformLimitationsFromResponse(response);
     runs.value = response.items;
     const selection = runSelection.reconcile(runs.value, {
       preferredKey,
@@ -1572,6 +1664,7 @@ async function loadRuns({
   } catch (error) {
     if (runSelection.isCurrentListRequest(requestId)) {
       const message = error?.message || "运行列表读取失败。";
+      platformLimitations.value = [];
       runs.value = [];
       runSelection.failList(() => {
         runsListError.value = message;
@@ -1631,17 +1724,32 @@ async function loadDetails({ preserveCurrent = false } = {}) {
     startPeriod: startPeriod.value,
     endPeriod: endPeriod.value
   };
+  const repositoryId = run.schema_version === 2 ? run.repository_identity.repository_id : "";
   const requestIdentity = [key, query.startPeriod, query.endPeriod].join("\u0000");
   const result = await runSelection.load(
     key,
     () => Promise.allSettled([
-      fetchSummary(run.repo, run.source_run_id),
-      fetchMetrics(run.repo, run.source_run_id, query),
-      fetchHealth(run.repo, run.source_run_id, { ...query, model: "baseline-v1" }),
-      fetchHealth(run.repo, run.source_run_id, { ...query, model: "calibrated-v1" }),
-      fetchCoverage(run.repo, run.source_run_id, query),
-      fetchHealthExplanation(run.repo, run.source_run_id, { ...query, model: "baseline-v1" }),
-      fetchHealthExplanation(run.repo, run.source_run_id, { ...query, model: "calibrated-v1" })
+      repositoryId
+        ? fetchRepositorySummary(repositoryId, run.source_run_id)
+        : fetchSummary(run.repo, run.source_run_id),
+      repositoryId
+        ? fetchRepositoryMetrics(repositoryId, run.source_run_id, query)
+        : fetchMetrics(run.repo, run.source_run_id, query),
+      repositoryId
+        ? fetchRepositoryHealth(repositoryId, run.source_run_id, { ...query, model: "baseline-v1" })
+        : fetchHealth(run.repo, run.source_run_id, { ...query, model: "baseline-v1" }),
+      repositoryId
+        ? fetchRepositoryHealth(repositoryId, run.source_run_id, { ...query, model: "calibrated-v1" })
+        : fetchHealth(run.repo, run.source_run_id, { ...query, model: "calibrated-v1" }),
+      repositoryId
+        ? fetchRepositoryCoverage(repositoryId, run.source_run_id, query)
+        : fetchCoverage(run.repo, run.source_run_id, query),
+      repositoryId
+        ? fetchRepositoryHealthExplanation(repositoryId, run.source_run_id, { ...query, model: "baseline-v1" })
+        : fetchHealthExplanation(run.repo, run.source_run_id, { ...query, model: "baseline-v1" }),
+      repositoryId
+        ? fetchRepositoryHealthExplanation(repositoryId, run.source_run_id, { ...query, model: "calibrated-v1" })
+        : fetchHealthExplanation(run.repo, run.source_run_id, { ...query, model: "calibrated-v1" })
     ]),
     (results) => {
       const [
@@ -1654,9 +1762,7 @@ async function loadDetails({ preserveCurrent = false } = {}) {
         calibratedExplanationResult
       ] = results;
       const fatalErrors = [];
-      if (summaryResult.status === "fulfilled" &&
-          summaryResult.value?.repo === run.repo &&
-          summaryResult.value?.source_run_id === run.source_run_id) {
+      if (summaryResult.status === "fulfilled" && detailMatchesRun(summaryResult.value, run)) {
         summary.value = summaryResult.value;
       } else if (summaryResult.status === "fulfilled") {
         fatalErrors.push("摘要响应与当前运行不一致，请重新读取。");
@@ -1666,6 +1772,8 @@ async function loadDetails({ preserveCurrent = false } = {}) {
       if (metricsResult.status === "fulfilled" && isMetricsDocumentFor(metricsResult.value, {
         repo: run.repo,
         runId: run.source_run_id,
+        repositoryId,
+        repositoryIdentity: repositoryId ? run.repository_identity : null,
         startPeriod: query.startPeriod,
         endPeriod: query.endPeriod
       })) {
@@ -1696,6 +1804,8 @@ async function loadDetails({ preserveCurrent = false } = {}) {
         const validCoverage = isCoverageDocumentFor(resultCoverage, {
           repo: run.repo,
           runId: run.source_run_id,
+          repositoryId,
+          repositoryIdentity: repositoryId ? run.repository_identity : null,
           startPeriod: query.startPeriod,
           endPeriod: query.endPeriod
         });
@@ -1772,6 +1882,8 @@ async function loadDetails({ preserveCurrent = false } = {}) {
         const validExplanation = isHealthExplanationFor(result.value, {
           repo: run.repo,
           runId: run.source_run_id,
+          repositoryId,
+          repositoryIdentity: repositoryId ? run.repository_identity : null,
           modelId,
           startPeriod: query.startPeriod,
           endPeriod: query.endPeriod,
