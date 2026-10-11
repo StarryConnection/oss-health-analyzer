@@ -1,5 +1,7 @@
 # 2026-10-12：四轮项目推进实施开工
 
+- R1源码升级0.6.0，Python/frontend/lock/Windows四处版本一致；b0d394c集成自动验证通过后准备clean新目录包。版本提交只表示构建基线，不提前表示浏览器或新EXE验收完成。
+
 - R1-04/06纳入实际npm入口后108项通过；诊断集成生产构建590模块/exit0，保留既有大chunk提示。构建前附带定位命令误用了frontend cwd下的repo相对路径，只有该定位报不存在；生产构建日志 `r1/root/diagnostic-ui-build01.log` 独立记录实际成功，不将定位检查计为通过。
 
 - R1-06诊断容器集成：受保护能力/工作区/最近100任务显式读取，成果覆盖只取当前身份已验证快照；预览及保存同一HTML，失败保留旧时间，工作区切换/卸载取消读取。动作9项/API取消19项定向通过。R1-08完整Python回归711 passed/1条件skipped/2第三方warnings（71.89秒、exit0），compileall和11CLI help exit0；前端、浏览器和新EXE继续。
