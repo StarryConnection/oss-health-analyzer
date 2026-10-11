@@ -1030,7 +1030,14 @@ class CuratedImportService:
                     operation_lock.release()
         return {
             "schema_version": 1,
-            "workspace": {"name": self.workspace_root.name, "root_kind": "local"},
+            "workspace": {
+                "name": self.workspace_root.name,
+                "root_kind": "local",
+                "id": "workspace-" + hashlib.sha256(
+                    ("v1\n" + os.path.normcase(str(self.workspace_root.resolve()))
+                     + "\n" + str(backend_info["backend"])).encode("utf-8")
+                ).hexdigest(),
+            },
             "query": backend_info,
             "runs": {
                 "state": "available" if runs else "empty",

@@ -259,6 +259,9 @@ def test_workspace_status_uses_query_runs_and_distinguishes_mysql_import_visibil
     payload = local.json()
     assert payload["schema_version"] == 1
     assert payload["workspace"]["name"]
+    workspace_id = payload["workspace"]["id"]
+    assert workspace_id.startswith("workspace-") and len(workspace_id) == 74
+    assert all(char in "0123456789abcdef" for char in workspace_id[10:])
     assert payload["query"] == {
         "backend": "files",
         "source_label": "本地文件",
@@ -296,6 +299,22 @@ def test_workspace_status_uses_query_runs_and_distinguishes_mysql_import_visibil
         "start_month": None,
         "end_month": None,
     }
+    assert empty.json()["workspace"]["id"] == workspace_id
+    assert mysql.json()["workspace"]["id"] != workspace_id
+
+
+def test_workspace_id_is_stable_private_and_separates_same_named_roots(tmp_path: Path) -> None:
+    from project_health.application.curated_import import CuratedImportService
+
+    first_root = tmp_path / "first" / "same-name"
+    second_root = tmp_path / "second" / "same-name"
+    first = CuratedImportService(first_root, query_backend=lambda: "files")
+    restarted = CuratedImportService(first_root, query_backend=lambda: "files")
+    second = CuratedImportService(second_root, query_backend=lambda: "files")
+    first_id = first.workspace_status([])["workspace"]["id"]
+    assert first_id == restarted.workspace_status([])["workspace"]["id"]
+    assert first_id != second.workspace_status([])["workspace"]["id"]
+    assert str(first_root) not in first_id and "same-name" not in first_id
 
 
 @pytest.mark.skipif(os.name != "nt", reason="requires a Windows directory junction")

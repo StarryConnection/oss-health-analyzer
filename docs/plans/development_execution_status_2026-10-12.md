@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | R1-01 完整Retry-After | implemented / targeted_passed | 完整服务器等待、可取消及每请求累计预算；GitHub既有行为复用。34项离线定向测试通过，日志 `r1/ingestion/pytest-a02.log`；真实服务器仍待R1-07 |
 | R1-02 样本与失败清单 | in_progress | 主代理：六类均未获样本，真实版本未知；离线错误映射核对 |
-| R1-03 查看偏好辅助 | in_progress | frontend worker：工作区/run/月/tab/search非秘密版本契约；可信工作区ID由主代理提供 |
+| R1-03 查看偏好辅助 | implemented / targeted_passed | v1白名单辅助8项及既有workspace33项通过；受保护稳定 `workspace.id` 的2项隔离API测试通过。[冻结契约](../workspace_view_preferences.md)，页面恢复另属R1-04 |
 | R1-04 查看恢复集成 | pending | R1-03提交后，App/WorkspacePanel单一写入者；迟到恢复不得盖手动选择 |
 | R1-05 诊断生成器 | in_progress | processing worker：严格白名单冻结快照/HTML转义；不含路径、私有身份、环境和秘密 |
 | R1-06 诊断预览保存 | pending | R1-05后由主代理协调设置/App/原生既有save_report |
