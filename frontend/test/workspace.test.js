@@ -25,6 +25,7 @@ import {
   platformLimitationsFromResponse,
   reconcileWorkspaceRefresh,
   repositoryRunKey,
+  runFromAnalysisItem,
   runIdentity,
   runDisplayLabel,
   sameRepositoryIdentity,
@@ -35,6 +36,35 @@ import {
   workspaceActionGate,
   workspaceStatusRefreshEffect
 } from "../src/workspace.js";
+
+test("task result navigation retains v2 repository identity across same-name runs", () => {
+  const identity = {
+    platform: "gitlab", instance_url: "https://gitlab.example/git", remote_id: "27",
+    path: "group/sub/demo", visibility: "private", repository_id: `gitlab-${"a".repeat(64)}`
+  };
+  const item = { repo: identity.path, source_run_id: "same-run", repository_identity: identity,
+    status: "partial_failure", errors: [{ message: "not navigation data" }] };
+  const run = runFromAnalysisItem(item);
+  assert.equal(run.schema_version, 2);
+  assert.equal(runIdentity(run), JSON.stringify([identity.repository_id, "same-run"]));
+  const other = runFromAnalysisItem({ ...item, repository_identity: {
+    ...identity, instance_url: "https://other.example/git", repository_id: `gitlab-${"b".repeat(64)}`
+  } });
+  assert.notEqual(runIdentity(run), runIdentity(other));
+  assert.equal(Object.hasOwn(run, "errors"), false);
+  identity.path = "changed/afterwards";
+  assert.equal(run.repository_identity.path, "group/sub/demo");
+});
+
+test("task result navigation keeps legacy runs and rejects broken v2 instead of downgrading", () => {
+  const item = { repo: "acme/demo", source_run_id: "run-1" };
+  assert.deepEqual(runFromAnalysisItem(item), { ...item, schema_version: 1 });
+  for (const invalid of [null, { ...item, source_run_id: null }, { ...item, schema_version: 2 },
+    { ...item, repository_identity: null }, { ...item, schema_version: 3 },
+    { ...item, repo: "../demo" }, { ...item, source_run_id: "../run" }]) {
+    assert.equal(runFromAnalysisItem(invalid), null);
+  }
+});
 
 test("coverage and metric responses must match the selected run and month range", () => {
   const options = {

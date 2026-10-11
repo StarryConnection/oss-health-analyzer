@@ -128,6 +128,33 @@ export function sameRepositoryIdentity(left, right) {
     REPOSITORY_IDENTITY_FIELDS.every((field) => left[field] === right[field]);
 }
 
+export function runFromAnalysisItem(item) {
+  if (!item || typeof item.repo !== "string" || typeof item.source_run_id !== "string" ||
+      !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,239}$/.test(item.source_run_id)) {
+    return null;
+  }
+  if (Object.hasOwn(item, "repository_identity") || item.schema_version === 2) {
+    const identity = item.repository_identity;
+    if (!isV2RepositoryIdentity(identity) || identity.path !== item.repo ||
+        !["github", "gitee", "gitlab"].includes(identity.platform) ||
+        !new RegExp(`^${identity.platform}-[a-f0-9]{64}$`).test(identity.repository_id)) {
+      return null;
+    }
+    return {
+      schema_version: 2,
+      repository_identity: { ...identity },
+      repo: item.repo,
+      source_run_id: item.source_run_id
+    };
+  }
+  if ((item.schema_version !== undefined && item.schema_version !== 1) ||
+      !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(item.repo) ||
+      item.repo.split("/").some(part => part === "." || part === "..")) {
+    return null;
+  }
+  return { schema_version: 1, repo: item.repo, source_run_id: item.source_run_id };
+}
+
 export function runIdentity(run) {
   if (run?.schema_version === 2) {
     if (!isV2RepositoryIdentity(run.repository_identity)) {

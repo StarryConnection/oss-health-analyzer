@@ -182,10 +182,10 @@
                     {{ item.errors.map((error) => error.message).join("；") }}
                   </p>
                   <button
-                    v-if="item.source_run_id"
+                    v-if="runFromAnalysisItem(item)"
                     class="secondary-button compact"
                     type="button"
-                    @click="emit('open-run', { repo: item.repo, source_run_id: item.source_run_id })"
+                    @click="emit('open-run', runFromAnalysisItem(item))"
                   >
                     在看板查看
                   </button>
@@ -593,6 +593,7 @@ import {
   jobStageLabel,
   jobStatusLabel,
   reconcileWorkspaceRefresh,
+  runFromAnalysisItem,
   runIdentity,
   shouldPollJobs,
   sortJobsNewestFirst,
