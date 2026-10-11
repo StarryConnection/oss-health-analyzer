@@ -65,6 +65,7 @@ def isolated_platforms(monkeypatch):
     for key in ("GITHUB_TOKEN", "GITEE_TOKEN", "GITLAB_TOKEN", "API_DATA_BACKEND"):
         monkeypatch.delenv(key, raising=False)
     FakeClient.payloads, FakeClient.details, FakeClient.failures, FakeClient.page_counts, FakeClient.requests = {}, {}, set(), {}, []
+    FakeClient.page_payloads = {}
     monkeypatch.setattr(platform_collector, "PlatformRestClient", FakeClient)
 
 
@@ -96,6 +97,15 @@ def test_synthetic_collection_to_models_control_api_and_explanations(tmp_path, p
     assert summary["totals"]["commit_count"] == 1
     assert summary["totals"]["issue_closed_count"] == 1
     assert summary["totals"]["pr_merged_count"] == 1
+    assert summary["totals"]["release_count"] == 1
+    if platform == "gitlab":
+        processed = next((tmp_path / "data/processed" / summary["repository_identity"]["repository_id"]).glob("*/manifest.json"))
+        manifest = json.loads(processed.read_text(encoding="utf-8"))
+        assert manifest["source_collection"]["contributors"]["status"] == "complete"
+        assert manifest["source_collection"]["releases"]["status"] == "complete"
+        row = json.loads((run_dir / "metrics.jsonl").read_text(encoding="utf-8"))
+        assert row["release_count"] == 1
+        assert row["active_contributor_count"] is None
     assert (run_dir / "health.json").is_file() and (run_dir / "health-calibrated.json").is_file()
     client, runtime = client_for(tmp_path)
     with client:

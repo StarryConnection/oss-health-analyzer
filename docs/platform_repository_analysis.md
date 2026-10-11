@@ -67,6 +67,8 @@ kind 固定为 summary、metrics、coverage、health、health-explanation；月�
 
 13 项指标、UTC 半开窗口和两模型公式保持。commit 使用作者日期优先；Gitee Issue 号可为字符串，closed/rejected 的完成时间取 finished_at；GitLab MR 用原生 merged_at/closed_at，仅 merged 状态缺 closed_at 时回退 merged_at。未来 Release 不计入已发布活动。GitLab contributor name/email 是全历史快照，不能拼成平台账号或月活人数。
 
+GitLab 原生 Release 和 contributor 响应可以没有 `id`。采集优先使用准确 ID；无 ID 时，Release 用 `tag_name`，contributor 用规范化的 name/email 组合进行快照分页去重。缺少可用键仍标记不完整；快照去重键不用于月活身份归因。字段依据为 [GitLab Releases API](https://docs.gitlab.com/api/releases/#list-releases) 与 [Repository contributors API](https://docs.gitlab.com/api/repositories/#get-contributor-list)。
+
 | 情况 | 月指标与评分语义 |
 | --- | --- |
 | 请求窗口完整且资源确实为空 | 计数0，无时长样本的中位数null；v2 明确输出请求覆盖月份 |

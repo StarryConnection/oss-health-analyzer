@@ -34,6 +34,7 @@ def _config(output_dir: Path, *, since: str = "2026-10-11", until: str = "2026-1
 
 class FakeClient:
     payloads: dict[tuple[str, tuple[tuple[str, str], ...]], list[dict]] = {}
+    page_payloads: dict[tuple[str, tuple[tuple[str, str], ...], int], list[dict]] = {}
     details: dict[str, dict] = {}
     failures: set[tuple[str, str | None]] = set()
     page_counts: dict[tuple[str, str | None], int] = {}
@@ -61,8 +62,12 @@ class FakeClient:
                 on_request(page)
             if on_page:
                 on_page(page)
-        for record in self.payloads.get(spec, []):
-            yield record
+        paged_specs = {key[:2] for key in self.page_payloads}
+        if spec in paged_specs:
+            for page in range(1, min(page_count, max_pages) + 1):
+                yield from self.page_payloads.get((*spec, page), [])
+        else:
+            yield from self.payloads.get(spec, [])
         if page_count > max_pages:
             raise PlatformApiError(f"pagination limit reached before the last page ({max_pages})")
 
@@ -70,6 +75,7 @@ class FakeClient:
 @pytest.fixture(autouse=True)
 def fake_rest_client(monkeypatch):
     FakeClient.payloads = {}
+    FakeClient.page_payloads = {}
     FakeClient.details = {}
     FakeClient.failures = set()
     FakeClient.page_counts = {}
@@ -198,6 +204,119 @@ def test_gitlab_encodes_full_group_path_then_uses_numeric_project_id(tmp_path):
     assert manifest["resources"]["releases"]["status"] == "unavailable"
     assert manifest["resources"]["pull_requests"]["state_requests"]["all"]["status"] == "complete"
     assert all(path == detail_path or path.startswith("projects/314/") for path, _ in FakeClient.requests)
+
+
+def test_gitlab_native_contributors_and_releases_deduplicate_without_ids(tmp_path):
+    repo = "group/native"
+    detail_path = "projects/group%2Fnative"
+    project_root = "projects/321"
+    FakeClient.details[detail_path] = {
+        "id": 321,
+        "path_with_namespace": repo,
+        "visibility": "public",
+        "default_branch": "main",
+        "issues_enabled": False,
+        "merge_requests_enabled": False,
+    }
+    FakeClient.payloads[
+        _payload_key(f"{project_root}/repository/commits", per_page=2, page=1, ref_name="main")
+    ] = []
+    contributors_path = f"{project_root}/repository/contributors"
+    releases_path = f"{project_root}/releases"
+    contributors_params = _payload_key(contributors_path, per_page=2, page=1)[1]
+    releases_params = _payload_key(releases_path, per_page=2, page=1)[1]
+    contributor = {
+        "name": "Example Author",
+        "email": "AUTHOR@example.org",
+        "commits": 4,
+        "additions": 12,
+        "deletions": 3,
+    }
+    release = {
+        "tag_name": "v1.2.3",
+        "name": "v1.2.3",
+        "released_at": "2026-10-11T00:00:00Z",
+    }
+    for path, params, record in (
+        (contributors_path, contributors_params, contributor),
+        (releases_path, releases_params, release),
+    ):
+        FakeClient.page_counts[(path, None)] = 2
+        FakeClient.page_payloads[(path, params, 1)] = [record]
+        FakeClient.page_payloads[(path, params, 2)] = [dict(record)]
+
+    run_dir = collect_platform_repository(
+        _config(tmp_path),
+        platform="gitlab",
+        instance_url="https://git.example.org",
+        repo=repo,
+        token="gitlab-test-token",
+    )
+    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+
+    for resource in ("contributors", "releases"):
+        stats = manifest["resources"][resource]
+        assert stats["status"] == "complete"
+        assert stats["requests"] == stats["pages"] == 2
+        assert stats["fetched"] == 2
+        assert stats["written"] == 1
+        assert stats["skipped"] == 1
+        assert stats["end_reached"] is True
+    assert _records(run_dir, "contributors.jsonl") == [contributor]
+    assert _records(run_dir, "releases.jsonl") == [release]
+
+    processed_dir = process_run(run_dir, tmp_path / "processed")
+    normalized_contributors = _records(processed_dir, "contributors.jsonl")
+    normalized_releases = _records(processed_dir, "releases.jsonl")
+    assert len(normalized_contributors) == 1
+    assert normalized_contributors[0]["actor_login"] is None
+    assert len(normalized_releases) == 1
+    assert normalized_releases[0]["tag_name"] == "v1.2.3"
+
+
+@pytest.mark.parametrize(
+    ("resource", "record"),
+    [
+        ("releases", {"name": "missing-tag", "released_at": "2026-10-11T12:00:00Z"}),
+        ("contributors", {"commits": 3, "additions": 1, "deletions": 0}),
+    ],
+)
+def test_gitlab_record_without_resource_specific_dedupe_key_is_incomplete(
+    tmp_path, resource, record
+):
+    repo = "group/missing-key"
+    detail_path = "projects/group%2Fmissing-key"
+    project_root = "projects/322"
+    FakeClient.details[detail_path] = {
+        "id": 322,
+        "path_with_namespace": repo,
+        "visibility": "private",
+        "default_branch": None,
+        "empty_repo": True,
+        "issues_enabled": False,
+        "merge_requests_enabled": False,
+    }
+    endpoint = (
+        f"{project_root}/repository/contributors"
+        if resource == "contributors"
+        else f"{project_root}/releases"
+    )
+    FakeClient.payloads[_payload_key(endpoint, per_page=2, page=1)] = [record]
+
+    run_dir = collect_platform_repository(
+        _config(tmp_path),
+        platform="gitlab",
+        instance_url="https://git.example.org",
+        repo=repo,
+        token="gitlab-test-token",
+    )
+    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    stats = manifest["resources"][resource]
+
+    assert stats["status"] == "incomplete"
+    assert "no stable identity for deduplication" in stats["reason"]
+    filename = "contributors.jsonl" if resource == "contributors" else "releases.jsonl"
+    assert _records(run_dir, filename) == [record]
 
 
 def test_platform_errors_keep_partial_rows_and_mark_resource_incomplete(tmp_path):

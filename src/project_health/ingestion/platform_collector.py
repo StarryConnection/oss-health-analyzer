@@ -589,7 +589,7 @@ def collect_platform_repository(
 
             stats["state_requests"] = state_requests
             filtered, skipped, timestamp_unknown, dedupe_unknown = _filter_window(
-                resource, records, since, until
+                resource, records, since, until, platform=platform
             )
             stats["skipped"] += skipped
             if timestamp_unknown:
@@ -633,11 +633,13 @@ def _filter_window(
     records: list[dict[str, Any]],
     since: date,
     until: date,
+    *,
+    platform: str,
 ) -> tuple[list[dict[str, Any]], int, bool, bool]:
     if resource == "contributors":
-        unique, duplicate_count, missing_id = _deduplicate(resource, records)
+        unique, duplicate_count, missing_id = _deduplicate(resource, records, platform=platform)
         return unique, duplicate_count, False, missing_id
-    unique, duplicate_count, missing_id = _deduplicate(resource, records)
+    unique, duplicate_count, missing_id = _deduplicate(resource, records, platform=platform)
     start = datetime.combine(since, time.min, tzinfo=timezone.utc)
     end = datetime.combine(until + timedelta(days=1), time.min, tzinfo=timezone.utc)
     accepted: list[dict[str, Any]] = []
@@ -656,14 +658,14 @@ def _filter_window(
 
 
 def _deduplicate(
-    resource: str, records: list[dict[str, Any]]
+    resource: str, records: list[dict[str, Any]], *, platform: str
 ) -> tuple[list[dict[str, Any]], int, bool]:
     seen: set[str] = set()
     unique: list[dict[str, Any]] = []
     duplicates = 0
     missing_id = False
     for record in records:
-        key = _record_id(resource, record)
+        key = _record_id(resource, record, platform=platform)
         if key is None:
             missing_id = True
             unique.append(record)
@@ -675,11 +677,29 @@ def _deduplicate(
     return unique, duplicates, missing_id
 
 
-def _record_id(resource: str, record: Mapping[str, Any]) -> str | None:
+def _record_id(resource: str, record: Mapping[str, Any], *, platform: str) -> str | None:
     for key in (("sha", "id") if resource == "commits" else ("id",)):
         value = record.get(key)
         if isinstance(value, (str, int)) and not isinstance(value, bool) and str(value):
             return str(value)
+    if platform == "gitlab" and resource == "releases":
+        tag_name = record.get("tag_name")
+        if isinstance(tag_name, str) and tag_name.strip():
+            return f"tag:{tag_name.strip()}"
+    if platform == "gitlab" and resource == "contributors":
+        name, email = record.get("name"), record.get("email")
+        if (
+            isinstance(name, str)
+            and name.strip()
+            and isinstance(email, str)
+            and email.strip()
+        ):
+            # Snapshot-only key; it must never identify a monthly activity actor.
+            return "snapshot:" + json.dumps(
+                (name.strip().casefold(), email.strip().casefold()),
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
     return None
 
 
