@@ -2,17 +2,26 @@
 
 Windows 桌面版用 pywebview 显示本地工作台，并在同一进程内启动 loopback-only FastAPI 服务。它不需要 Vite 或 Node.js 才能运行；Node.js 只用于开发与构建前端。
 
-## 0.3.0 软件增强候选
+## 当前交付：0.3.0 软件增强首轮
 
-计划62–64已实现来源覆盖、逐月评分解释和CSV/可打印HTML导出。新包使用原生另存为，取消不写文件，失败提供脱敏反馈，单份UTF-8内容上限8MiB。当前自动回归通过；新包实际交付身份和原生验收以本轮验收记录为准，构建前不能把历史包当作本轮结果。详细使用见[增强指南](software_enhancements.md)。
+计划62–64及70首轮已完成：来源覆盖、逐月评分解释、CSV/离线可打印HTML导出与集成交付。新包使用原生另存为，取消不写文件，失败提供脱敏反馈，单份UTF-8内容上限8MiB。Python620项、前端62项、19个浏览器场景通过；默认渲染EXE实测状态切换、评分键盘操作、820×600最小窗口（工具捕获808×594）、单月/多月保存、取消、文件占用失败及同配置重开。离线HTML的11页A4打印逐页审阅，两次默认实例父子均自然0，保护清单无差异、专用端口释放。证据及边缘布局/打印边界见[本轮验收记录](experiments/software_enhancement_acceptance_2026-10-11.md)，功能使用见[增强指南](software_enhancements.md)。
 
-本轮从clean HEAD构建到新目录，命令为：
+最终包为 `dist/windows-enhancement-20261008-01a118ea-02/ProjectHealthStudio.exe`，18,220,928 bytes，SHA-256为 `0fdca40ffaff00685346815b5b23ed3be3c974fbb88a9f27e0a48862f5853c91`。来源为clean `4241af9d5b78c02c2a5b4b22233fb971fe509a6c`，build ID为 `plan61-20261008T011948Z-34a9c2da`；build ID沿用脚本的历史前缀，不表示交付版本还是Plan61。实际服务的EXE、JS、CSS与staging身份已核对。后续仅文档提交不改变包内源码身份。构建实际使用：
 
-    .\scripts\build_desktop.ps1 -OutputDirectory 'dist/windows-enhancement-20261008-01a118ea' -WorkDirectory 'build/pyinstaller-enhancement-20261008-01a118ea'
+    .\scripts\build_desktop.ps1 -OutputDirectory 'dist/windows-enhancement-20261008-01a118ea-02' -WorkDirectory 'build/pyinstaller-enhancement-20261008-01a118ea-02'
 
-下列0.2.1及更早包继续保留为历史交付。
+这两个目录均已存在，不能原地重建。首次候选 `windows-enhancement-20261008-01a118ea` 及下列0.2.1、更早包继续保留。
 
-## 当前交付包：0.2.1（Plan61 原计划集成验收完成）
+查看已有成果，可打开新目录中的 [已有项目结果快捷方式](../dist/windows-enhancement-20261008-01a118ea-02/ProjectHealthStudio-已有项目结果.lnk)。它显式指向保留的 `dist/windows-plan60-20261002/workspace`，目标、参数、工作目录、图标和哈希已回读核验；本轮没有用该快捷方式启动真实数据验收。也可从仓库根目录执行：
+
+```powershell
+& '.\dist\windows-enhancement-20261008-01a118ea-02\ProjectHealthStudio.exe' `
+  --project-root "$PWD\dist\windows-plan60-20261002\workspace"
+```
+
+启动前正常关闭自己正在使用的旧版本，默认端口仍为8766。包内不附带本轮合成夹具。旧成果缺少source元数据时显示完整性未知，已有指标与历史分数仍可查看。
+
+## 历史交付包：0.2.1（Plan61 原计划集成验收完成）
 
 本轮交付包为 `dist\windows-plan61-20261003\ProjectHealthStudio.exe`，17,149,114 bytes，SHA-256 为 `6a70a8b60adcc0f2410be7cc9e3359dd462caceb94fd1e0e7e14aa180ce96a61`。构建来自干净源码 `66bf1bcce06f0c77057af93950c66c774755a1af`，build ID 为 `plan61-20261003T133949Z-076dae3b`；PE版本、构建身份、实际 EXE、JS/CSS 哈希和新包实际服务资源已核对。新包在普通Explorer上下文、隔离工作区与私有配置下已执行原生验收，运行切换/空态恢复、唯一导入及失败核对恢复、活动计数门禁通过。旧 `windows-plan61-20261002` 候选继续保留；后续文档提交不会改变新包内clean66源码身份。
 
@@ -100,10 +109,10 @@ python -m PyInstaller --clean --noconfirm `
 
 ## 运行与数据目录
 
-启动当前包：
+启动当前0.3.0包（遵循下述最近工作区规则）：
 
 ```powershell
-& '.\dist\windows-plan61-20261003\ProjectHealthStudio.exe'
+& '.\dist\windows-enhancement-20261008-01a118ea-02\ProjectHealthStudio.exe'
 ```
 
 服务默认绑定 `127.0.0.1:8766`，不会监听局域网地址。工作区根依次取显式 `--project-root`、启动进程的 `PROJECT_HEALTH_HOME`、程序内保存的最近工作区；都没有时使用：
@@ -120,10 +129,10 @@ python -m PyInstaller --clean --noconfirm `
 
 ```powershell
 $env:PROJECT_HEALTH_HOME = 'D:\ProjectHealthData'
-& '.\dist\windows-plan61-20261003\ProjectHealthStudio.exe'
+& '.\dist\windows-enhancement-20261008-01a118ea-02\ProjectHealthStudio.exe'
 
 # 单次覆盖环境变量指定的目录
-& '.\dist\windows-plan61-20261003\ProjectHealthStudio.exe' --project-root 'E:\ProjectHealthWorkspace'
+& '.\dist\windows-enhancement-20261008-01a118ea-02\ProjectHealthStudio.exe' --project-root 'E:\ProjectHealthWorkspace'
 ```
 
 可用 `--port` 指定另一个本机端口；程序不会因为端口占用而接管其他进程或自动改端口。

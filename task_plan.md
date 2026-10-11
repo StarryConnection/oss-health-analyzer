@@ -1,4 +1,4 @@
-# 计划62–64 / 70：首轮软件增强实施（2026-10-08）
+# 计划62–64 / 70：首轮软件增强完成（2026-10-08至11）
 
 用户要求根据计划书开始完善项目；本轮按默认范围实施62、63、64及70，65–69仍为后续路线。开工基线为 `master` / clean `77bedd7ba54d2c66d0c422777a5b3b5a3386e00b`，单一工作树，相关其他聊天空闲。用户在本会话确认使用子代理及 `gpt-6-luna / max`。
 
@@ -6,20 +6,22 @@
 | --- | --- | --- | --- | --- |
 | 开工审计与保护 | complete（可读范围） | 1201文件哈希；4目录/3文件ACL受限 | 不适用 | 不适用 |
 | 62.1 来源契约与兼容读取 | complete | 92定向、103兼容、19 API通过 | 不适用 | 不适用 |
-| 62.2 完整性展示与指南 | complete | 62专用镜像45项及build通过 | pending | pending |
+| 62.2 完整性展示与指南 | complete | 62专用镜像45项；最终前端62项/build | complete | complete |
 | 63.1 历史参数评分解释 | complete | 12定向及26集成通过 | 不适用 | 不适用 |
-| 63.2 解释页面与指南 | complete | 63专用镜像49项及build通过 | pending | pending |
-| 64.1 CSV/HTML生成与字段契约 | complete | 导出6项通过 | pending | pending |
-| 64.2 页面、原生保存与指南 | complete | 前端62项/build、desktop52项及独立复核通过 | pending | pending |
-| 70 集成、clean HEAD构建与交接 | pending | pending | pending | pending |
+| 63.2 解释页面与指南 | complete | 63专用镜像49项；最终前端62项/build | complete | complete |
+| 64.1 CSV/HTML生成与字段契约 | complete | 导出6项；原生保存内容与API逐列匹配 | complete | complete |
+| 64.2 页面、原生保存与指南 | complete | 前端62项/build、desktop52项及独立复核 | complete | complete |
+| 70 集成、clean HEAD构建与交接 | complete | Python620/1skip/2warning、compile/help、PS5.1/7、新包clean4241 | complete（19场景及离线打印） | complete（默认显示、保存/取消/失败/重开、自然0） |
 
 子代理先只读审计再确定独占文件边界：coverage_backend负责62后端，scoring_backend负责63计算，frontend_enhancement负责Vue页面；主代理负责导出/桌面桥接/API接入、文档、提交和验收。保护其他修改及真实数据，不启动GitHub采集、Docker、数据库或集群。使用独立ignored目录 `build/acceptance/enhancement-20261008-01a118ea/`；所有测试从其空cwd运行并显式指定repo pytest.ini/tests/PYTHONPATH。旧包和用户原实例保持。
 
-本轮错误与限制：初次全目录AGENTS搜索遇归档临时目录ACL拒绝，缩小到实际仓库及祖先后未发现额外AGENTS；首次保护枚举被 `data/reports/thesis/health-v1-2024-2025` ACL拒绝中止，改为记录可读取文件哈希及不可读取目录，不能声称保护清单覆盖所有文件。以下规划和既有计划记录保留历史。
+最终0.3.0包为 `dist/windows-enhancement-20261008-01a118ea-02`，clean源码 `4241af9`，实际EXE/JS/CSS身份及同配置重开匹配。默认原生最小820×600（捕获808×594）、Enter/空格、单月/多月CSV及HTML、取消、只读/占用失败通过；实际保存与只读API内容核验无差异。11页离线浏览器打印逐页审阅、独立探针重复表头通过。04及05业务父子均自然0，本轮进程0，19262/19264独占绑定确认释放；1201可读保护项、两个20文件夹具和真实用户偏好无差异。完整证据见[验收记录](docs/experiments/software_enhancement_acceptance_2026-10-11.md)，下一轮见[交接说明](docs/plans/software_enhancement_handoff_2026-10-11.md)。65–69仍pending。
+
+本轮错误与限制：初次全目录AGENTS搜索遇归档临时目录ACL拒绝，缩小到实际仓库及祖先后未发现额外AGENTS；首次保护枚举被 `data/reports/thesis/health-v1-2024-2025` ACL拒绝中止，改为记录可读取文件哈希及不可读取目录，不能声称保护清单覆盖所有文件。最小月份弹层左侧外框轻微截边、HTML打印长表头拆行/分页留白如实登记；手工系统打印对话框及本轮在线后端未验收。暂停前最后source服务退出码unknown，历史捕获白色/AX不一致的根因仍未知，不由当前默认可见状态回填。以下规划和既有计划记录保留历史。
 
 # 计划62–70：软件增强路线图准备（2026-10-08）
 
-## 当前状态：计划书编制完成，增强功能尚未实施
+## 编制时状态：计划书完成，增强功能尚未实施
 
 用户要求提供可交给工作会话的 Markdown 计划书，并明确规划阶段不使用子代理。本轮由主代理独立核对当前源码、契约与历史计划，编制 [软件增强计划书](docs/plans/software_enhancement_roadmap_2026-10-08.md)。编制基线为 clean `2842ea3`、`master`、版本 `0.2.1`。
 
