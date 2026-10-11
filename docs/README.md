@@ -23,6 +23,11 @@
 
 ## 后续软件开发计划
 
+- [四轮详细实施计划索引：37个小计划](plans/development_rounds_index_2026-10-12.md)：推进总纲的执行拆分，配套[共同执行/契约/验收约定](plans/development_execution_contract_2026-10-12.md)。沿用65–70、81–87，各项均待实施/待验收，含单项启动说明和条件任务处理。
+- [第1轮：验收与使用闭环，8项](plans/development_round1_usability_2026-10-12.md)：限流修复、六类真实验收、工作区查看恢复、诊断预览/保存与70交付。
+- [第2轮：资料库组织与比较，7项](plans/development_round2_library_comparison_2026-10-12.md)：筛选、收藏/备注、同平台/实例比较与可选比较导出。
+- [第3轮：采集、成果与交付可靠性，11项](plans/development_round3_reliability_2026-10-12.md)：完整资源复用、性能测量、备份恢复和验证/CI分四组接续交付。
+- [第4轮：趋势、贡献结构与模型验证，11项](plans/development_round4_analysis_value_2026-10-12.md)：事实摘要、贡献集中度/留存、验证工具及按条件的真实校准/首响。
 - [后续发展与推进计划书：承接65–69，新增81–87](plans/project_development_roadmap_2026-10-11.md)：基于0.5.0实际交付，先补真实验收、上下文与诊断，再推进组织/比较、采集恢复/备份/自动化、趋势与模型验证。默认下一轮仅81 + 66 + 84，并按70验收；规划完成，功能待实施。
 - [软件增强计划书：计划 62–70](plans/software_enhancement_roadmap_2026-10-08.md)：完整性、评分解释、界面导出及后续比较/恢复/社区指标/性能路线。默认首轮 62–64 与 70 已交付，65–69 仍待实施。
 - [软件增强首轮交接](plans/software_enhancement_handoff_2026-10-11.md)：0.3.0 已交付范围、构建身份、分层验收与已知限制。
