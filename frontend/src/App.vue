@@ -569,6 +569,8 @@
         :view-preference-tab="workspacePreferenceTab"
         :view-preference-search="workspacePreferenceSearch"
         :view-preference-reset-available="viewPreferenceWorkspaceReady"
+        :workspace-id="viewPreferenceWorkspaceId || ''"
+        :diagnostic-coverage="diagnosticCoverage"
         @show-analysis="setActiveView('analysis')"
         @open-run="openRunFromWorkspace"
         @retry-runs="loadRuns"
@@ -761,6 +763,10 @@ const calibrationNotice = computed(() => {
 });
 const dashboardIdentity = computed(() =>
   [selectedKey.value, startPeriod.value, endPeriod.value].join("\u0000")
+);
+const diagnosticCoverage = computed(() =>
+  !loading.value && !coverageReadFailed.value &&
+  loadedDashboardIdentity.value === dashboardIdentity.value ? coverage.value : null
 );
 const coverageMessage = computed(() => {
   const messages = {

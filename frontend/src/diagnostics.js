@@ -36,6 +36,7 @@ const ERROR_TYPE_CATEGORIES = Object.freeze({
   RecordInvalid: "validation",
   BatchConfigError: "configuration",
   BatchCollectionError: "collection",
+  PartialCollectionError: "collection",
   GitHubApiError: "remote_api",
   PlatformApiError: "remote_api",
   PlatformCollectionCancelled: "cancelled",
@@ -437,7 +438,7 @@ export function renderDiagnosticHtml(snapshot) {
 <h2>后端能力与目录状态</h2>
 <table><tbody>${rows([
     ["控制功能", backend.control_enabled], ["已配置凭据", backend.credential_configured],
-    ["执行期间做过网络探测", backend.network_checked], ["任务执行器运行中", backend.runner_active],
+    ["能力检查是否探测网络", backend.network_checked], ["任务执行器运行中", backend.runner_active],
     ["执行模式", backend.execution], ["可用操作", actions],
     ["仓库数量限制", limits.repository_count], ["每页条目限制", limits.per_page], ["每资源页数限制", limits.max_pages],
     ...DIRECTORY_KEYS.map((key) => [`目录可用：${key}`, directories[key]])

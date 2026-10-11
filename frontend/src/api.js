@@ -16,12 +16,17 @@ export class ApiError extends Error {
 
 async function requestJson(
   path,
-  { timeoutMs = REQUEST_TIMEOUT_MS, method = "GET", headers = {}, body } = {}
+  { timeoutMs = REQUEST_TIMEOUT_MS, method = "GET", headers = {}, body, signal } = {}
 ) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  const abortFromCaller = () => controller.abort();
+  signal?.addEventListener("abort", abortFromCaller, { once: true });
   let response;
   try {
+    if (signal?.aborted) {
+      throw new ApiError("本地读取已取消。", 0, "request_cancelled");
+    }
     response = await fetch(API_BASE_URL + path, {
       method,
       headers: {
@@ -57,17 +62,24 @@ async function requestJson(
       throw new ApiError(message, response.status, code);
     }
 
+    if (signal?.aborted) {
+      throw new ApiError("本地读取已取消。", 0, "request_cancelled");
+    }
     return payload;
   } catch (error) {
     if (error instanceof ApiError) {
       throw error;
     }
     if (error?.name === "AbortError") {
+      if (signal?.aborted) {
+        throw new ApiError("本地读取已取消。", 0, "request_cancelled");
+      }
       throw new ApiError("本地 API 请求超时，请确认 FastAPI 已启动（默认端口 8000）。", 0);
     }
     throw new ApiError("无法连接本地 API，请确认 FastAPI 已启动。", 0);
   } finally {
     clearTimeout(timeoutId);
+    signal?.removeEventListener("abort", abortFromCaller);
   }
 }
 
@@ -215,12 +227,12 @@ export function hasControlSession() {
   return Boolean(readControlSessionToken());
 }
 
-export function fetchControlCapabilities() {
-  return requestControlJson("/capabilities");
+export function fetchControlCapabilities({ signal } = {}) {
+  return requestControlJson("/capabilities", { signal });
 }
 
-export function fetchControlWorkspace() {
-  return requestControlJson("/workspace");
+export function fetchControlWorkspace({ signal } = {}) {
+  return requestControlJson("/workspace", { signal });
 }
 
 export function fetchControlPlatforms() {
@@ -311,7 +323,7 @@ export function fetchRepositoryCoverage(
   );
 }
 
-export function fetchControlJobs({ status = "", offset = 0, limit = 100, order = "" } = {}) {
+export function fetchControlJobs({ status = "", offset = 0, limit = 100, order = "", signal } = {}) {
   const params = new URLSearchParams({
     offset: String(offset),
     limit: String(limit)
@@ -322,11 +334,11 @@ export function fetchControlJobs({ status = "", offset = 0, limit = 100, order =
   if (order) {
     params.set("order", order);
   }
-  return requestControlJson("/jobs?" + params.toString());
+  return requestControlJson("/jobs?" + params.toString(), { signal });
 }
 
-export async function fetchRecentControlJobs(limit = 100) {
-  return fetchControlJobs({ offset: 0, limit, order: "desc" });
+export async function fetchRecentControlJobs(limit = 100, { signal } = {}) {
+  return fetchControlJobs({ offset: 0, limit, order: "desc", signal });
 }
 
 export function preflightRepositoryAnalysis(payload) {
@@ -390,7 +402,7 @@ export function importCuratedResults(previewId) {
   });
 }
 
-async function requestControlJson(path, { method = "GET", payload, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+async function requestControlJson(path, { method = "GET", payload, timeoutMs = REQUEST_TIMEOUT_MS, signal } = {}) {
   if (!isSameOriginControlBase()) {
     throw new ApiError(
       "本地控制 API 必须与当前页面同源。请检查前端 API 地址配置。",
@@ -414,7 +426,7 @@ async function requestControlJson(path, { method = "GET", payload, timeoutMs = R
     headers["Content-Type"] = "application/json";
     body = JSON.stringify(payload);
   }
-  return requestJson("/control" + path, { method, headers, body, timeoutMs });
+  return requestJson("/control" + path, { method, headers, body, timeoutMs, signal });
 }
 
 export function isSameOriginControlBase(

@@ -4,7 +4,7 @@
       <div>
         <p class="section-kicker">LOCAL APPLICATION WORKSPACE</p>
         <h2 id="workspace-title">本地应用工作台</h2>
-        <p>集中查看分析任务、已有数据和本机运行条件。读取页面不会访问 GitHub，也不会修改历史结果。</p>
+        <p>集中查看分析任务、已有数据和本机运行条件。读取页面不会访问代码托管平台，也不会修改历史结果。</p>
       </div>
       <div class="workspace-data-actions">
         <button
@@ -521,7 +521,7 @@
         <article>
           <span>外部网络</span>
           <strong>未主动检查</strong>
-          <small>打开诊断页不会访问 GitHub</small>
+          <small>打开诊断页不会访问 GitHub、Gitee 或 GitLab</small>
         </article>
       </div>
 
@@ -560,12 +560,18 @@
           此页面不显示目录名称或秘密值，也不提供删除数据、修改数据库账号、启停 Docker 或执行任意命令的入口。
         </p>
       </template>
+      <DiagnosticReportPanel
+        :workspace-id="workspaceId"
+        :control-available="controlAvailable"
+        :read-snapshot="readDiagnosticSnapshot"
+      />
     </section>
   </section>
 </template>
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import DiagnosticReportPanel from "./DiagnosticReportPanel.vue";
 import {
   ApiError,
   cancelControlJob,
@@ -603,7 +609,9 @@ const props = defineProps({
   reloadRuns: { type: Function, default: null },
   viewPreferenceTab: { type: String, default: "tasks" },
   viewPreferenceSearch: { type: String, default: "" },
-  viewPreferenceResetAvailable: { type: Boolean, default: false }
+  viewPreferenceResetAvailable: { type: Boolean, default: false },
+  workspaceId: { type: String, default: "" },
+  diagnosticCoverage: { type: Object, default: null }
 });
 const emit = defineEmits([
   "show-analysis",
@@ -718,6 +726,19 @@ function activateTab(tab) {
 function setRunQuery(value) {
   runQuery.value = value;
   emit("update:view-preference-search", value);
+}
+
+async function readDiagnosticSnapshot({ signal } = {}) {
+  const generatedAt = new Date().toISOString();
+  const coverage = props.diagnosticCoverage
+    ? JSON.parse(JSON.stringify(props.diagnosticCoverage))
+    : null;
+  const [capabilities, workspace, jobs] = await Promise.all([
+    fetchControlCapabilities({ signal }),
+    fetchControlWorkspace({ signal }),
+    fetchRecentControlJobs(100, { signal })
+  ]);
+  return { capabilities, workspace, jobs, coverage, generatedAt };
 }
 
 async function loadJobs({ silent = false } = {}) {

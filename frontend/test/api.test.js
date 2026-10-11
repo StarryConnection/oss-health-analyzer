@@ -6,6 +6,7 @@ import {
   cancelControlJob,
   createRepositoryAnalysisJob,
   deleteControlInstance,
+  fetchControlCapabilities,
   fetchControlPlatforms,
   fetchControlRuns,
   fetchRepositoryCoverage,
@@ -447,6 +448,40 @@ test("service failures are mapped to a safe local API message", async () => {
   );
 });
 
+
+test("diagnostic control reads accept cancellation without exposing upstream detail", async () => {
+  globalThis.document = documentWithSession(SESSION_VALUE);
+  for (const read of [
+    (signal) => fetchControlCapabilities({ signal }),
+    (signal) => fetchControlWorkspace({ signal }),
+    (signal) => fetchRecentControlJobs(100, { signal })
+  ]) {
+    const caller = new AbortController();
+    let capturedSignal;
+    globalThis.fetch = async (_url, options) => new Promise((_resolve, reject) => {
+      capturedSignal = options.signal;
+      options.signal.addEventListener("abort", () => {
+        reject(new DOMException("private upstream detail", "AbortError"));
+      }, { once: true });
+    });
+    const pending = read(caller.signal);
+    caller.abort();
+    await assert.rejects(pending, (error) => error instanceof ApiError &&
+      error.code === "request_cancelled" && error.message === "本地读取已取消。");
+    assert.equal(capturedSignal.aborted, true);
+  }
+});
+
+test("an already cancelled diagnostic read makes no request", async () => {
+  globalThis.document = documentWithSession(SESSION_VALUE);
+  let calls = 0;
+  globalThis.fetch = async () => { calls += 1; return jsonResponse({}); };
+  const caller = new AbortController();
+  caller.abort();
+  await assert.rejects(fetchControlWorkspace({ signal: caller.signal }),
+    (error) => error instanceof ApiError && error.code === "request_cancelled");
+  assert.equal(calls, 0);
+});
 
 function documentWithSession(token) {
   return {
