@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterator, Mapping
 from datetime import date, datetime, time, timedelta, timezone
 from email.utils import parsedate_to_datetime
 import json
+import math
 from pathlib import Path
 import re
 import ssl
@@ -98,6 +99,8 @@ class PlatformRestClient:
         timeout: float = 30.0,
         max_retries: int = 3,
         sleep: Callable[[float], None] = time_module.sleep,
+        wall_clock: Callable[[], datetime] | None = None,
+        retry_wait_budget: float | None = None,
     ) -> None:
         if platform not in {"gitee", "gitlab"}:
             raise ValueError("platform must be gitee or gitlab")
@@ -121,6 +124,18 @@ class PlatformRestClient:
             raise ValueError("instance_url must use HTTPS")
         if timeout <= 0 or max_retries < 0:
             raise ValueError("timeout must be positive and max_retries must not be negative")
+        if retry_wait_budget is not None:
+            try:
+                valid_budget = (
+                    not isinstance(retry_wait_budget, bool)
+                    and isinstance(retry_wait_budget, (int, float))
+                    and math.isfinite(retry_wait_budget)
+                    and retry_wait_budget >= 0
+                )
+            except (OverflowError, TypeError):
+                valid_budget = False
+            if not valid_budget:
+                raise ValueError("retry_wait_budget must be a finite non-negative number")
         if not isinstance(token, str) or not token.strip():
             raise ValueError("a non-empty platform token is required")
 
@@ -144,6 +159,11 @@ class PlatformRestClient:
         self.timeout = timeout
         self.max_retries = max_retries
         self._sleep = sleep
+        self._wall_clock = wall_clock or (lambda: datetime.now(timezone.utc))
+        # This limits the sum of retry sleeps for one HTTP request; timeout is per network attempt.
+        self._retry_wait_budget = (
+            float(retry_wait_budget) if retry_wait_budget is not None else None
+        )
         self._opener = build_opener(
             _ApiPathRedirectHandler(
                 self._valid_api_url,
@@ -301,6 +321,7 @@ class PlatformRestClient:
             headers["PRIVATE-TOKEN"] = self.token
         request = Request(request_url, method="GET", headers=headers)
 
+        waited_seconds = 0.0
         for attempt in range(self.max_retries + 1):
             self._check_cancelled()
             try:
@@ -313,7 +334,9 @@ class PlatformRestClient:
                     raise PlatformApiError("platform returned an invalid JSON response") from exc
             except HTTPError as exc:
                 if self._should_retry(exc.code, exc.headers) and attempt < self.max_retries:
-                    self._wait(self._retry_delay(exc.headers, attempt))
+                    waited_seconds = self._wait_before_retry(
+                        self._retry_delay(exc.headers, attempt), waited_seconds
+                    )
                     continue
                 raise PlatformApiError(f"{self.platform} returned HTTP {exc.code}", status=exc.code) from None
             except (URLError, TimeoutError, OSError) as exc:
@@ -323,7 +346,9 @@ class PlatformRestClient:
                 if attempt >= self.max_retries:
                     kind = "timed out" if isinstance(exc, TimeoutError) else "network request failed"
                     raise PlatformApiError(f"{self.platform} {kind}") from None
-                self._wait(float(min(60, 2**attempt)))
+                waited_seconds = self._wait_before_retry(
+                    float(min(60, 2**attempt)), waited_seconds
+                )
         raise AssertionError("retry loop must return or raise")
 
     @staticmethod
@@ -339,18 +364,38 @@ class PlatformRestClient:
     def _retry_delay(self, headers: Mapping[str, str], attempt: int) -> float:
         lowered = {key.lower(): value for key, value in headers.items()}
         retry_after = lowered.get("retry-after")
-        if retry_after:
-            try:
-                return min(60.0, max(0.0, float(retry_after)))
-            except ValueError:
+        if isinstance(retry_after, str):
+            retry_after = retry_after.strip()
+            if re.fullmatch(r"[0-9]+", retry_after):
                 try:
-                    retry_at = parsedate_to_datetime(retry_after)
-                    if retry_at.tzinfo is None:
-                        retry_at = retry_at.replace(tzinfo=timezone.utc)
-                    return min(60.0, max(0.0, (retry_at - datetime.now(timezone.utc)).total_seconds()))
-                except (TypeError, ValueError, OverflowError):
-                    pass
+                    return float(int(retry_after.lstrip("0") or "0"))
+                except (OverflowError, ValueError):
+                    raise PlatformApiError("Retry-After delay exceeds the supported wait range") from None
+            try:
+                retry_at = parsedate_to_datetime(retry_after)
+                if retry_at.tzinfo is None:
+                    retry_at = retry_at.replace(tzinfo=timezone.utc)
+                else:
+                    retry_at = retry_at.astimezone(timezone.utc)
+                now = self._wall_clock()
+                if now.tzinfo is None:
+                    now = now.replace(tzinfo=timezone.utc)
+                else:
+                    now = now.astimezone(timezone.utc)
+                return max(0.0, (retry_at - now).total_seconds())
+            except (TypeError, ValueError, OverflowError):
+                pass
         return float(min(60, 2**attempt))
+
+    def _wait_before_retry(self, seconds: float, waited_seconds: float) -> float:
+        self._check_cancelled()
+        budget = self._retry_wait_budget
+        if budget is not None and seconds > budget - waited_seconds:
+            raise PlatformApiError(
+                "configured per-request retry-wait budget would be exceeded"
+            )
+        self._wait(seconds)
+        return waited_seconds + seconds
 
     def _wait(self, seconds: float) -> None:
         end = time_module.monotonic() + seconds

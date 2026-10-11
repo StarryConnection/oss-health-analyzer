@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import json
 import ssl
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
-from io import BytesIO
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote, quote_plus, urlsplit
 from urllib.request import Request
@@ -108,6 +110,177 @@ class _JsonResponse:
 
     def read(self):
         return self._body
+
+
+@pytest.mark.parametrize(
+    ("retry_after", "attempt", "expected"),
+    [
+        ("120", 0, 120.0),
+        ("0", 0, 0.0),
+        (None, 0, 1.0),
+        ("not-a-date", 2, 4.0),
+        ("-1", 1, 2.0),
+        ("1.5", 0, 1.0),
+    ],
+)
+def test_retry_after_delay_seconds_and_fallback_cases(retry_after, attempt, expected):
+    client = PlatformRestClient(
+        platform="gitlab",
+        instance_url="https://git.example.org",
+        token="token",
+    )
+
+    headers = {} if retry_after is None else {"Retry-After": retry_after}
+    assert client._retry_delay(headers, attempt) == expected
+
+
+def test_retry_after_http_date_uses_injected_clock_and_past_dates_are_immediate():
+    now = datetime(2026, 10, 12, 10, 0, tzinfo=timezone.utc)
+    client = PlatformRestClient(
+        platform="gitlab",
+        instance_url="https://git.example.org",
+        token="token",
+        wall_clock=lambda: now,
+    )
+    future = format_datetime(now + timedelta(seconds=120), usegmt=True)
+    past = format_datetime(now - timedelta(seconds=1), usegmt=True)
+
+    assert client._retry_delay({"Retry-After": future}, 0) == 120.0
+    assert client._retry_delay({"Retry-After": past}, 0) == 0.0
+
+
+def test_retry_after_wait_is_not_capped_and_attempts_remain_bounded(monkeypatch):
+    state = {"now": 0.0}
+    delays: list[float] = []
+
+    def fake_sleep(seconds):
+        delays.append(seconds)
+        state["now"] += seconds
+
+    monkeypatch.setattr(collector.time_module, "monotonic", lambda: state["now"])
+    client = PlatformRestClient(
+        platform="gitlab",
+        instance_url="https://git.example.org",
+        token="rate-limit-token",
+        max_retries=2,
+        sleep=fake_sleep,
+    )
+    attempts = []
+
+    def rate_limited(request, timeout):
+        attempts.append(request)
+        raise HTTPError(
+            request.full_url,
+            429,
+            "rate limited",
+            {"Retry-After": "120"},
+            BytesIO(b""),
+        )
+
+    client._opener.open = rate_limited
+    with pytest.raises(PlatformApiError) as raised:
+        client.get_json("projects/1")
+
+    assert raised.value.status == 429
+    assert len(attempts) == 3
+    assert sum(delays) == 240.0
+    assert set(delays) == {0.25}
+    assert "rate-limit-token" not in str(raised.value)
+
+
+def test_retry_wait_cancellation_stops_sleep_and_prevents_next_attempt(monkeypatch):
+    state = {"now": 0.0, "cancel": False}
+    delays: list[float] = []
+
+    def fake_sleep(seconds):
+        delays.append(seconds)
+        state["now"] += seconds
+        state["cancel"] = True
+
+    monkeypatch.setattr(collector.time_module, "monotonic", lambda: state["now"])
+    client = PlatformRestClient(
+        platform="gitlab",
+        instance_url="https://git.example.org",
+        token="token",
+        max_retries=2,
+        sleep=fake_sleep,
+        cancel_requested=lambda: state["cancel"],
+    )
+    attempts = []
+
+    def rate_limited(request, timeout):
+        attempts.append(request)
+        raise HTTPError(request.full_url, 429, "rate limited", {"Retry-After": "120"}, BytesIO(b""))
+
+    client._opener.open = rate_limited
+    with pytest.raises(PlatformCollectionCancelled, match="cancelled"):
+        client.get_json("projects/1")
+
+    assert delays == [0.25]
+    assert len(attempts) == 1
+
+
+def test_retry_wait_budget_fails_before_an_over_budget_sleep_or_retry():
+    client = PlatformRestClient(
+        platform="gitlab",
+        instance_url="https://git.example.org",
+        token="token",
+        max_retries=2,
+        retry_wait_budget=119,
+    )
+    attempts = []
+    delays: list[float] = []
+    client._wait = delays.append
+
+    def rate_limited(request, timeout):
+        attempts.append(request)
+        raise HTTPError(
+            request.full_url,
+            429,
+            "rate limited",
+            {"Retry-After": "120"},
+            BytesIO(b""),
+        )
+
+    client._opener.open = rate_limited
+
+    with pytest.raises(PlatformApiError, match="per-request retry-wait budget") as raised:
+        client.get_json("projects/1")
+
+    assert "token" not in str(raised.value)
+    assert len(attempts) == 1
+    assert delays == []
+
+
+def test_retry_wait_budget_tracks_cumulative_delay_for_each_request():
+    client = PlatformRestClient(
+        platform="gitlab",
+        instance_url="https://git.example.org",
+        token="token",
+        max_retries=3,
+        retry_wait_budget=50,
+    )
+    attempts = []
+    delays: list[float] = []
+    client._wait = delays.append
+
+    def progressively_rate_limited(request, timeout):
+        attempts.append(request)
+        delay = "30" if len(attempts) == 1 else "21"
+        raise HTTPError(
+            request.full_url,
+            429,
+            "rate limited",
+            {"Retry-After": delay},
+            BytesIO(b""),
+        )
+
+    client._opener.open = progressively_rate_limited
+    with pytest.raises(PlatformApiError, match="per-request retry-wait budget"):
+        client.get_json("projects/1")
+
+    assert len(attempts) == 2
+    assert delays == [30.0]
 
 
 def test_gitee_collects_all_states_and_filters_authored_dates_without_server_window(tmp_path):

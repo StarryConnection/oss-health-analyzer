@@ -1,6 +1,6 @@
 # 数据采集
 
-本目录当前只负责从 GitHub REST API 本地同步采集开源项目数据，覆盖 Commit、Issue、Pull Request、Contributor 和 Release。GH Archive 未接入；现有指标不依赖它，数据源范围与限制见[数据源决策](../../../docs/experiments/data_sources.md)。
+本目录负责 GitHub、Gitee 和 GitLab REST API 的本地同步采集，覆盖 Commit、Issue、Pull Request（GitLab 为 Merge Request）、Contributor 和 Release。下面保留 GitHub v1 入口；Gitee/GitLab v2 的实例、身份和凭据约定见[平台使用说明](../../../docs/platform_repository_analysis.md)。GH Archive 未接入；现有指标不依赖它，数据源范围与限制见[数据源决策](../../../docs/experiments/data_sources.md)。
 
 ## 当前入口
 
@@ -79,6 +79,8 @@ data/raw/
 批量任务使用一个 GitHub 客户端串行采集。单个仓库失败时会记录脱敏后的错误并继续后续仓库，但只要存在失败项，批量 manifest 的最终状态就是 `failed`，CLI 返回非零退出码。批次来源元数据包含配置的 API 根地址，但不包含 Token 或绝对本地路径；单仓和批次错误消息均会脱敏 URL。
 
 ## 重复运行与失败定位
+
+Gitee/GitLab 共享客户端遵守服务器 `Retry-After` 的有效整数秒和 HTTP 日期：120 秒不会截为 60 秒，0 或过去日期允许立即重试；缺失或非法值才使用原有有界退避。等待仍可取消，尝试次数仍有界。程序调用方可设置每次 HTTP 请求的累计 `retry_wait_budget`（有限非负秒数，默认不设等待预算）；剩余预算不足时明确失败，绝不缩短服务器等待后提前请求。该预算与网络超时、任务截止时间是不同约束。GitHub 既有完整服务器等待行为保持兼容。语义依据 [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3)，离线假时钟测试不执行真实两分钟等待。
 
 - 每次单仓运行和批次都会使用新的 UTC 时间 ID。重新执行采集会重新请求配置中的全部仓库，不会续跑或按内容去重；已有运行和批次不会被覆盖。
 - 批次 manifest 的 `items[].run_directory` 指向该仓库本次运行目录。若仓库在运行目录创建前就失败，该字段不存在；目录创建后的采集失败会同时留下单仓 `status: failed` manifest，批次项包含该 run ID 和相对目录。
