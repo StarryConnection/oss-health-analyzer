@@ -1,0 +1,833 @@
+"""Read-only collection for non-GitHub repository platforms."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator, Mapping
+from datetime import date, datetime, time, timedelta, timezone
+from email.utils import parsedate_to_datetime
+import importlib
+import json
+from pathlib import Path
+import re
+import ssl
+import time as time_module
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.parse import (
+    parse_qsl,
+    quote,
+    quote_plus,
+    urlencode,
+    unquote,
+    urljoin,
+    urlsplit,
+    urlunsplit,
+)
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from .sanitization import sanitize_error_message
+from .storage import RunStorage
+
+
+_LINK_RE = re.compile(r"<([^>]+)>\s*;\s*rel\s*=\s*(?:\"([^\"]+)\"|'([^']+)'|([^;\s]+))", re.I)
+_RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
+_RESOURCE_FILES = {
+    "commits": "commits.jsonl",
+    "issues": "issues.jsonl",
+    "pull_requests": "pull_requests.jsonl",
+    "contributors": "contributors.jsonl",
+    "releases": "releases.jsonl",
+}
+_TIMESTAMP_FIELDS = {
+    "repository": None,
+    "commits": "commit.author.date|authored_date|commit.committer.date|committed_date",
+    "issues": "created_at",
+    "pull_requests": "created_at",
+    "contributors": None,
+    "releases": "published_at|released_at|created_at",
+}
+
+
+class PlatformApiError(RuntimeError):
+    """A safe, URL-free API, transport, response, or pagination error."""
+
+    def __init__(self, message: str, *, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class PlatformCollectionCancelled(RuntimeError):
+    """Raised when a caller cancels a platform collection."""
+
+
+class _ApiPathRedirectHandler(HTTPRedirectHandler):
+    def __init__(
+        self,
+        validator: Callable[[str], bool],
+        url_transform: Callable[[str], str] | None = None,
+    ) -> None:
+        super().__init__()
+        self._validator = validator
+        self._url_transform = url_transform
+
+    def redirect_request(
+        self,
+        req: Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> Request:
+        if not self._validator(newurl):
+            raise HTTPError(req.full_url, code, "redirect outside configured API path refused", headers, fp)
+        if self._url_transform is not None:
+            newurl = self._url_transform(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+class PlatformRestClient:
+    """Small GET-only JSON client constrained to one API origin and prefix."""
+
+    def __init__(
+        self,
+        *,
+        platform: str,
+        instance_url: str,
+        token: str,
+        cancel_requested: Callable[[], bool] | None = None,
+        timeout: float = 30.0,
+        max_retries: int = 3,
+        sleep: Callable[[float], None] = time_module.sleep,
+    ) -> None:
+        if platform not in {"gitee", "gitlab"}:
+            raise ValueError("platform must be gitee or gitlab")
+        parsed = urlsplit(instance_url)
+        if (
+            parsed.scheme.lower() not in {"https", "http"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+            or instance_url != instance_url.strip()
+        ):
+            raise ValueError("instance_url must be a plain HTTPS URL without query or fragment")
+        local_http = parsed.scheme.lower() == "http" and parsed.hostname.lower() in {
+            "localhost",
+            "127.0.0.1",
+            "::1",
+        }
+        if parsed.scheme.lower() != "https" and not local_http:
+            raise ValueError("instance_url must use HTTPS")
+        if timeout <= 0 or max_retries < 0:
+            raise ValueError("timeout must be positive and max_retries must not be negative")
+        if not isinstance(token, str) or not token.strip():
+            raise ValueError("a non-empty platform token is required")
+
+        self.platform = platform
+        self.instance_url = instance_url.rstrip("/")
+        self.token = token.strip()
+        self.auth_mode = "query" if platform == "gitee" else "header"
+        base_path = urlsplit(self.instance_url).path.rstrip("/")
+        self.api_prefix = base_path + ("/api/v5" if platform == "gitee" else "/api/v4")
+        parsed_instance = urlsplit(self.instance_url)
+        default_port = 443 if parsed_instance.scheme.lower() == "https" else 80
+        self._origin = (
+            parsed_instance.scheme.lower(),
+            parsed_instance.hostname.lower(),
+            parsed_instance.port or default_port,
+        )
+        self.api_url = urlunsplit(
+            (parsed_instance.scheme, parsed_instance.netloc, self.api_prefix, "", "")
+        )
+        self.cancel_requested = cancel_requested
+        self.timeout = timeout
+        self.max_retries = max_retries
+        self._sleep = sleep
+        self._opener = build_opener(
+            _ApiPathRedirectHandler(
+                self._valid_api_url,
+                self._authenticated_url if self.auth_mode == "query" else None,
+            )
+        )
+
+    def _check_cancelled(self) -> None:
+        if self.cancel_requested is not None and self.cancel_requested():
+            raise PlatformCollectionCancelled("platform collection cancelled")
+
+    def _valid_api_url(self, url: str) -> bool:
+        try:
+            parsed = urlsplit(url)
+            if parsed.username is not None or parsed.password is not None or parsed.fragment:
+                return False
+            port = parsed.port
+        except ValueError:
+            return False
+        default_port = 443 if parsed.scheme.lower() == "https" else 80
+        origin = (
+            parsed.scheme.lower(),
+            (parsed.hostname or "").lower(),
+            port or default_port,
+        )
+        if origin != self._origin or not parsed.hostname:
+            return False
+        decoded = unquote(parsed.path)
+        if not (decoded == self.api_prefix or decoded.startswith(self.api_prefix + "/")):
+            return False
+        suffix = decoded[len(self.api_prefix) :]
+        return not any(segment in {".", ".."} for segment in suffix.split("/"))
+
+    def _build_url(self, path: str, params: Mapping[str, str | int] | None = None) -> str:
+        if not isinstance(path, str) or not path or path.startswith("//"):
+            raise ValueError("API resource path is invalid")
+        relative = path.lstrip("/")
+        if "?" in relative or "#" in relative or "\\" in relative:
+            raise ValueError("API resource path must not contain a query, fragment, or backslash")
+        url = f"{self.api_url}/{relative}"
+        if not self._valid_api_url(url):
+            raise ValueError("API resource path must remain inside the configured API prefix")
+        if params:
+            url = f"{url}?{urlencode(params)}"
+        return url
+
+    def get_json(
+        self,
+        path: str,
+        *,
+        params: Mapping[str, str | int] | None = None,
+    ) -> Any:
+        """Fetch one JSON response without exposing URLs or response bodies in errors."""
+
+        url = self._build_url(path, params)
+        payload, _headers = self._request_json(url)
+        return payload
+
+    def paginate(
+        self,
+        path: str,
+        *,
+        params: Mapping[str, str | int],
+        max_pages: int,
+        on_request: Callable[[int], None] | None = None,
+        on_page: Callable[[int], None] | None = None,
+    ) -> Iterator[dict[str, Any]]:
+        if max_pages <= 0:
+            raise ValueError("max_pages must be greater than 0")
+        per_page = int(params.get("per_page", 100))
+        page_number = int(params.get("page", 1))
+        url = self._build_url(path, {**params, "page": page_number})
+        visited: set[str] = set()
+
+        while url:
+            self._check_cancelled()
+            if not self._valid_api_url(url):
+                raise PlatformApiError("pagination URL escaped the configured API prefix")
+            if url in visited:
+                raise PlatformApiError("pagination repeated a page URL")
+            if len(visited) >= max_pages:
+                raise PlatformApiError(f"pagination limit reached before the last page ({max_pages})")
+            visited.add(url)
+            if on_request is not None:
+                on_request(len(visited))
+            payload, headers = self._request_json(url)
+            if on_page is not None:
+                on_page(len(visited))
+            if not isinstance(payload, list):
+                raise PlatformApiError("expected a JSON list from a paginated endpoint")
+            for item in payload:
+                if not isinstance(item, dict):
+                    raise PlatformApiError("expected every paginated item to be a JSON object")
+                yield item
+
+            normalized_headers = {key.casefold(): value for key, value in headers.items()}
+            next_url = self._next_url(normalized_headers.get("link"), url)
+            if next_url is not None:
+                url = next_url
+                continue
+            next_page = normalized_headers.get("x-next-page")
+            if next_page and next_page.isdigit():
+                url = self._page_url(url, int(next_page))
+            elif len(payload) >= per_page:
+                # GitLab omits total-count headers for some large endpoints. A full
+                # page without Link is not proof that pagination reached the end.
+                url = self._page_url(url, self._current_page(url, page_number) + 1)
+            else:
+                url = ""
+
+    @staticmethod
+    def _current_page(url: str, default: int) -> int:
+        for key, value in parse_qsl(urlsplit(url).query, keep_blank_values=True):
+            if key == "page" and value.isdigit():
+                return int(value)
+        return default
+
+    def _page_url(self, url: str, page: int) -> str:
+        parsed = urlsplit(url)
+        query = [(key, value) for key, value in parse_qsl(parsed.query, keep_blank_values=True) if key != "page"]
+        query.append(("page", str(page)))
+        return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(query), ""))
+
+    def _next_url(self, link_header: str | None, current_url: str) -> str | None:
+        if not link_header:
+            return None
+        for link, double_quoted, single_quoted, bare in _LINK_RE.findall(link_header):
+            relations = double_quoted or single_quoted or bare
+            if "next" not in relations.casefold().split():
+                continue
+            candidate = urljoin(current_url, link)
+            if not self._valid_api_url(candidate):
+                raise PlatformApiError("pagination link left the configured API origin or prefix")
+            return candidate
+        return None
+
+    def _authenticated_url(self, url: str) -> str:
+        if self.auth_mode != "query":
+            return url
+        parsed = urlsplit(url)
+        query = [(key, value) for key, value in parse_qsl(parsed.query, keep_blank_values=True) if key != "access_token"]
+        query.append(("access_token", self.token))
+        return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(query), ""))
+
+    def _request_json(self, url: str) -> tuple[Any, Mapping[str, str]]:
+        self._check_cancelled()
+        if not self._valid_api_url(url):
+            raise PlatformApiError("request URL left the configured API origin or prefix")
+        request_url = self._authenticated_url(url)
+        headers = {
+            "Accept": "application/json",
+            "User-Agent": "project-health/0.3.0",
+        }
+        if self.auth_mode == "header":
+            headers["PRIVATE-TOKEN"] = self.token
+        request = Request(request_url, method="GET", headers=headers)
+
+        for attempt in range(self.max_retries + 1):
+            self._check_cancelled()
+            try:
+                with self._opener.open(request, timeout=self.timeout) as response:
+                    body = response.read()
+                    response_headers = dict(response.headers.items())
+                try:
+                    return json.loads(body.decode("utf-8")), response_headers
+                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    raise PlatformApiError("platform returned an invalid JSON response") from exc
+            except HTTPError as exc:
+                if self._should_retry(exc.code, exc.headers) and attempt < self.max_retries:
+                    self._wait(self._retry_delay(exc.headers, attempt))
+                    continue
+                raise PlatformApiError(f"{self.platform} returned HTTP {exc.code}", status=exc.code) from None
+            except (URLError, TimeoutError, OSError) as exc:
+                reason = exc.reason if isinstance(exc, URLError) else exc
+                if isinstance(reason, ssl.SSLError):
+                    raise PlatformApiError(f"{self.platform} TLS certificate verification failed") from None
+                if attempt >= self.max_retries:
+                    kind = "timed out" if isinstance(exc, TimeoutError) else "network request failed"
+                    raise PlatformApiError(f"{self.platform} {kind}") from None
+                self._wait(float(min(60, 2**attempt)))
+        raise AssertionError("retry loop must return or raise")
+
+    @staticmethod
+    def _should_retry(status: int, headers: Mapping[str, str]) -> bool:
+        if status in _RETRYABLE_STATUSES:
+            return True
+        lowered = {key.lower(): value for key, value in headers.items()}
+        return status == 403 and (
+            lowered.get("ratelimit-remaining") == "0"
+            or lowered.get("x-ratelimit-remaining") == "0"
+        )
+
+    def _retry_delay(self, headers: Mapping[str, str], attempt: int) -> float:
+        lowered = {key.lower(): value for key, value in headers.items()}
+        retry_after = lowered.get("retry-after")
+        if retry_after:
+            try:
+                return min(60.0, max(0.0, float(retry_after)))
+            except ValueError:
+                try:
+                    retry_at = parsedate_to_datetime(retry_after)
+                    if retry_at.tzinfo is None:
+                        retry_at = retry_at.replace(tzinfo=timezone.utc)
+                    return min(60.0, max(0.0, (retry_at - datetime.now(timezone.utc)).total_seconds()))
+                except (TypeError, ValueError, OverflowError):
+                    pass
+        return float(min(60, 2**attempt))
+
+    def _wait(self, seconds: float) -> None:
+        end = time_module.monotonic() + seconds
+        while True:
+            self._check_cancelled()
+            remaining = end - time_module.monotonic()
+            if remaining <= 0:
+                return
+            self._sleep(min(0.25, remaining))
+
+
+def collect_platform_repository(
+    config: Any,
+    *,
+    platform: str,
+    instance_url: str,
+    repo: str,
+    token: str,
+    progress_callback: Callable[[dict[str, Any]], None] | None = None,
+    cancel_requested: Callable[[], bool] | None = None,
+) -> Path:
+    """Collect one Gitee or GitLab repository into a stable v2 raw directory."""
+
+    platform = platform.casefold() if isinstance(platform, str) else platform
+    if platform not in {"gitee", "gitlab"}:
+        raise ValueError("platform must be gitee or gitlab")
+    since = _config_date(_config_value(config, "since"), "since")
+    until = _config_date(_config_value(config, "until"), "until")
+    if since > until:
+        raise ValueError("since must not be later than until")
+    if until == date.max:
+        raise ValueError("until must be earlier than 9999-12-31")
+    per_page = _config_integer(_config_value(config, "per_page"), "per_page")
+    max_pages = _config_integer(_config_value(config, "max_pages"), "max_pages")
+    if not 1 <= per_page <= 100:
+        raise ValueError("per_page must be between 1 and 100")
+    if max_pages <= 0:
+        raise ValueError("max_pages must be greater than 0")
+    output_root = Path(_config_value(config, "output_dir", Path("data/raw")))
+
+    from project_health.platforms import (
+        normalize_instance_url,
+        normalize_platform_repository,
+        repository_identity,
+        validate_repository_identity,
+    )
+
+    normalized_instance = normalize_instance_url(instance_url)
+    normalized_repo = normalize_platform_repository(repo, platform, normalized_instance)
+    adapter_module = importlib.import_module(f"project_health.ingestion.{platform}")
+    adapter = adapter_module.PlatformAdapter()
+    client = PlatformRestClient(
+        platform=platform,
+        instance_url=normalized_instance,
+        token=token,
+        cancel_requested=cancel_requested,
+    )
+    _notify(progress_callback, phase="repository", platform=platform, repo=normalized_repo)
+    repository_detail = client.get_json(adapter.repository_path(normalized_repo))
+    if not isinstance(repository_detail, dict):
+        raise PlatformApiError("repository detail endpoint did not return an object")
+
+    remote_id = _remote_id(repository_detail.get("id"))
+    current_path = adapter.current_path(repository_detail, normalized_repo)
+    identity = repository_identity(
+        platform,
+        normalized_instance,
+        remote_id,
+        current_path,
+        adapter.visibility(repository_detail),
+    )
+    identity = validate_repository_identity(identity)
+    storage = _create_platform_storage(output_root, identity["repository_id"])
+    started_at = _format_timestamp(datetime.now(timezone.utc))
+    repository_public = _public_repository_detail(repository_detail)
+    manifest: dict[str, Any] = {
+        "schema_version": 2,
+        "status": "running",
+        "repo": identity["path"],
+        "since": since.isoformat(),
+        "until": until.isoformat(),
+        "window": {
+            "start": _format_timestamp(datetime.combine(since, time.min, tzinfo=timezone.utc)),
+            "end_exclusive": _format_timestamp(
+                datetime.combine(until + timedelta(days=1), time.min, tzinfo=timezone.utc)
+            ),
+        },
+        "api_url": client.api_url,
+        "started_at": started_at,
+        "repository_identity": identity,
+        "repository_detail": repository_public,
+        "resources": {
+            "repository": {
+                "path": None,
+                "requests": 1,
+                "pages": 1,
+                "fetched": 1,
+                "written": 0,
+                "skipped": 0,
+                "status": "complete",
+                "end_reached": True,
+                "time_field": None,
+                "snapshot_at": started_at,
+            }
+        },
+    }
+    storage.write_manifest(manifest)
+
+    try:
+        for resource, filename in _RESOURCE_FILES.items():
+            _check_cancelled(cancel_requested)
+            stats: dict[str, Any] = {
+                "path": filename,
+                "requests": 0,
+                "pages": 0,
+                "fetched": 0,
+                "written": 0,
+                "skipped": 0,
+                "status": "running",
+                "end_reached": True,
+                "time_field": _TIMESTAMP_FIELDS[resource],
+                "snapshot_at": _format_timestamp(datetime.now(timezone.utc)),
+            }
+            unavailable = adapter.unavailable_reason(resource, repository_detail)
+            if unavailable:
+                stats.update(status="unavailable", end_reached=False, reason=unavailable)
+                manifest["resources"][resource] = stats
+                storage.write_manifest(manifest)
+                continue
+
+            records: list[dict[str, Any]] = []
+            state_requests: dict[str, Any] = {}
+            incomplete_reasons: list[str] = []
+            if resource == "commits":
+                branch = repository_detail.get("default_branch")
+                has_default_branch = isinstance(branch, str) and bool(branch.strip())
+                if not has_default_branch:
+                    explicit_empty = repository_detail.get("empty_repo") is True
+                    status = "complete" if explicit_empty else "incomplete"
+                    reason = (
+                        "repository is explicitly empty"
+                        if explicit_empty
+                        else "repository has no default branch and emptiness is not confirmed"
+                    )
+                    stats.update(
+                        status=status,
+                        end_reached=explicit_empty,
+                        reason=None if explicit_empty else reason,
+                    )
+                    stats["state_requests"] = {
+                        "default_branch": {
+                            "status": status,
+                            "requests": 0,
+                            "pages": 0,
+                            "fetched": 0,
+                            "end_reached": explicit_empty,
+                            **({} if explicit_empty else {"reason": reason}),
+                        }
+                    }
+                    stats["written"] = storage.write_jsonl(filename, [])
+                    manifest["resources"][resource] = stats
+                    storage.write_manifest(manifest)
+                    continue
+            requests = adapter.resource_requests(resource, normalized_repo, repository_detail, per_page)
+            for request_index, request_spec in enumerate(requests):
+                _check_cancelled(cancel_requested)
+                remaining_pages = max_pages - stats["requests"]
+                if remaining_pages <= 0:
+                    reason = f"resource page limit reached before state {request_spec.label} was requested"
+                    incomplete_reasons.append(reason)
+                    stats["end_reached"] = False
+                    for pending in requests[request_index:]:
+                        pending_reason = (
+                            f"state was not requested because the {resource} page limit was exhausted"
+                        )
+                        state_requests[pending.label] = {
+                            "status": "incomplete",
+                            "requests": 0,
+                            "pages": 0,
+                            "fetched": 0,
+                            "end_reached": False,
+                            "reason": pending_reason,
+                        }
+                        incomplete_reasons.append(pending_reason)
+                    break
+                before_requests = stats["requests"]
+                before_pages = stats["pages"]
+
+                def on_request(page: int, *, label: str = request_spec.label) -> None:
+                    stats["requests"] = before_requests + page
+                    stats["pages"] = before_pages + page
+                    _notify(
+                        progress_callback,
+                        phase="collection",
+                        platform=platform,
+                        repo=identity["path"],
+                        resource=resource,
+                        state=label,
+                        page=stats["requests"],
+                    )
+
+                state_error: PlatformApiError | None = None
+                state_fetched = 0
+                try:
+                    for record in client.paginate(
+                        request_spec.path,
+                        params=request_spec.params,
+                        max_pages=remaining_pages,
+                        on_request=on_request,
+                    ):
+                        records.append(record)
+                        state_fetched += 1
+                        stats["fetched"] += 1
+                except PlatformCollectionCancelled:
+                    raise
+                except PlatformApiError as exc:
+                    state_error = exc
+                    incomplete_reasons.append(str(exc))
+                requests_used = stats["requests"] - before_requests
+                pages_used = stats["pages"] - before_pages
+                complete = state_error is None
+                state_requests[request_spec.label] = {
+                    "pages": pages_used,
+                    "requests": requests_used,
+                    "fetched": state_fetched,
+                    "end_reached": complete,
+                    "status": "complete" if complete else "incomplete",
+                    **({"reason": str(state_error)} if state_error is not None else {}),
+                }
+                if not complete:
+                    stats["end_reached"] = False
+
+            stats["state_requests"] = state_requests
+            filtered, skipped, timestamp_unknown, dedupe_unknown = _filter_window(
+                resource, records, since, until
+            )
+            stats["skipped"] += skipped
+            if timestamp_unknown:
+                incomplete_reasons.append("one or more records had no usable analysis timestamp")
+            if dedupe_unknown:
+                incomplete_reasons.append("one or more records had no stable identity for deduplication")
+            if incomplete_reasons:
+                stats["status"] = "incomplete"
+                stats["reason"] = "; ".join(dict.fromkeys(incomplete_reasons))
+            else:
+                stats["status"] = "complete"
+            if stats["status"] in {"complete", "incomplete"}:
+                stats["written"] = storage.write_jsonl(filename, filtered)
+            manifest["resources"][resource] = stats
+            storage.write_manifest(manifest)
+
+        manifest["status"] = (
+            "partial_failure"
+            if any(item.get("status") == "incomplete" for item in manifest["resources"].values())
+            else "success"
+        )
+        manifest["completed_at"] = _format_timestamp(datetime.now(timezone.utc))
+        storage.write_manifest(manifest)
+        return storage.run_dir
+    except PlatformCollectionCancelled as exc:
+        manifest["status"] = "failed"
+        manifest["completed_at"] = _format_timestamp(datetime.now(timezone.utc))
+        manifest["error"] = {"type": type(exc).__name__, "message": str(exc)}
+        storage.write_manifest(manifest)
+        raise
+    except Exception as exc:
+        manifest["status"] = "failed"
+        manifest["completed_at"] = _format_timestamp(datetime.now(timezone.utc))
+        manifest["error"] = {"type": type(exc).__name__, "message": _safe_error(str(exc), token, output_root)}
+        storage.write_manifest(manifest)
+        raise
+
+
+def _filter_window(
+    resource: str,
+    records: list[dict[str, Any]],
+    since: date,
+    until: date,
+) -> tuple[list[dict[str, Any]], int, bool, bool]:
+    if resource == "contributors":
+        unique, duplicate_count, missing_id = _deduplicate(resource, records)
+        return unique, duplicate_count, False, missing_id
+    unique, duplicate_count, missing_id = _deduplicate(resource, records)
+    start = datetime.combine(since, time.min, tzinfo=timezone.utc)
+    end = datetime.combine(until + timedelta(days=1), time.min, tzinfo=timezone.utc)
+    accepted: list[dict[str, Any]] = []
+    skipped = duplicate_count
+    timestamp_unknown = False
+    for record in unique:
+        timestamp = _record_datetime(resource, record)
+        if timestamp is None:
+            skipped += 1
+            timestamp_unknown = True
+        elif start <= timestamp < end:
+            accepted.append(record)
+        else:
+            skipped += 1
+    return accepted, skipped, timestamp_unknown, missing_id
+
+
+def _deduplicate(
+    resource: str, records: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], int, bool]:
+    seen: set[str] = set()
+    unique: list[dict[str, Any]] = []
+    duplicates = 0
+    missing_id = False
+    for record in records:
+        key = _record_id(resource, record)
+        if key is None:
+            missing_id = True
+            unique.append(record)
+        elif key in seen:
+            duplicates += 1
+        else:
+            seen.add(key)
+            unique.append(record)
+    return unique, duplicates, missing_id
+
+
+def _record_id(resource: str, record: Mapping[str, Any]) -> str | None:
+    for key in (("sha", "id") if resource == "commits" else ("id",)):
+        value = record.get(key)
+        if isinstance(value, (str, int)) and not isinstance(value, bool) and str(value):
+            return str(value)
+    return None
+
+
+def _record_datetime(resource: str, record: Mapping[str, Any]) -> datetime | None:
+    values: list[Any] = []
+    if resource == "commits":
+        commit = record.get("commit")
+        nested_author_date = None
+        nested_committer_date = None
+        if isinstance(commit, Mapping):
+            author = commit.get("author")
+            committer = commit.get("committer")
+            if isinstance(author, Mapping):
+                nested_author_date = author.get("date")
+            if isinstance(committer, Mapping):
+                nested_committer_date = committer.get("date")
+        values.extend(
+            (
+                nested_author_date,
+                record.get("authored_date"),
+                nested_committer_date,
+                record.get("committed_date"),
+            )
+        )
+    elif resource in {"issues", "pull_requests"}:
+        values.append(record.get("created_at"))
+    elif resource == "releases":
+        values.extend((record.get("published_at"), record.get("released_at"), record.get("created_at")))
+    else:
+        return None
+    for value in values:
+        parsed = _parse_timestamp(value)
+        if parsed is not None:
+            return parsed
+    return None
+
+
+def _parse_timestamp(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    try:
+        return parsed.astimezone(timezone.utc)
+    except OverflowError:
+        return None
+
+
+def _public_repository_detail(detail: Mapping[str, Any]) -> dict[str, Any]:
+    allowed = {
+        "id",
+        "name",
+        "full_name",
+        "path",
+        "path_with_namespace",
+        "default_branch",
+        "visibility",
+        "private",
+        "issues_enabled",
+        "merge_requests_enabled",
+        "has_issues",
+        "has_pull_requests",
+        "pull_requests_enabled",
+        "releases_access_level",
+        "created_at",
+        "updated_at",
+        "empty_repo",
+        "archived",
+    }
+    return {
+        key: value
+        for key, value in detail.items()
+        if key in allowed and (value is None or isinstance(value, (str, int, float, bool)))
+    }
+
+
+def _remote_id(value: Any) -> str:
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        raise PlatformApiError("repository detail did not contain a stable numeric id")
+    text = str(value)
+    if not text.isdigit() or int(text) <= 0:
+        raise PlatformApiError("repository detail did not contain a stable numeric id")
+    return str(int(text))
+
+
+def _create_platform_storage(output_root: Path, repository_id: str) -> RunStorage:
+    repository_root = output_root / repository_id
+    repository_root.mkdir(parents=True, exist_ok=True)
+    for _ in range(3):
+        run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        run_dir = repository_root / run_id
+        try:
+            run_dir.mkdir()
+            return RunStorage(run_dir)
+        except FileExistsError:
+            continue
+    raise OSError("unable to allocate a unique platform run directory")
+
+
+def _config_value(config: Any, name: str, default: Any = None) -> Any:
+    if isinstance(config, Mapping):
+        if name in config:
+            return config[name]
+    elif hasattr(config, name):
+        return getattr(config, name)
+    if default is not None:
+        return default
+    raise ValueError(f"config is missing {name}")
+
+
+def _config_date(value: Any, name: str) -> date:
+    try:
+        parsed = date.fromisoformat(value) if isinstance(value, str) else value
+    except ValueError as exc:
+        raise ValueError(f"{name} must use YYYY-MM-DD") from exc
+    if isinstance(parsed, datetime):
+        parsed = parsed.date()
+    if not isinstance(parsed, date):
+        raise ValueError(f"{name} must use YYYY-MM-DD")
+    return parsed
+
+
+def _config_integer(value: Any, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{name} must be an integer")
+    return value
+
+
+def _check_cancelled(callback: Callable[[], bool] | None) -> None:
+    if callback is not None and callback():
+        raise PlatformCollectionCancelled("platform collection cancelled")
+
+
+def _notify(callback: Callable[[dict[str, Any]], None] | None, **event: Any) -> None:
+    if callback is not None:
+        callback(event)
+
+
+def _safe_error(message: str, token: str, output_root: Path) -> str:
+    secrets = (token, quote(token, safe=""), quote_plus(token, safe=""))
+    message = sanitize_error_message(
+        message,
+        secrets=secrets,
+        paths=(str(output_root), str(output_root.resolve()), str(Path.cwd()), str(Path.cwd().resolve())),
+    )
+    return re.sub(r"(?i)(access_token|private-token)=([^&\s]+)", r"\1=[REDACTED]", message)
+
+
+def _format_timestamp(value: datetime) -> str:
+    return value.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")

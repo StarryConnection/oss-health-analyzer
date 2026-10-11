@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import quote, quote_plus
 from collections.abc import Iterable
 
 
@@ -22,6 +23,8 @@ def sanitize_error_message(
     for secret in secrets:
         if secret:
             message = message.replace(secret, "[REDACTED]")
+            message = message.replace(quote(secret, safe=""), "[REDACTED]").replace(quote_plus(secret, safe=""), "[REDACTED]")
+    message = re.sub(r"(?i)(access_token(?:=|%3d)|private-token\s*[:=]\s*)[^\s&]+", r"\1[REDACTED]", message)
     message = _TOKEN_PATTERN.sub("[REDACTED]", message)
     message = _URL_PATTERN.sub("[URL]", message)
     for path in paths:
