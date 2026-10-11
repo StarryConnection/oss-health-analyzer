@@ -566,11 +566,30 @@
         :runs-error="runsListError"
         :focus-job-id="focusJobId"
         :reload-runs="loadRuns"
+        :view-preference-tab="workspacePreferenceTab"
+        :view-preference-search="workspacePreferenceSearch"
+        :view-preference-reset-available="viewPreferenceWorkspaceReady"
         @show-analysis="setActiveView('analysis')"
         @open-run="openRunFromWorkspace"
         @retry-runs="loadRuns"
+        @update:view-preference-tab="updateWorkspacePreferenceTab"
+        @update:view-preference-search="updateWorkspacePreferenceSearch"
+        @reset-view-preferences="resetWorkspaceViewPreferences"
       />
       <UsageGuide v-else-if="activeView === 'guide'" @show-dashboard="setActiveView('dashboard')" />
+      <aside
+        v-if="viewPreferenceMessage"
+        class="view-preference-message"
+        :class="viewPreferenceMessageKind === 'success' ? 'workspace-inline-success' : 'health-notice'"
+        role="status"
+      >
+        <span v-if="viewPreferenceMessageKind !== 'success'" class="notice-icon" aria-hidden="true">!</span>
+        <div>
+          <strong v-if="viewPreferenceMessageKind === 'error'">视图偏好未能完整应用</strong>
+          <strong v-else-if="viewPreferenceMessageKind === 'info'">视图偏好已回退</strong>
+          <span>{{ viewPreferenceMessage }}</span>
+        </div>
+      </aside>
     </main>
 
     <footer class="footer">
@@ -594,6 +613,17 @@ import UsageGuide from "./components/UsageGuide.vue";
 import WorkspacePanel from "./components/WorkspacePanel.vue";
 import { generateDashboardExport, saveDashboardExport } from "./export.js";
 import {
+  clearViewPreferences,
+  loadViewPreferences,
+  saveViewPreferences
+} from "./viewPreferences.js";
+import {
+  createViewPreferenceRestoreLifecycle,
+  mergeChangedViewPreferences,
+  matchRunIdentity,
+  restorablePeriodRange
+} from "./viewPreferenceLifecycle.js";
+import {
   canExportDashboard,
   createDashboardExportAction,
   healthExplanationLoadMessage
@@ -615,6 +645,7 @@ import {
 import {
   ApiError,
   fetchControlRuns,
+  fetchControlWorkspace,
   fetchAnnotationReport,
   fetchAnnotationReports,
   fetchExperimentReport,
@@ -636,6 +667,8 @@ import {
 } from "./api.js";
 
 const VIEW_IDS = new Set(["dashboard", "analysis", "workspace", "guide"]);
+const WORKSPACE_TABS = new Set(["tasks", "data", "diagnostics"]);
+const VIEW_PREFERENCE_FIELDS = new Set(["runIdentity", "periodRange", "view", "tab", "search"]);
 const runs = ref([]);
 const selectedKey = ref("");
 const startPeriod = ref("");
@@ -648,6 +681,17 @@ const pickerEndPeriod = ref("");
 const calendarStartIndex = ref(0);
 const themePreference = ref("system");
 const activeView = ref(readViewFromHash());
+const workspacePreferenceTab = ref("tasks");
+const workspacePreferenceSearch = ref("");
+const viewPreferenceWorkspaceId = ref("");
+const viewPreferenceWorkspaceReady = ref(false);
+const viewPreferencesReady = ref(false);
+const viewPreferencesRestorationCompleted = ref(false);
+const viewPreferencesCleared = ref(false);
+const viewPreferenceMessage = ref("");
+const viewPreferenceMessageKind = ref("info");
+const viewPreferenceRestore = createViewPreferenceRestoreLifecycle();
+const manuallyChangedViewPreferenceFields = new Set();
 const focusJobId = ref("");
 const systemPrefersDark = ref(false);
 const summary = ref(null);
@@ -1243,6 +1287,7 @@ function isPickerRangeEnd(period) {
 }
 
 function selectMonth(period) {
+  markViewPreferenceInteraction();
   pickerPreset.value = "custom";
   if (!pickerStartPeriod.value || pickerEndPeriod.value) {
     pickerStartPeriod.value = period;
@@ -1323,6 +1368,7 @@ function applyPickerRange() {
   if (pickerApplyDisabled.value) {
     return;
   }
+  markViewPreferenceInteraction("periodRange");
   const firstPeriod = availablePeriods.value[0];
   const lastPeriod = availablePeriods.value[availablePeriods.value.length - 1];
   const isAll =
@@ -1336,6 +1382,7 @@ function applyPickerRange() {
   if (selectedRun.value) {
     void loadDetails();
   }
+  persistCurrentViewPreferences();
 }
 
 function moveCalendar(offset) {
@@ -1361,15 +1408,228 @@ function handleDocumentKeydown(event) {
   }
 }
 
-function setActiveView(view) {
+function setViewPreferenceMessage(message, kind = "info") {
+  viewPreferenceMessage.value = message;
+  viewPreferenceMessageKind.value = kind;
+}
+
+function markViewPreferenceInteraction(...fields) {
+  viewPreferenceRestore.noteUserAction();
+  for (const field of fields) {
+    if (VIEW_PREFERENCE_FIELDS.has(field)) {
+      manuallyChangedViewPreferenceFields.add(field);
+    }
+  }
+  viewPreferencesCleared.value = false;
+  return viewPreferenceRestore.interactionToken();
+}
+
+function persistCurrentViewPreferences() {
+  if (!viewPreferencesReady.value || !viewPreferenceWorkspaceId.value ||
+      viewPreferencesCleared.value) {
+    return false;
+  }
+  const current = {
+    runIdentity: selectedRun.value ? runKey(selectedRun.value) : "",
+    periodRange: {
+      startPeriod: startPeriod.value,
+      endPeriod: endPeriod.value
+    },
+    view: activeView.value,
+    tab: workspacePreferenceTab.value,
+    search: workspacePreferenceSearch.value
+  };
+  if (!viewPreferencesRestorationCompleted.value && !manuallyChangedViewPreferenceFields.size) {
+    return false;
+  }
+  const preferences = viewPreferencesRestorationCompleted.value
+    ? current
+    : mergeChangedViewPreferences(
+      loadViewPreferences(viewPreferenceWorkspaceId.value),
+      current,
+      manuallyChangedViewPreferenceFields
+    );
+  const saved = saveViewPreferences(viewPreferenceWorkspaceId.value, preferences);
+  if (!saved) {
+    setViewPreferenceMessage(
+      "本机视图偏好保存失败；当前页面仍可使用，但关闭后不会保留本次设置。",
+      "error"
+    );
+  } else if (viewPreferenceMessage.value) {
+    viewPreferenceMessage.value = "";
+  }
+  return saved;
+}
+
+function updateWorkspacePreferenceTab(tab) {
+  if (!WORKSPACE_TABS.has(tab)) {
+    return;
+  }
+  markViewPreferenceInteraction("tab");
+  workspacePreferenceTab.value = tab;
+  persistCurrentViewPreferences();
+}
+
+function updateWorkspacePreferenceSearch(search) {
+  if (typeof search !== "string") {
+    return;
+  }
+  markViewPreferenceInteraction("search");
+  workspacePreferenceSearch.value = search;
+  persistCurrentViewPreferences();
+}
+
+function resetWorkspaceViewPreferences() {
+  if (!viewPreferenceWorkspaceReady.value || !viewPreferenceWorkspaceId.value) {
+    setViewPreferenceMessage("未读取到可信的工作区身份，无法重置本机视图偏好。", "error");
+    return;
+  }
+  viewPreferenceRestore.noteUserAction();
+  const cleared = clearViewPreferences(viewPreferenceWorkspaceId.value);
+  if (cleared) {
+    viewPreferencesCleared.value = true;
+    manuallyChangedViewPreferenceFields.clear();
+    setViewPreferenceMessage(
+      "已清除此工作区的视图偏好；当前页面、数据与分析结果未改动。下次启动将使用默认视图。",
+      "success"
+    );
+  } else {
+    viewPreferencesCleared.value = false;
+    setViewPreferenceMessage(
+      "未能清除此工作区的视图偏好；当前页面、数据与分析结果未改动。",
+      "error"
+    );
+  }
+}
+
+async function restoreCurrentWorkspaceViewPreferences() {
+  if (!hasControlSession()) {
+    return;
+  }
+  const bootstrap = viewPreferenceRestore.begin();
+  const [workspaceResult, listResult] = await Promise.allSettled([
+    fetchControlWorkspace(),
+    loadRuns()
+  ]);
+  if (!viewPreferenceRestore.isCurrentRequest(bootstrap)) {
+    return;
+  }
+  if (workspaceResult.status !== "fulfilled") {
+    setViewPreferenceMessage(
+      "未能读取受保护的工作区身份，本次不会恢复或保存视图偏好。",
+      "error"
+    );
+    viewPreferenceRestore.finishRequest(bootstrap);
+    return;
+  }
+
+  const workspaceId = workspaceResult.value?.workspace?.id;
+  const token = viewPreferenceRestore.bindWorkspace(bootstrap, workspaceId);
+  if (!token) {
+    setViewPreferenceMessage(
+      "工作区身份格式无效，本次不会恢复或保存视图偏好。",
+      "error"
+    );
+    viewPreferenceRestore.finishRequest(bootstrap);
+    return;
+  }
+  viewPreferenceWorkspaceId.value = workspaceId;
+  viewPreferenceWorkspaceReady.value = true;
+  viewPreferencesReady.value = true;
+
+  if (!viewPreferenceRestore.isCurrent(token)) {
+    if (manuallyChangedViewPreferenceFields.size) {
+      persistCurrentViewPreferences();
+    }
+    viewPreferenceRestore.finishRequest(token);
+    return;
+  }
+
+  if (listResult.status !== "fulfilled" || listResult.value?.status !== "success" ||
+      !listResult.value.isCurrent?.()) {
+    setViewPreferenceMessage(
+      "运行清单未能成功读取，本次未应用已保存的视图偏好；可在数据资料库重新读取。",
+      "error"
+    );
+    viewPreferenceRestore.finishRequest(token);
+    return;
+  }
+
+  const preferences = loadViewPreferences(workspaceId);
+  const matchedRun = matchRunIdentity(runs.value, preferences.runIdentity, runIdentity);
+  if (preferences.runIdentity && !matchedRun) {
+    setViewPreferenceMessage("已保存的运行已不在当前清单中；保留当前运行并继续使用。", "info");
+  } else if (matchedRun) {
+    const restoredDetails = await selectRun(runKey(matchedRun), {
+      userInitiated: false,
+      force: true
+    });
+    if (!viewPreferenceRestore.isCurrent(token)) {
+      viewPreferenceRestore.finishRequest(token);
+      return;
+    }
+    const savedRange = preferences.periodRange;
+    if (savedRange.startPeriod || savedRange.endPeriod) {
+      if (restoredDetails?.status === "success" &&
+          loadedDashboardIdentity.value === [runKey(matchedRun), "", ""].join("\u0000")) {
+        const periodRange = restorablePeriodRange(savedRange, availablePeriods.value);
+        if (periodRange) {
+          startPeriod.value = periodRange.startPeriod;
+          endPeriod.value = periodRange.endPeriod;
+          if (periodRange.startPeriod || periodRange.endPeriod) {
+            await loadDetails();
+            if (!viewPreferenceRestore.isCurrent(token)) {
+              viewPreferenceRestore.finishRequest(token);
+              return;
+            }
+          }
+        } else {
+          setViewPreferenceMessage(
+            "已保存的月份范围不在当前运行的可用月份中，已改为显示全部月份。",
+            "info"
+          );
+        }
+      } else {
+        setViewPreferenceMessage(
+          "当前运行的月份清单未能读取，已忽略已保存的月份范围。",
+          "info"
+        );
+      }
+    }
+  } else if (preferences.periodRange.startPeriod || preferences.periodRange.endPeriod) {
+    setViewPreferenceMessage("已保存的月份范围没有对应的运行，已保留全部月份。", "info");
+  }
+
+  if (!viewPreferenceRestore.isCurrent(token)) {
+    viewPreferenceRestore.finishRequest(token);
+    return;
+  }
+  workspacePreferenceTab.value = preferences.tab;
+  workspacePreferenceSearch.value = preferences.search;
+  setActiveView(preferences.view, { userInitiated: false });
+  viewPreferencesRestorationCompleted.value = true;
+  manuallyChangedViewPreferenceFields.clear();
+  viewPreferenceRestore.finish(token);
+}
+
+function setActiveView(view, { userInitiated = true } = {}) {
   if (!VIEW_IDS.has(view)) {
     return;
+  }
+  const changed = activeView.value !== view;
+  if (userInitiated) {
+    markViewPreferenceInteraction("view");
   }
   activeView.value = view;
   closePeriodPicker();
   if (typeof window !== "undefined") {
     window.history.replaceState(null, "", `#${view}`);
-    window.scrollTo({ top: 0, behavior: "auto" });
+    if (userInitiated || changed) {
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
+  }
+  if (userInitiated) {
+    persistCurrentViewPreferences();
   }
 }
 
@@ -1382,8 +1642,10 @@ function readViewFromHash() {
 }
 
 function handleHashChange() {
+  markViewPreferenceInteraction("view");
   activeView.value = readViewFromHash();
   closePeriodPicker();
+  persistCurrentViewPreferences();
 }
 
 function rememberCreatedJob(job) {
@@ -1392,10 +1654,15 @@ function rememberCreatedJob(job) {
 
 function showJobInWorkspace(job) {
   rememberCreatedJob(job);
-  setActiveView("workspace");
+  markViewPreferenceInteraction("view", "tab", "search");
+  workspacePreferenceTab.value = "tasks";
+  workspacePreferenceSearch.value = "";
+  setActiveView("workspace", { userInitiated: false });
+  persistCurrentViewPreferences();
 }
 
 async function openRunFromWorkspace(run) {
+  const intent = markViewPreferenceInteraction();
   const key = runKey(run);
   if (!runs.value.some((item) => runKey(item) === key)) {
     const listResult = await loadRuns({
@@ -1403,6 +1670,9 @@ async function openRunFromWorkspace(run) {
       loadSelection: false,
       deferSelectionLoad: true
     });
+    if (!viewPreferenceRestore.isCurrentInteraction(intent)) {
+      return;
+    }
     if (!runSelection.isCurrentListResult(listResult) || runsListError.value) {
       return;
     }
@@ -1417,9 +1687,10 @@ async function openRunFromWorkspace(run) {
     }
     return;
   }
-  runSelection.select(key, { force: true });
-  setActiveView("dashboard");
-  void loadDetails();
+  markViewPreferenceInteraction("runIdentity", "periodRange", "view");
+  void selectRun(key, { userInitiated: false, force: true });
+  setActiveView("dashboard", { userInitiated: false });
+  persistCurrentViewPreferences();
 }
 
 function readThemePreference() {
@@ -1915,23 +2186,36 @@ async function loadDetails({ preserveCurrent = false } = {}) {
   return result;
 }
 
-function selectRun(key) {
+function selectRun(key, { userInitiated = true, force = false } = {}) {
+  if (userInitiated) {
+    markViewPreferenceInteraction("runIdentity", "periodRange");
+  }
   runSelection.invalidateListRequests();
   loadingRuns.value = false;
-  const selection = runSelection.select(key);
+  const selection = runSelection.select(key, { force });
   if (selection.reset && selectedRun.value) {
-    void loadDetails();
+    const result = loadDetails();
+    if (userInitiated) {
+      persistCurrentViewPreferences();
+    }
+    return result;
   }
+  if (userInitiated) {
+    persistCurrentViewPreferences();
+  }
+  return Promise.resolve({ status: "unchanged" });
 }
 
 function resetFilters() {
+  markViewPreferenceInteraction("periodRange");
   closePeriodPicker();
   startPeriod.value = "";
   endPeriod.value = "";
   filterError.value = "";
   if (selectedRun.value) {
-    loadDetails();
+    void loadDetails();
   }
+  persistCurrentViewPreferences();
 }
 
 function retryDetails() {
@@ -2125,13 +2409,18 @@ onMounted(() => {
   document.addEventListener("click", handleDocumentClick);
   document.addEventListener("keydown", handleDocumentKeydown);
   window.addEventListener("hashchange", handleHashChange);
-  loadRuns();
+  if (hasControlSession()) {
+    void restoreCurrentWorkspaceViewPreferences();
+  } else {
+    void loadRuns();
+  }
   loadReports();
   void loadHiveReports();
 });
 
 onBeforeUnmount(() => {
   dashboardExportAction.invalidate();
+  viewPreferenceRestore.cancel();
   if (typeof window !== "undefined") {
     window.removeEventListener("pywebviewready", refreshPywebviewAvailability);
   }

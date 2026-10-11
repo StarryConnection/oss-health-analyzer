@@ -9,7 +9,7 @@
 | R1-01 完整Retry-After | implemented / targeted_passed | 完整服务器等待、可取消及每请求累计预算；GitHub既有行为复用。34项离线定向测试通过，日志 `r1/ingestion/pytest-a02.log`；真实服务器仍待R1-07 |
 | R1-02 样本与失败清单 | implemented / targeted_passed | [六类授权预检](../experiments/platform_online_precheck_2026-10-12.md)均pending、真实版本未知。最小fix c63135d及五类合成/pipeline22项通过；partial资源原因已进入任务item.errors，未伪造鉴权细分原因 |
 | R1-03 查看偏好辅助 | implemented / targeted_passed | v1白名单辅助8项及既有workspace33项通过；受保护稳定 `workspace.id` 的2项隔离API测试通过。[冻结契约](../workspace_view_preferences.md)，页面恢复另属R1-04 |
-| R1-04 查看恢复集成 | in_progress | R1-03已提交3d219d3；frontend worker独占App/WorkspacePanel及最小生命周期辅助；迟到恢复不得盖手动选择 |
+| R1-04 查看恢复集成 | implemented / targeted_passed | 可信ID绑定、清单/月份核验、按手动字段保存、当前偏好重置；生命周期/工作台41项通过，构建成功。浏览器/原生另属R1-08 |
 | R1-05 诊断生成器 | implemented / targeted_passed | 严格白名单冻结快照/HTML转义；4项测试通过并纳入实际npm入口。[契约](../diagnostic_reports.md)，预览和原生保存另属R1-06/08 |
 | R1-06 诊断预览保存 | in_progress | R1-05已提交a0834a2；processing worker独立面板/动作辅助，容器待R1-04冻结后主代理串行接入。真实API取消19项定向通过 |
 | R1-07 六类联网 | pending（用户选择） | Gitee公开/私有、GitLab官方公开/私有、自建公开/私有均待样本/实例/只读授权 |

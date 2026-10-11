@@ -6,9 +6,19 @@
         <h2 id="workspace-title">本地应用工作台</h2>
         <p>集中查看分析任务、已有数据和本机运行条件。读取页面不会访问 GitHub，也不会修改历史结果。</p>
       </div>
-      <button class="primary-button" type="button" @click="emit('show-analysis')">
-        新增仓库分析
-      </button>
+      <div class="workspace-data-actions">
+        <button
+          v-if="viewPreferenceResetAvailable"
+          class="secondary-button"
+          type="button"
+          @click="emit('reset-view-preferences')"
+        >
+          重置当前工作区视图偏好
+        </button>
+        <button class="primary-button" type="button" @click="emit('show-analysis')">
+          新增仓库分析
+        </button>
+      </div>
     </div>
 
     <nav class="workspace-tabs panel" aria-label="工作台分类">
@@ -438,7 +448,12 @@
 
       <label class="workspace-search field">
         <span>搜索仓库或运行 ID</span>
-        <input v-model="runQuery" type="search" placeholder="例如 fastapi 或运行 ID" />
+        <input
+          :value="runQuery"
+          type="search"
+          placeholder="例如 fastapi 或运行 ID"
+          @input="setRunQuery($event.target.value)"
+        />
       </label>
 
       <div v-if="runsLoading && !runs.length" class="workspace-state-card" aria-live="polite">
@@ -585,9 +600,19 @@ const props = defineProps({
   runsLoading: { type: Boolean, default: false },
   runsError: { type: String, default: "" },
   focusJobId: { type: String, default: "" },
-  reloadRuns: { type: Function, default: null }
+  reloadRuns: { type: Function, default: null },
+  viewPreferenceTab: { type: String, default: "tasks" },
+  viewPreferenceSearch: { type: String, default: "" },
+  viewPreferenceResetAvailable: { type: Boolean, default: false }
 });
-const emit = defineEmits(["show-analysis", "open-run", "retry-runs"]);
+const emit = defineEmits([
+  "show-analysis",
+  "open-run",
+  "retry-runs",
+  "update:view-preference-tab",
+  "update:view-preference-search",
+  "reset-view-preferences"
+]);
 
 const tabs = [
   { id: "tasks", kicker: "TASKS", label: "任务中心" },
@@ -602,7 +627,9 @@ const directoryLabels = {
   reports: "批量报告"
 };
 const controlAvailable = hasControlSession();
-const activeTab = ref("tasks");
+const activeTab = ref(tabs.some((item) => item.id === props.viewPreferenceTab)
+  ? props.viewPreferenceTab
+  : "tasks");
 const jobs = ref([]);
 const jobTotal = ref(0);
 const jobsLoading = ref(false);
@@ -625,7 +652,9 @@ const workspaceActionError = ref("");
 const workspaceActionRecovery = ref("");
 const curatedPreview = ref(null);
 const pendingWorkspaceSelection = ref(null);
-const runQuery = ref("");
+const runQuery = ref(typeof props.viewPreferenceSearch === "string"
+  ? props.viewPreferenceSearch
+  : "");
 let jobsRequestSerial = 0;
 let capabilitiesRequestSerial = 0;
 let workspaceRequestSerial = 0;
@@ -663,6 +692,14 @@ const directoryEntries = computed(() =>
 );
 
 function setActiveTab(tab) {
+  if (!tabs.some((item) => item.id === tab)) {
+    return;
+  }
+  emit("update:view-preference-tab", tab);
+  activateTab(tab);
+}
+
+function activateTab(tab) {
   activeTab.value = tab;
   if (tab !== "tasks") {
     clearPoll();
@@ -676,6 +713,11 @@ function setActiveTab(tab) {
   if (tab === "diagnostics" && controlAvailable && !capabilities.value) {
     void loadCapabilities();
   }
+}
+
+function setRunQuery(value) {
+  runQuery.value = value;
+  emit("update:view-preference-search", value);
 }
 
 async function loadJobs({ silent = false } = {}) {
@@ -1204,8 +1246,26 @@ watch(
   () => props.focusJobId,
   (jobId) => {
     if (jobId) {
-      activeTab.value = "tasks";
+      setActiveTab("tasks");
       expandedJobId.value = jobId;
+    }
+  }
+);
+
+watch(
+  () => props.viewPreferenceTab,
+  (tab) => {
+    if (tabs.some((item) => item.id === tab) && tab !== activeTab.value) {
+      activateTab(tab);
+    }
+  }
+);
+
+watch(
+  () => props.viewPreferenceSearch,
+  (search) => {
+    if (typeof search === "string" && search !== runQuery.value) {
+      runQuery.value = search;
     }
   }
 );
@@ -1217,6 +1277,13 @@ onMounted(() => {
   if (controlAvailable) {
     void loadJobs();
     void loadCapabilities();
+    if (props.focusJobId && activeTab.value !== "tasks") {
+      activeTab.value = "tasks";
+      emit("update:view-preference-tab", "tasks");
+    }
+    if (activeTab.value === "data") {
+      void loadWorkspace();
+    }
   }
 });
 
