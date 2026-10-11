@@ -291,9 +291,12 @@ function renderHtml(snapshot, rows) {
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">' +
     "<title>项目健康度报告</title><style>body{font:14px/1.6 system-ui,sans-serif;margin:24px;color:#17233b}" +
     "h1,h2,h3,p,pre,td,th{overflow-wrap:anywhere}table{border-collapse:collapse;width:100%;margin:16px 0}" +
+    "dl dd{overflow-wrap:anywhere;word-break:break-word}.table-scroll table{min-width:1200px}" +
+    ".table-scroll th,.table-scroll td{white-space:nowrap}" +
     "th,td{border:1px solid #bbb;padding:6px;text-align:left}thead{display:table-header-group}" +
     "pre{white-space:pre-wrap}section{margin-top:24px}.table-scroll{overflow:auto}" +
     "@page{size:A4 landscape;margin:14mm}@media print{body{margin:0;font-size:9pt}" +
+    ".table-scroll table{min-width:0}.table-scroll th,.table-scroll td{white-space:normal}" +
     ".table-scroll{overflow:visible}table{font-size:7pt}tr{break-inside:avoid}h2,h3{break-after:avoid}" +
     "section{break-before:page}article{break-inside:auto}}</style></head><body><h1>项目健康度报告</h1>" +
     "<p>仓库：" + escapeHtml(snapshot.repo) + "；运行：" + escapeHtml(snapshot.runId) + "</p>" +

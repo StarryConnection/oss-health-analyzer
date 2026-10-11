@@ -175,7 +175,16 @@ const coverageEvidenceLabels = {
   no_materialized_metrics: "此月份没有可用的月度指标行。",
   collector_filtered_records: "采集阶段过滤了部分记录。",
   collection_records_excluded: "采集阶段按窗口和资源规则过滤了部分记录（例如 Issue 采集规则可能排除 PR）。",
-  duplicate_records_removed: "重复记录已去除。"
+  duplicate_records_removed: "重复记录已去除。",
+  source_incomplete: "来源采集未完成，此月份可能缺少部分记录。",
+  resource_unavailable: "来源未提供该资源，无法进行完整性核验。",
+  collection_incomplete: "来源仅返回部分数据，采集结果不完整。",
+  actor_identity_incomplete: "贡献者稳定身份信息不完整，可能影响贡献者去重。",
+  required_input_unavailable: "评分所需输入不可用，无法完整计算该月结果。"
+};
+
+const coverageEvidenceReasonLabels = {
+  stable_actor_id_unavailable: "稳定用户标识不可用。"
 };
 
 export function coverageResourceLabel(resource, pullRequestLabel = "PR") {
@@ -189,11 +198,19 @@ export function coverageResourceLabel(resource, pullRequestLabel = "PR") {
 
 export function coverageEvidenceLabel(evidence, pullRequestLabel = "PR") {
   const code = typeof evidence === "string" ? evidence : evidence?.code;
-  const label = Object.prototype.hasOwnProperty.call(coverageEvidenceLabels, code)
+  let label = Object.prototype.hasOwnProperty.call(coverageEvidenceLabels, code)
     ? coverageEvidenceLabels[code]
     : "存在未分类的覆盖说明。";
   if (typeof evidence !== "object" || evidence === null) {
     return label;
+  }
+
+  const reasonLabel = typeof evidence.reason === "string" &&
+    Object.prototype.hasOwnProperty.call(coverageEvidenceReasonLabels, evidence.reason)
+    ? coverageEvidenceReasonLabels[evidence.reason]
+    : "";
+  if (reasonLabel) {
+    label = `${reasonLabel}${label}`;
   }
 
   const parts = [];
@@ -222,6 +239,16 @@ export function coverageStageStatusLabel(status) {
     timeout: "超时"
   };
   return Object.prototype.hasOwnProperty.call(labels, status) ? labels[status] : "未知";
+}
+
+export function coverageWindowStatusLabel(status) {
+  const labels = {
+    full: "窗口完整",
+    partial: "窗口部分覆盖",
+    missing: "窗口缺少覆盖",
+    unknown: "窗口完整性未知"
+  };
+  return Object.prototype.hasOwnProperty.call(labels, status) ? labels[status] : labels.unknown;
 }
 
 export function coverageResourceRows(resources, pullRequestLabel = "PR") {

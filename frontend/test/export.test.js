@@ -104,6 +104,18 @@ test("v2 GitLab exports expose MR wording and filenames distinguish identical pa
   assert.match(first.content, /https:\/\/gitlab\.example\.edu\/gitlab/);
 });
 
+test("v2 HTML wraps long repository ids and keeps the metrics table locally scrollable", () => {
+  const repositoryId = "gitee-" + "a".repeat(64);
+  assert.equal(repositoryId.length, 70);
+  const html = generateDashboardExport("html", v2Snapshot("gitee", repositoryId)).content;
+  assert.ok(html.includes(`<dd>${repositoryId}</dd>`));
+  assert.ok(html.includes("dl dd{overflow-wrap:anywhere;word-break:break-word}"));
+  assert.ok(html.includes(".table-scroll table{min-width:1200px}"));
+  assert.ok(html.includes(".table-scroll th,.table-scroll td{white-space:nowrap}"));
+  assert.ok(html.includes(".table-scroll{overflow:auto}"));
+  assert.ok(html.includes(".table-scroll{overflow:visible}"));
+});
+
 test("v2 exports reject identities mixed across any document or metric row", () => {
   const state = v2Snapshot();
   const otherIdentity = { ...state.repositoryIdentity, repository_id: "other" };

@@ -9,6 +9,7 @@ import {
   coverageResourceLabel,
   coverageStageStatusLabel,
   coverageStatusLabel,
+  coverageWindowStatusLabel,
   createRunSelectionController,
   filterRuns,
   formatRunDateTime,
@@ -108,7 +109,12 @@ test("coverage evidence translates known codes and never exposes unknown impleme
     "no_materialized_metrics",
     "collector_filtered_records",
     "collection_records_excluded",
-    "duplicate_records_removed"
+    "duplicate_records_removed",
+    "source_incomplete",
+    "resource_unavailable",
+    "collection_incomplete",
+    "actor_identity_incomplete",
+    "required_input_unavailable"
   ]) {
     const label = coverageEvidenceLabel(code);
     assert.ok(label.length > 0);
@@ -124,6 +130,20 @@ test("coverage evidence translates known codes and never exposes unknown impleme
     "相关资源，数量 0：存在未分类的覆盖说明。"
   );
   assert.equal(coverageEvidenceLabel({ code: "future_internal_code" }).includes("future_internal_code"), false);
+  assert.equal(coverageEvidenceLabel({ code: "resource_unavailable", resource: "issues" }),
+    "Issue：来源未提供该资源，无法进行完整性核验。");
+  assert.equal(coverageEvidenceLabel("source_incomplete"),
+    "来源采集未完成，此月份可能缺少部分记录。");
+  assert.equal(coverageEvidenceLabel({ code: "collection_incomplete", resource: "pull_requests" }, "MR"),
+    "MR：来源仅返回部分数据，采集结果不完整。");
+  assert.equal(coverageEvidenceLabel({ code: "actor_identity_incomplete", resource: "commits",
+    reason: "stable_actor_id_unavailable" }),
+  "提交：稳定用户标识不可用。贡献者稳定身份信息不完整，可能影响贡献者去重。");
+  assert.equal(coverageEvidenceLabel({ code: "required_input_unavailable", resource: "metrics" }),
+    "相关资源：评分所需输入不可用，无法完整计算该月结果。");
+  const unsafeReason = coverageEvidenceLabel({ code: "resource_unavailable", reason: "token=do-not-display" });
+  assert.match(unsafeReason, /来源未提供该资源/);
+  assert.doesNotMatch(unsafeReason, /token=do-not-display/);
 });
 
 test("coverage resource and stage statuses have human-readable fallbacks", () => {
@@ -136,6 +156,14 @@ test("coverage resource and stage statuses have human-readable fallbacks", () =>
   assert.equal(coverageStageStatusLabel("incomplete"), "不完整");
   assert.equal(coverageStageStatusLabel("unavailable"), "不可用");
   assert.equal(coverageStageStatusLabel("future_stage"), "未知");
+});
+
+test("coverage window status is distinct from overall coverage status", () => {
+  assert.equal(coverageWindowStatusLabel("full"), "窗口完整");
+  assert.equal(coverageWindowStatusLabel("partial"), "窗口部分覆盖");
+  assert.equal(coverageWindowStatusLabel("missing"), "窗口缺少覆盖");
+  assert.equal(coverageWindowStatusLabel("unknown"), "窗口完整性未知");
+  assert.equal(coverageWindowStatusLabel("future_status"), "窗口完整性未知");
 });
 
 test("v2 coverage resources label collection outcomes and retain filtered and skipped counts", () => {

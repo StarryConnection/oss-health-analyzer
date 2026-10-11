@@ -24,7 +24,7 @@
         <article v-for="row in periods" :key="row.period" class="coverage-period">
           <div>
             <strong>{{ row.period }}</strong>
-            <span class="coverage-period-status">{{ periodStatusLabel(row.window_status) }}</span>
+            <span class="coverage-period-status">{{ coverageWindowStatusLabel(row.window_status) }}</span>
           </div>
           <span class="coverage-period-result">{{ row.has_metrics ? "已有月度指标行" : "没有月度指标行" }}</span>
           <span v-if="row.status && row.status !== row.window_status" class="coverage-period-result">月份状态：{{ periodStatusLabel(row.status) }}</span>
@@ -46,7 +46,8 @@
 import { computed } from "vue";
 import {
   coverageEvidenceLabel,
-  coverageResourceRows
+  coverageResourceRows,
+  coverageWindowStatusLabel
 } from "../workspace.js";
 
 const props = defineProps({
