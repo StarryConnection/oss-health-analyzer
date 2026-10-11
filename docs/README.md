@@ -21,7 +21,10 @@
 
 ## 后续软件开发计划
 
-- [软件增强计划书：计划 62–70](plans/software_enhancement_roadmap_2026-10-08.md)：完整性、评分解释、界面导出及后续比较/恢复/社区指标/性能路线。规划完成、实施尚未开始；默认首轮为 62–64 与 70 首轮验收。
+- [软件增强计划书：计划 62–70](plans/software_enhancement_roadmap_2026-10-08.md)：完整性、评分解释、界面导出及后续比较/恢复/社区指标/性能路线。默认首轮 62–64 与 70 已交付，65–69 仍待实施。
+- [软件增强首轮交接](plans/software_enhancement_handoff_2026-10-11.md)：0.3.0 已交付范围、构建身份、分层验收与已知限制。
+- [Gitee 仓库分析计划书：计划 71–75](plans/gitee_repository_analysis_plan_2026-10-11.md)：公开/授权私有仓库、共享平台契约、缺失指标与评分、界面导出及分层验收。计划书完成，功能待实施。
+- [GitLab 仓库分析计划书：计划 76–80](plans/gitlab_repository_analysis_plan_2026-10-11.md)：GitLab.com / HTTPS 自建实例、公开/internal/授权私有仓库、实例隔离及兼容矩阵；依赖计划 71 公共契约。计划书完成，功能待实施。
 
 ## 实验和论文支撑
 
