@@ -101,6 +101,8 @@ def _read_run(run_dir: Path, repository_dir: Path) -> dict[str, Any] | None:
     if summary_path.is_symlink() or metrics_path.is_symlink():
         raise ValueError("symlink source file")
     summary = curated._read_json(summary_path, "summary.json", 404)
+    if summary.get("schema_version") != 1:
+        raise ValueError("MySQL does not support schema v2 platform results; use the files backend")
     curated._validate_summary(
         summary,
         expected_run_id=run_dir.name,

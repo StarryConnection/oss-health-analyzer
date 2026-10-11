@@ -18,6 +18,7 @@ import threading
 from typing import Any
 
 from project_health.api import curated
+from project_health.platforms import REPOSITORY_ID_PATTERN, validate_repository_identity
 
 from .jobs import JobStore, JobStoreError, validate_workspace_storage_paths
 
@@ -171,7 +172,7 @@ class CuratedImportService:
         for item in prepared:
             repo, run_id = item.public["repo"], item.public["source_run_id"]
             if repo is not None and run_id is not None:
-                identities.setdefault((repo, run_id), []).append(item)
+                identities.setdefault((_item_repository_dir(item.public), run_id), []).append(item)
         for copies in identities.values():
             if len(copies) > 1:
                 for item in copies:
@@ -194,7 +195,7 @@ class CuratedImportService:
                 errors.append(
                     self._error(
                         "identity_conflict",
-                        f"{_repository_dir_name(item.public['repo'])}/{item.public['source_run_id']}",
+                        f"{_item_repository_dir(item.public)}/{item.public['source_run_id']}",
                         "目标工作区已有内容不同的同身份运行",
                     )
                 )
@@ -225,7 +226,7 @@ class CuratedImportService:
             "target_workspace": {"name": self.workspace_root.name},
             "query": backend_info,
             "summary": {
-                "repository_count": len({item["repo"] for item in valid_identities}),
+                "repository_count": len({_item_repository_dir(item) for item in valid_identities}),
                 "run_count": len(valid_identities),
                 "file_count": len(all_files),
                 "byte_count": sum(item.size_bytes for item in all_files),
@@ -316,7 +317,7 @@ class CuratedImportService:
                             )
                         repo = item.public["repo"]
                         run_id = item.public["source_run_id"]
-                        repo_dir = _repository_dir_name(repo)
+                        repo_dir = _item_repository_dir(item.public)
                         run_stage = stage_root / repo_dir / run_id
                         run_stage.mkdir(parents=True)
                         for source_file in item.source_files:
@@ -348,7 +349,7 @@ class CuratedImportService:
                             raise CuratedImportError(
                                 "cancelled", "导入已取消", status_code=409
                             )
-                        repo_dir = _repository_dir_name(item.public["repo"])
+                        repo_dir = _item_repository_dir(item.public)
                         run_id = item.public["source_run_id"]
                         staged = stage_root / repo_dir / run_id
                         destination = self.curated_root / repo_dir / run_id
@@ -424,15 +425,16 @@ class CuratedImportService:
                 errors.append(self._error("unsafe_entry", None, "已忽略不安全的目录项"))
                 continue
             match = _REPOSITORY_DIR.fullmatch(repository_dir.name)
-            if not repository_dir.is_dir() or match is None:
+            platform_dir = REPOSITORY_ID_PATTERN.fullmatch(repository_dir.name) is not None
+            if not repository_dir.is_dir() or (match is None and not platform_dir):
                 continue
             if not _contained_without_reparse(repository_dir, source):
                 errors.append(self._error("unsafe_entry", None, "已忽略不安全的目录项"))
                 continue
-            if any(part in {".", ".."} or ".." in part for part in match.groups()):
+            if match is not None and any(part in {".", ".."} or ".." in part for part in match.groups()):
                 errors.append(self._error("invalid_identity", None, "来源包含无效仓库身份"))
                 continue
-            repo = f"{match.group(1)}/{match.group(2)}"
+            repo = f"{match.group(1)}/{match.group(2)}" if match else None
             try:
                 run_entries = sorted(repository_dir.iterdir(), key=lambda entry: entry.name)
             except OSError:
@@ -523,6 +525,8 @@ class CuratedImportService:
                 _validate_health_document(calibrated, summary, metrics, "calibrated-v1")
                 models.append("calibrated-v1")
             periods = [row["period"] for row in metrics]
+            if summary["schema_version"] == 2:
+                item.update(schema_version=2, repository_identity=summary["repository_identity"])
             item.update(
                 {
                     "repo": summary["repo"],
@@ -583,7 +587,7 @@ class CuratedImportService:
         }
 
     def _target_fingerprints(self, item: Mapping[str, Any]) -> dict[str, str] | None:
-        repository_dir = self.curated_root / _repository_dir_name(item["repo"])
+        repository_dir = self.curated_root / _item_repository_dir(item)
         target = repository_dir / item["source_run_id"]
         if (
             not _contained_without_reparse(target, self.workspace_root)
@@ -709,6 +713,7 @@ class CuratedImportService:
             {
                 "repo": run.public["repo"],
                 "source_run_id": run.public["source_run_id"],
+                **({"repository_identity": run.public["repository_identity"]} if "repository_identity" in run.public else {}),
             }
             for run in stored.runs
         ]
@@ -780,17 +785,24 @@ class CuratedImportService:
             for identity in item["identities"]:
                 if (
                     not isinstance(identity, dict)
-                    or set(identity) != {"repo", "source_run_id"}
+                    or set(identity) not in ({"repo", "source_run_id"}, {"repo", "source_run_id", "repository_identity"})
                     or not isinstance(identity.get("repo"), str)
                     or not isinstance(identity.get("source_run_id"), str)
-                    or _REPOSITORY_DIR.fullmatch(identity["repo"].replace("/", "__", 1)) is None
+                    or ("repository_identity" not in identity and _REPOSITORY_DIR.fullmatch(identity["repo"].replace("/", "__", 1)) is None)
                     or _SAFE_RUN_ID.fullmatch(identity["source_run_id"]) is None
                     or ".." in identity["source_run_id"]
                 ):
                     raise CuratedImportError(
                         "workspace_unavailable", "导入来源记录不可读取", status_code=503
                     )
-                identities.add((identity["repo"], identity["source_run_id"]))
+                if "repository_identity" in identity:
+                    try:
+                        validated_identity = validate_repository_identity(identity["repository_identity"])
+                        if identity["repo"] != validated_identity["path"]:
+                            raise ValueError("import path mismatch")
+                    except ValueError as exc:
+                        raise CuratedImportError("workspace_unavailable", "导入来源身份无效", status_code=503) from exc
+                identities.add((_item_repository_dir(identity), identity["source_run_id"]))
             if len(identities) != len(item["identities"]):
                 raise CuratedImportError(
                     "workspace_unavailable", "导入来源记录不可读取", status_code=503
@@ -937,6 +949,7 @@ class CuratedImportService:
                 {
                     "repo": run.public["repo"],
                     "source_run_id": run.public["source_run_id"],
+                    **({"schema_version": 2, "repository_identity": run.public["repository_identity"]} if "repository_identity" in run.public else {}),
                     "state": "imported" if run.public["state"] == "copy" else "unchanged",
                     "period_start": run.public["period_start"],
                     "period_end": run.public["period_end"],
@@ -983,7 +996,7 @@ class CuratedImportService:
                 last_import_at = latest["imported_at"]
                 source_marker = latest["source_marker"]
                 identities = {
-                    (item.get("repo"), item.get("source_run_id"))
+                    (_item_repository_dir(item), item.get("source_run_id"))
                     for record in imports
                     for item in record.get("identities", [])
                     if isinstance(item, dict)
@@ -1083,14 +1096,14 @@ def _validate_metrics_run(
     summary_bytes: bytes,
     metrics_bytes: bytes,
     *,
-    expected_repo: str,
+    expected_repo: str | None,
     expected_run_id: str,
     expected_repository_dir: str,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     summary = _parse_object(summary_bytes, "summary.json")
     _require_keys(
         summary,
-        _SUMMARY_SOURCE_FIELDS if "source" in summary else _SUMMARY_FIELDS,
+        (_SUMMARY_SOURCE_FIELDS | {"repository_identity"}) if summary.get("schema_version") == 2 else (_SUMMARY_SOURCE_FIELDS if "source" in summary else _SUMMARY_FIELDS),
     )
     _require_keys(summary["totals"], _SUMMARY_TOTAL_FIELDS)
     _require_keys(summary["snapshot"], _SUMMARY_SNAPSHOT_FIELDS)
@@ -1104,6 +1117,8 @@ def _validate_metrics_run(
     snapshot = summary["snapshot"]
     for key in ("contributor_count", "contribution_total"):
         value = snapshot[key]
+        if value is None and summary.get("schema_version") == 2:
+            continue
         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
             raise ValueError("summary snapshot invalid")
     if snapshot["collected_at"] is not None:
@@ -1115,7 +1130,7 @@ def _validate_metrics_run(
         if not line.strip():
             raise ValueError("metrics line invalid")
         row = _parse_object(line.encode("utf-8"), "metrics.jsonl")
-        _require_keys(row, _METRIC_FIELDS)
+        _require_keys(row, _METRIC_FIELDS | {"repository_id"} if summary.get("schema_version") == 2 else _METRIC_FIELDS)
         curated._validate_metric_row(row, summary, index)
         rows.append(row)
     if summary["period_count"] != len(rows):
@@ -1140,7 +1155,9 @@ def _validate_health_document(
     rows: list[dict[str, Any]],
     model_name: str,
 ) -> None:
-    _require_keys(health, _HEALTH_FIELDS)
+    _require_keys(health, _HEALTH_FIELDS | {"repository_identity", "source"} if summary.get("schema_version") == 2 else _HEALTH_FIELDS)
+    if summary.get("schema_version") == 2 and health["source"] != summary["source"]:
+        raise ValueError("health source does not match summary")
     model = health["model"]
     if not isinstance(model, Mapping) or set(model) not in {
         _MODEL_FIELDS,
@@ -1291,6 +1308,12 @@ def _repository_dir_name(repo: str) -> str:
     return f"{owner}__{name}"
 
 
+def _item_repository_dir(item: Mapping[str, Any]) -> str:
+    if "repository_identity" in item:
+        return validate_repository_identity(item["repository_identity"])["repository_id"]
+    return _repository_dir_name(item["repo"])
+
+
 def _relative_file(repository: str, run_id: str, filename: str) -> str:
     return f"{repository}/{run_id}/{filename}"
 
@@ -1345,8 +1368,8 @@ def _valid_curated_relative_path(value: str) -> bool:
         return False
     repository = _REPOSITORY_DIR.fullmatch(parts[0])
     return (
-        repository is not None
-        and all(part not in {".", ".."} and ".." not in part for part in repository.groups())
+        ((repository is not None and all(part not in {".", ".."} and ".." not in part for part in repository.groups()))
+         or REPOSITORY_ID_PATTERN.fullmatch(parts[0]) is not None)
         and _SAFE_RUN_ID.fullmatch(parts[1]) is not None
         and ".." not in parts[1]
     )

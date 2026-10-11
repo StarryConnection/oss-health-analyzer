@@ -215,6 +215,9 @@ def save_run(
 ) -> str:
     """Insert a complete curated run or report an idempotent/conflict result."""
 
+    if summary.get("schema_version") != 1:
+        raise MySQLStoreError("MySQL does not support schema v2 platform results; use the files backend")
+
     try:
         with _connection("writer") as connection:
             cursor = connection.cursor()

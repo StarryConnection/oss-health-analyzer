@@ -13,6 +13,7 @@ from typing import Any
 from .analytics.health import calculate_health
 from .analytics.metrics import calculate_metrics
 from .processing.normalizer import process_run
+from .platforms import normalize_platform_repository, validate_repository_identity
 
 
 class PipelineError(RuntimeError):
@@ -38,6 +39,7 @@ class _BatchItem:
     run_directory: str | None
     raw_directory: Path | None
     source_error: dict[str, Any] | None
+    repository_identity: dict[str, str] | None = None
 
 
 def run_batch_pipeline(
@@ -104,7 +106,7 @@ def _load_batch_manifest(
 
     if not isinstance(payload, Mapping):
         raise PipelineError("input batch manifest must be a JSON object")
-    if payload.get("schema_version") != 1:
+    if payload.get("schema_version") not in {1, 2}:
         raise PipelineError("input batch manifest schema_version must be 1")
 
     batch_id = payload.get("batch_id")
@@ -112,8 +114,8 @@ def _load_batch_manifest(
         raise PipelineError("input batch manifest batch_id is invalid")
 
     batch_status = payload.get("status")
-    if batch_status not in {"success", "failed"}:
-        raise PipelineError("input batch manifest status must be success or failed")
+    if batch_status not in ({"success", "partial_failure", "failed"} if payload.get("schema_version") == 2 else {"success", "failed"}):
+        raise PipelineError("input batch manifest status is invalid")
 
     raw_items = payload.get("items")
     if not isinstance(raw_items, list) or not raw_items:
@@ -126,14 +128,24 @@ def _load_batch_manifest(
         if not isinstance(raw_item, Mapping):
             raise PipelineError(f"input batch manifest item {index} is invalid")
         repo = raw_item.get("repo")
-        if not isinstance(repo, str) or not _REPOSITORY_PATTERN.fullmatch(repo):
+        identity = None
+        if payload.get("schema_version") == 2:
+            try:
+                normalize_platform_repository(repo, payload["platform"], payload["instance_url"])
+                if raw_item.get("status") != "failed":
+                    identity = validate_repository_identity(raw_item.get("repository_identity"))
+                    if identity["platform"] != payload["platform"] or identity["instance_url"] != payload["instance_url"]:
+                        raise ValueError("batch instance mismatch")
+            except (ValueError, KeyError, TypeError) as exc:
+                raise PipelineError("platform batch identity is invalid") from exc
+        elif not isinstance(repo, str) or not _REPOSITORY_PATTERN.fullmatch(repo):
             raise PipelineError(f"input batch manifest item {index} repo is invalid")
         if repo.casefold() in seen_repositories:
             raise PipelineError(f"input batch manifest contains duplicate repo: {repo}")
         seen_repositories.add(repo.casefold())
 
         source_status = raw_item.get("status")
-        if source_status not in {"success", "failed"}:
+        if source_status not in ({"success", "partial_failure", "failed"} if payload.get("schema_version") == 2 else {"success", "failed"}):
             raise PipelineError(f"input batch manifest item {index} status is invalid")
 
         if source_status == "failed":
@@ -166,7 +178,7 @@ def _load_batch_manifest(
                 f"input batch manifest item {index} run_directory is missing"
             )
         normalized_directory = run_directory.replace("\\", "/")
-        expected_directory = f"{_repository_slug(repo)}/{run_id}"
+        expected_directory = f"{identity['repository_id'] if identity else _repository_slug(repo)}/{run_id}"
         if normalized_directory != expected_directory:
             raise PipelineError(
                 f"input batch manifest item {index} run_directory does not match repo"
@@ -180,6 +192,7 @@ def _load_batch_manifest(
                 run_directory=expected_directory,
                 raw_directory=raw_directory,
                 source_error=None,
+                repository_identity=identity,
             )
         )
 
@@ -212,6 +225,8 @@ def _run_item(
         "models": {},
         "errors": [],
     }
+    if item.repository_identity is not None:
+        result["repository_identity"] = item.repository_identity
 
     if item.source_status == "failed":
         stages["source"] = "failed"
@@ -237,7 +252,7 @@ def _run_item(
         result["curated_directory"] = _run_directory(item)
         result["metrics"] = _read_metrics_summary(
             curated_directory,
-            item.repo,
+            item.repository_identity["path"] if item.repository_identity else item.repo,
             item.run_id,
         )
         stages["metrics"] = "success"
@@ -254,7 +269,7 @@ def _run_item(
         )
         result["models"]["baseline-v1"] = _read_model_summary(
             baseline_file,
-            item.repo,
+            item.repository_identity["path"] if item.repository_identity else item.repo,
             item.run_id,
             "baseline-v1",
         )
@@ -272,7 +287,7 @@ def _run_item(
         )
         result["models"]["calibrated-v1"] = _read_model_summary(
             calibrated_file,
-            item.repo,
+            item.repository_identity["path"] if item.repository_identity else item.repo,
             item.run_id,
             "calibrated-v1",
         )
@@ -281,7 +296,10 @@ def _run_item(
         _record_error(result, stages, "calibrated-v1", exc)
         return result
 
-    result["status"] = "success"
+    from project_health.analytics.coverage import coverage_summary_status
+    summary_document = _read_json_object(curated_directory / "summary.json", "metrics summary")
+    processing_partial = bool(item.repository_identity and coverage_summary_status(summary_document) == "partial")
+    result["status"] = "partial_failure" if item.source_status == "partial_failure" or processing_partial else "success"
     return result
 
 
@@ -292,7 +310,7 @@ def _read_metrics_summary(
 ) -> dict[str, Any]:
     path = curated_directory / "summary.json"
     document = _read_json_object(path, "metrics summary")
-    if document.get("schema_version") != 1:
+    if document.get("schema_version") not in {1, 2}:
         raise PipelineError("metrics summary schema_version must be 1")
     if document.get("repo") != repo or document.get("source_run_id") != run_id:
         raise PipelineError("metrics summary identity does not match batch item")
@@ -319,7 +337,7 @@ def _read_model_summary(
     model_name: str,
 ) -> dict[str, Any]:
     document = _read_json_object(path, f"{model_name} health")
-    if document.get("schema_version") != 1:
+    if document.get("schema_version") not in {1, 2}:
         raise PipelineError(f"{model_name} health schema_version must be 1")
     if document.get("repo") != repo or document.get("source_run_id") != run_id:
         raise PipelineError(f"{model_name} health identity does not match batch item")

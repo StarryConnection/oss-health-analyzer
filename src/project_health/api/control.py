@@ -39,6 +39,8 @@ from project_health.application.curated_import import (
 )
 from project_health.application.jobs import WorkspaceOperationLock
 from project_health.build_identity import get_build_identity
+from project_health.application.platform_registry import PlatformRegistry
+from project_health.platforms import DEFAULT_INSTANCES
 
 
 SESSION_HEADER = "X-Project-Health-Session"
@@ -67,15 +69,31 @@ class AnalysisRequestBody(BaseModel):
     until: Annotated[StrictStr, Field(min_length=10, max_length=10)]
     per_page: Annotated[int, Field(ge=1, le=100)] = 100
     max_pages: Annotated[int, Field(ge=1, le=1000)] = 100
+    platform: Literal["github", "gitee", "gitlab"] = "github"
+    instance_id: Annotated[StrictStr, Field(min_length=1, max_length=64)] | None = None
 
-    def to_plan(self) -> AnalysisPlan:
+    def to_plan(self, instance_url: str | None = None) -> AnalysisPlan:
         return preflight_analysis(
             self.repositories,
             self.since,
             self.until,
             per_page=self.per_page,
             max_pages=self.max_pages,
+            platform=self.platform, instance_id=self.instance_id, instance_url=instance_url,
         )
+
+
+class CredentialRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    platform: Literal["github", "gitee", "gitlab"]
+    instance_id: Annotated[StrictStr, Field(min_length=1, max_length=64)]
+    token: Annotated[StrictStr, Field(max_length=4096)]
+
+
+class InstanceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: Annotated[StrictStr, Field(min_length=1, max_length=100)]
+    base_url: Annotated[StrictStr, Field(min_length=8, max_length=512)]
 
 
 class CuratedPreviewRequest(BaseModel):
@@ -155,6 +173,7 @@ class ControlRuntime:
     _activation_operation_lock: WorkspaceOperationLock | None = field(
         default=None, init=False, repr=False
     )
+    platforms: PlatformRegistry = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.session_token, str) or len(self.session_token) < 32:
@@ -182,6 +201,29 @@ class ControlRuntime:
                     self.workspace_root = configured_curated.parent.parent
         if self.workspace_root is not None:
             self.workspace_root = Path(self.workspace_root).resolve()
+        self.platforms = PlatformRegistry(self.workspace_root)
+        self.runner.credential_provider = self.credential_for_plan
+
+    def credential_for_plan(self, plan: AnalysisPlan) -> str | None:
+        self.platforms.check_plan(plan)
+        return self.platforms.token(plan.platform, plan.instance_id)
+
+    def configure_instance(self, instance_id: str, payload: InstanceRequest | None) -> dict[str, object]:
+        with self._activation_lock:
+            self._ensure_mutations_enabled()
+            self.ensure_workspace_paths_safe()
+            with self.runner.store.workspace_operation_lock(blocking=False):
+                active = [r for r in self.runner.store.list() if r.status in {"queued", "running"}
+                          and r.plan.platform == "gitlab" and r.plan.instance_id == instance_id]
+                if active:
+                    old = self.platforms.get("gitlab", instance_id)
+                    from project_health.platforms import normalize_instance_url
+                    if payload is None or normalize_instance_url(payload.base_url) != old["base_url"]:
+                        raise ValueError("instance has queued or running tasks; its address cannot change")
+                if payload is None:
+                    self.platforms.delete(instance_id)
+                    return {"instance_id": instance_id, "deleted": True}
+                return self.platforms.save(instance_id, payload.name, payload.base_url)
 
     @classmethod
     def create(
@@ -204,8 +246,7 @@ class ControlRuntime:
 
     @property
     def credential_configured(self) -> bool:
-        token = os.getenv("GITHUB_TOKEN")
-        return bool(token and token.strip())
+        return bool(self.platforms.token("github"))
 
     def ensure_runner_started(self) -> None:
         """Start the worker only after an authenticated explicit run action."""
@@ -223,6 +264,7 @@ class ControlRuntime:
         with self._activation_lock:
             self._ensure_mutations_enabled()
             self.ensure_workspace_paths_safe()
+            self.platforms.check_plan(plan)
             if not self.runner.is_running:
                 self.runner.start()
             return self.runner.submit(plan)
@@ -234,6 +276,13 @@ class ControlRuntime:
             original = self.runner.store.get(job_id)
             if original.status not in RETRYABLE_JOB_STATUSES:
                 raise JobStateError("job is not retryable")
+            _ensure_platform_backend(original.plan)
+            try:
+                self.platforms.check_plan(original.plan)
+                if not self.credential_for_plan(original.plan):
+                    raise JobStateError("platform credential is not configured")
+            except ValueError as exc:
+                raise JobStateError(str(exc)) from exc
             if not self.runner.is_running:
                 self.runner.start()
             return self.runner.retry(job_id)
@@ -472,11 +521,89 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
             },
         }
 
+    @router.get("/platforms")
+    def platforms() -> dict[str, object]:
+        try:
+            runtime.ensure_workspace_paths_safe()
+            return runtime.platforms.public_settings()
+        except ValueError as exc:
+            raise HTTPException(409, detail={"code": "invalid_instance", "message": str(exc)}) from exc
+        except CuratedImportError as exc:
+            raise _curated_import_http_error(exc) from exc
+
+    @router.put("/credentials")
+    def credentials(payload: CredentialRequest) -> dict[str, object]:
+        try:
+            with runtime._activation_lock:
+                runtime._ensure_mutations_enabled()
+                return runtime.platforms.set_token(payload.platform, payload.instance_id, payload.token)
+        except ValueError as exc:
+            raise HTTPException(422, detail={"code": "invalid_credential", "message": str(exc)}) from exc
+        except RunnerBusyError as exc:
+            raise _runner_busy() from exc
+
+    @router.put("/instances/{instance_id}")
+    def save_instance(instance_id: str, payload: InstanceRequest) -> dict[str, object]:
+        try:
+            return runtime.configure_instance(instance_id, payload)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(409, detail={"code": "instance_configuration_rejected", "message": "实例配置无效、不可保存或依赖任务仍在排队/运行"}) from exc
+        except CuratedImportError as exc:
+            raise _curated_import_http_error(exc) from exc
+        except JobStoreError as exc:
+            raise _storage_unavailable() from exc
+        except RunnerBusyError as exc:
+            raise _runner_busy() from exc
+
+    @router.delete("/instances/{instance_id}")
+    def delete_instance(instance_id: str) -> dict[str, object]:
+        try:
+            return runtime.configure_instance(instance_id, None)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(409, detail={"code": "instance_configuration_rejected", "message": "实例不可删除或依赖任务仍在排队/运行"}) from exc
+        except CuratedImportError as exc:
+            raise _curated_import_http_error(exc) from exc
+        except JobStoreError as exc:
+            raise _storage_unavailable() from exc
+        except RunnerBusyError as exc:
+            raise _runner_busy() from exc
+
+    @router.get("/runs")
+    def protected_runs() -> dict[str, object]:
+        from .platform_curated import list_platform_runs
+        try:
+            runtime.ensure_workspace_paths_safe()
+            return {"items": [*data_access.list_runs(), *list_platform_runs()],
+                    "platform_limitations": ([] if data_access.get_backend() == "files" else
+                                             ["Gitee / GitLab schema v2 results require the files backend; MySQL is not supported"])}
+        except curated.CuratedDataError as exc:
+            raise HTTPException(exc.status_code, detail=exc.detail) from exc
+        except CuratedImportError as exc:
+            raise _curated_import_http_error(exc) from exc
+
+    def detail_handler(kind: str):
+        def read_detail(repository_id: str, run_id: str, start_period: str | None = None,
+                        end_period: str | None = None, model: str = "baseline-v1") -> dict[str, object]:
+            from .platform_curated import get_platform_detail
+            try:
+                runtime.ensure_workspace_paths_safe()
+                return get_platform_detail(repository_id, run_id, kind, start_period, end_period, model)
+            except curated.CuratedDataError as exc:
+                raise HTTPException(exc.status_code, detail=exc.detail) from exc
+            except CuratedImportError as exc:
+                raise _curated_import_http_error(exc) from exc
+        return read_detail
+
+    for detail_kind in ("summary", "metrics", "health", "coverage", "health-explanation"):
+        router.add_api_route("/repositories/{repository_id}/runs/{run_id}/" + detail_kind,
+                             detail_handler(detail_kind), methods=["GET"], name="platform_" + detail_kind)
+
     @router.get("/workspace", response_model=dict[str, object])
     def workspace_status() -> dict[str, object]:
         try:
+            from .platform_curated import list_platform_runs
             runtime.ensure_workspace_paths_safe()
-            runs = data_access.list_runs()
+            runs = [*data_access.list_runs(), *list_platform_runs()]
             return runtime.workspace_status(runs)
         except curated.CuratedDataError as exc:
             raise _workspace_unavailable() from exc
@@ -499,8 +626,9 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
 
     @router.post("/preflight", response_model=PreflightResponse)
     def preflight(payload: AnalysisRequestBody) -> PreflightResponse:
-        plan = _plan_from_payload(payload)
-        credential_configured = runtime.credential_configured
+        plan = _plan_from_payload(payload, runtime)
+        _ensure_platform_backend(plan)
+        credential_configured = bool(runtime.credential_for_plan(plan))
         return PreflightResponse(
             status="ready" if credential_configured else "blocked",
             credential_configured=credential_configured,
@@ -513,9 +641,10 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
         status_code=status.HTTP_201_CREATED,
     )
     def create_job(payload: AnalysisRequestBody) -> JobResponse:
-        if not runtime.credential_configured:
+        plan = _plan_from_payload(payload, runtime)
+        _ensure_platform_backend(plan)
+        if not runtime.credential_for_plan(plan):
             raise _credential_missing()
-        plan = _plan_from_payload(payload)
         try:
             record = runtime.submit_job(plan)
         except RunnerBusyError as exc:
@@ -570,8 +699,6 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
         status_code=status.HTTP_201_CREATED,
     )
     def retry_job(job_id: str) -> JobResponse:
-        if not runtime.credential_configured:
-            raise _credential_missing()
         try:
             return _job_response(runtime.retry_job(job_id))
         except JobNotFoundError as exc:
@@ -603,10 +730,16 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
     return router
 
 
-def _plan_from_payload(payload: AnalysisRequestBody) -> AnalysisPlan:
+def _ensure_platform_backend(plan: AnalysisPlan) -> None:
+    if plan.platform != "github" and data_access.get_backend() != "files":
+        raise HTTPException(409, detail={"code": "unsupported_platform_backend", "message": "Gitee / GitLab v2 分析与读取需要 files 后端；MySQL 暂未支持"})
+
+
+def _plan_from_payload(payload: AnalysisRequestBody, runtime: ControlRuntime | None = None) -> AnalysisPlan:
     try:
-        return payload.to_plan()
-    except AnalysisRequestError as exc:
+        instance = runtime.platforms.get(payload.platform, payload.instance_id) if runtime is not None else None
+        return payload.to_plan(instance["base_url"] if instance else None)
+    except (AnalysisRequestError, ValueError) as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={"code": "invalid_request", "message": str(exc)},
@@ -629,7 +762,7 @@ def _credential_missing() -> HTTPException:
         status_code=status.HTTP_409_CONFLICT,
         detail={
             "code": "credential_missing",
-            "message": "GitHub token is not configured for this app session",
+            "message": "Selected platform instance token is not configured for this app session",
         },
     )
 

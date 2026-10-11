@@ -127,10 +127,11 @@ def run_batch(
 def run_batch_config(
     config: BatchConfig,
     output_dir: Path = Path("data/raw"),
+    *, token: str | None = None,
 ) -> Path:
     """Run one already validated batch configuration."""
 
-    token = os.getenv("GITHUB_TOKEN")
+    token = token if token is not None else os.getenv("GITHUB_TOKEN")
     if not token or not token.strip():
         raise BatchCollectionError("GITHUB_TOKEN is not configured")
 
@@ -170,7 +171,7 @@ def run_batch_config(
                 "repo": repo,
                 "status": "failed",
                 "error_type": type(exc).__name__,
-                "error": _sanitize_error(str(exc), output_root),
+                "error": _sanitize_error(str(exc), output_root, token=token),
             }
             failed_run_dir = getattr(collector, "last_run_dir", None)
             if failed_run_dir is not None:
@@ -249,10 +250,10 @@ def _repository_slug(repo: str) -> str:
     return f"{owner}__{repository}"
 
 
-def _sanitize_error(message: str, output_root: Path) -> str:
+def _sanitize_error(message: str, output_root: Path, *, token: str | None = None) -> str:
     return sanitize_error_message(
         message,
-        secrets=(os.getenv("GITHUB_TOKEN"),),
+        secrets=(token, os.getenv("GITHUB_TOKEN")),
         paths=(
             str(output_root),
             str(output_root.resolve()),

@@ -64,6 +64,8 @@ def list_runs() -> list[dict[str, Any]]:
     try:
         repository_dirs = sorted(root.iterdir(), key=lambda path: path.name)
         for repository_dir in repository_dirs:
+            if "__" not in repository_dir.name:
+                continue
             if not repository_dir.is_dir() or repository_dir.is_symlink():
                 continue
             run_dirs = sorted(repository_dir.iterdir(), key=lambda path: path.name)
@@ -75,6 +77,8 @@ def list_runs() -> list[dict[str, Any]]:
                 if not summary_path.is_file() or not metrics_path.is_file():
                     continue
                 summary = _read_json(summary_path, "summary.json", 500)
+                if summary.get("schema_version") == 2:
+                    continue
                 _validate_summary(
                     summary,
                     expected_run_id=run_dir.name,
@@ -192,6 +196,8 @@ def _load_run(
     run_id: str,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     summary = _read_json(run_dir / "summary.json", "summary.json", 404)
+    if summary.get("schema_version") == 2:
+        raise CuratedDataError(404, "curated run not found")
     _validate_summary(
         summary,
         expected_repo=f"{owner}/{repo}",
@@ -224,6 +230,9 @@ def _validate_summary(
     expected_run_id: str | None = None,
     expected_repository_dir: str | None = None,
 ) -> None:
+    if summary.get("schema_version") == 2:
+        from .platform_curated import validate_summary_v2
+        return validate_summary_v2(summary, expected_repo=expected_repo, expected_run_id=expected_run_id, expected_repository_dir=expected_repository_dir)
     if summary.get("schema_version") != 1:
         raise CuratedDataError(500, "summary.json has an unsupported schema")
     if "source" in summary:
@@ -330,6 +339,9 @@ def _validate_metric_row(
     line_number: int,
 ) -> None:
     location = f"metrics.jsonl line {line_number}"
+    if row.get("schema_version") == 2 or summary.get("schema_version") == 2:
+        from .platform_curated import validate_metric_v2
+        return validate_metric_v2(row, summary, line_number)
     if row.get("schema_version") != 1:
         raise CuratedDataError(500, f"{location} has an unsupported schema")
     if row.get("repo") != summary["repo"] or row.get("source_run_id") != summary["source_run_id"]:
@@ -376,6 +388,9 @@ def _validate_health(
     rows: list[dict[str, Any]],
     expected_model: str = "baseline-v1",
 ) -> None:
+    if summary.get("schema_version") == 2:
+        from .platform_curated import validate_health_v2
+        return validate_health_v2(health, summary, rows, expected_model)
     if health.get("schema_version") != 1:
         raise CuratedDataError(500, "health.json has an unsupported schema")
     if health.get("repo") != summary["repo"] or health.get("source_run_id") != summary["source_run_id"]:

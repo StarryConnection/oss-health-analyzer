@@ -407,6 +407,8 @@ def _load_reference_run(
         metrics_text = metrics_path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise SparkParityError("Python reference run is invalid") from exc
+    if isinstance(summary, dict) and summary.get("schema_version") == 2:
+        raise SparkParityError("Spark does not support schema v2 platform results; use Python metrics")
     if not isinstance(summary, dict) or summary.get("schema_version") != 1:
         raise SparkParityError("Python reference summary schema is invalid")
     repo = summary.get("repo")
@@ -625,6 +627,8 @@ def _load_expected_metrics(
             record = json.loads(line)
         except json.JSONDecodeError as exc:
             raise SparkParityError("expected metrics contains invalid JSON") from exc
+        if isinstance(record, Mapping) and record.get("schema_version") == 2:
+            raise SparkParityError("Spark does not support schema v2 platform results; use Python metrics")
         if not isinstance(record, Mapping) or record.get("schema_version") != 1:
             raise SparkParityError("expected metrics record schema is invalid")
         current_repo = record.get("repo")
@@ -736,6 +740,8 @@ def _validate_processed_manifest(
     input_uri: str,
     input_kind: str,
 ) -> tuple[datetime, datetime]:
+    if manifest.get("schema_version") == 2:
+        raise SparkParityError("Spark does not support schema v2 platform results; use Python metrics")
     if manifest.get("schema_version") != 1 or manifest.get("status") != "success":
         raise SparkParityError("processed manifest must be a successful schema v1 run")
     if manifest.get("repo") != repo or manifest.get("source_run_id") != source_run_id:

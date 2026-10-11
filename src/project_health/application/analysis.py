@@ -18,6 +18,7 @@ from project_health.ingestion.batch import (
 )
 from project_health.ingestion.collector import CollectionRequest
 from project_health.pipeline import run_batch_pipeline
+from project_health.platforms import DEFAULT_INSTANCES, DEFAULT_URLS, normalize_instance_url, normalize_platform_repository, validate_instance_id
 
 
 _SAFE_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
@@ -40,8 +41,13 @@ class AnalysisPlan:
     until: date
     per_page: int
     max_pages: int
+    platform: str = "github"
+    instance_id: str = "github-com"
+    instance_url: str = "https://github.com"
 
     def to_batch_config(self) -> BatchConfig:
+        if self.platform != "github":
+            raise AnalysisRequestError("platform analysis requires the platform collector")
         try:
             return BatchConfig.from_mapping(
                 {
@@ -57,7 +63,7 @@ class AnalysisPlan:
             raise AnalysisRequestError(str(exc)) from exc
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "repositories": list(self.repositories),
             "repository_count": len(self.repositories),
             "since": self.since.isoformat(),
@@ -65,6 +71,9 @@ class AnalysisPlan:
             "per_page": self.per_page,
             "max_pages": self.max_pages,
         }
+        if self.platform != "github":
+            payload.update(platform=self.platform, instance_id=self.instance_id, instance_url=self.instance_url)
+        return payload
 
 
 @dataclass(frozen=True)
@@ -98,15 +107,19 @@ class AnalysisItemResult:
     status: str
     stages: tuple[tuple[str, str], ...]
     errors: tuple[AnalysisError, ...]
+    repository_identity: dict[str, str] | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "repo": self.repo,
             "source_run_id": self.source_run_id,
             "status": self.status,
             "stages": dict(self.stages),
             "errors": [error.to_dict() for error in self.errors],
         }
+        if self.repository_identity is not None:
+            payload["repository_identity"] = dict(self.repository_identity)
+        return payload
 
 
 @dataclass(frozen=True)
@@ -186,12 +199,28 @@ def preflight_analysis(
     *,
     per_page: int = 100,
     max_pages: int = 100,
+    platform: str = "github",
+    instance_id: str | None = None,
+    instance_url: str | None = None,
 ) -> AnalysisPlan:
     """Validate inputs without credentials, network access, or filesystem writes."""
 
     values = [repositories] if isinstance(repositories, str) else list(repositories)
     try:
-        normalized = [normalize_repository(value) for value in values]
+        if platform not in DEFAULT_INSTANCES:
+            raise AnalysisRequestError("unsupported platform")
+        selected_id = validate_instance_id(instance_id or DEFAULT_INSTANCES[platform])
+        selected_url = normalize_instance_url(instance_url or DEFAULT_URLS[platform])
+        if platform != "gitlab" and (selected_id != DEFAULT_INSTANCES[platform] or selected_url != DEFAULT_URLS[platform]):
+            raise AnalysisRequestError("selected platform instance is invalid")
+        if platform == "gitlab" and selected_id == "gitlab-com" and selected_url != DEFAULT_URLS[platform]:
+            raise AnalysisRequestError("built-in instance address is invalid")
+        if not 1 <= len(values) <= 50:
+            raise AnalysisRequestError("a batch must contain between 1 and 50 repositories")
+        normalized = ([normalize_repository(value) for value in values] if platform == "github" else
+                      [normalize_platform_repository(value, platform, selected_url) for value in values])
+        if len({v.casefold() for v in normalized}) != len(normalized):
+            raise AnalysisRequestError("duplicate repository")
         config = BatchConfig.from_mapping(
             {
                 "schema_version": 1,
@@ -199,18 +228,19 @@ def preflight_analysis(
                 "until": until,
                 "per_page": per_page,
                 "max_pages": max_pages,
-                "repositories": normalized,
+                "repositories": normalized if platform == "github" else [f"validation/repository{i}" for i in range(len(normalized))],
             }
         )
-    except (AnalysisRequestError, BatchConfigError) as exc:
+    except (ValueError, TypeError) as exc:
         raise AnalysisRequestError(str(exc)) from exc
 
     return AnalysisPlan(
-        repositories=config.repositories,
+        repositories=tuple(normalized),
         since=config.since,
         until=config.until,
         per_page=config.per_page,
         max_pages=config.max_pages,
+        platform=platform, instance_id=selected_id, instance_url=selected_url,
     )
 
 
@@ -221,13 +251,19 @@ def run_analysis(
     model_config: Path | None = None,
     cancel_check: Callable[[], bool] | None = None,
     stage_callback: Callable[[str], None] | None = None,
+    token: str | None = None,
 ) -> AnalysisResult:
     """Collect and process one validated batch into dashboard-ready results."""
 
     selected_paths = paths or AnalysisPaths()
     _check_cancelled(cancel_check)
     _emit_stage(stage_callback, "collection")
-    batch_dir = run_batch_config(plan.to_batch_config(), selected_paths.raw_root)
+    if plan.platform == "github":
+        kwargs = {"token": token} if token is not None else {}
+        batch_dir = run_batch_config(plan.to_batch_config(), selected_paths.raw_root, **kwargs)
+    else:
+        from .platform_analysis import collect_platform_batch
+        batch_dir = collect_platform_batch(plan, selected_paths.raw_root, token=token, cancel_check=cancel_check)
     batch_id = batch_dir.name
     manifest_file = batch_dir / "manifest.json"
     report_file = selected_paths.reports_root / f"{batch_id}.json"
@@ -316,7 +352,7 @@ def _build_result(
         raise RuntimeError("analysis batch identity is invalid")
 
     collection_status = manifest.get("status")
-    if collection_status not in {"success", "failed"}:
+    if collection_status not in {"success", "partial_failure", "failed"}:
         raise RuntimeError("analysis collection status is invalid")
 
     raw_items = report.get("items")
@@ -331,11 +367,11 @@ def _build_result(
         raise RuntimeError("analysis report counts are invalid")
 
     report_status = report.get("status")
-    if report_status not in {"success", "failed"}:
+    if report_status not in {"success", "partial_failure", "failed"}:
         raise RuntimeError("analysis report status is invalid")
     if report_status == "success":
         status = "success"
-    elif success_count:
+    elif success_count or any(item.status == "partial_failure" for item in items):
         status = "partial_failure"
     else:
         status = "failed"
@@ -358,7 +394,7 @@ def _build_item(payload: Any) -> AnalysisItemResult:
     repo = payload.get("repo")
     status = payload.get("status")
     source_run_id = payload.get("source_run_id")
-    if not isinstance(repo, str) or status not in {"success", "failed"}:
+    if not isinstance(repo, str) or status not in {"success", "partial_failure", "failed"}:
         raise RuntimeError("analysis report item identity is invalid")
     if source_run_id is not None and not isinstance(source_run_id, str):
         raise RuntimeError("analysis report item run identity is invalid")
@@ -390,6 +426,7 @@ def _build_item(payload: Any) -> AnalysisItemResult:
         status=status,
         stages=tuple((str(key), str(value)) for key, value in raw_stages.items()),
         errors=tuple(errors),
+        repository_identity=payload.get("repository_identity"),
     )
 
 

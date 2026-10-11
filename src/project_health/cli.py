@@ -44,7 +44,7 @@ from .local_app import (
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m project_health",
-        description="Collect and analyze GitHub repository activity with local project data.",
+        description="Collect and analyze GitHub, Gitee and GitLab repositories with local project data.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -58,15 +58,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     analyze = subparsers.add_parser(
         "analyze",
-        help="analyze one GitHub repository or one existing local batch",
+        help="analyze one platform repository or one existing local batch",
     )
     source = analyze.add_mutually_exclusive_group(required=True)
-    source.add_argument("--repo", help="owner/repo or https://github.com/owner/repo")
+    source.add_argument("--repo", help="repository namespace/path or a URL on the selected instance")
     source.add_argument("--batch-id", help="existing local collection batch ID")
     analyze.add_argument("--since", help="inclusive UTC start date, YYYY-MM-DD")
     analyze.add_argument("--until", help="inclusive UTC end date, YYYY-MM-DD")
-    analyze.add_argument("--per-page", type=int, default=100, help="GitHub page size, 1 to 100")
+    analyze.add_argument("--per-page", type=int, default=100, help="resource page size, 1 to 100")
     analyze.add_argument("--max-pages", type=int, default=100, help="maximum pages per resource")
+    analyze.add_argument("--platform", choices=("github", "gitee", "gitlab"), default="github")
+    analyze.add_argument("--instance-id", help="registered platform instance ID")
     analyze.add_argument(
         "--dry-run",
         action="store_true",
@@ -223,7 +225,7 @@ def _doctor_command(args: argparse.Namespace) -> int:
 
 def _analyze_command(args: argparse.Namespace) -> int:
     if args.batch_id is not None:
-        if args.since or args.until or args.dry_run or args.enqueue:
+        if args.since or args.until or args.dry_run or args.enqueue or args.platform != "github" or args.instance_id:
             return _input_error(
                 "--batch-id cannot be combined with --since, --until, --dry-run, or --enqueue"
             )
@@ -238,14 +240,17 @@ def _analyze_command(args: argparse.Namespace) -> int:
     if not args.since or not args.until:
         return _input_error("--repo requires both --since and --until")
     try:
+        from .application.platform_registry import PlatformRegistry
+        instance = PlatformRegistry(Path.cwd()).get(args.platform, args.instance_id)
         plan = preflight_analysis(
             args.repo,
             args.since,
             args.until,
             per_page=args.per_page,
             max_pages=args.max_pages,
+            platform=args.platform, instance_id=instance["instance_id"], instance_url=instance["base_url"],
         )
-    except AnalysisRequestError as exc:
+    except (AnalysisRequestError, ValueError) as exc:
         return _input_error(str(exc))
 
     if args.dry_run and args.enqueue:
@@ -269,17 +274,10 @@ def _analyze_command(args: argparse.Namespace) -> int:
 
 def _batch_command(args: argparse.Namespace) -> int:
     try:
-        config = load_batch_config(args.config)
-        plan = preflight_analysis(
-            list(config.repositories),
-            config.since.isoformat(),
-            config.until.isoformat(),
-            per_page=config.per_page,
-            max_pages=config.max_pages,
-        )
+        plan = _load_batch_plan(args.config)
     except AnalysisRequestError as exc:
         return _input_error(str(exc))
-    except BatchConfigError as exc:
+    except (BatchConfigError, ValueError) as exc:
         return _input_error(_safe_error_message(str(exc)))
 
     if args.dry_run and args.enqueue:
@@ -299,6 +297,28 @@ def _batch_command(args: argparse.Namespace) -> int:
     except (OSError, RuntimeError, ValueError) as exc:
         return _runtime_error(exc)
     return _finish_result(result, as_json=args.json)
+
+
+def _load_batch_plan(config_file: Path) -> AnalysisPlan:
+    from .application.curated_import import _parse_object
+    from .application.platform_registry import PlatformRegistry
+    try:
+        payload = _parse_object(config_file.read_bytes(), "batch config")
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise BatchConfigError(f"unable to read batch configuration: {config_file}") from exc
+    if payload.get("schema_version") == 2:
+        if set(payload) != {"schema_version", "platform", "instance_id", "instance_url", "since", "until", "per_page", "max_pages", "repositories"}:
+            raise BatchConfigError("v2 batch fields are invalid; credentials are not accepted")
+        plan = preflight_analysis(payload["repositories"], payload["since"], payload["until"],
+                                  per_page=payload["per_page"], max_pages=payload["max_pages"],
+                                  platform=payload["platform"], instance_id=payload["instance_id"], instance_url=payload["instance_url"])
+        PlatformRegistry(Path.cwd()).check_plan(plan)
+        return plan
+    if set(payload) & {"platform", "instance_id", "instance_url"}:
+        raise BatchConfigError("platform batches require schema_version 2")
+    config = load_batch_config(config_file)
+    return preflight_analysis(list(config.repositories), config.since.isoformat(), config.until.isoformat(),
+                              per_page=config.per_page, max_pages=config.max_pages)
 
 
 def _jobs_list_command(args: argparse.Namespace) -> int:
@@ -335,6 +355,8 @@ def _jobs_run_next_command(args: argparse.Namespace) -> int:
         stage_callback: Callable[[str], None],
     ) -> AnalysisResult:
         load_dotenv(Path.cwd() / ".env", override=False)
+        from .application.platform_registry import PlatformRegistry
+        PlatformRegistry(Path.cwd()).check_plan(record.plan)
         return run_analysis(
             record.plan,
             cancel_check=cancel_check,
@@ -370,8 +392,11 @@ def _jobs_cancel_command(args: argparse.Namespace) -> int:
 
 def _retry_command(args: argparse.Namespace) -> int:
     try:
-        record = JobStore().retry(args.job_id)
-    except (JobNotFoundError, JobStateError) as exc:
+        from .application.platform_registry import PlatformRegistry
+        store = JobStore()
+        PlatformRegistry(Path.cwd()).check_plan(store.get(args.job_id).plan)
+        record = store.retry(args.job_id)
+    except (JobNotFoundError, JobStateError, ValueError) as exc:
         return _input_error(str(exc))
     except JobStoreError as exc:
         return _runtime_error(exc)

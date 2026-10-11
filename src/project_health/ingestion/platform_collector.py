@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Mapping
 from datetime import date, datetime, time, timedelta, timezone
 from email.utils import parsedate_to_datetime
-import importlib
 import json
 from pathlib import Path
 import re
@@ -401,8 +400,12 @@ def collect_platform_repository(
 
     normalized_instance = normalize_instance_url(instance_url)
     normalized_repo = normalize_platform_repository(repo, platform, normalized_instance)
-    adapter_module = importlib.import_module(f"project_health.ingestion.{platform}")
-    adapter = adapter_module.PlatformAdapter()
+    # Static imports also let the existing desktop packager discover adapters.
+    if platform == "gitee":
+        from .gitee import PlatformAdapter
+    else:
+        from .gitlab import PlatformAdapter
+    adapter = PlatformAdapter()
     client = PlatformRestClient(
         platform=platform,
         instance_url=normalized_instance,

@@ -379,6 +379,7 @@ class JobStore:
                     original.plan.until.isoformat(),
                     per_page=original.plan.per_page,
                     max_pages=original.plan.max_pages,
+                    platform=original.plan.platform, instance_id=original.plan.instance_id, instance_url=original.plan.instance_url,
                 )
                 record = self._new_record(plan, retry_of=original.job_id)
                 if self._path_for(record.job_id).exists():
@@ -526,6 +527,7 @@ class SerialJobRunner:
         self.paths = paths or AnalysisPaths()
         self.model_config = model_config
         self.executor = executor or self._execute_analysis
+        self.credential_provider: Callable[[AnalysisPlan], str | None] | None = None
         self.poll_interval = poll_interval
         self.runner_lock_paths = _analysis_runner_lock_paths(self.paths)
         self._stop_event = threading.Event()
@@ -685,13 +687,23 @@ class SerialJobRunner:
         cancel_check: Callable[[], bool],
         stage_callback: Callable[[str], None],
     ) -> AnalysisResult:
-        return run_analysis(
-            record.plan,
-            paths=self.paths,
-            model_config=self.model_config,
-            cancel_check=cancel_check,
-            stage_callback=stage_callback,
-        )
+        token = self.credential_provider(record.plan) if self.credential_provider is not None else None
+        try:
+            return run_analysis(
+                record.plan,
+                paths=self.paths,
+                model_config=self.model_config,
+                cancel_check=cancel_check,
+                stage_callback=stage_callback,
+                **({"token": token} if token is not None or record.plan.platform != "github" else {}),
+            )
+        except AnalysisCancelled:
+            raise
+        except Exception as exc:
+            safe = sanitize_error_message(str(exc), secrets=(token,))
+            if safe != str(exc):
+                raise RuntimeError(safe) from None
+            raise
 
     def _sanitize_error(self, message: str) -> str:
         cwd = Path.cwd()
@@ -706,7 +718,7 @@ class SerialJobRunner:
         )
         return sanitize_error_message(
             message,
-            secrets=(os.getenv("GITHUB_TOKEN"),),
+            secrets=tuple(v for k, v in os.environ.items() if k in {"GITHUB_TOKEN", "GITEE_TOKEN", "GITLAB_TOKEN"} or k.startswith("GITLAB_TOKEN_")),
             paths=paths,
         )
 
@@ -1004,7 +1016,8 @@ def _record_from_payload(payload: Any) -> JobRecord:
         "per_page",
         "max_pages",
     }
-    if not isinstance(request, Mapping) or set(request) != request_fields:
+    platform_fields = {"platform", "instance_id", "instance_url"}
+    if not isinstance(request, Mapping) or set(request) not in (request_fields, request_fields | platform_fields):
         raise JobStoreError("job request is invalid")
     try:
         plan = preflight_analysis(
@@ -1013,6 +1026,7 @@ def _record_from_payload(payload: Any) -> JobRecord:
             request.get("until"),
             per_page=request.get("per_page"),
             max_pages=request.get("max_pages"),
+            platform=request.get("platform", "github"), instance_id=request.get("instance_id"), instance_url=request.get("instance_url"),
         )
     except (TypeError, ValueError) as exc:
         raise JobStoreError("job request is invalid") from exc
@@ -1021,7 +1035,7 @@ def _record_from_payload(payload: Any) -> JobRecord:
 
     result = payload.get("result")
     if result is not None:
-        result = _validate_result(result, status)
+        result = _validate_result(result, status, plan)
         if [item["repo"] for item in result["items"]] != list(plan.repositories):
             raise JobStoreError("job result repositories do not match the request")
     error = payload.get("error")
@@ -1082,7 +1096,7 @@ def _record_from_payload(payload: Any) -> JobRecord:
     )
 
 
-def _validate_result(payload: Any, job_status: str) -> dict[str, Any]:
+def _validate_result(payload: Any, job_status: str, plan: AnalysisPlan | None = None) -> dict[str, Any]:
     if not isinstance(payload, Mapping):
         raise JobStoreError("job result is invalid")
     required = {
@@ -1103,7 +1117,7 @@ def _validate_result(payload: Any, job_status: str) -> dict[str, Any]:
             raise JobStoreError("job result identity is invalid")
     if payload["batch_id"] != payload["report_id"]:
         raise JobStoreError("job result identities do not match")
-    if payload.get("collection_status") not in {"success", "failed"}:
+    if payload.get("collection_status") not in {"success", "partial_failure", "failed"}:
         raise JobStoreError("job collection status is invalid")
     items = payload.get("items")
     counts = [
@@ -1124,13 +1138,27 @@ def _validate_result(payload: Any, job_status: str) -> dict[str, Any]:
     for item in items:
         if (
             not isinstance(item, Mapping)
-            or set(item)
-            != {"repo", "source_run_id", "status", "stages", "errors"}
+            or set(item) not in ({"repo", "source_run_id", "status", "stages", "errors"},
+                                {"repo", "source_run_id", "status", "stages", "errors", "repository_identity"})
             or not isinstance(item.get("repo"), str)
-            or not _REPOSITORY_PATTERN.fullmatch(item["repo"])
-            or item.get("status") not in {"success", "failed"}
+            or item.get("status") not in {"success", "partial_failure", "failed"}
         ):
             raise JobStoreError("job result item is invalid")
+        if "repository_identity" in item:
+            from project_health.platforms import normalize_platform_repository, validate_repository_identity
+            try:
+                identity = validate_repository_identity(item["repository_identity"])
+                normalize_platform_repository(item["repo"], identity["platform"], identity["instance_url"])
+            except ValueError as exc:
+                raise JobStoreError("job result platform identity is invalid") from exc
+            if plan is not None and (identity["platform"] != plan.platform or identity["instance_url"] != plan.instance_url):
+                raise JobStoreError("job result instance does not match the request")
+        elif plan is not None and plan.platform != "github" and item.get("status") != "failed":
+            raise JobStoreError("platform job result identity is missing")
+        elif not _REPOSITORY_PATTERN.fullmatch(item["repo"]):
+            # A failed GitLab lookup has no remote identity yet; allow its validated namespace path.
+            if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)+", item["repo"]) or ".." in item["repo"]:
+                raise JobStoreError("job result repository is invalid")
         source_run_id = item.get("source_run_id")
         if source_run_id is not None and (
             not isinstance(source_run_id, str)
@@ -1158,7 +1186,7 @@ def _validate_result(payload: Any, job_status: str) -> dict[str, Any]:
         raise JobStoreError("job result success count is invalid")
     if job_status == "success" and counts[2] != 0:
         raise JobStoreError("successful job contains failures")
-    if job_status == "partial_failure" and not (counts[1] and counts[2]):
+    if job_status == "partial_failure" and not ((counts[1] and counts[2]) or any(i["status"] == "partial_failure" for i in items)):
         raise JobStoreError("partial failure counts are invalid")
     if job_status == "failed" and counts[1] != 0:
         raise JobStoreError("failed job contains successful repositories")
@@ -1170,7 +1198,7 @@ def _retry_repositories(record: JobRecord) -> list[str]:
         failed = [
             item["repo"]
             for item in record.result["items"]
-            if item.get("status") == "failed"
+            if item.get("status") in {"failed", "partial_failure"}
         ]
         if failed:
             return failed

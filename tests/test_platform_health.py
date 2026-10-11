@@ -74,4 +74,3 @@ def test_all_missing_components_produce_null_score() -> None:
         "responsiveness": None,
     }
     assert _weighted_score(scored, config) is None
-
