@@ -166,10 +166,10 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 0.75rem;
   padding: 1.25rem;
-  border: 1px solid #dce4ed;
+  border: 1px solid var(--line);
   border-radius: 1rem;
-  background: #fff;
-  color: #253248;
+  background: var(--surface-strong);
+  color: var(--ink);
 }
 
 .diagnostic-panel__header,
@@ -183,11 +183,12 @@ onBeforeUnmount(() => {
 .diagnostic-panel__header h2,
 .diagnostic-preview__header h3 {
   margin: 0.1rem 0 0;
+  color: var(--ink);
 }
 
 .diagnostic-panel__eyebrow {
   margin: 0;
-  color: #64748b;
+  color: var(--muted);
   font-size: 0.68rem;
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -209,7 +210,7 @@ onBeforeUnmount(() => {
 .diagnostic-panel__timestamp,
 .diagnostic-panel__retained {
   margin: 0;
-  color: #526173;
+  color: var(--muted);
   line-height: 1.55;
 }
 
@@ -255,9 +256,10 @@ onBeforeUnmount(() => {
   max-height: none;
   padding: 0;
   overflow: hidden;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--line);
   border-radius: 1rem;
-  color: #253248;
+  background: var(--surface-strong);
+  color: var(--ink);
   box-shadow: 0 1.5rem 4rem rgb(15 23 42 / 28%);
 }
 
