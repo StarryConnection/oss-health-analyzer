@@ -1,0 +1,564 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { buildComparisonSnapshot, COMPARISON_METRICS } from "../src/comparison.js";
+
+const FULL_COMPONENTS = Object.freeze(["activity", "collaboration", "responsiveness"]);
+const FULL_RESOURCES = Object.freeze(["commits", "issues", "pull_requests", "contributors", "releases"]);
+
+function identity({ platform = "gitlab", host = "https://gitlab.example.test", path, id = "1" }) {
+  return {
+    platform,
+    instance_url: host,
+    remote_id: id,
+    path,
+    visibility: "private",
+    repository_id: `${platform}-${id.padStart(64, "0")}`
+  };
+}
+
+function modelConfig(name) {
+  return {
+    name,
+    score_range: [0, 100],
+    component_weights: { activity: 0.4, collaboration: 0.3, responsiveness: 0.3 },
+    activity_caps: { commit_count: 20, issue_opened_count: 10, pr_opened_count: 10, release_count: 4 },
+    active_contributor_cap: 10,
+    duration_cap_days: 30,
+    level_thresholds: { healthy: 80, stable: 60, warning: 40 },
+    trend_threshold: 5
+  };
+}
+
+function metricValues(overrides = {}) {
+  return {
+    commit_count: 3,
+    issue_opened_count: 2,
+    issue_closed_count: 1,
+    pr_opened_count: 2,
+    pr_closed_count: 1,
+    pr_merged_count: 1,
+    pr_merge_rate: 1,
+    active_contributor_count: 2,
+    release_count: 0,
+    issue_closed_duration_sample_count: 0,
+    issue_closed_median_days: null,
+    pr_merged_duration_sample_count: 1,
+    pr_merged_median_days: 2,
+    ...overrides
+  };
+}
+
+function periodCoverage(period, overrides = {}) {
+  return {
+    period,
+    window_status: "full",
+    status: "full",
+    has_metrics: true,
+    reasons: [],
+    ...overrides
+  };
+}
+
+function sourceResources() {
+  return Object.fromEntries(FULL_RESOURCES.map(name => [name, {
+    collection: { status: "complete" },
+    processing: { status: "success" },
+    actor_identity: { status: "complete" },
+    time_field: name === "commits" ? "authored_date" : "created_at"
+  }]));
+}
+
+function coverageResources() {
+  return Object.fromEntries(FULL_RESOURCES.map(name => [name, {
+    status: "full",
+    collection: { status: "complete" },
+    processing: { status: "success" },
+    actor_identity: { status: "complete" },
+    reasons: []
+  }]));
+}
+
+function modelPeriod(active = FULL_COMPONENTS, config = modelConfig("baseline-v1")) {
+  const components = Object.fromEntries(FULL_COMPONENTS.map((key, index) => [
+    key,
+    active.includes(key) ? 80 - index * 5 : null
+  ]));
+  const totalWeight = FULL_COMPONENTS.reduce((sum, key) =>
+    sum + (components[key] === null ? 0 : config.component_weights[key]), 0);
+  const score = totalWeight > 0
+    ? Number((FULL_COMPONENTS.reduce((sum, key) => sum +
+      (components[key] === null ? 0 : components[key] * config.component_weights[key]), 0) / totalWeight).toFixed(2))
+    : 0;
+  const explanationComponents = FULL_COMPONENTS.map(key => {
+    const configuredWeight = config.component_weights[key];
+    const available = components[key] !== null;
+    const effectiveWeight = available && totalWeight > 0
+      ? Number((configuredWeight / totalWeight).toFixed(6))
+      : null;
+    return {
+      key,
+      score: components[key],
+      configured_weight: configuredWeight,
+      effective_weight: effectiveWeight,
+      contribution: available && effectiveWeight !== null
+        ? Number((components[key] * effectiveWeight).toFixed(6))
+        : null,
+      available
+    };
+  });
+  return {
+    health: { period: "2025-01", score, level: "stable", components },
+    explanation: {
+      period: "2025-01",
+      available: true,
+      reason: null,
+      components: explanationComponents
+    }
+  };
+}
+
+function v2Snapshot({
+  repo = "group/project",
+  remoteId = "1",
+  runId = "run-1",
+  platform = "gitlab",
+  host = "https://gitlab.example.test",
+  startPeriod = "2025-01",
+  endPeriod = "2025-01",
+  metricPeriods = ["2025-01"],
+  coveragePeriods = metricPeriods.map(period => periodCoverage(period)),
+  scorePeriods = metricPeriods,
+  activeComponents = FULL_COMPONENTS,
+  baselineConfig = modelConfig("baseline-v1"),
+  calibratedConfig = modelConfig("calibrated-v1"),
+  metricOverrides = {},
+  sourceResourceOverrides = {}
+} = {}) {
+  const repositoryIdentity = identity({ platform, host, path: repo, id: remoteId });
+  const metricsItems = metricPeriods.map(period => ({
+    schema_version: 2,
+    repository_id: repositoryIdentity.repository_id,
+    repo,
+    source_run_id: runId,
+    period,
+    ...metricValues(metricOverrides[period] ?? {})
+  }));
+  const source = {
+    schema_version: 2,
+    requested_window: { start: `${startPeriod}-01T00:00:00Z`, end_exclusive: "2025-12-01T00:00:00Z" },
+    resources: { ...sourceResources(), ...sourceResourceOverrides }
+  };
+  const summary = {
+    schema_version: 2,
+    repository_identity: repositoryIdentity,
+    repo,
+    source_run_id: runId,
+    source
+  };
+  const coverage = {
+    version: 2,
+    schema_version: 2,
+    repository_identity: repositoryIdentity,
+    repo,
+    source_run_id: runId,
+    requested_window: source.requested_window,
+    status: coveragePeriods.some(item => item.status === "partial") ? "partial" : "full",
+    periods: coveragePeriods,
+    resources: coverageResources(),
+    limitations: []
+  };
+  const makeModel = (config) => {
+    const periods = scorePeriods.map(period => {
+      const row = modelPeriod(activeComponents[period] ?? activeComponents, config);
+      return { ...row.health, period };
+    });
+    return {
+      schema_version: 2,
+      repository_identity: repositoryIdentity,
+      repo,
+      source_run_id: runId,
+      model: config,
+      periods
+    };
+  };
+  const makeExplanation = (health, modelId) => ({
+    version: 2,
+    schema_version: 2,
+    repository_identity: repositoryIdentity,
+    repo,
+    source_run_id: runId,
+    model_id: modelId,
+    configuration_source: "embedded",
+    periods: health.periods.map(period => {
+      const detail = modelPeriod(activeComponents[period.period] ?? activeComponents, health.model).explanation;
+      return { ...detail, period: period.period };
+    })
+  });
+  const health = makeModel(baselineConfig);
+  const calibratedHealth = makeModel(calibratedConfig);
+  return {
+    schemaVersion: 2,
+    repositoryIdentity,
+    repo,
+    runId,
+    startPeriod,
+    endPeriod,
+    summary,
+    metrics: {
+      schema_version: 2,
+      repository_identity: repositoryIdentity,
+      repo,
+      source_run_id: runId,
+      items: metricsItems
+    },
+    coverage,
+    health,
+    healthExplanation: makeExplanation(health, health.model.name),
+    calibratedHealth,
+    calibratedExplanation: makeExplanation(calibratedHealth, calibratedHealth.model.name)
+  };
+}
+
+function legacySnapshot({ repo, runId, period = "2025-01" }) {
+  return {
+    schemaVersion: 1,
+    repo,
+    runId,
+    startPeriod: period,
+    endPeriod: period,
+    summary: { repo, source_run_id: runId },
+    metrics: {
+    repo,
+    source_run_id: runId,
+    items: [{ repo, source_run_id: runId, period, ...metricValues({ commit_count: 0 }) }]
+    },
+    coverage: {
+      version: 1,
+      repo,
+      source_run_id: runId,
+      requested_window: null,
+      status: "unknown",
+      periods: [periodCoverage(period, {
+        window_status: "unknown",
+        status: "unknown",
+        reasons: ["source_metadata_unavailable"]
+      })],
+      resources: Object.fromEntries(FULL_RESOURCES.map(name => [name, {
+        status: "unknown", collection: null, processing: null, reasons: ["source_metadata_unavailable"]
+      }])),
+      limitations: [{ code: "source_metadata_unavailable" }]
+    }
+  };
+}
+
+function errorCode(fn) {
+  try {
+    fn();
+  } catch (error) {
+    assert.equal(typeof error?.code, "string");
+    return error.code;
+  }
+  assert.fail("expected a coded comparison error");
+}
+
+test("repository comparison aligns UTC months and keeps zero, null, missing row, and partial distinct", () => {
+  const alpha = v2Snapshot({
+    repo: "group/alpha",
+    remoteId: "11",
+    runId: "alpha-run",
+    startPeriod: "2025-01",
+    endPeriod: "2025-03",
+    metricPeriods: ["2025-01", "2025-02"],
+    coveragePeriods: [
+      periodCoverage("2025-01"),
+      periodCoverage("2025-02", {
+        window_status: "partial", status: "partial", reasons: ["partial_month_window"]
+      }),
+      periodCoverage("2025-03", { has_metrics: false, reasons: ["no_materialized_metrics"] })
+    ],
+    scorePeriods: ["2025-01", "2025-02"],
+    metricOverrides: {
+      "2025-01": { commit_count: 0, issue_closed_median_days: null, issue_closed_duration_sample_count: 0 }
+    }
+  });
+  const beta = v2Snapshot({
+    repo: "group/beta",
+    remoteId: "12",
+    runId: "beta-run",
+    startPeriod: "2025-01",
+    endPeriod: "2025-03",
+    metricPeriods: ["2025-01", "2025-02", "2025-03"],
+    coveragePeriods: ["2025-01", "2025-02", "2025-03"].map(period => periodCoverage(period)),
+    scorePeriods: ["2025-01", "2025-02", "2025-03"]
+  });
+
+  const result = buildComparisonSnapshot({ mode: "repositories", snapshots: [alpha, beta] });
+  assert.equal(result.calendar, "UTC");
+  assert.deepEqual(result.months.union, ["2025-01", "2025-02", "2025-03"]);
+  assert.deepEqual(result.months.intersection, ["2025-01", "2025-02", "2025-03"]);
+  const january = result.months.items.find(item => item.period === "2025-01").items[0];
+  assert.deepEqual(Object.keys(january.metrics), [...COMPARISON_METRICS]);
+  assert.equal(january.metrics.commit_count, 0);
+  assert.equal(january.metrics.issue_closed_median_days, null);
+  assert.deepEqual(january.metricStates.issue_closed_median_days, {
+    status: "null", reason: "no_duration_samples"
+  });
+  const januaryScore = result.models.baseline.periods.find(item => item.period === "2025-01").items[0];
+  assert.equal(januaryScore.score, 75.5);
+  const activity = januaryScore.components.find(item => item.key === "activity");
+  assert.equal(activity.effectiveWeight, 0.4);
+  assert.equal(activity.contribution, 32);
+  assert.equal(january.status, "complete");
+  assert.deepEqual(result.models.baseline.rankablePeriods, ["2025-01"]);
+
+  const february = result.months.items.find(item => item.period === "2025-02").items[0];
+  assert.equal(february.status, "partial");
+  assert.equal(february.metrics.issue_opened_count, 2);
+  assert.ok(result.models.baseline.periods.find(item => item.period === "2025-02")
+    .reasons.includes("month_coverage_incomplete"));
+
+  const march = result.months.items.find(item => item.period === "2025-03");
+  assert.equal(march.items[0].status, "missing_row");
+  assert.equal(march.items[0].metrics, null);
+  assert.equal(march.items[0].metricStates.commit_count.status, "missing_row");
+  assert.equal(march.items[1].status, "complete");
+  assert.ok(result.models.baseline.periods.find(item => item.period === "2025-03")
+    .reasons.includes("month_coverage_incomplete"));
+});
+
+test("repository mode accepts two through four distinct same-instance v2 identities only", () => {
+  const two = [v2Snapshot({ repo: "group/a", remoteId: "21" }),
+    v2Snapshot({ repo: "group/b", remoteId: "22" })];
+  assert.equal(buildComparisonSnapshot({ mode: "repositories", snapshots: two }).selections.length, 2);
+  const four = [
+    ...two,
+    v2Snapshot({ repo: "group/c", remoteId: "23" }),
+    v2Snapshot({ repo: "group/d", remoteId: "24" })
+  ];
+  assert.equal(buildComparisonSnapshot({ mode: "repositories", snapshots: four }).selections.length, 4);
+  assert.equal(errorCode(() => buildComparisonSnapshot({ mode: "repositories", snapshots: [two[0]] })),
+    "invalid_selection_count");
+  assert.equal(errorCode(() => buildComparisonSnapshot({
+    mode: "repositories", snapshots: [...four, v2Snapshot({ repo: "group/e", remoteId: "25" })]
+  })), "invalid_selection_count");
+  assert.equal(errorCode(() => buildComparisonSnapshot({
+    mode: "repositories", snapshots: [two[0], v2Snapshot({ repo: "group/a", remoteId: "21", runId: "run-2" })]
+  })), "duplicate_repository");
+  assert.equal(errorCode(() => buildComparisonSnapshot({
+    mode: "repositories", snapshots: [two[0], v2Snapshot({ repo: "group/other", remoteId: "26", host: "https://another.example.test" })]
+  })), "mixed_platform_or_instance");
+  assert.equal(errorCode(() => buildComparisonSnapshot({
+    mode: "repositories", snapshots: [two[0], v2Snapshot({
+      repo: "owner/other", remoteId: "27", platform: "gitee", host: "https://gitee.com"
+    })]
+  })), "mixed_platform_or_instance");
+});
+
+test("same-repository mode keys v2 runs by stable identity and rejects repository or schema mixing", () => {
+  const first = v2Snapshot({ repo: "group/repo", remoteId: "31", runId: "first" });
+  const second = v2Snapshot({ repo: "group/repo", remoteId: "31", runId: "second" });
+  const result = buildComparisonSnapshot({ mode: "runs", snapshots: [first, second] });
+  assert.equal(result.selections.length, 2);
+  const renamed = v2Snapshot({ repo: "group/renamed", remoteId: "31", runId: "renamed-run" });
+  renamed.repositoryIdentity.visibility = "public";
+  renamed.summary.repository_identity.visibility = "public";
+  renamed.metrics.repository_identity.visibility = "public";
+  renamed.coverage.repository_identity.visibility = "public";
+  renamed.health.repository_identity.visibility = "public";
+  renamed.healthExplanation.repository_identity.visibility = "public";
+  renamed.calibratedHealth.repository_identity.visibility = "public";
+  renamed.calibratedExplanation.repository_identity.visibility = "public";
+  const renamedResult = buildComparisonSnapshot({ mode: "runs", snapshots: [first, renamed] });
+  assert.equal(renamedResult.selections[1].repo, "group/renamed");
+  assert.equal(renamedResult.selections[1].repositoryIdentity.visibility, "public");
+  assert.equal(errorCode(() => buildComparisonSnapshot({ mode: "runs", snapshots: [first, first] })),
+    "duplicate_run");
+  assert.equal(errorCode(() => buildComparisonSnapshot({
+    mode: "runs", snapshots: [first, v2Snapshot({ repo: "group/other", remoteId: "32", runId: "second" })]
+  })), "different_repositories");
+  assert.equal(errorCode(() => buildComparisonSnapshot({ mode: "runs", snapshots: [first, v2Snapshot({
+    repo: "group/repo", remoteId: "31", runId: "different-instance", host: "https://other.example.test"
+  })] })), "different_repositories");
+  assert.equal(errorCode(() => buildComparisonSnapshot({
+    mode: "runs", snapshots: [first, v2Snapshot({ repo: "group/repo", remoteId: "31", runId: "second" }), second]
+  })), "invalid_selection_count");
+  assert.equal(errorCode(() => buildComparisonSnapshot({
+    mode: "runs", snapshots: [first, legacySnapshot({ repo: first.repo, runId: "legacy" })]
+  })), "mixed_identity_schema");
+});
+
+test("legacy v1 GitHub repositories remain comparable as raw metrics without invented v2 identity", () => {
+  const old = [
+    legacySnapshot({ repo: "owner/one", runId: "old-1" }),
+    legacySnapshot({ repo: "owner/two", runId: "old-2" })
+  ];
+  const result = buildComparisonSnapshot({ mode: "repositories", snapshots: old });
+  assert.equal(result.selections[0].schemaVersion, 1);
+  assert.equal(result.selections[0].repositoryIdentity, null);
+  assert.equal(result.selections[0].sourceBasis.status, "unknown");
+  assert.equal(result.months.items[0].items[0].metrics.commit_count, 0);
+  assert.equal(result.months.items[0].items[0].status, "unknown");
+  assert.equal(result.models.baseline.comparable, false);
+  assert.ok(result.models.baseline.reasons.includes("source_basis_unknown"));
+  assert.equal(errorCode(() => buildComparisonSnapshot({
+    mode: "repositories", snapshots: [old[0], v2Snapshot({ repo: "owner/three", remoteId: "33" })]
+  })), "mixed_identity_schema");
+});
+
+test("no shared UTC months yields an empty intersection and no score ranking", () => {
+  const january = v2Snapshot({
+    repo: "group/a", remoteId: "41", startPeriod: "2025-01", endPeriod: "2025-01"
+  });
+  const march = v2Snapshot({
+    repo: "group/b",
+    remoteId: "42",
+    startPeriod: "2025-03",
+    endPeriod: "2025-03",
+    metricPeriods: ["2025-03"],
+    coveragePeriods: [periodCoverage("2025-03")],
+    scorePeriods: ["2025-03"]
+  });
+  const result = buildComparisonSnapshot({ mode: "repositories", snapshots: [january, march] });
+  assert.deepEqual(result.months.union, ["2025-01", "2025-03"]);
+  assert.deepEqual(result.months.intersection, []);
+  assert.deepEqual(result.models.baseline.rankablePeriods, []);
+  assert.ok(result.models.baseline.reasons.includes("no_common_months"));
+});
+
+test("same model name with different embedded parameters cannot be ranked", () => {
+  const first = v2Snapshot({ repo: "group/a", remoteId: "51" });
+  const changed = modelConfig("baseline-v1");
+  changed.activity_caps.commit_count += 1;
+  const second = v2Snapshot({ repo: "group/b", remoteId: "52", baselineConfig: changed });
+  let result = buildComparisonSnapshot({ mode: "repositories", snapshots: [first, second] });
+  assert.equal(result.models.baseline.definitionComparable, false);
+  assert.equal(result.models.baseline.comparable, false);
+  assert.ok(result.models.baseline.reasons.includes("model_parameters_mismatch"));
+  assert.deepEqual(result.models.baseline.rankablePeriods, []);
+
+  const unknown = v2Snapshot({ repo: "group/c", remoteId: "53" });
+  delete unknown.health.model.duration_cap_days;
+  result = buildComparisonSnapshot({ mode: "repositories", snapshots: [first, unknown] });
+  assert.ok(result.models.baseline.reasons.includes("model_parameters_unknown"));
+  assert.deepEqual(result.models.baseline.rankablePeriods, []);
+});
+
+test("different model IDs and different active component sets cannot be ranked", () => {
+  const first = v2Snapshot({ repo: "group/a", remoteId: "61" });
+  const second = v2Snapshot({ repo: "group/b", remoteId: "62" });
+  second.health.model.name = "other-model";
+  second.healthExplanation.model_id = "other-model";
+  let result = buildComparisonSnapshot({ mode: "repositories", snapshots: [first, second] });
+  assert.ok(result.models.baseline.reasons.includes("model_id_mismatch"));
+  assert.equal(result.models.baseline.modelId, null);
+  assert.equal(result.models.baseline.comparable, false);
+
+  const third = v2Snapshot({ repo: "group/c", remoteId: "63", activeComponents: ["activity", "responsiveness"] });
+  result = buildComparisonSnapshot({ mode: "repositories", snapshots: [first, third] });
+  const period = result.models.baseline.periods[0];
+  assert.equal(period.comparable, false);
+  assert.ok(period.reasons.includes("component_set_mismatch"));
+  const subset = period.items[1].components;
+  assert.equal(subset.find(item => item.key === "activity").effectiveWeight, 0.571429);
+  assert.equal(subset.find(item => item.key === "activity").contribution, 45.71432);
+  assert.equal(subset.find(item => item.key === "collaboration").effectiveWeight, null);
+  assert.equal(subset.find(item => item.key === "responsiveness").effectiveWeight, 0.428571);
+});
+
+test("source-basis differences and unknown legacy evidence block ranking", () => {
+  const first = v2Snapshot({ repo: "group/a", remoteId: "71" });
+  const second = v2Snapshot({
+    repo: "group/b",
+    remoteId: "72",
+    sourceResourceOverrides: { commits: { time_field: "committed_date" } }
+  });
+  let result = buildComparisonSnapshot({ mode: "repositories", snapshots: [first, second] });
+  assert.ok(result.models.baseline.reasons.includes("source_basis_mismatch"));
+  assert.deepEqual(result.models.baseline.rankablePeriods, []);
+
+  const legacy = buildComparisonSnapshot({ mode: "repositories", snapshots: [
+    legacySnapshot({ repo: "owner/old-a", runId: "old-a" }),
+    legacySnapshot({ repo: "owner/old-b", runId: "old-b" })
+  ] });
+  assert.equal(legacy.models.calibrated.definitionComparable, false);
+  assert.ok(legacy.models.calibrated.reasons.includes("source_basis_unknown"));
+
+  const actorUnknown = v2Snapshot({ repo: "group/c", remoteId: "73" });
+  actorUnknown.coverage.resources.commits.actor_identity.status = "unavailable";
+  result = buildComparisonSnapshot({ mode: "repositories", snapshots: [first, actorUnknown] });
+  assert.deepEqual(result.models.baseline.rankablePeriods, []);
+  assert.ok(result.models.baseline.reasons.includes("source_basis_unknown"));
+});
+
+test("malformed embedded component weights remain visible but cannot be ranked", () => {
+  const first = v2Snapshot({ repo: "group/a", remoteId: "74" });
+  const second = v2Snapshot({ repo: "group/b", remoteId: "75" });
+  second.healthExplanation.periods[0].components[0].effective_weight = 0.9;
+  const result = buildComparisonSnapshot({ mode: "repositories", snapshots: [first, second] });
+  assert.equal(result.models.baseline.periods[0].comparable, false);
+  assert.ok(result.models.baseline.periods[0].reasons.includes("component_set_unknown"));
+  assert.equal(result.models.baseline.periods[0].items[1].components[0].effectiveWeight, 0.9);
+});
+
+test("new-platform migration warning is explicit and does not rewrite model parameters", () => {
+  const first = v2Snapshot({ repo: "group/a", remoteId: "81" });
+  const second = v2Snapshot({ repo: "group/b", remoteId: "82" });
+  const result = buildComparisonSnapshot({ mode: "repositories", snapshots: [first, second] });
+  assert.deepEqual(result.warnings, [{
+    code: "migration_model_not_platform_calibrated",
+    platform: "gitlab",
+    message: "健康度模型为迁移应用，尚未针对该平台校准。"
+  }]);
+  assert.deepEqual(result.models.baseline.configurations[0].parameters, first.health.model);
+});
+
+test("comparison is pure and rejects malformed ranges, metric fields, and identities", () => {
+  const first = v2Snapshot({ repo: "group/a", remoteId: "91" });
+  const second = v2Snapshot({ repo: "group/b", remoteId: "92" });
+  const before = structuredClone([first, second]);
+  buildComparisonSnapshot({ mode: "repositories", snapshots: [first, second] });
+  assert.deepEqual([first, second], before);
+
+  const badRange = { ...second, startPeriod: "2025-13", endPeriod: "2025-14" };
+  assert.equal(errorCode(() => buildComparisonSnapshot({ mode: "repositories", snapshots: [first, badRange] })),
+    "invalid_period_range");
+  const badMetric = structuredClone(second);
+  badMetric.metrics.items[0].commit_count = "0";
+  assert.equal(errorCode(() => buildComparisonSnapshot({ mode: "repositories", snapshots: [first, badMetric] })),
+    "invalid_metrics_document");
+  const badIdentity = structuredClone(second);
+  badIdentity.repositoryIdentity.repository_id = "gitlab-not-a-hash";
+  assert.equal(errorCode(() => buildComparisonSnapshot({ mode: "repositories", snapshots: [first, badIdentity] })),
+    "invalid_repository_identity");
+  const paddedRunId = { ...second, runId: " run-2 " };
+  assert.equal(errorCode(() => buildComparisonSnapshot({ mode: "repositories", snapshots: [first, paddedRunId] })),
+    "invalid_snapshot_identity");
+});
+
+test("comparison result is detached from later input mutations", () => {
+  const first = v2Snapshot({ repo: "group/a", remoteId: "101" });
+  const second = v2Snapshot({ repo: "group/b", remoteId: "102" });
+  const result = buildComparisonSnapshot({ mode: "repositories", snapshots: [first, second] });
+  const january = result.months.items.find(item => item.period === "2025-01");
+  const baselineJanuary = result.models.baseline.periods.find(item => item.period === "2025-01");
+  const before = {
+    identity: structuredClone(result.selections[0].repositoryIdentity),
+    commitCount: january.items[0].metrics.commit_count,
+    sourceTimeField: result.selections[0].sourceBasis.resources[0].timeField,
+    model: structuredClone(result.models.baseline.configurations[0].parameters),
+    effectiveWeight: baselineJanuary.items[0].components[0].effectiveWeight
+  };
+
+  first.repositoryIdentity.path = "changed/path";
+  first.metrics.items[0].commit_count = 999;
+  first.summary.source.resources.commits.time_field = "changed.timestamp";
+  first.health.model.component_weights.activity = 0.1;
+  first.coverage.periods[0].status = "partial";
+
+  assert.deepEqual(result.selections[0].repositoryIdentity, before.identity);
+  assert.equal(january.items[0].metrics.commit_count, before.commitCount);
+  assert.equal(result.selections[0].sourceBasis.resources[0].timeField, before.sourceTimeField);
+  assert.deepEqual(result.models.baseline.configurations[0].parameters, before.model);
+  assert.equal(baselineJanuary.items[0].components[0].effectiveWeight, before.effectiveWeight);
+});
