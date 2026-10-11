@@ -10,7 +10,7 @@
 | R1-02 样本与失败清单 | in_progress | 主代理：六类均未获样本，真实版本未知；离线错误映射核对 |
 | R1-03 查看偏好辅助 | implemented / targeted_passed | v1白名单辅助8项及既有workspace33项通过；受保护稳定 `workspace.id` 的2项隔离API测试通过。[冻结契约](../workspace_view_preferences.md)，页面恢复另属R1-04 |
 | R1-04 查看恢复集成 | pending | R1-03提交后，App/WorkspacePanel单一写入者；迟到恢复不得盖手动选择 |
-| R1-05 诊断生成器 | in_progress | processing worker：严格白名单冻结快照/HTML转义；不含路径、私有身份、环境和秘密 |
+| R1-05 诊断生成器 | implemented / targeted_passed | 严格白名单冻结快照/HTML转义；4项测试通过并纳入实际npm入口。[契约](../diagnostic_reports.md)，预览和原生保存另属R1-06/08 |
 | R1-06 诊断预览保存 | pending | R1-05后由主代理协调设置/App/原生既有save_report |
 | R1-07 六类联网 | pending（用户选择） | Gitee公开/私有、GitLab官方公开/私有、自建公开/私有均待样本/实例/只读授权 |
 | R1-08 第1轮交付 | pending | 完整回归、实际版本、clean新包、恢复/诊断原生与交接 |
