@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildComparisonSnapshot, COMPARISON_METRICS } from "../src/comparison.js";
+import { buildComparisonSnapshot, buildRunEvidenceSnapshot, COMPARISON_METRICS } from "../src/comparison.js";
 
 const FULL_COMPONENTS = Object.freeze(["activity", "collaboration", "responsiveness"]);
 const FULL_RESOURCES = Object.freeze(["commits", "issues", "pull_requests", "contributors", "releases"]);
@@ -561,4 +561,50 @@ test("comparison result is detached from later input mutations", () => {
   assert.equal(result.selections[0].sourceBasis.resources[0].timeField, before.sourceTimeField);
   assert.deepEqual(result.models.baseline.configurations[0].parameters, before.model);
   assert.equal(baselineJanuary.items[0].components[0].effectiveWeight, before.effectiveWeight);
+});
+
+test("single-run evidence preserves missing months, zero and null without a second selection", () => {
+  const input = v2Snapshot({
+    startPeriod: "2025-01", endPeriod: "2025-03",
+    metricPeriods: ["2025-01", "2025-03"],
+    metricOverrides: { "2025-01": { commit_count: 0 } }
+  });
+  const evidence = buildRunEvidenceSnapshot(input);
+  assert.equal(evidence.selection.key, JSON.stringify([input.repositoryIdentity.repository_id, input.runId]));
+  assert.deepEqual(evidence.months.map(item => item.period), ["2025-01", "2025-02", "2025-03"]);
+  assert.equal(evidence.months[0].metrics.commit_count, 0);
+  assert.equal(evidence.months[0].metricStates.issue_closed_median_days.reason, "no_duration_samples");
+  assert.equal(evidence.months[1].status, "missing_row");
+  assert.equal(evidence.models.baseline.periods[1].comparable, false);
+  assert.equal(evidence.models.baseline.periods[0].items.length, 1);
+  assert.equal(evidence.models.baseline.periods[0].comparable, true);
+  assert.equal(errorCode(() => buildComparisonSnapshot({ mode: "repositories", snapshots: [input] })),
+    "invalid_selection_count");
+});
+
+test("single-run evidence retains unknown sources and rejects mixed artifact identity", () => {
+  const legacy = buildRunEvidenceSnapshot(legacySnapshot({ repo: "acme/demo", runId: "old-run" }));
+  assert.equal(legacy.selection.repositoryIdentity, null);
+  assert.equal(legacy.selection.sourceBasis.status, "unknown");
+  assert.equal(legacy.models.baseline.definitionComparable, false);
+  assert.ok(legacy.models.baseline.reasons.includes("source_basis_unknown"));
+  const mixed = v2Snapshot();
+  mixed.coverage.repository_identity = identity({ path: mixed.repo, id: "2" });
+  assert.equal(errorCode(() => buildRunEvidenceSnapshot(mixed)), "invalid_coverage_document");
+});
+
+test("single-run model evidence reuses component verification and is detached", () => {
+  const input = v2Snapshot();
+  input.healthExplanation.periods[0].components[0].effective_weight = 0.9;
+  const before = structuredClone(input);
+  const evidence = buildRunEvidenceSnapshot(input);
+  assert.deepEqual(input, before);
+  assert.equal(evidence.models.baseline.periods[0].comparable, false);
+  assert.ok(evidence.models.baseline.periods[0].reasons.includes("component_set_unknown"));
+  const frozenValues = structuredClone(evidence);
+  input.health.model.component_weights.activity = 0.1;
+  input.metrics.items[0].commit_count = 999;
+  input.repositoryIdentity.path = "other/project";
+  input.coverage.periods[0].status = "partial";
+  assert.deepEqual(evidence, frozenValues);
 });

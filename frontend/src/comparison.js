@@ -650,22 +650,8 @@ function compareModel(modelKey, snapshots, monthData) {
   };
 }
 
-export function buildComparisonSnapshot({ mode, snapshots } = {}) {
-  const selected = validateSelections(mode, snapshots);
-  const monthSets = selected.map(item => new Set(item.periods));
-  const union = [...new Set(monthSets.flatMap(set => [...set]))].sort();
-  const intersection = union.filter(period => monthSets.every(set => set.has(period)));
-  const intersectionSet = new Set(intersection);
-  const monthRows = union.map(period => ({
-    period,
-    items: selected.map(snapshot => monthCell(snapshot, period))
-  }));
-  const months = { union, intersection, items: monthRows, intersectionSet };
-  const models = Object.fromEntries(MODEL_DEFINITIONS.map(definition => [
-    definition.key,
-    compareModel(definition.key, selected, months)
-  ]));
-  const selections = selected.map(snapshot => ({
+function selectionProjection(snapshot) {
+  return {
     key: snapshot.key,
     schemaVersion: snapshot.schemaVersion,
     repo: snapshot.repo,
@@ -682,7 +668,49 @@ export function buildComparisonSnapshot({ mode, snapshots } = {}) {
       identityBasis: snapshot.sourceBasis.identityBasis ?? "unknown",
       resources: snapshot.sourceBasis.resources ?? []
     }
+  };
+}
+
+// A single real run uses the same artifact, source and model evidence checks.
+// Consumers must still check comparability across its different months.
+export function buildRunEvidenceSnapshot(input) {
+  const snapshot = prepareSnapshot(input);
+  const monthRows = snapshot.periods.map(period => ({
+    period,
+    items: [monthCell(snapshot, period)]
   }));
+  const monthData = {
+    items: monthRows,
+    intersectionSet: new Set(snapshot.periods)
+  };
+  return {
+    schemaVersion: 1,
+    calendar: "UTC",
+    selection: selectionProjection(snapshot),
+    months: monthRows.map(month => ({ period: month.period, ...month.items[0] })),
+    models: Object.fromEntries(MODEL_DEFINITIONS.map(definition => [
+      definition.key,
+      compareModel(definition.key, [snapshot], monthData)
+    ]))
+  };
+}
+
+export function buildComparisonSnapshot({ mode, snapshots } = {}) {
+  const selected = validateSelections(mode, snapshots);
+  const monthSets = selected.map(item => new Set(item.periods));
+  const union = [...new Set(monthSets.flatMap(set => [...set]))].sort();
+  const intersection = union.filter(period => monthSets.every(set => set.has(period)));
+  const intersectionSet = new Set(intersection);
+  const monthRows = union.map(period => ({
+    period,
+    items: selected.map(snapshot => monthCell(snapshot, period))
+  }));
+  const months = { union, intersection, items: monthRows, intersectionSet };
+  const models = Object.fromEntries(MODEL_DEFINITIONS.map(definition => [
+    definition.key,
+    compareModel(definition.key, selected, months)
+  ]));
+  const selections = selected.map(selectionProjection);
   const warnings = [...new Set(selected
     .filter(snapshot => ["gitee", "gitlab"].includes(snapshot.identity?.platform))
     .map(snapshot => snapshot.identity.platform))]
