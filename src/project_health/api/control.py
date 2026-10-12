@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
-from pydantic import BaseModel, ConfigDict, Field, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, model_validator
 
 from project_health import __version__
 from project_health.api import curated
@@ -38,9 +38,12 @@ from project_health.application.curated_import import (
     validate_workspace_paths as _validate_workspace_paths,
 )
 from project_health.application.jobs import WorkspaceOperationLock
+from project_health.application.curated_archive_workflow import CuratedArchiveWorkflow
+from project_health.application.curated_backup import CuratedBackupError, MAX_RUNS
+from project_health.application.curated_restore import CuratedRestoreError
 from project_health.build_identity import get_build_identity
 from project_health.application.platform_registry import PlatformRegistry
-from project_health.platforms import DEFAULT_INSTANCES
+from project_health.platforms import DEFAULT_INSTANCES, validate_repository_identity
 
 
 SESSION_HEADER = "X-Project-Health-Session"
@@ -113,6 +116,32 @@ class CuratedImportRequest(BaseModel):
     preview_id: Annotated[StrictStr, Field(min_length=24, max_length=128)]
 
 
+class ArchiveRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    schema_version: Annotated[StrictInt, Field(ge=1, le=2)]
+    repo: Annotated[StrictStr, Field(min_length=1, max_length=1024)]
+    source_run_id: Annotated[StrictStr, Field(min_length=1, max_length=128)]
+    repository_identity: dict[str, StrictStr] | None = None
+
+    @model_validator(mode="after")
+    def check_identity(self):
+        if self.schema_version == 1:
+            if "repository_identity" in self.model_fields_set:
+                raise ValueError("v1 selection cannot carry a v2 identity")
+        else:
+            identity = validate_repository_identity(self.repository_identity)
+            if identity["platform"] not in {"gitee", "gitlab"} or identity["path"] != self.repo:
+                raise ValueError("repository identity does not match this run")
+        return self
+
+
+class ArchiveBackupRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    selections: Annotated[list[ArchiveRunRequest], Field(min_length=1, max_length=MAX_RUNS)]
+
+
 class WorkspaceBusyError(RuntimeError):
     """The selected workspace has pending/running work or an active mutation."""
 
@@ -173,6 +202,9 @@ class ControlRuntime:
         default_factory=dict, init=False, repr=False
     )
     _curated_service: CuratedImportService | None = field(
+        default=None, init=False, repr=False
+    )
+    _archive_service: CuratedArchiveWorkflow | None = field(
         default=None, init=False, repr=False
     )
     _activation_operation_lock: WorkspaceOperationLock | None = field(
@@ -325,6 +357,44 @@ class ControlRuntime:
             self._ensure_mutations_enabled()
             return self._curated_import_service().commit(preview_id)
 
+    def prepare_archive_backup(self, selections: list[dict[str, object]]) -> dict[str, object]:
+        with self._activation_lock:
+            self._ensure_mutations_enabled()
+            self.ensure_workspace_paths_safe()
+            return self._archive_workflow().prepare_backup(selections)
+
+    def take_archive_backup(self, backup_id: str) -> bytes:
+        """Native-only binary consumption; never exposed as an HTTP download."""
+        with self._activation_lock:
+            self._ensure_mutations_enabled()
+            self.ensure_workspace_paths_safe()
+            return self._archive_workflow().take_backup(backup_id)
+
+    def register_archive_source(self, path: str | Path) -> dict[str, object]:
+        """Native-only path registration; public callers receive an opaque ticket."""
+        with self._activation_lock:
+            self._ensure_mutations_enabled()
+            self.ensure_workspace_paths_safe()
+            return self._archive_workflow().register_source(Path(path))
+
+    def preview_archive_restore(self, selection_id: str) -> dict[str, object]:
+        with self._activation_lock:
+            self._ensure_mutations_enabled()
+            self.ensure_workspace_paths_safe()
+            return self._archive_workflow().preview_restore(selection_id)
+
+    def commit_archive_restore(self, preview_id: str) -> dict[str, object]:
+        with self._activation_lock:
+            self._ensure_mutations_enabled()
+            self.ensure_workspace_paths_safe()
+            return self._archive_workflow().commit_restore(preview_id)
+
+    def cancel_archive_restore(self, preview_id: str) -> dict[str, str]:
+        # Commit holds the activation lock. Cancellation must reach its event
+        # without waiting for that lock or starting a different workflow.
+        service = self._archive_service
+        return service.discard_restore(preview_id) if service is not None else {"status": "discarded"}
+
     def register_workspace_selection(self, path: str | Path, window_key: str) -> str:
         """Bind a native-selected workspace root to the owning desktop window."""
 
@@ -370,16 +440,21 @@ class ControlRuntime:
                 raise
 
     def stop(self) -> None:
-        with self._activation_lock:
-            self._stopping = True
-            activation_lock = self._activation_operation_lock
-            self._activation_operation_lock = None
-            if activation_lock is not None and self.runner.is_running:
-                self.runner.stop(wait=False, timeout=None)
-            if activation_lock is not None:
-                activation_lock.release()
-            if self.runner.is_running:
-                self.runner.stop(wait=True, timeout=None)
+        archive_service = self._archive_service
+        try:
+            if archive_service is not None:
+                archive_service.close()
+        finally:
+            with self._activation_lock:
+                self._stopping = True
+                activation_lock = self._activation_operation_lock
+                self._activation_operation_lock = None
+                if activation_lock is not None and self.runner.is_running:
+                    self.runner.stop(wait=False, timeout=None)
+                if activation_lock is not None:
+                    activation_lock.release()
+                if self.runner.is_running:
+                    self.runner.stop(wait=True, timeout=None)
 
     def _ensure_mutations_enabled(self) -> None:
         if self._stopping:
@@ -406,6 +481,15 @@ class ControlRuntime:
                     query_backend=data_access.get_backend,
                 )
             return self._curated_service
+
+    def _archive_workflow(self) -> CuratedArchiveWorkflow:
+        with self._activation_lock:
+            if self._archive_service is None:
+                self.ensure_workspace_paths_safe()
+                self._archive_service = CuratedArchiveWorkflow(
+                    self.workspace_root, import_service=self._curated_import_service()
+                )
+            return self._archive_service
 
     def workspace_status(self, runs: list[dict[str, object]]) -> dict[str, object]:
         self.ensure_workspace_paths_safe()
@@ -512,6 +596,10 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
                 "workspace_status",
                 "preview_curated_import",
                 "commit_curated_import",
+                "prepare_archive_backup",
+                "preview_archive_restore",
+                "commit_archive_restore",
+                "cancel_archive_restore",
             ],
             "limits": {
                 "repository_count": 50,
@@ -645,6 +733,41 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
         try:
             return runtime.commit_curated_import(payload.preview_id)
         except CuratedImportError as exc:
+            raise _curated_import_http_error(exc) from exc
+
+    @router.post("/archives/backups")
+    def archive_backup(payload: ArchiveBackupRequest) -> dict[str, object]:
+        try:
+            selections = [item.model_dump(exclude_unset=True) for item in payload.selections]
+            return runtime.prepare_archive_backup(selections)
+        except (CuratedBackupError, CuratedRestoreError, CuratedImportError) as exc:
+            raise _curated_import_http_error(exc) from exc
+        except RunnerBusyError as exc:
+            raise _runner_busy() from exc
+
+    @router.post("/archives/restore/preview")
+    def archive_restore_preview(payload: CuratedPreviewRequest) -> dict[str, object]:
+        try:
+            return runtime.preview_archive_restore(payload.selection_id)
+        except (CuratedRestoreError, CuratedImportError) as exc:
+            raise _curated_import_http_error(exc) from exc
+        except RunnerBusyError as exc:
+            raise _runner_busy() from exc
+
+    @router.post("/archives/restore/commit")
+    def archive_restore_commit(payload: CuratedImportRequest) -> dict[str, object]:
+        try:
+            return runtime.commit_archive_restore(payload.preview_id)
+        except (CuratedRestoreError, CuratedImportError) as exc:
+            raise _curated_import_http_error(exc) from exc
+        except RunnerBusyError as exc:
+            raise _runner_busy() from exc
+
+    @router.post("/archives/restore/cancel")
+    def archive_restore_cancel(payload: CuratedImportRequest) -> dict[str, str]:
+        try:
+            return runtime.cancel_archive_restore(payload.preview_id)
+        except CuratedRestoreError as exc:
             raise _curated_import_http_error(exc) from exc
 
     @router.post("/preflight", response_model=PreflightResponse)
@@ -849,9 +972,9 @@ def _storage_unavailable() -> HTTPException:
     )
 
 
-def _curated_import_http_error(error: CuratedImportError) -> HTTPException:
+def _curated_import_http_error(error: CuratedImportError | CuratedBackupError | CuratedRestoreError) -> HTTPException:
     return HTTPException(
-        status_code=error.status_code,
+        status_code=getattr(error, "status_code", 422),
         detail={"code": error.code, "message": error.message},
     )
 

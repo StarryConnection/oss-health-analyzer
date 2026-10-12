@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -31,6 +32,9 @@ from .application.jobs import (
     SerialJobRunner,
 )
 from .application.curated_import import CuratedImportError, CuratedImportService
+from .application.curated_archive_workflow import read_archive_file, write_new_archive
+from .application.curated_backup import CuratedBackupError, build_curated_backup
+from .application.curated_restore import CuratedRestoreError, CuratedRestoreService
 from .ingestion.batch import BatchConfigError, load_batch_config
 from .ingestion.sanitization import sanitize_error_message
 from .local_app import (
@@ -155,6 +159,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     curated_import.add_argument("--json", action="store_true", help="print machine-readable JSON")
     curated_import.set_defaults(handler=_curated_import_command)
+
+    backup = subparsers.add_parser("backup", help="create, preview or restore bounded curated ZIP archives offline")
+    backup_actions = backup.add_subparsers(dest="backup_action", required=True)
+    for action in ("create", "preview", "restore"):
+        command = backup_actions.add_parser(action)
+        command.add_argument("--project-root", required=True, type=Path, help="explicit source or target workspace")
+        command.add_argument("--json", action="store_true", help="print machine-readable JSON")
+        if action == "create":
+            command.add_argument("--selection-file", required=True, type=Path, help="JSON object containing a selections list")
+            command.add_argument("--output", required=True, type=Path, help="new .zip target; existing files are never replaced")
+        else:
+            command.add_argument("--archive", required=True, type=Path, help="explicitly selected .zip source")
+            if action == "restore":
+                command.add_argument("--expected-sha256", required=True, help="archive SHA-256 from the reviewed preview")
+        command.set_defaults(handler=_backup_command)
 
     app = subparsers.add_parser("app", help="run the local project health web application")
     app.add_argument(
@@ -408,6 +427,69 @@ def _retry_command(args: argparse.Namespace) -> int:
         return _runtime_error(exc)
     _print_job_record(record, as_json=args.json)
     return 0
+
+
+def _archive_selections(path: Path) -> list[dict[str, Any]]:
+    from .application.curated_import import _parse_object
+    try:
+        with path.open("rb") as source:
+            payload = source.read(1024 * 1024 + 1)
+        if len(payload) > 1024 * 1024:
+            raise ValueError("selection file exceeds limit")
+        document = _parse_object(payload, path.name)
+        if set(document) != {"selections"} or not isinstance(document["selections"], list):
+            raise ValueError("invalid selections document")
+        selections = document["selections"]
+        for item in selections:
+            if not isinstance(item, dict):
+                raise ValueError("invalid run selection")
+            fields = {"schema_version", "repo", "source_run_id"}
+            if item.get("schema_version") == 2:
+                fields.add("repository_identity")
+            if set(item) != fields:
+                raise ValueError("unknown or missing run selection field")
+        return selections
+    except (OSError, TypeError, ValueError, CuratedImportError) as exc:
+        raise CuratedBackupError("invalid_selection", "运行选择文件无效、超限或不可读取") from exc
+
+
+def _backup_command(args: argparse.Namespace) -> int:
+    service = None
+    try:
+        if args.backup_action == "create":
+            backup = build_curated_backup(args.project_root, _archive_selections(args.selection_file))
+            write_new_archive(args.output, backup.archive)
+            result = {"status": "saved", "schema_version": 1, "run_count": backup.manifest["run_count"],
+                      "file_count": backup.manifest["payload_file_count"], "archive_byte_count": len(backup.archive),
+                      "archive_sha256": sha256(backup.archive).hexdigest()}
+        else:
+            payload = read_archive_file(args.archive)
+            digest = sha256(payload).hexdigest()
+            if args.backup_action == "restore" and digest != args.expected_sha256:
+                raise CuratedRestoreError("archive_changed", "归档摘要与已审阅预览不一致；请重新预览", status_code=409)
+            service = CuratedRestoreService(args.project_root, import_service=CuratedImportService(
+                args.project_root, query_backend=_cli_import_backend
+            ))
+            preview = service.preview(payload)
+            if args.backup_action == "preview":
+                result = {**preview, "archive_sha256": digest}
+            elif not preview["can_restore"]:
+                result = {"status": "blocked", "preview": preview, "archive_sha256": digest}
+            else:
+                if sha256(read_archive_file(args.archive)).hexdigest() != digest:
+                    raise CuratedRestoreError("archive_changed", "归档在预览后发生变化；请重新预览", status_code=409)
+                result = {**service.commit(preview["preview_id"]), "archive_sha256": digest}
+        print(json.dumps(result, ensure_ascii=False, indent=None if args.json else 2))
+        return 0 if result["status"] in {"saved", "ready", "imported", "unchanged"} else 1
+    except (CuratedBackupError, CuratedRestoreError, CuratedImportError) as exc:
+        print(json.dumps({"status": "error", "code": exc.code, "message": exc.message}, ensure_ascii=False))
+        return 1
+    except KeyboardInterrupt:
+        print(json.dumps({"status": "cancelled", "message": "已取消归档操作；已完成运行保留，未完成运行未提交"}, ensure_ascii=False))
+        return 130
+    finally:
+        if service is not None:
+            service.close()
 
 
 def _curated_import_command(args: argparse.Namespace) -> int:

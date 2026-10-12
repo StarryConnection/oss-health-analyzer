@@ -268,7 +268,7 @@
             v-if="controlAvailable && desktopBridgeAvailable"
             class="primary-button"
             type="button"
-            :disabled="workspaceActionBusy"
+            :disabled="workspaceOperationsBusy"
             @click="beginCuratedImport"
           >
             导入已有成果
@@ -277,7 +277,7 @@
             v-if="controlAvailable && desktopBridgeAvailable"
             class="secondary-button"
             type="button"
-            :disabled="workspaceActionBusy"
+            :disabled="workspaceOperationsBusy"
             @click="beginWorkspaceSelection"
           >
             选择或准备工作区
@@ -355,24 +355,24 @@
           v-if="workspaceActionRecovery === 'reconcile'"
           class="secondary-button compact"
           type="button"
-          :disabled="workspaceActionBusy || runsLoading || workspaceLoading"
+          :disabled="workspaceOperationsBusy || runsLoading || workspaceLoading"
           @click="reconcileImportOutcome"
         >重新检查当前结果</button>
         <button
           v-if="workspaceActionRecovery === 'preview' && desktopBridgeAvailable"
           class="secondary-button compact"
           type="button"
-          :disabled="workspaceActionBusy"
+          :disabled="workspaceOperationsBusy"
           @click="beginCuratedImport"
         >重新选择并预览</button>
         <button
           v-else-if="workspaceActionRecovery === 'workspace' && desktopBridgeAvailable"
           class="secondary-button compact"
           type="button"
-          :disabled="workspaceActionBusy"
+          :disabled="workspaceOperationsBusy"
           @click="pendingWorkspaceSelection ? refreshWorkspaceStatus() : beginWorkspaceSelection()"
         >{{ pendingWorkspaceSelection ? "刷新工作区状态" : "重新选择工作区" }}</button>
-        <button v-else class="secondary-button compact" type="button" :disabled="workspaceActionBusy" @click="refreshWorkspaceStatus">
+        <button v-else class="secondary-button compact" type="button" :disabled="workspaceOperationsBusy" @click="refreshWorkspaceStatus">
           重新读取状态
         </button>
       </div>
@@ -393,10 +393,10 @@
           <button
             class="primary-button"
             type="button"
-            :disabled="workspaceActionBusy || !workspaceActions.canActivateWorkspace"
+            :disabled="workspaceOperationsBusy || !workspaceActions.canActivateWorkspace"
             @click="activateSelectedWorkspace"
           >{{ workspaceActionBusy ? "正在检查并切换" : "切换并重新打开" }}</button>
-          <button class="secondary-button" type="button" :disabled="workspaceActionBusy" @click="clearWorkspaceSelection">
+          <button class="secondary-button" type="button" :disabled="workspaceOperationsBusy" @click="clearWorkspaceSelection">
             取消
           </button>
         </div>
@@ -452,7 +452,7 @@
           <div>
             <strong>{{ workspaceActions.title }}</strong>
             <p>{{ workspaceActions.message }}</p>
-            <button class="secondary-button compact" type="button" :disabled="workspaceLoading || workspaceActionBusy" @click="refreshWorkspaceStatus">刷新工作区状态</button>
+            <button class="secondary-button compact" type="button" :disabled="workspaceLoading || workspaceOperationsBusy" @click="refreshWorkspaceStatus">刷新工作区状态</button>
           </div>
         </div>
         <div class="workspace-confirm-actions">
@@ -460,10 +460,10 @@
             v-if="curatedPreview.can_import"
             class="primary-button"
             type="button"
-            :disabled="workspaceActionBusy || !workspaceActions.canConfirmImport"
+            :disabled="workspaceOperationsBusy || !workspaceActions.canConfirmImport"
             @click="confirmCuratedImport"
           >{{ workspaceActionBusy ? "正在导入" : "确认导入" }}</button>
-          <button class="secondary-button" type="button" :disabled="workspaceActionBusy" @click="clearCuratedPreview">
+          <button class="secondary-button" type="button" :disabled="workspaceOperationsBusy" @click="clearCuratedPreview">
             取消预览
           </button>
         </div>
@@ -515,6 +515,16 @@
         </template>
       </div>
 
+      <ArchivePanel
+        v-if="controlAvailable && workspaceId"
+        :selected-runs="archiveSelectedRuns"
+        :workspace-id="workspaceId"
+        :action-allowed="workspaceActions.allowed && !workspaceActionBusy"
+        :action-message="workspaceActions.message"
+        @busy="archiveBusy = $event"
+        @restored="refreshData()"
+      />
+
       <div v-if="runsLoading && !runs.length" class="workspace-state-card" aria-live="polite">
         <span class="spinner"></span><div><strong>正在读取数据资料库</strong></div>
       </div>
@@ -528,6 +538,12 @@
       </div>
       <div v-else class="workspace-run-grid">
         <article v-for="run in visibleRuns" :key="runIdentity(run)" class="workspace-run-card">
+          <label v-if="controlAvailable && workspaceId" class="library-favorite-filter">
+            <input type="checkbox" :checked="archiveSelections.includes(runIdentity(run))"
+              :disabled="workspaceOperationsBusy || (!archiveSelections.includes(runIdentity(run)) && archiveSelections.length >= 32)"
+              @change="toggleArchiveSelection(run, $event.target.checked)" />
+            选择此运行备份
+          </label>
           <div class="workspace-run-heading">
             <div>
               <strong>{{ run.repo }}</strong>
@@ -647,6 +663,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import DiagnosticReportPanel from "./DiagnosticReportPanel.vue";
+import ArchivePanel from "./ArchivePanel.vue";
 import FluentSelect from "./FluentSelect.vue";
 import { filterAndSortRuns } from "../runLibrary.js";
 import { repositoryMetadataKey, runMetadataKey } from "../libraryMetadata.js";
@@ -747,6 +764,21 @@ const workspaceError = ref("");
 const desktopBridgeAvailable = ref(false);
 const bridgeChecked = ref(false);
 const workspaceActionBusy = ref(false);
+const archiveBusy = ref(false);
+const archiveSelections = ref([]);
+const workspaceOperationsBusy = computed(() => workspaceActionBusy.value || archiveBusy.value);
+const archiveSelectedRuns = computed(() => props.runs.filter((run) => archiveSelections.value.includes(runIdentity(run))));
+function toggleArchiveSelection(run, checked) {
+  if (workspaceOperationsBusy.value) return;
+  const key = runIdentity(run);
+  if (!checked) archiveSelections.value = archiveSelections.value.filter((item) => item !== key);
+  else if (!archiveSelections.value.includes(key) && archiveSelections.value.length < 32) archiveSelections.value.push(key);
+}
+watch(() => props.workspaceId, () => { archiveSelections.value = []; });
+watch(() => props.runs, () => {
+  const valid = new Set(props.runs.map(runIdentity));
+  archiveSelections.value = archiveSelections.value.filter((key) => valid.has(key));
+});
 const workspaceActionMessage = ref("");
 const workspaceActionError = ref("");
 const workspaceActionRecovery = ref("");
@@ -1043,6 +1075,7 @@ function handlePywebviewReady() {
 }
 
 async function beginCuratedImport() {
+  if (workspaceOperationsBusy.value) return;
   const api = nativeApi();
   if (!controlAvailable || !api || typeof api.select_curated_source !== "function") {
     workspaceActionError.value = "目录选择仅在 Project Health Studio 桌面窗口提供。";
@@ -1088,6 +1121,7 @@ async function beginCuratedImport() {
 }
 
 async function confirmCuratedImport() {
+  if (workspaceOperationsBusy.value) return;
   const previewId = curatedPreview.value?.preview_id;
   if (!previewId || !workspaceActions.value.canConfirmImport) {
     return;
@@ -1136,6 +1170,7 @@ async function confirmCuratedImport() {
 }
 
 async function beginWorkspaceSelection() {
+  if (workspaceOperationsBusy.value) return;
   const api = nativeApi();
   if (!controlAvailable || !api || typeof api.select_workspace !== "function") {
     workspaceActionError.value = "目录选择仅在 Project Health Studio 桌面窗口提供。";
@@ -1174,6 +1209,7 @@ async function beginWorkspaceSelection() {
 }
 
 async function activateSelectedWorkspace() {
+  if (workspaceOperationsBusy.value) return;
   const api = nativeApi();
   const selection = pendingWorkspaceSelection.value;
   if (!api || typeof api.activate_workspace !== "function" || !selection?.selectionId) {

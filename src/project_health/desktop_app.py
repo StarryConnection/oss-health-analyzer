@@ -567,6 +567,97 @@ class DesktopBridge:
                     _LOGGER.warning("Unable to remove a temporary report file")
             self._report_save_lock.release()
 
+    def choose_archive_file(self) -> dict[str, object]:
+        """Only a native OPEN dialog can register an archive source path."""
+        if not self._authorized_window():
+            return self._failed("unauthorized_origin", "请从本应用窗口操作。")
+        if self._runtime is None or self._session.restart_root is not None:
+            return self._failed("workspace_unavailable", "当前工作区不可用，请重新打开后操作。")
+        if not self._report_save_lock.acquire(blocking=False):
+            return self._failed("archive_dialog_busy", "保存或选择窗口已经打开，请先完成或取消。")
+        try:
+            try:
+                selected = self._window.create_file_dialog(
+                    self._webview.FileDialog.OPEN, allow_multiple=False, file_types=("ZIP (*.zip)",)
+                )
+            except Exception:
+                return self._failed("native_dialog_failed", "无法打开系统文件窗口，请稍后重试。")
+            if selected is None or selected == [] or selected == ():
+                return {"status": "cancelled"}
+            if isinstance(selected, (str, Path)):
+                selected = [selected]
+            if (not isinstance(selected, (list, tuple)) or len(selected) != 1
+                    or not isinstance(selected[0], (str, Path)) or not Path(selected[0]).is_absolute()):
+                return self._failed("invalid_archive_source", "请选择一个 ZIP 归档文件。")
+            if not self._authorized_window() or self._session.restart_root is not None:
+                return self._failed("workspace_restarting", "应用状态已经变化，请重新选择归档。")
+            return {"status": "selected", **self._runtime.register_archive_source(selected[0])}
+        except Exception as exc:
+            from project_health.application.curated_restore import CuratedRestoreError
+            if isinstance(exc, CuratedRestoreError):
+                return self._failed(exc.code, exc.message)
+            return self._failed("archive_selection_failed", "无法登记归档，请重新选择。")
+        finally:
+            self._report_save_lock.release()
+
+    def save_curated_archive(self, backup_id: str, filename: str) -> dict[str, object]:
+        """Consume server-owned bytes and save them through a native ZIP dialog."""
+        if not self._authorized_window():
+            return self._failed("unauthorized_origin", "请从本应用窗口操作。")
+        if self._runtime is None or self._session.restart_root is not None:
+            return self._failed("workspace_unavailable", "当前工作区不可用，请重新打开后操作。")
+        if (not isinstance(backup_id, str) or not 24 <= len(backup_id) <= 128
+                or not isinstance(filename, str) or re.fullmatch(r'[^<>:"/\\|?*\x00-\x1f]{1,180}\.zip', filename) is None):
+            return self._failed("invalid_archive", "归档标识或文件名无效。")
+        if not self._report_save_lock.acquire(blocking=False):
+            return self._failed("archive_dialog_busy", "保存或选择窗口已经打开，请先完成或取消。")
+        temporary = None
+        try:
+            payload = self._runtime.take_archive_backup(backup_id)
+            try:
+                selected = self._window.create_file_dialog(
+                    self._webview.FileDialog.SAVE, allow_multiple=False,
+                    save_filename=filename, file_types=("ZIP (*.zip)",)
+                )
+            except Exception:
+                return self._failed("native_dialog_failed", "无法打开系统保存窗口，请重新生成归档。")
+            if selected is None or selected == [] or selected == ():
+                return {"status": "cancelled", "message": "已取消保存；再次保存请重新生成归档。"}
+            if isinstance(selected, (str, Path)):
+                selected = [selected]
+            if not isinstance(selected, (list, tuple)) or len(selected) != 1 or not isinstance(selected[0], (str, Path)):
+                return self._failed("invalid_archive_target", "请选择一个 ZIP 文件。")
+            target = Path(selected[0])
+            if not target.is_absolute():
+                return self._failed("invalid_archive_target", "请选择有效的保存位置。")
+            if not target.suffix:
+                target = target.with_suffix(".zip")
+            if target.suffix.lower() != ".zip":
+                return self._failed("invalid_archive_target", "保存文件的扩展名必须为 ZIP。")
+            if not self._authorized_window() or self._session.restart_root is not None:
+                return self._failed("workspace_restarting", "应用状态已经变化，请重新生成归档。")
+            with tempfile.NamedTemporaryFile(mode="wb", prefix=".project-health-archive-", suffix=".tmp",
+                                             dir=target.parent, delete=False) as stream:
+                temporary = Path(stream.name)
+                stream.write(payload)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, target)
+            temporary = None
+            return {"status": "saved", "message": "归档已保存。", "archive_byte_count": len(payload)}
+        except Exception as exc:
+            from project_health.application.curated_restore import CuratedRestoreError
+            if isinstance(exc, CuratedRestoreError):
+                return self._failed(exc.code, exc.message)
+            return self._failed("archive_save_failed", "无法保存归档；旧目标保留，请检查目标目录后重新生成。")
+        finally:
+            if temporary is not None:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    _LOGGER.warning("Unable to remove a temporary archive file")
+            self._report_save_lock.release()
+
     def select_workspace(self) -> dict[str, str]:
         if not self._authorized_window():
             return self._failed("unauthorized_origin", "请从本应用窗口操作。")

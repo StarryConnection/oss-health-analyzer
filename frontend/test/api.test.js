@@ -26,6 +26,10 @@ import {
   fetchHealthExplanation,
   hasControlSession,
   importCuratedResults,
+  prepareCuratedArchive,
+  previewCuratedArchive,
+  restoreCuratedArchive,
+  cancelCuratedArchive,
   isSameOriginControlBase,
   preflightRepositoryAnalysis,
   previewCuratedImport,
@@ -39,6 +43,32 @@ const SESSION_VALUE = "frontend-test-session-value-0123456789";
 const originalDocument = globalThis.document;
 const originalFetch = globalThis.fetch;
 const originalSetTimeout = globalThis.setTimeout;
+
+test("archive endpoints use session-bound opaque tickets and project only selected run fields", async () => {
+  globalThis.document = documentWithSession(SESSION_VALUE);
+  const calls = [];
+  globalThis.fetch = async (url, options) => { calls.push({url, options}); return jsonResponse({status: "ready"}); };
+  const signal = new AbortController().signal;
+  const run = {repo: "example/project", source_run_id: "run-001", schema_version: 1, local_path: "private", note: "not archived"};
+  await prepareCuratedArchive([run], {signal});
+  await previewCuratedArchive("x".repeat(32), {signal});
+  await cancelCuratedArchive("y".repeat(32), {signal});
+  assert.deepEqual(JSON.parse(calls[0].options.body), {selections: [{repo: run.repo, source_run_id: run.source_run_id, schema_version: 1}]});
+  assert.deepEqual(calls.map((call) => call.url), ["/api/v1/control/archives/backups", "/api/v1/control/archives/restore/preview", "/api/v1/control/archives/restore/cancel"]);
+  assert.ok(calls.every((call) => call.options.headers["X-Project-Health-Session"] === SESSION_VALUE));
+  assert.ok(calls.every((call) => call.options.method === "POST" && call.options.signal));
+});
+
+test("archive partial results retain each outcome and reject inconsistent success counts", async () => {
+  globalThis.document = documentWithSession(SESSION_VALUE);
+  const response = {status: "partial", summary: {run_count: 3, imported_run_count: 1, unchanged_run_count: 0,
+    conflict_count: 1, invalid_count: 0, failed_run_count: 0, not_processed_run_count: 1},
+    runs: [{state: "imported"}, {state: "conflict"}, {state: "not_processed"}]};
+  globalThis.fetch = async () => jsonResponse(response);
+  assert.deepEqual(await restoreCuratedArchive("x".repeat(32)), response);
+  globalThis.fetch = async () => jsonResponse({...response, summary: {...response.summary, run_count: 4}});
+  await assert.rejects(restoreCuratedArchive("x".repeat(32)), (error) => error.code === "invalid_restore_result");
+});
 
 
 afterEach(() => {

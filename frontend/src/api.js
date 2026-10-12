@@ -386,6 +386,44 @@ export function previewCuratedImport(selectionId) {
   });
 }
 
+export function prepareCuratedArchive(runs, { signal } = {}) {
+  const selections = runs.map((run) => ({
+    schema_version: run.schema_version ?? 1, repo: run.repo, source_run_id: run.source_run_id,
+    ...(run.schema_version === 2 ? { repository_identity: { ...run.repository_identity } } : {})
+  }));
+  return requestControlJson("/archives/backups", {
+    method: "POST", payload: { selections }, signal, timeoutMs: CURATED_OPERATION_TIMEOUT_MS
+  });
+}
+
+export function previewCuratedArchive(selectionId, { signal } = {}) {
+  return requestControlJson("/archives/restore/preview", {
+    method: "POST", payload: { selection_id: selectionId }, signal, timeoutMs: CURATED_OPERATION_TIMEOUT_MS
+  });
+}
+
+export function restoreCuratedArchive(previewId, { signal } = {}) {
+  return requestControlJson("/archives/restore/commit", {
+    method: "POST", payload: { preview_id: previewId }, signal, timeoutMs: CURATED_OPERATION_TIMEOUT_MS
+  }).then((result) => {
+    const counts = ["run_count", "imported_run_count", "unchanged_run_count", "not_processed_run_count",
+      "failed_run_count", "conflict_count", "invalid_count"].map((key) => result?.summary?.[key]);
+    if (!["imported", "unchanged", "partial", "cancelled", "failed"].includes(result?.status)
+        || counts.some((count) => !Number.isInteger(count) || count < 0)
+        || counts[0] !== counts.slice(1).reduce((sum, count) => sum + count, 0)
+        || !Array.isArray(result?.runs) || result.runs.length !== counts[0]) {
+      throw new ApiError("恢复结果无法核对，请刷新资料库确认已完成运行。", 0, "invalid_restore_result");
+    }
+    return result;
+  });
+}
+
+export function cancelCuratedArchive(previewId, { signal } = {}) {
+  return requestControlJson("/archives/restore/cancel", {
+    method: "POST", payload: { preview_id: previewId }, signal, timeoutMs: CURATED_OPERATION_TIMEOUT_MS
+  });
+}
+
 export function importCuratedResults(previewId) {
   return requestControlJson("/curated/imports", {
     method: "POST",
