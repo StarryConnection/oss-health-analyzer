@@ -1027,7 +1027,7 @@ function renderMetricTable(selection) {
     METRIC_COLUMNS.map(([metric]) => `<td title="${escapeHtml(month.metricStates[metric]?.reason ?? month.metricStates[metric]?.status)}">${escapeHtml(displayMetric(month, metric))}</td>`).join("") +
     `<td>${escapeHtml(month.reasons.join(", "))}</td></tr>`).join("");
   if (!rows) return "<p>该运行没有可导出的月份指标行。</p>";
-  return `<div class="table-scroll"><table><thead><tr>${headings.map(value => `<th>${escapeHtml(value)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  return `<div class="table-scroll" tabindex="0" aria-label="逐月指标表，可横向滚动"><table><thead><tr>${headings.map(value => `<th>${escapeHtml(value)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 function renderRawModels(selection) {
@@ -1035,9 +1035,9 @@ function renderRawModels(selection) {
     const model = selection.models[key];
     if (!model) return `<section><h4>${key}</h4><p>没有可用模型成果。</p></section>`;
     const periods = model.periods.map(period => `<article><h5>${escapeHtml(period.period)}</h5><p>总分：${escapeHtml(period.score)}；可用分项：${escapeHtml(period.availableComponentKeys.join(", ") || "无")}</p>` +
-      `<table><thead><tr><th>分项</th><th>得分</th><th>可用</th><th>有效权重</th><th>贡献</th></tr></thead><tbody>` +
+      `<div class="table-scroll" tabindex="0" aria-label="模型分项表，可横向滚动"><table class="model-table"><thead><tr><th>分项</th><th>得分</th><th>可用</th><th>有效权重</th><th>贡献</th></tr></thead><tbody>` +
       period.components.map(component => `<tr><td>${escapeHtml(component.label)}</td><td>${escapeHtml(component.score)}</td><td>${component.available ? "是" : "否"}</td><td>${escapeHtml(component.effectiveWeight)}</td><td>${escapeHtml(component.contribution)}</td></tr>`).join("") +
-      `</tbody></table></article>`).join("");
+      `</tbody></table></div></article>`).join("");
     return `<section><h4>${escapeHtml(key)} · ${escapeHtml(model.modelId)}</h4><p>内嵌参数：</p><pre>${escapeHtml(JSON.stringify(model.parameters, null, 2))}</pre>${periods}</section>`;
   }).join("");
 }
@@ -1047,9 +1047,9 @@ function renderComparisonModels(projection) {
     const model = projection.comparison.models[key];
     if (!model) return "";
     const periods = model.periods.map(period => `<article><h4>${escapeHtml(period.period)} · ${period.comparable ? "可比较" : "不可排名"}</h4><p>原因：${escapeHtml(period.reasons.join(", ") || "无")}</p>` +
-      `<table><thead><tr><th>运行</th><th>总分</th><th>分项</th><th>得分</th><th>有效权重</th><th>贡献</th></tr></thead><tbody>` +
+      `<div class="table-scroll" tabindex="0" aria-label="比较分项表，可横向滚动"><table class="model-table"><thead><tr><th>运行</th><th>总分</th><th>分项</th><th>得分</th><th>有效权重</th><th>贡献</th></tr></thead><tbody>` +
       period.items.map(item => item.components.map(component => `<tr><td>${escapeHtml(item.itemIndex == null ? "未匹配" : projection.selections[item.itemIndex]?.repo)}</td><td>${escapeHtml(item.score)}</td><td>${escapeHtml(component.label)}</td><td>${escapeHtml(component.score)}</td><td>${escapeHtml(component.effectiveWeight)}</td><td>${escapeHtml(component.contribution)}</td></tr>`).join("")).join("") +
-      `</tbody></table></article>`).join("");
+      `</tbody></table></div></article>`).join("");
     const configs = model.configurations.map(configuration => `<article><h4>运行 ${configuration.itemIndex + 1} · ${escapeHtml(configuration.modelId)}</h4><pre>${escapeHtml(JSON.stringify(configuration.parameters, null, 2))}</pre></article>`).join("");
     return `<section><h3>${escapeHtml(key)} 可比性：${model.comparable ? "可排名" : "不可排名"}</h3><p>原因：${escapeHtml(model.reasons.join(", ") || "无")}</p>${configs}${periods}</section>`;
   }).join("");
@@ -1089,7 +1089,7 @@ export function comparisonHtmlReport(snapshot) {
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width,initial-scale=1">` +
     `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">` +
-    `<title>项目健康度比较报告</title><style>body{font:14px/1.6 system-ui,sans-serif;margin:24px;color:#17233b}h1,h2,h3,h4,h5,td,th,dd{overflow-wrap:anywhere}.selection{margin:2rem 0;border-top:1px solid #cbd5e1;padding-top:1rem}dl{display:grid;grid-template-columns:minmax(8rem,14rem) 1fr;gap:.25rem .8rem}dd{margin:0;word-break:break-word}table{border-collapse:collapse;min-width:1100px;width:100%;margin:1rem 0}th,td{border:1px solid #b8c2cf;padding:.4rem .55rem;text-align:left}th{background:#f1f5f9}.table-scroll{overflow:auto}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f7f9fc;padding:.75rem;border:1px solid #d8e0e9}article{margin:1rem 0}@media print{body{margin:0;font-size:9pt}.table-scroll{overflow:visible}table{min-width:0;font-size:7pt;break-inside:auto}.selection{break-before:page}}</style></head><body>` +
+    `<title>项目健康度比较报告</title><style>body{font:14px/1.6 system-ui,sans-serif;margin:24px;color:#17233b}h1,h2,h3,h4,h5,td,th,dd{overflow-wrap:anywhere}.selection{margin:2rem 0;border-top:1px solid #cbd5e1;padding-top:1rem}dl{display:grid;grid-template-columns:minmax(8rem,14rem) minmax(0,1fr);gap:.25rem .8rem}dd{margin:0;word-break:break-word}table{border-collapse:collapse;min-width:1100px;width:100%;margin:1rem 0}table.model-table{min-width:640px}th,td{border:1px solid #b8c2cf;padding:.4rem .55rem;text-align:left}th{background:#f1f5f9}.table-scroll{max-width:100%;overflow-x:auto}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f7f9fc;padding:.75rem;border:1px solid #d8e0e9}article{min-width:0;margin:1rem 0}@media print{body{margin:0;font-size:9pt}.table-scroll{overflow:visible}table,table.model-table{min-width:0;font-size:7pt;break-inside:auto}.selection{break-before:page}}</style></head><body>` +
     `<h1>项目健康度比较报告</h1><p>报告生成时间（UTC）：${escapeHtml(projection.generatedAt)}</p><p>比较模式：${projection.mode === "runs" ? "同仓库不同运行" : "同平台、同实例仓库"}；窗口：${escapeHtml(projection.window.startPeriod ?? "未限定")} 至 ${escapeHtml(projection.window.endPeriod ?? "未限定")}（UTC）。</p>` +
     `<p>选择完整性：${projection.selectionIncomplete ? "不完整" : "完整"}；成功读取 ${projection.comparison.successfulCount}/${projection.comparison.selectedCount} 项；比较状态：${escapeHtml(projection.comparison.status)}。</p>` +
     `<h2>比较与排名约定</h2>${modelSummary}${monthSection}<ul>${warnings}</ul>${comparisonModels}` +
