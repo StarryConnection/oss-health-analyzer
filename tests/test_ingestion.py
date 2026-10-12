@@ -254,6 +254,15 @@ class FakeClient:
     def __init__(self, payloads: dict[str, list[dict[str, Any]]]) -> None:
         self.payloads = payloads
         self.calls: list[tuple[str, dict[str, str | int]]] = []
+        self.metadata_calls: list[str] = []
+
+    def get_json(self, path: str) -> dict[str, Any]:
+        self.metadata_calls.append(path)
+        return {
+            "id": 1296269,
+            "full_name": "octocat/Hello-World",
+            "private": False,
+        }
 
     def paginate(
         self,
@@ -308,6 +317,7 @@ def test_collector_filters_resources_and_writes_manifest(tmp_path: Path) -> None
     manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
 
     assert manifest["status"] == "success"
+    assert client.metadata_calls == ["/repos/octocat/Hello-World"]
     assert manifest["resources"]["commits"]["written"] == 1
     assert manifest["resources"]["issues"]["written"] == 1
     assert manifest["resources"]["pull_requests"]["written"] == 1

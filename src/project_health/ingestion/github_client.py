@@ -159,6 +159,18 @@ class GitHubClient:
 
             url = self._next_url(headers.get("Link"), url)
 
+    def get_json(self, path: str) -> dict[str, Any]:
+        """GET one JSON object through the same-origin authenticated transport."""
+
+        url = self._build_url(path)
+        payload, _headers = self._request_json(url)
+        if not isinstance(payload, dict):
+            raise GitHubApiError(
+                "GitHub returned an invalid repository metadata response",
+                url=url,
+            )
+        return payload
+
     def _build_url(self, path: str, params: Mapping[str, str | int] | None = None) -> str:
         url = urljoin(f"{self.base_url}/", path.lstrip("/"))
         if _origin(url) != self._base_origin:

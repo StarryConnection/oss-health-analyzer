@@ -5,11 +5,14 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Mapping
 from datetime import date, datetime, time, timedelta, timezone
 from email.utils import parsedate_to_datetime
+import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import re
 import ssl
+import stat
 import time as time_module
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -25,6 +28,13 @@ from urllib.parse import (
 )
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from .resource_reuse import (
+    ResourceReuseContractError,
+    build_request_descriptor,
+    build_resource_proof,
+    build_resource_reuse_contract,
+    evaluate_resource_reuse,
+)
 from .sanitization import sanitize_error_message
 from .storage import RunStorage
 
@@ -46,6 +56,9 @@ _TIMESTAMP_FIELDS = {
     "contributors": None,
     "releases": "published_at|released_at|created_at",
 }
+_REUSE_MANIFEST_MAX_BYTES = 2 * 1024 * 1024
+_REUSE_COPY_CHUNK_BYTES = 64 * 1024
+_REUSE_PROVENANCE_VERSION = 1
 
 
 class PlatformApiError(RuntimeError):
@@ -58,6 +71,18 @@ class PlatformApiError(RuntimeError):
 
 class PlatformCollectionCancelled(RuntimeError):
     """Raised when a caller cancels a platform collection."""
+
+
+class _ResourceReuseCancelled(RuntimeError):
+    """Internal cancellation while reading or copying a selected source file."""
+
+
+class _ReuseSourceChanged(RuntimeError):
+    """The selected source changed or failed its file-safety checks."""
+
+    def __init__(self, reason_code: str) -> None:
+        self.reason_code = reason_code
+        super().__init__(reason_code)
 
 
 class _ApiPathRedirectHandler(HTTPRedirectHandler):
@@ -468,6 +493,7 @@ def collect_platform_repository(
     token: str,
     progress_callback: Callable[[dict[str, Any]], None] | None = None,
     cancel_requested: Callable[[], bool] | None = None,
+    reuse_source_run: Path | None = None,
 ) -> Path:
     """Collect one Gitee or GitLab repository into a stable v2 raw directory."""
 
@@ -527,6 +553,29 @@ def collect_platform_repository(
     storage = _create_platform_storage(output_root, identity["repository_id"])
     started_at = _format_timestamp(datetime.now(timezone.utc))
     repository_public = _public_repository_detail(repository_detail)
+    default_branch = repository_detail.get("default_branch")
+    branch = default_branch.strip() if isinstance(default_branch, str) and default_branch.strip() else None
+    request_descriptor: dict[str, Any] | None = None
+    descriptor_error: str | None = None
+    try:
+        request_descriptor = build_request_descriptor(
+            platform=platform,
+            instance_url=normalized_instance,
+            repository_identity=identity,
+            since=since,
+            until=until,
+            branch=branch,
+            api_url=client.api_url,
+            per_page=per_page,
+            max_pages=max_pages,
+            format_version=2,
+        )
+    except ResourceReuseContractError as exc:
+        # Reuse proof is optional metadata. An unsupported descriptor must not
+        # change the existing collector's ability to perform a valid request.
+        descriptor_error = exc.reason_code
+    reuse_source: dict[str, Any] | None = None
+    resource_proofs: dict[str, dict[str, Any]] = {}
     manifest: dict[str, Any] = {
         "schema_version": 2,
         "status": "running",
@@ -543,6 +592,10 @@ def collect_platform_repository(
         "started_at": started_at,
         "repository_identity": identity,
         "repository_detail": repository_public,
+        "resource_provenance": {
+            "schema_version": _REUSE_PROVENANCE_VERSION,
+            "resources": {},
+        },
         "resources": {
             "repository": {
                 "path": None,
@@ -561,6 +614,12 @@ def collect_platform_repository(
     storage.write_manifest(manifest)
 
     try:
+        if request_descriptor is not None:
+            try:
+                reuse_source = _load_reuse_source(reuse_source_run, cancel_requested)
+            except _ResourceReuseCancelled as exc:
+                raise PlatformCollectionCancelled("platform collection cancelled") from exc
+
         for resource, filename in _RESOURCE_FILES.items():
             _check_cancelled(cancel_requested)
             stats: dict[str, Any] = {
@@ -579,6 +638,14 @@ def collect_platform_repository(
             if unavailable:
                 stats.update(status="unavailable", end_reached=False, reason=unavailable)
                 manifest["resources"][resource] = stats
+                manifest["resource_provenance"]["resources"][resource] = {
+                    "source": "collected",
+                    **(
+                        {"reason_code": descriptor_error}
+                        if reuse_source_run is not None and descriptor_error is not None
+                        else {}
+                    ),
+                }
                 storage.write_manifest(manifest)
                 continue
 
@@ -613,8 +680,92 @@ def collect_platform_repository(
                     }
                     stats["written"] = storage.write_jsonl(filename, [])
                     manifest["resources"][resource] = stats
+                    manifest["resource_provenance"]["resources"][resource] = {
+                        "source": "collected",
+                        **(
+                            {"reason_code": "resource_not_complete"}
+                            if reuse_source_run is not None
+                            else {}
+                        ),
+                    }
+                    if status == "complete" and request_descriptor is not None:
+                        file_evidence = _measure_written_resource(storage.run_dir / filename)
+                        resource_proofs[resource] = build_resource_proof(
+                            request_descriptor,
+                            resource,
+                            sha256=file_evidence["sha256"],
+                            byte_count=file_evidence["byte_count"],
+                            record_count=file_evidence["record_count"],
+                            snapshot_at=stats["snapshot_at"],
+                        )
+                        manifest["resource_reuse"] = build_resource_reuse_contract(
+                            request_descriptor, resource_proofs
+                        )
                     storage.write_manifest(manifest)
                     continue
+
+            reuse_decision: dict[str, Any] = {
+                "eligible": False,
+                "reason_code": descriptor_error or "source_contract_missing",
+            }
+            if request_descriptor is not None:
+                try:
+                    reuse_decision = _try_reuse_resource(
+                        reuse_source,
+                        resource=resource,
+                        filename=filename,
+                        target_request=request_descriptor,
+                        target_run_dir=storage.run_dir,
+                        current_access="confirmed",
+                        cancel_requested=cancel_requested,
+                    )
+                except _ResourceReuseCancelled as exc:
+                    raise PlatformCollectionCancelled("platform collection cancelled") from exc
+            if reuse_decision["eligible"]:
+                reuse_record = reuse_decision["reuse_record"]
+                source_stats = reuse_decision["source_stats"]
+                copied_file = reuse_decision["copied_file"]
+                stats.update(
+                    requests=source_stats["requests"],
+                    pages=source_stats["pages"],
+                    fetched=source_stats["fetched"],
+                    written=source_stats["written"],
+                    skipped=source_stats["skipped"],
+                    status="complete",
+                    end_reached=True,
+                    snapshot_at=reuse_record["source_snapshot_at"],
+                )
+                if "state_requests" in source_stats:
+                    stats["state_requests"] = source_stats["state_requests"]
+                manifest["resources"][resource] = stats
+                manifest["resource_provenance"]["resources"][resource] = {
+                    "source": "reused",
+                    "source_run_id": reuse_record["source_run_id"],
+                    "source_repository_identity": reuse_record["source_repository_identity"],
+                    "source_snapshot_at": reuse_record["source_snapshot_at"],
+                    "reused_at": reuse_record["reused_at"],
+                    "source_sha256": reuse_record["source_sha256"],
+                    "parameter_fingerprint": reuse_record["parameter_fingerprint"],
+                }
+                resource_proofs[resource] = build_resource_proof(
+                    request_descriptor,
+                    resource,
+                    sha256=copied_file["sha256"],
+                    byte_count=copied_file["byte_count"],
+                    record_count=copied_file["record_count"],
+                    snapshot_at=reuse_record["source_snapshot_at"],
+                )
+                manifest["resource_reuse"] = build_resource_reuse_contract(
+                    request_descriptor, resource_proofs
+                )
+                storage.write_manifest(manifest)
+                continue
+
+            provenance: dict[str, Any] = {"source": "collected"}
+            if reuse_source_run is not None or descriptor_error is not None:
+                provenance["reason_code"] = reuse_decision["reason_code"]
+            manifest["resource_provenance"]["resources"][resource] = provenance
+
             requests = adapter.resource_requests(resource, normalized_repo, repository_detail, per_page)
             for request_index, request_spec in enumerate(requests):
                 _check_cancelled(cancel_requested)
@@ -704,6 +855,19 @@ def collect_platform_repository(
             if stats["status"] in {"complete", "incomplete"}:
                 stats["written"] = storage.write_jsonl(filename, filtered)
             manifest["resources"][resource] = stats
+            if stats["status"] == "complete" and request_descriptor is not None:
+                file_evidence = _measure_written_resource(storage.run_dir / filename)
+                resource_proofs[resource] = build_resource_proof(
+                    request_descriptor,
+                    resource,
+                    sha256=file_evidence["sha256"],
+                    byte_count=file_evidence["byte_count"],
+                    record_count=file_evidence["record_count"],
+                    snapshot_at=stats["snapshot_at"],
+                )
+                manifest["resource_reuse"] = build_resource_reuse_contract(
+                    request_descriptor, resource_proofs
+                )
             storage.write_manifest(manifest)
 
         manifest["status"] = (
@@ -887,6 +1051,438 @@ def _remote_id(value: Any) -> str:
     if not text.isdigit() or int(text) <= 0:
         raise PlatformApiError("repository detail did not contain a stable numeric id")
     return str(int(text))
+
+
+def _load_reuse_source(
+    source_run: Path | None,
+    cancel_requested: Callable[[], bool] | None,
+) -> dict[str, Any] | None:
+    if source_run is None:
+        return None
+    if not isinstance(source_run, Path):
+        return {"reason_code": "source_path_unsafe"}
+    try:
+        _check_reuse_cancelled(cancel_requested)
+        run_dir = _safe_existing_path(source_run, directory=True)
+        manifest_path = _safe_existing_child(run_dir, "manifest.json")
+        manifest_bytes = _read_small_file(manifest_path, _REUSE_MANIFEST_MAX_BYTES, cancel_requested)
+        manifest = json.loads(manifest_bytes.decode("utf-8"), object_pairs_hook=_unique_manifest_object)
+        if not isinstance(manifest, dict):
+            raise _ReuseSourceChanged("source_manifest_invalid")
+        return {"run_dir": run_dir, "run_id": run_dir.name, "manifest": manifest}
+    except _ResourceReuseCancelled:
+        raise
+    except _ReuseSourceChanged as exc:
+        return {"reason_code": exc.reason_code}
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError):
+        return {"reason_code": "source_manifest_invalid"}
+
+
+def _unique_manifest_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise _ReuseSourceChanged("source_manifest_invalid")
+        result[key] = value
+    return result
+
+
+def _try_reuse_resource(
+    source: dict[str, Any] | None,
+    *,
+    resource: str,
+    filename: str,
+    target_request: Mapping[str, Any],
+    target_run_dir: Path,
+    current_access: str,
+    cancel_requested: Callable[[], bool] | None,
+) -> dict[str, Any]:
+    if source is None:
+        return {"eligible": False, "reason_code": "source_contract_missing"}
+    _check_reuse_cancelled(cancel_requested)
+    if source.get("reason_code"):
+        return {"eligible": False, "reason_code": source["reason_code"]}
+    source_manifest = source.get("manifest")
+    run_dir = source.get("run_dir")
+    source_run_id = source.get("run_id")
+    if not isinstance(source_manifest, Mapping) or not isinstance(run_dir, Path):
+        return {"eligible": False, "reason_code": "source_manifest_invalid"}
+
+    source_stats, stats_reason = _source_resource_stats(
+        source_manifest,
+        resource,
+        filename,
+        platform=target_request.get("platform"),
+    )
+    if source_stats is None:
+        return {"eligible": False, "reason_code": stats_reason}
+    try:
+        observed = _inspect_resource_file(run_dir, filename, cancel_requested)
+    except _ResourceReuseCancelled:
+        raise
+    except _ReuseSourceChanged as exc:
+        return {"eligible": False, "reason_code": exc.reason_code}
+
+    reused_at = _format_timestamp(datetime.now(timezone.utc))
+    decision = evaluate_resource_reuse(
+        source_manifest,
+        source_run_id=source_run_id,
+        resource=resource,
+        target_request=target_request,
+        observed_file={key: observed[key] for key in ("sha256", "byte_count", "record_count")},
+        current_access=current_access,
+        reused_at=reused_at,
+    )
+    if not decision["eligible"]:
+        return decision
+
+    try:
+        copied = _copy_verified_resource(
+            run_dir,
+            filename,
+            target_run_dir,
+            observed,
+            cancel_requested,
+        )
+    except _ResourceReuseCancelled:
+        raise
+    except _ReuseSourceChanged as exc:
+        return {"eligible": False, "reason_code": exc.reason_code}
+
+    return {
+        **decision,
+        "source_stats": source_stats,
+        "copied_file": copied,
+    }
+
+
+def _source_resource_stats(
+    manifest: Mapping[str, Any],
+    resource: str,
+    filename: str,
+    *,
+    platform: object,
+) -> tuple[dict[str, Any] | None, str]:
+    resources = manifest.get("resources")
+    entry = resources.get(resource) if isinstance(resources, Mapping) else None
+    if not isinstance(entry, Mapping):
+        return None, "resource_not_complete"
+    expected_status = "success" if platform == "github" else "complete"
+    if entry.get("path") != filename or entry.get("status") != expected_status:
+        return None, "resource_not_complete"
+
+    requests = entry.get("requests")
+    pages = requests if platform == "github" else entry.get("pages")
+    fetched, written, skipped = (
+        entry.get("fetched"),
+        entry.get("written"),
+        entry.get("skipped"),
+    )
+    counts = (requests, pages, fetched, written, skipped)
+    if any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in counts):
+        return None, "source_manifest_invalid"
+    if (
+        requests != pages
+        or fetched != written + skipped
+        or (platform != "github" and entry.get("end_reached") is not True)
+    ):
+        return None, "source_manifest_invalid"
+    snapshot_at = entry.get("snapshot_at")
+    if not isinstance(snapshot_at, str) or not _is_valid_utc_timestamp(snapshot_at):
+        return None, "source_manifest_invalid"
+
+    result = {
+        "requests": requests,
+        "pages": pages,
+        "fetched": fetched,
+        "written": written,
+        "skipped": skipped,
+        "snapshot_at": snapshot_at,
+    }
+    state_requests = entry.get("state_requests")
+    if state_requests is not None:
+        if not isinstance(state_requests, Mapping) or not state_requests:
+            return None, "source_manifest_invalid"
+        state_copy: dict[str, dict[str, Any]] = {}
+        state_pages = state_fetched = 0
+        for label, state in state_requests.items():
+            if not isinstance(label, str) or not label.strip() or not isinstance(state, Mapping):
+                return None, "source_manifest_invalid"
+            state_requests_count = state.get("requests")
+            state_pages_count = state.get("pages")
+            state_fetched_count = state.get("fetched")
+            if (
+                state.get("status") != "complete"
+                or state.get("end_reached") is not True
+                or any(
+                    isinstance(value, bool) or not isinstance(value, int) or value < 0
+                    for value in (state_requests_count, state_pages_count, state_fetched_count)
+                )
+                or state_requests_count != state_pages_count
+            ):
+                return None, "source_manifest_invalid"
+            state_pages += state_pages_count
+            state_fetched += state_fetched_count
+            state_copy[label] = {
+                "status": "complete",
+                "requests": state_requests_count,
+                "pages": state_pages_count,
+                "fetched": state_fetched_count,
+                "end_reached": True,
+            }
+        if state_pages != pages or state_fetched != fetched:
+            return None, "source_manifest_invalid"
+        result["state_requests"] = state_copy
+    return result, "eligible"
+
+
+def _inspect_resource_file(
+    run_dir: Path,
+    filename: str,
+    cancel_requested: Callable[[], bool] | None,
+) -> dict[str, Any]:
+    _check_reuse_cancelled(cancel_requested)
+    path = _safe_existing_child(run_dir, filename)
+    try:
+        before = path.lstat()
+        _require_plain_file(before)
+        digest = hashlib.sha256()
+        byte_count = record_count = 0
+        last_byte = b""
+        with path.open("rb") as handle:
+            opened = os.fstat(handle.fileno())
+            if not _same_file_stat(before, opened):
+                raise _ReuseSourceChanged("source_file_evidence_invalid")
+            while chunk := handle.read(_REUSE_COPY_CHUNK_BYTES):
+                _check_reuse_cancelled(cancel_requested)
+                digest.update(chunk)
+                byte_count += len(chunk)
+                record_count += chunk.count(b"\n")
+                last_byte = chunk[-1:]
+            after_open = os.fstat(handle.fileno())
+        after_path = _safe_existing_child(run_dir, filename).lstat()
+        if (
+            not _same_file_stat(before, after_open)
+            or not _same_file_stat(before, after_path)
+            or (byte_count > 0 and last_byte != b"\n")
+        ):
+            raise _ReuseSourceChanged("source_file_evidence_invalid")
+        return {
+            "sha256": digest.hexdigest(),
+            "byte_count": byte_count,
+            "record_count": record_count,
+            "_stat": _stat_signature(before),
+        }
+    except _ReuseSourceChanged:
+        raise
+    except OSError as exc:
+        raise _ReuseSourceChanged("source_file_evidence_invalid") from exc
+
+
+def _copy_verified_resource(
+    source_run_dir: Path,
+    filename: str,
+    target_run_dir: Path,
+    expected: Mapping[str, Any],
+    cancel_requested: Callable[[], bool] | None,
+) -> dict[str, Any]:
+    _check_reuse_cancelled(cancel_requested)
+    source_path = _safe_existing_child(source_run_dir, filename)
+    target_path = target_run_dir / filename
+    partial_path = target_path.with_suffix(f"{target_path.suffix}.partial")
+    if target_path.exists() or partial_path.exists():
+        raise OSError("target resource file already exists")
+
+    try:
+        before = source_path.lstat()
+        _require_plain_file(before)
+        if _stat_signature(before) != expected.get("_stat"):
+            raise _ReuseSourceChanged("source_file_digest_mismatch")
+        digest = hashlib.sha256()
+        byte_count = record_count = 0
+        last_byte = b""
+        with source_path.open("rb") as source, partial_path.open("xb") as target:
+            opened = os.fstat(source.fileno())
+            if not _same_file_stat(before, opened):
+                raise _ReuseSourceChanged("source_file_digest_mismatch")
+            while chunk := source.read(_REUSE_COPY_CHUNK_BYTES):
+                _check_reuse_cancelled(cancel_requested)
+                target.write(chunk)
+                digest.update(chunk)
+                byte_count += len(chunk)
+                record_count += chunk.count(b"\n")
+                last_byte = chunk[-1:]
+            target.flush()
+            os.fsync(target.fileno())
+            after_open = os.fstat(source.fileno())
+        after_path = _safe_existing_child(source_run_dir, filename).lstat()
+        copied = {
+            "sha256": digest.hexdigest(),
+            "byte_count": byte_count,
+            "record_count": record_count,
+        }
+        if (
+            not _same_file_stat(before, after_open)
+            or not _same_file_stat(before, after_path)
+            or copied != {key: expected[key] for key in copied}
+            or (byte_count > 0 and last_byte != b"\n")
+        ):
+            raise _ReuseSourceChanged("source_file_digest_mismatch")
+        _check_reuse_cancelled(cancel_requested)
+        partial_path.replace(target_path)
+        target_evidence = _measure_written_resource(target_path)
+        if target_evidence != copied:
+            target_path.unlink(missing_ok=True)
+            raise OSError("copied resource verification failed")
+        return copied
+    except BaseException:
+        partial_path.unlink(missing_ok=True)
+        raise
+
+
+def _measure_written_resource(path: Path) -> dict[str, Any]:
+    try:
+        info = path.lstat()
+        _require_plain_file(info)
+        digest = hashlib.sha256()
+        byte_count = record_count = 0
+        last_byte = b""
+        with path.open("rb") as handle:
+            if not _same_file_stat(info, os.fstat(handle.fileno())):
+                raise OSError("written resource changed during verification")
+            while chunk := handle.read(_REUSE_COPY_CHUNK_BYTES):
+                digest.update(chunk)
+                byte_count += len(chunk)
+                record_count += chunk.count(b"\n")
+                last_byte = chunk[-1:]
+            after_open = os.fstat(handle.fileno())
+        after_path = _safe_existing_child(path.parent, path.name).lstat()
+        if (
+            not _same_file_stat(info, after_open)
+            or not _same_file_stat(info, after_path)
+            or (byte_count > 0 and last_byte != b"\n")
+        ):
+            raise OSError("written resource changed during verification")
+    except OSError:
+        raise
+    return {
+        "sha256": digest.hexdigest(),
+        "byte_count": byte_count,
+        "record_count": record_count,
+    }
+
+
+def _read_small_file(
+    path: Path,
+    max_bytes: int,
+    cancel_requested: Callable[[], bool] | None,
+) -> bytes:
+    try:
+        info = path.lstat()
+        _require_plain_file(info)
+        if info.st_size > max_bytes:
+            raise _ReuseSourceChanged("source_manifest_invalid")
+        with path.open("rb") as handle:
+            opened = os.fstat(handle.fileno())
+            if not _same_file_stat(info, opened):
+                raise _ReuseSourceChanged("source_manifest_invalid")
+            _check_reuse_cancelled(cancel_requested)
+            data = handle.read(max_bytes + 1)
+            after_open = os.fstat(handle.fileno())
+        after_path = _safe_existing_child(path.parent, path.name).lstat()
+        if (
+            len(data) > max_bytes
+            or not _same_file_stat(info, after_open)
+            or not _same_file_stat(info, after_path)
+        ):
+            raise _ReuseSourceChanged("source_manifest_invalid")
+        return data
+    except _ReuseSourceChanged:
+        raise
+    except OSError as exc:
+        raise _ReuseSourceChanged("source_manifest_invalid") from exc
+
+
+def _safe_existing_child(parent: Path, name: str) -> Path:
+    if Path(name).name != name or name in {".", ".."}:
+        raise _ReuseSourceChanged("source_path_unsafe")
+    try:
+        parent_path = _safe_existing_path(parent, directory=True)
+        candidate = parent_path / name
+        resolved = _safe_existing_path(candidate, directory=False)
+        if os.path.normcase(os.fspath(resolved.parent)) != os.path.normcase(
+            os.fspath(parent_path)
+        ) or os.path.commonpath((os.fspath(parent_path), os.fspath(resolved))) != os.fspath(
+            parent_path
+        ):
+            raise _ReuseSourceChanged("source_path_unsafe")
+        return resolved
+    except _ReuseSourceChanged:
+        raise
+    except OSError as exc:
+        raise _ReuseSourceChanged("source_path_unsafe") from exc
+
+
+def _safe_existing_path(path: Path, *, directory: bool) -> Path:
+    try:
+        absolute = Path(os.path.abspath(os.fspath(path)))
+        current = Path(absolute.anchor)
+        for component in absolute.parts[1:]:
+            current = current / component
+            info = current.lstat()
+            if _is_reparse_or_link(info):
+                raise _ReuseSourceChanged("source_path_unsafe")
+        info = absolute.lstat()
+        if directory and not stat.S_ISDIR(info.st_mode):
+            raise _ReuseSourceChanged("source_path_unsafe")
+        if not directory:
+            _require_plain_file(info)
+        return absolute
+    except _ReuseSourceChanged:
+        raise
+    except OSError as exc:
+        raise _ReuseSourceChanged("source_path_unsafe") from exc
+
+
+def _require_plain_file(info: os.stat_result) -> None:
+    if (
+        _is_reparse_or_link(info)
+        or not stat.S_ISREG(info.st_mode)
+        or int(getattr(info, "st_nlink", 1)) != 1
+    ):
+        raise _ReuseSourceChanged("source_file_evidence_invalid")
+
+
+def _is_reparse_or_link(info: os.stat_result) -> bool:
+    reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    attributes = getattr(info, "st_file_attributes", 0)
+    return stat.S_ISLNK(info.st_mode) or bool(attributes & reparse_flag)
+
+
+def _stat_signature(info: os.stat_result) -> tuple[int, int, int, int]:
+    return (
+        int(getattr(info, "st_dev", 0)),
+        int(getattr(info, "st_ino", 0)),
+        int(info.st_size),
+        int(getattr(info, "st_mtime_ns", int(info.st_mtime * 1_000_000_000))),
+    )
+
+
+def _same_file_stat(left: os.stat_result, right: os.stat_result) -> bool:
+    return _stat_signature(left) == _stat_signature(right)
+
+
+def _check_reuse_cancelled(callback: Callable[[], bool] | None) -> None:
+    if callback is not None and callback():
+        raise _ResourceReuseCancelled("resource reuse cancelled")
+
+
+def _is_valid_utc_timestamp(value: str) -> bool:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (AttributeError, TypeError, ValueError):
+        return False
+    return parsed.tzinfo is not None and parsed.utcoffset() == timedelta(0)
 
 
 def _create_platform_storage(output_root: Path, repository_id: str) -> RunStorage:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -10,7 +10,19 @@ import re
 from typing import Any
 from urllib.parse import quote
 
-from .github_client import GitHubClient
+from .github_client import GitHubApiError, GitHubClient
+from .platform_collector import (
+    _ResourceReuseCancelled,
+    _load_reuse_source,
+    _measure_written_resource,
+    _try_reuse_resource,
+)
+from .resource_reuse import (
+    ResourceReuseContractError,
+    build_request_descriptor,
+    build_resource_proof,
+    build_resource_reuse_contract,
+)
 from .sanitization import sanitize_error_message
 from .storage import RunStorage
 
@@ -96,10 +108,17 @@ class RepositoryCollector:
         self.client = client
         self.last_run_dir: Path | None = None
 
-    def collect(self, request: CollectionRequest) -> Path:
+    def collect(
+        self,
+        request: CollectionRequest,
+        *,
+        reuse_source_run: Path | None = None,
+        cancel_requested: Callable[[], bool] | None = None,
+    ) -> Path:
         self.last_run_dir = None
         storage = RunStorage.create(request.output_dir, request.owner, request.repository_name)
         self.last_run_dir = storage.run_dir
+        started_at = _format_timestamp(datetime.now(timezone.utc))
         manifest: dict[str, Any] = {
             "status": "running",
             "repo": request.repo,
@@ -110,12 +129,25 @@ class RepositoryCollector:
                 "end_exclusive": _format_timestamp(request.window_end),
             },
             "api_url": self.client.base_url,
-            "started_at": _format_timestamp(datetime.now(timezone.utc)),
+            "started_at": started_at,
+            "resource_provenance": {"schema_version": 1, "resources": {}},
             "resources": {},
         }
         storage.write_manifest(manifest)
 
         try:
+            repository_detail = self.client.get_json(
+                f"/repos/{quote(request.owner, safe='')}/{quote(request.repository_name, safe='')}"
+            )
+            request_descriptor, descriptor_error = self._reuse_descriptor(request, repository_detail)
+            reuse_source = None
+            if request_descriptor is not None:
+                try:
+                    reuse_source = _load_reuse_source(reuse_source_run, cancel_requested)
+                except _ResourceReuseCancelled as exc:
+                    raise GitHubApiError("GitHub collection cancelled") from exc
+
+            resource_proofs: dict[str, dict[str, Any]] = {}
             for resource, filename in _RESOURCE_FILES.items():
                 stats: dict[str, Any] = {
                     "path": filename,
@@ -123,7 +155,70 @@ class RepositoryCollector:
                     "fetched": 0,
                     "written": 0,
                     "skipped": 0,
+                    "snapshot_at": _format_timestamp(datetime.now(timezone.utc)),
                 }
+
+                reuse_decision: dict[str, Any] = {
+                    "eligible": False,
+                    "reason_code": descriptor_error or "source_contract_missing",
+                }
+                if request_descriptor is not None and reuse_source_run is not None:
+                    try:
+                        reuse_decision = _try_reuse_resource(
+                            reuse_source,
+                            resource=resource,
+                            filename=filename,
+                            target_request=request_descriptor,
+                            target_run_dir=storage.run_dir,
+                            current_access="confirmed",
+                            cancel_requested=cancel_requested,
+                        )
+                    except _ResourceReuseCancelled as exc:
+                        raise GitHubApiError("GitHub collection cancelled") from exc
+                manifest["resource_provenance"]["resources"][resource] = {
+                    "source": "collected",
+                    **(
+                        {"reason_code": reuse_decision["reason_code"]}
+                        if reuse_source_run is not None or descriptor_error is not None
+                        else {}
+                    ),
+                }
+
+                if reuse_decision["eligible"]:
+                    reuse_record = reuse_decision["reuse_record"]
+                    source_stats = reuse_decision["source_stats"]
+                    copied_file = reuse_decision["copied_file"]
+                    stats.update(
+                        requests=source_stats["requests"],
+                        fetched=source_stats["fetched"],
+                        written=source_stats["written"],
+                        skipped=source_stats["skipped"],
+                        status="success",
+                        snapshot_at=reuse_record["source_snapshot_at"],
+                    )
+                    manifest["resources"][resource] = _public_stats(stats)
+                    manifest["resource_provenance"]["resources"][resource] = {
+                        "source": "reused",
+                        "source_run_id": reuse_record["source_run_id"],
+                        "source_repository_identity": reuse_record["source_repository_identity"],
+                        "source_snapshot_at": reuse_record["source_snapshot_at"],
+                        "reused_at": reuse_record["reused_at"],
+                        "source_sha256": reuse_record["source_sha256"],
+                        "parameter_fingerprint": reuse_record["parameter_fingerprint"],
+                    }
+                    resource_proofs[resource] = build_resource_proof(
+                        request_descriptor,
+                        resource,
+                        sha256=copied_file["sha256"],
+                        byte_count=copied_file["byte_count"],
+                        record_count=copied_file["record_count"],
+                        snapshot_at=reuse_record["source_snapshot_at"],
+                    )
+                    manifest["resource_reuse"] = build_resource_reuse_contract(
+                        request_descriptor, resource_proofs
+                    )
+                    storage.write_manifest(manifest)
+                    continue
 
                 def on_page(page_count: int, *, current_stats: dict[str, Any] = stats) -> None:
                     current_stats["requests"] = page_count
@@ -140,6 +235,19 @@ class RepositoryCollector:
 
                 stats["status"] = "success"
                 manifest["resources"][resource] = _public_stats(stats)
+                if request_descriptor is not None:
+                    file_evidence = _measure_written_resource(storage.run_dir / filename)
+                    resource_proofs[resource] = build_resource_proof(
+                        request_descriptor,
+                        resource,
+                        sha256=file_evidence["sha256"],
+                        byte_count=file_evidence["byte_count"],
+                        record_count=file_evidence["record_count"],
+                        snapshot_at=stats["snapshot_at"],
+                    )
+                    manifest["resource_reuse"] = build_resource_reuse_contract(
+                        request_descriptor, resource_proofs
+                    )
                 storage.write_manifest(manifest)
 
             manifest["status"] = "success"
@@ -164,6 +272,56 @@ class RepositoryCollector:
             }
             storage.write_manifest(manifest)
             raise
+
+    def _reuse_descriptor(
+        self,
+        request: CollectionRequest,
+        repository_detail: object,
+    ) -> tuple[dict[str, Any] | None, str | None]:
+        if not isinstance(repository_detail, Mapping):
+            raise GitHubApiError("GitHub repository metadata response is invalid")
+        remote_id = repository_detail.get("id")
+        if isinstance(remote_id, bool) or not isinstance(remote_id, (str, int)):
+            raise GitHubApiError("GitHub repository metadata has no stable numeric id")
+        remote_id_text = str(remote_id)
+        if not remote_id_text.isdigit() or int(remote_id_text) <= 0:
+            raise GitHubApiError("GitHub repository metadata has no stable numeric id")
+        full_name = repository_detail.get("full_name")
+        if not isinstance(full_name, str):
+            raise GitHubApiError("GitHub repository metadata has no canonical path")
+        from project_health.platforms import normalize_platform_repository, repository_identity
+
+        try:
+            canonical_path = normalize_platform_repository(full_name, "github", "https://github.com")
+        except (TypeError, ValueError) as exc:
+            return None, "repository_path_unverified"
+        if canonical_path.casefold() != request.repo.casefold():
+            return None, "repository_path_unverified"
+        if self.client.base_url != "https://api.github.com":
+            return None, "repository_instance_unverified"
+        private = repository_detail.get("private")
+        visibility = "private" if private is True else "public" if private is False else "unknown"
+        try:
+            identity = repository_identity(
+                "github", "https://github.com", remote_id_text, request.repo, visibility
+            )
+            descriptor = build_request_descriptor(
+                platform="github",
+                instance_url="https://github.com",
+                repository_identity=identity,
+                since=request.since,
+                until=request.until,
+                branch=None,
+                api_url=self.client.base_url,
+                per_page=request.per_page,
+                max_pages=request.max_pages,
+                format_version=1,
+            )
+        except ResourceReuseContractError as exc:
+            return None, exc.reason_code
+        except ValueError:
+            return None, "request_parameters_invalid"
+        return descriptor, None
 
     def _records_for(
         self,
