@@ -154,7 +154,9 @@ def create_server(*, token: str | None = None, port: int = 18769) -> ThreadingHT
                 return
 
             parts = path.strip("/").split("/")
-            if len(parts) != 4 or parts[0] != "repos" or parts[3] not in _ROUTES:
+            if parts[0] != "repos" or not (
+                len(parts) == 3 or (len(parts) == 4 and parts[3] in _ROUTES)
+            ):
                 self._send_json(HTTPStatus.NOT_FOUND, {"message": "Not Found"})
                 return
 
@@ -167,11 +169,21 @@ def create_server(*, token: str | None = None, port: int = 18769) -> ThreadingHT
                 return
 
             repo = f"{parts[1]}/{parts[2]}"
-            resource = _ROUTES[parts[3]]
             if repo not in {REPOSITORY, UNAVAILABLE_REPOSITORY}:
                 self._send_json(HTTPStatus.NOT_FOUND, {"message": "Not Found"})
                 return
 
+            if len(parts) == 3:
+                if repo == UNAVAILABLE_REPOSITORY:
+                    self._send_json(HTTPStatus.NOT_FOUND, {"message": "Not Found"})
+                else:
+                    self._send_json(
+                        HTTPStatus.OK,
+                        {"id": 4001, "full_name": REPOSITORY, "private": False},
+                    )
+                return
+
+            resource = _ROUTES[parts[3]]
             with self.server.request_lock:
                 self.server.request_counts[repo][resource] += 1
             if repo == UNAVAILABLE_REPOSITORY:

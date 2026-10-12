@@ -59,6 +59,43 @@ def test_fixture_requires_a_process_token_and_safe_port(monkeypatch) -> None:
     assert error.value.code == 2
 
 
+def test_fixture_repository_metadata_is_authenticated_and_synthetic() -> None:
+    token = f"synthetic-{secrets.token_hex(16)}"
+    server = create_server(token=token, port=0)
+    server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    server_thread.start()
+    try:
+        api_url = f"http://127.0.0.1:{server.server_port}"
+        metadata_url = f"{api_url}/repos/{REPOSITORY}"
+        for supplied_token in (None, "synthetic-wrong-token"):
+            with pytest.raises(HTTPError) as error:
+                _json_request(metadata_url, token=supplied_token)
+            assert error.value.code == 401
+            assert token not in error.value.read().decode("utf-8")
+
+        metadata = _json_request(metadata_url, token=token)
+        assert metadata == {"id": 4001, "full_name": REPOSITORY, "private": False}
+        assert _json_request(metadata_url, token=token) == metadata
+        for repo in (UNAVAILABLE_REPOSITORY, "fixture/not-in-dataset"):
+            with pytest.raises(HTTPError) as error:
+                _json_request(f"{api_url}/repos/{repo}", token=token)
+            assert error.value.code == 404
+            body = error.value.read().decode("utf-8")
+            assert token not in body
+            assert "github.com" not in body
+
+        counts = _json_request(f"{api_url}/__fixture/status")["request_counts"]
+        assert counts == {
+            repo: {resource: 0 for resource in RESOURCES}
+            for repo in (REPOSITORY, UNAVAILABLE_REPOSITORY)
+        }
+    finally:
+        server.shutdown()
+        server.server_close()
+        server_thread.join(timeout=5)
+        assert not server_thread.is_alive()
+
+
 def test_synthetic_fixture_runs_the_real_analysis_pipeline_offline(
     tmp_path: Path, monkeypatch
 ) -> None:
