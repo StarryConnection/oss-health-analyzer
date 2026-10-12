@@ -6,6 +6,8 @@
 
 ## 当前状态
 
+四轮推进的第1轮离线功能已交付，当前源码 **0.6.0**；[首轮新包](dist/windows-round1-20261012-01a129b9-03/ProjectHealthStudio.exe)来自clean `d87e624`。完整服务器等待、工作区查看恢复和冻结诊断预览/保存已实现，实际浏览器及同源EXE保存、取消、失败保留、跨工作区重开/重置和离线HTML通过。详见[首轮验收](docs/experiments/development_round1_acceptance_2026-10-12.md)、[交接](docs/plans/development_round1_handoff_2026-10-12.md)和[37项实施状态](docs/plans/development_execution_status_2026-10-12.md)。第二至四轮正在实施，六类真实联网按用户选择待验收。以下0.5.0及更早记录为各轮当时的历史交付。
+
 Gitee / GitLab 计划71–80的功能、自动回归、合成完整管线、浏览器与独立新 EXE 原生验收已完成。当前源码版本 **0.5.0**；[Gitee最终0.4.0包](dist/windows-gitee-20261011-01a129b9-02/ProjectHealthStudio.exe)来自clean `1c60525`，[GitLab独立0.5.0包](dist/windows-gitlab-20261011-01a129b9-01/ProjectHealthStudio.exe)来自clean `d2396f3`，两平台分别保留包与证据。691项 Python通过（1条件跳过、2既有警告）、前端77/77及构建通过；六个合成场景贯通采集到双模型/API和12份导出，独立2339断言无差异，16项浏览器交互通过。两包实际完成原生CSV/HTML保存、取消、占用失败保留及无PAT离线重开；1244项真实配置/数据/旧包保护核对无变化，本轮实例正常退出、专用端口释放。
 
 使用方式见[新平台指南](docs/platform_repository_analysis.md)，构建身份、分层结论及限制见[Gitee验收](docs/experiments/gitee_repository_analysis_acceptance_2026-10-11.md)与[GitLab验收](docs/experiments/gitlab_repository_analysis_acceptance_2026-10-11.md)，接续见[Gitee交接](docs/plans/gitee_repository_analysis_handoff_2026-10-11.md)与[GitLab交接](docs/plans/gitlab_repository_analysis_handoff_2026-10-11.md)。真实公开、私有及自建实例联网尚无获准样本，保持待验收；新平台模型为迁移应用，尚未针对本平台校准。65–69仍待实施。以下保留此前交付历史。

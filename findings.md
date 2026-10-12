@@ -1,5 +1,9 @@
 # 2026-10-12：四轮实施开工发现
 
+- 原生03候选的A/B偏好隔离和重置后默认重开已实际核对；窗口恢复、保存冻结内容、失败保留及离线HTML证据与build身份对应，不依赖源码浏览器代替原生。系统保存框焦点AX偶归属搜索，已按可见输入框/选中文本/输入值核验操作并保留限制。
+- 现有v2列表每run严格读summary/metrics/health/calibrated，v1亦读成果。1000项热读取约10.89秒；App同时workspace/runs会重复完整枚举。选择合并启动响应，避免放宽字段/文件验证或持久缓存导致篡改漏检；单次runs仍有其成本，优化结论需前后实测。
+- 当前严格导入合法契约是summary/metrics/health三必需、health-calibrated可选，计划“四必需”文字不应拒绝既有baseline-only合法成果。备份文档已明确差异；归档使用相同契约而非制造缺失模型。
+
 - R2纯比较中的“同仓双run”应核验稳定platform/instance_url/remote_id/repository_id，不将可变path/visibility用于同仓关联；每个artifact仍与自身完整身份严格一致。已由12项测试和实际合成API形状核对冻结。四个辅助模块进入151项npm入口，尚未接入UI，不能计为第二轮整体完成。
 - R1原生候选01（clean adb6ea3、0.6.0、SHA256 02abf2c1…）实际在同profile/同工作区重开后回看板，未恢复关闭前guide；两次真实截图位于 r1/native/01、02，业务/包装父子均实际exit0且19277独占bind后释放。根因为既有private_mode=True使localStorage不能跨进程；保持私密模式，补仅白名单视图偏好的原生存储，不把候选01算R1交付通过。候选和首失败证据保留。
 

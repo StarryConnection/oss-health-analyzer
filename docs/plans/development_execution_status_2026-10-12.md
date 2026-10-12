@@ -13,21 +13,21 @@
 | R1-05 诊断生成器 | implemented / targeted_passed | 严格白名单冻结快照/HTML转义；4项测试通过并纳入实际npm入口。[契约](../diagnostic_reports.md)，预览和原生保存另属R1-06/08 |
 | R1-06 诊断预览保存 | implemented / targeted_passed | 受保护快照读取、冻结HTML预览/保存、失败保留和工作区取消；动作9项/API取消19项定向通过。浏览器与新EXE保存另属R1-08 |
 | R1-07 六类联网 | pending（用户选择） | Gitee公开/私有、GitLab官方公开/私有、自建公开/私有均待样本/实例/只读授权 |
-| R1-08 第1轮交付 | in_progress | 新增辅助后完整Python779 passed/5符号链接条件skip/2弃用warning，exit0；任务v2身份导航修复后前端153/153。浏览器全流程7场景与主题2场景通过；候选02实际重开/诊断保存通过但暗色缺陷登记，修复465bd3f后clean候选03继续 |
+| R1-08 第1轮交付 | passed（离线范围） | clean d87e624 / 0.6.0候选03实际原生保存6995B、取消、锁失败保留、A/B恢复/重置/离线宽窄通过，实际进程0/端口释放；Python779 passed/5条件skip/2warning、前端153/153及浏览器7+2场景。[验收](../experiments/development_round1_acceptance_2026-10-12.md)与[交接](development_round1_handoff_2026-10-12.md)；六类联网仍pending |
 | R2-01 结构筛选排序 | helper_verified / UI_pending | 88a847c；复用全文搜索，unknown独立，窗口交集及稳定UTC时间/身份排序，5项新测试已进入实际npm；[契约](../run_library_organization.md) |
 | R2-02 收藏别名备注 | storage_verified / integration_pending | af8d955；可信工作区/稳定身份、純文本、64KiB与条目限制、原子存储，前端10项与Python联合66通过4条件skip。原生桥/页面/重开尚待接入 |
 | R2-03 比较契约 | implemented / targeted_passed | fd21c77；同平台同实例2–4仓库或稳定同仓库双run，月份/参数/组件/来源可比性；12项手算/身份/纯度测试通过，实际合成API形状另已核对。[契约](../comparison_contract.md) |
 | R2-04 比较读取生命周期 | helper_verified / API_UI_pending | 81ab561；最多4项/2并发、逐项失败重试、取消与过期请求7项通过；真正API的AbortSignal与页面接入仍待完成 |
-| R2-05 比较UI | pending | 表格/趋势/解释，宽窄/键盘，无跨平台排名 |
-| R2-06 比较导出 | pending（纳入离线交付） | 当前四轮整体推进包含本地CSV/HTML比较快照，保留原生安全保存 |
+| R2-05 比较UI | component_written / integration_pending | 独立ComparisonPanel已有选择/读取/失败/13指标/趋势，主页面接入与真实宽窄/键盘尚待验收 |
+| R2-06 比较导出 | generator_verified / integration_pending | 固定快照/CSV/离线HTML辅助9项通过，连同比较共24项exit0；尚未接原生安全保存/界面，纳入本轮离线交付 |
 | R2-07 第2轮交付 | pending | 新minor实际版本、clean包、收藏/比较/导出原生与交接 |
 | R3-01 复用资格来源 | pending | 完整资源、同身份/参数、原快照/校验、权限核验 |
 | R3-02 采集资源复用 | pending | 新run，失败资源第一页重采，不复用部分页 |
 | R3-03 A组任务/交付 | pending | 显式复用选择、CLI/任务/UI、独立clean包与原生 |
-| R3-04 10/100/1000基准 | pending | 实际入口合成冷/热，原始时长/调用/内存及p50/p95条件 |
-| R3-05 实证优化 | pending（依赖测量） | 有瓶颈才最小优化，无瓶颈带证据not_applicable |
-| R3-06 有界备份格式 | pending | 标准库ZIP、curated白名单、版本/容量/清单/校验 |
-| R3-07 校验恢复预览 | pending | 路径/碰撞/炸弹/身份/源目标复核，复用严格导入 |
+| R3-04 10/100/1000基准 | server_measured / UI_pending | 270观察/30组/60实际HTTP worker均exit0，n=3新进程及n=15热读；1000项runs热p50约10.89秒。未清OS缓存，UI搜索/比较/导出另测；原始数据在r3/benchmark/results-02 |
+| R3-05 实证优化 | in_progress | 实测启动workspace/runs各自严格枚举；合并读取一次，保留全部成果校验，不引入历史文件缓存；同样本前后测量待做 |
+| R3-06 有界备份格式 | generator_verified / integration_pending | 标准库ZIP、3必需+calibrated可选、v1/v2严格校验、摘要/容量/源复核；主审补Windows路径碰撞，14项定向实际通过，接口/原生尚待 |
+| R3-07 校验恢复预览 | in_progress | 独占worker续接有界ZIP验证/预览，复用严格导入；尚未作为恢复通过 |
 | R3-08 C组原生/交付 | pending | 二进制归档专用授权桥与CLI，独立clean包/原生往返 |
 | R3-09 本地验证入口 | pending | 显式凭据隔离、空cwd/短临时目录、失败退出、环境恢复 |
 | R3-10 CI | pending（托管条件） | 当前git remote为空；不假定GitHub托管、不自动push或发布 |

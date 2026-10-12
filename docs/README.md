@@ -23,7 +23,8 @@
 
 ## 后续软件开发计划
 
-- [四轮详细实施计划索引：37个小计划](plans/development_rounds_index_2026-10-12.md)：推进总纲的执行拆分，配套[共同执行/契约/验收约定](plans/development_execution_contract_2026-10-12.md)。沿用65–70、81–87，各项均待实施/待验收，含单项启动说明和条件任务处理。
+- [四轮详细实施计划索引：37个小计划](plans/development_rounds_index_2026-10-12.md)：推进总纲的执行拆分，配套[共同执行/契约/验收约定](plans/development_execution_contract_2026-10-12.md)。沿用65–70、81–87；实时完成与待验收见[实施状态](plans/development_execution_status_2026-10-12.md)，计划文字保留编制时状态。
+- [第1轮0.6.0离线验收](experiments/development_round1_acceptance_2026-10-12.md)与[交接](plans/development_round1_handoff_2026-10-12.md)：clean候选03、浏览器/原生、保护/退出、条件联网及后续集成责任。
 - [第1轮：验收与使用闭环，8项](plans/development_round1_usability_2026-10-12.md)：限流修复、六类真实验收、工作区查看恢复、诊断预览/保存与70交付。
 - [第2轮：资料库组织与比较，7项](plans/development_round2_library_comparison_2026-10-12.md)：筛选、收藏/备注、同平台/实例比较与可选比较导出。
 - [第3轮：采集、成果与交付可靠性，11项](plans/development_round3_reliability_2026-10-12.md)：完整资源复用、性能测量、备份恢复和验证/CI分四组接续交付。
