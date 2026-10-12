@@ -159,6 +159,9 @@
               <p v-if="job.retry_of" class="workspace-job-note">
                 此任务重试自 <code>{{ job.retry_of }}</code>，原任务记录仍保留。
               </p>
+              <p v-if="job.request?.reuse_source_job_id" class="workspace-job-note">
+                已选择复用原任务中的完整资源；复用内容保留原快照时间，执行时核验当前访问权限与文件。
+              </p>
               <p v-if="job.cancel_requested" class="workspace-job-note warning">
                 已请求取消；当前 HTTP 请求或本地处理阶段将在安全边界结束。
               </p>
@@ -192,6 +195,33 @@
                 </article>
               </div>
 
+              <div v-if="canRetryJob(job)" class="workspace-reuse-options">
+                <label>
+                  <input type="checkbox" v-model="reuseChoices[job.job_id]"
+                    :disabled="busyJobId === job.job_id || reuseLoading[job.job_id]"
+                    @change="loadReusePreview(job)" />
+                  复用已完整资源（保留旧快照）
+                </label>
+                <p>默认重新采集。复用会创建新运行；不完整或校验失败的资源从第一页重新采集。</p>
+                <p v-if="reuseLoading[job.job_id]" role="status">正在检查本地资源证据…</p>
+                <p v-else-if="reuseErrors[job.job_id]" class="workspace-job-note error" role="alert">
+                  {{ reuseErrors[job.job_id] }}
+                </p>
+                <template v-else-if="reuseChoices[job.job_id] && reusePreviews[job.job_id]">
+                  <p>本地候选 {{ reusePreviews[job.job_id].candidate_count }} 项；尚未联网核验权限或远端参数。</p>
+                  <div v-for="item in reusePreviews[job.job_id].items" :key="item.repo">
+                    <strong>{{ item.repo }} · 原运行 {{ item.source_run_id || "未记录" }}</strong>
+                    <ul>
+                      <li v-for="resource in item.resources" :key="resource.resource">
+                        {{ coverageResourceLabel(resource.resource, job.request?.platform === "gitlab" ? "MR" : "PR") }}：{{ resource.candidate ? "完整快照候选" : "将重新采集" }}
+                        {{ resource.source_snapshot_at ? " · 原快照 " + formatTimestamp(resource.source_snapshot_at) : "" }}
+                        {{ !resource.candidate ? " · " + resourceReuseReasonLabel(resource.reason_code) : "" }}
+                      </li>
+                    </ul>
+                  </div>
+                </template>
+              </div>
+
               <div class="workspace-job-actions">
                 <button
                   v-if="canCancelJob(job)"
@@ -206,7 +236,7 @@
                   v-if="canRetryJob(job)"
                   class="primary-button"
                   type="button"
-                  :disabled="busyJobId === job.job_id"
+                  :disabled="busyJobId === job.job_id || (reuseChoices[job.job_id] && (reuseLoading[job.job_id] || !reusePreviews[job.job_id]))"
                   @click="retryJob(job)"
                 >
                   {{ busyJobId === job.job_id ? "正在创建" : "重试失败任务" }}
@@ -626,6 +656,7 @@ import {
   fetchControlCapabilities,
   fetchRecentControlJobs,
   fetchControlWorkspace,
+  fetchResourceReusePreview,
   hasControlSession,
   importCuratedResults,
   previewCuratedImport,
@@ -638,9 +669,11 @@ import {
   formatRunDateTime,
   formatRunPeriodRange,
   coverageStatusLabel,
+  coverageResourceLabel,
   jobStageLabel,
   jobStatusLabel,
   reconcileWorkspaceRefresh,
+  resourceReuseReasonLabel,
   runFromAnalysisItem,
   runIdentity,
   shouldPollJobs,
@@ -698,6 +731,11 @@ const jobsLoading = ref(false);
 const jobsError = ref("");
 const expandedJobId = ref(props.focusJobId);
 const busyJobId = ref("");
+const reuseChoices = ref({});
+const reusePreviews = ref({});
+const reuseLoading = ref({});
+const reuseErrors = ref({});
+const reuseControllers = new Map();
 const actionMessage = ref("");
 const actionError = ref("");
 const capabilities = ref(null);
@@ -1197,7 +1235,7 @@ async function retryJob(job) {
   actionError.value = "";
   actionMessage.value = "";
   try {
-    const created = await retryControlJob(job.job_id);
+    const created = await retryControlJob(job.job_id, { reuseCompleteResources: reuseChoices.value[job.job_id] === true });
     expandedJobId.value = created.job_id;
     actionMessage.value = `已创建重试任务 ${created.job_id}，原任务保持不变。`;
     await loadJobs({ silent: true });
@@ -1207,6 +1245,45 @@ async function retryJob(job) {
     busyJobId.value = "";
   }
 }
+
+async function loadReusePreview(job) {
+  const id = job.job_id;
+  reuseControllers.get(id)?.abort();
+  if (!reuseChoices.value[id]) {
+    reuseLoading.value[id] = false;
+    return;
+  }
+  const scope = props.workspaceId;
+  const controller = new AbortController();
+  reuseControllers.set(id, controller);
+  reuseLoading.value[id] = true;
+  reusePreviews.value[id] = null;
+  reuseErrors.value[id] = "";
+  try {
+    const preview = await fetchResourceReusePreview(id, { signal: controller.signal });
+    if (!controller.signal.aborted && reuseControllers.get(id) === controller && props.workspaceId === scope) {
+      reusePreviews.value[id] = preview;
+    }
+  } catch (error) {
+    if (!controller.signal.aborted && props.workspaceId === scope) {
+      reuseErrors.value[id] = userMessage(error, "资源证据检查失败，请取消复用后重新采集或再次检查。");
+    }
+  } finally {
+    if (reuseControllers.get(id) === controller) {
+      reuseLoading.value[id] = false;
+      reuseControllers.delete(id);
+    }
+  }
+}
+
+watch(() => props.workspaceId, () => {
+  for (const controller of reuseControllers.values()) controller.abort();
+  reuseControllers.clear();
+  reuseChoices.value = {};
+  reusePreviews.value = {};
+  reuseLoading.value = {};
+  reuseErrors.value = {};
+});
 
 async function cancelJob(job) {
   busyJobId.value = job.job_id;
@@ -1408,6 +1485,8 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  for (const controller of reuseControllers.values()) controller.abort();
+  reuseControllers.clear();
   jobsRequestSerial += 1;
   capabilitiesRequestSerial += 1;
   workspaceRequestSerial += 1;
@@ -1418,6 +1497,11 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.workspace-reuse-options { min-width:0; padding:12px; border:1px solid var(--line); border-radius:10px; color:var(--muted); font-size:12px; line-height:1.65; overflow-wrap:anywhere; }
+.workspace-reuse-options label { display:flex; align-items:flex-start; gap:8px; color:var(--ink); }
+.workspace-reuse-options input { flex:0 0 auto; margin-top:4px; }
+.workspace-reuse-options p { margin:6px 0; }
+.workspace-reuse-options ul { padding-left:20px; }
 .library-filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin:16px 0; align-items:end; }
 .library-filters .field { min-width:0; }
 .library-favorite-filter { display:flex; align-items:center; gap:8px; min-height:40px; }

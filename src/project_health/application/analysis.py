@@ -44,6 +44,7 @@ class AnalysisPlan:
     platform: str = "github"
     instance_id: str = "github-com"
     instance_url: str = "https://github.com"
+    reuse_source_job_id: str | None = None
 
     def to_batch_config(self) -> BatchConfig:
         if self.platform != "github":
@@ -73,6 +74,8 @@ class AnalysisPlan:
         }
         if self.platform != "github":
             payload.update(platform=self.platform, instance_id=self.instance_id, instance_url=self.instance_url)
+        if self.reuse_source_job_id is not None:
+            payload["reuse_source_job_id"] = self.reuse_source_job_id
         return payload
 
 
@@ -202,11 +205,17 @@ def preflight_analysis(
     platform: str = "github",
     instance_id: str | None = None,
     instance_url: str | None = None,
+    reuse_source_job_id: str | None = None,
 ) -> AnalysisPlan:
     """Validate inputs without credentials, network access, or filesystem writes."""
 
     values = [repositories] if isinstance(repositories, str) else list(repositories)
     try:
+        if reuse_source_job_id is not None and (
+            not isinstance(reuse_source_job_id, str)
+            or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,95}", reuse_source_job_id)
+        ):
+            raise AnalysisRequestError("reuse source job ID is invalid")
         if platform not in DEFAULT_INSTANCES:
             raise AnalysisRequestError("unsupported platform")
         selected_id = validate_instance_id(instance_id or DEFAULT_INSTANCES[platform])
@@ -241,6 +250,7 @@ def preflight_analysis(
         per_page=config.per_page,
         max_pages=config.max_pages,
         platform=platform, instance_id=selected_id, instance_url=selected_url,
+        reuse_source_job_id=reuse_source_job_id,
     )
 
 
@@ -252,6 +262,7 @@ def run_analysis(
     cancel_check: Callable[[], bool] | None = None,
     stage_callback: Callable[[str], None] | None = None,
     token: str | None = None,
+    reuse_source_runs: Mapping[str, Path] | None = None,
 ) -> AnalysisResult:
     """Collect and process one validated batch into dashboard-ready results."""
 
@@ -260,10 +271,15 @@ def run_analysis(
     _emit_stage(stage_callback, "collection")
     if plan.platform == "github":
         kwargs = {"token": token} if token is not None else {}
+        if reuse_source_runs:
+            kwargs["reuse_source_runs"] = reuse_source_runs
+        if cancel_check is not None:
+            kwargs["cancel_check"] = cancel_check
         batch_dir = run_batch_config(plan.to_batch_config(), selected_paths.raw_root, **kwargs)
     else:
         from .platform_analysis import collect_platform_batch
-        batch_dir = collect_platform_batch(plan, selected_paths.raw_root, token=token, cancel_check=cancel_check)
+        batch_dir = collect_platform_batch(plan, selected_paths.raw_root, token=token, cancel_check=cancel_check,
+                                           **({"reuse_source_runs": reuse_source_runs} if reuse_source_runs else {}))
     batch_id = batch_dir.name
     manifest_file = batch_dir / "manifest.json"
     report_file = selected_paths.reports_root / f"{batch_id}.json"

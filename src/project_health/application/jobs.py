@@ -189,6 +189,8 @@ class JobStore:
         self._validate_storage_paths()
 
     def create(self, plan: AnalysisPlan, *, retry_of: str | None = None) -> JobRecord:
+        if plan.reuse_source_job_id is not None and plan.reuse_source_job_id != retry_of:
+            raise JobStateError("resource reuse requires a retry source")
         if retry_of is not None:
             _validate_job_id(retry_of, error_type=JobStateError)
         with self.workspace_operation_lock():
@@ -366,7 +368,9 @@ class JobStore:
             self._write_unlocked(updated)
             return updated
 
-    def retry(self, job_id: str) -> JobRecord:
+    def retry(self, job_id: str, *, reuse_complete_resources: bool = False) -> JobRecord:
+        if not isinstance(reuse_complete_resources, bool):
+            raise JobStateError("resource reuse choice must be a boolean")
         with self.workspace_operation_lock():
             with self._mutation_lock():
                 original = self._get_unlocked(job_id)
@@ -380,6 +384,7 @@ class JobStore:
                     per_page=original.plan.per_page,
                     max_pages=original.plan.max_pages,
                     platform=original.plan.platform, instance_id=original.plan.instance_id, instance_url=original.plan.instance_url,
+                    reuse_source_job_id=original.job_id if reuse_complete_resources else None,
                 )
                 record = self._new_record(plan, retry_of=original.job_id)
                 if self._path_for(record.job_id).exists():
@@ -546,8 +551,8 @@ class SerialJobRunner:
         self._wake_event.set()
         return record
 
-    def retry(self, job_id: str) -> JobRecord:
-        record = self.store.retry(job_id)
+    def retry(self, job_id: str, *, reuse_complete_resources: bool = False) -> JobRecord:
+        record = self.store.retry(job_id, reuse_complete_resources=reuse_complete_resources)
         self._wake_event.set()
         return record
 
@@ -695,6 +700,8 @@ class SerialJobRunner:
                 model_config=self.model_config,
                 cancel_check=cancel_check,
                 stage_callback=stage_callback,
+                **({"reuse_source_runs": resolve_retry_source_runs(self.store, record.plan, self.paths.raw_root)}
+                   if record.plan.reuse_source_job_id is not None else {}),
                 **({"token": token} if token is not None or record.plan.platform != "github" else {}),
             )
         except AnalysisCancelled:
@@ -1017,7 +1024,10 @@ def _record_from_payload(payload: Any) -> JobRecord:
         "max_pages",
     }
     platform_fields = {"platform", "instance_id", "instance_url"}
-    if not isinstance(request, Mapping) or set(request) not in (request_fields, request_fields | platform_fields):
+    allowed_requests = (request_fields, request_fields | platform_fields,
+                        request_fields | {"reuse_source_job_id"},
+                        request_fields | platform_fields | {"reuse_source_job_id"})
+    if not isinstance(request, Mapping) or set(request) not in allowed_requests:
         raise JobStoreError("job request is invalid")
     try:
         plan = preflight_analysis(
@@ -1027,11 +1037,16 @@ def _record_from_payload(payload: Any) -> JobRecord:
             per_page=request.get("per_page"),
             max_pages=request.get("max_pages"),
             platform=request.get("platform", "github"), instance_id=request.get("instance_id"), instance_url=request.get("instance_url"),
+            reuse_source_job_id=request.get("reuse_source_job_id"),
         )
     except (TypeError, ValueError) as exc:
         raise JobStoreError("job request is invalid") from exc
     if request.get("repository_count") != len(plan.repositories):
         raise JobStoreError("job repository count is invalid")
+    if "reuse_source_job_id" in request and (
+        plan.reuse_source_job_id is None or plan.reuse_source_job_id != retry_of or retry_of == job_id
+    ):
+        raise JobStoreError("job reuse source does not match retry identity")
 
     result = payload.get("result")
     if result is not None:
@@ -1191,6 +1206,97 @@ def _validate_result(payload: Any, job_status: str, plan: AnalysisPlan | None = 
     if job_status == "failed" and counts[1] != 0:
         raise JobStoreError("failed job contains successful repositories")
     return dict(payload)
+
+
+def resolve_retry_source_runs(store: JobStore, plan: AnalysisPlan, raw_root: Path) -> dict[str, Path]:
+    """Resolve only the retry's own recorded runs inside this workspace's raw root.
+
+    Files and current remote access are rechecked by the collector immediately
+    before reuse. Missing recorded runs fall back to fresh collection; unsafe
+    paths or a changed source job fail before any network operation.
+    """
+    if plan.reuse_source_job_id is None:
+        return {}
+    original = store.get(plan.reuse_source_job_id)
+    if original.status not in RETRYABLE_JOB_STATUSES:
+        raise JobStateError("resource reuse source is not retryable")
+    attributes = ("platform", "instance_id", "instance_url", "since", "until", "per_page", "max_pages")
+    if any(getattr(original.plan, name) != getattr(plan, name) for name in attributes):
+        raise JobStateError("resource reuse source request has changed")
+    if not set(plan.repositories).issubset(_retry_repositories(original)):
+        raise JobStateError("resource reuse repositories do not match the source job")
+    raw_root = Path(os.path.abspath(raw_root))
+    if not _contained_without_reparse(raw_root, raw_root):
+        raise JobStateError("resource reuse source path is unsafe")
+    result: dict[str, Path] = {}
+    for item in (original.result or {}).get("items", []):
+        repo = item["repo"]
+        run_id = item.get("source_run_id")
+        if repo not in plan.repositories or run_id is None:
+            continue
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", run_id):
+            raise JobStateError("resource reuse source run ID is invalid")
+        if plan.platform == "github":
+            directory = repo.replace("/", "__")
+        else:
+            from project_health.platforms import validate_repository_identity
+            try:
+                identity = validate_repository_identity(item.get("repository_identity"))
+            except (TypeError, ValueError) as exc:
+                raise JobStateError("resource reuse source identity is missing") from exc
+            if identity["path"] != repo or identity["platform"] != plan.platform or identity["instance_url"] != plan.instance_url:
+                raise JobStateError("resource reuse source identity has changed")
+            directory = identity["repository_id"]
+        candidate = raw_root / directory / run_id
+        if not _contained_without_reparse(candidate, raw_root):
+            raise JobStateError("resource reuse source path is unsafe")
+        result[repo] = candidate
+    return result
+
+
+def preview_retry_resource_reuse(store: JobStore, job_id: str, raw_root: Path) -> dict[str, Any]:
+    """Inspect local candidate evidence without claiming current network access."""
+    from project_health.ingestion.platform_collector import _load_reuse_source, _inspect_resource_file
+    from project_health.ingestion.resource_reuse import (
+        RESOURCE_FILENAMES, evaluate_resource_reuse, validate_request_descriptor,
+    )
+
+    original = store.get(job_id)
+    plan = replace(original.plan, repositories=tuple(_retry_repositories(original)), reuse_source_job_id=job_id)
+    sources = resolve_retry_source_runs(store, plan, raw_root)
+    items = []
+    for repo in plan.repositories:
+        source = _load_reuse_source(sources[repo], None) if repo in sources else None
+        source_manifest = (source or {}).get("manifest", {})
+        rows = []
+        for resource, filename in RESOURCE_FILENAMES.items():
+            reason = (source or {}).get("reason_code", "source_run_not_recorded")
+            decision = {"eligible": False, "reason_code": reason}
+            try:
+                if source and "manifest" in source:
+                    descriptor = validate_request_descriptor(source_manifest.get("resource_reuse", {}).get("request"))
+                    if descriptor["platform"] != plan.platform or descriptor["instance_url"] != plan.instance_url or descriptor["repository_identity"]["path"] != repo:
+                        raise ValueError("source identity mismatch")
+                    descriptor.update(since=plan.since.isoformat(), until=plan.until.isoformat(),
+                                      per_page=plan.per_page, max_pages=plan.max_pages)
+                    observed = _inspect_resource_file(source["run_dir"], filename, None)
+                    decision = evaluate_resource_reuse(
+                        source_manifest, source_run_id=source["run_id"], resource=resource,
+                        target_request=descriptor,
+                        observed_file={key: observed[key] for key in ("sha256", "byte_count", "record_count")},
+                        current_access="confirmed",  # Local qualification only; explicitly pending below.
+                        reused_at=_format_timestamp(datetime.now(timezone.utc)),
+                    )
+            except Exception:
+                decision = {"eligible": False, "reason_code": "source_evidence_invalid"}
+            record = decision.get("reuse_record") or {}
+            rows.append({"resource": resource, "candidate": decision["eligible"],
+                         "reason_code": decision["reason_code"],
+                         "source_snapshot_at": record.get("source_snapshot_at")})
+        items.append({"repo": repo, "source_run_id": source.get("run_id") if source else None, "resources": rows})
+    return {"schema_version": 1, "source_job_id": job_id, "network_checked": False,
+            "current_access": "pending", "candidate_count": sum(row["candidate"] for item in items for row in item["resources"]),
+            "items": items}
 
 
 def _retry_repositories(record: JobRecord) -> list[str]:

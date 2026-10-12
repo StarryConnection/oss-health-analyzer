@@ -16,7 +16,8 @@ from .platform_registry import PlatformRegistry
 _PARTIAL_RESOURCE_NAMES = ("commits", "issues", "pull_requests", "contributors", "releases")
 
 
-def collect_platform_batch(plan: AnalysisPlan, raw_root: Path, *, token=None, cancel_check=None) -> Path:
+def collect_platform_batch(plan: AnalysisPlan, raw_root: Path, *, token=None, cancel_check=None,
+                           reuse_source_runs=None) -> Path:
     from project_health.ingestion.platform_collector import collect_platform_repository
 
     registry = PlatformRegistry(Path(raw_root).resolve().parent.parent if Path(raw_root).name == "raw" else None)
@@ -31,7 +32,9 @@ def collect_platform_batch(plan: AnalysisPlan, raw_root: Path, *, token=None, ca
         _check_cancelled(cancel_check)
         try:
             run = collect_platform_repository(config, platform=plan.platform, instance_url=plan.instance_url, repo=repo,
-                                              token=selected_token, cancel_requested=cancel_check)
+                                              token=selected_token, cancel_requested=cancel_check,
+                                              **({"reuse_source_run": reuse_source_runs[repo]}
+                                                 if reuse_source_runs and repo in reuse_source_runs else {}))
             manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
             _check_cancelled(cancel_check)
             item = {"repo": repo, "status": manifest["status"], "run_id": run.name,

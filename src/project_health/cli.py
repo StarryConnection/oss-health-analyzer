@@ -130,6 +130,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="create a new queued job for failed repositories",
     )
     retry.add_argument("job_id")
+    retry.add_argument("--reuse-complete-resources", action="store_true",
+                       help="reuse validated complete snapshots from this failed job; recheck current access")
     retry.add_argument("--json", action="store_true", help="print machine-readable JSON")
     retry.set_defaults(handler=_retry_command)
 
@@ -357,10 +359,14 @@ def _jobs_run_next_command(args: argparse.Namespace) -> int:
         load_dotenv(Path.cwd() / ".env", override=False)
         from .application.platform_registry import PlatformRegistry
         PlatformRegistry(Path.cwd()).check_plan(record.plan)
+        from .application.jobs import resolve_retry_source_runs
+        from .application.analysis import AnalysisPaths
         return run_analysis(
             record.plan,
             cancel_check=cancel_check,
             stage_callback=stage_callback,
+            **({"reuse_source_runs": resolve_retry_source_runs(JobStore(), record.plan, AnalysisPaths().raw_root)}
+               if record.plan.reuse_source_job_id is not None else {}),
         )
 
     try:
@@ -395,7 +401,7 @@ def _retry_command(args: argparse.Namespace) -> int:
         from .application.platform_registry import PlatformRegistry
         store = JobStore()
         PlatformRegistry(Path.cwd()).check_plan(store.get(args.job_id).plan)
-        record = store.retry(args.job_id)
+        record = store.retry(args.job_id, reuse_complete_resources=args.reuse_complete_resources)
     except (JobNotFoundError, JobStateError, ValueError) as exc:
         return _input_error(str(exc))
     except JobStoreError as exc:

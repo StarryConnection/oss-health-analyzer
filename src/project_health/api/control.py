@@ -102,6 +102,11 @@ class CuratedPreviewRequest(BaseModel):
     selection_id: Annotated[StrictStr, Field(min_length=24, max_length=128)]
 
 
+class RetryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    reuse_complete_resources: bool = False
+
+
 class CuratedImportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -269,7 +274,7 @@ class ControlRuntime:
                 self.runner.start()
             return self.runner.submit(plan)
 
-    def retry_job(self, job_id: str) -> JobRecord:
+    def retry_job(self, job_id: str, *, reuse_complete_resources: bool = False) -> JobRecord:
         with self._activation_lock:
             self._ensure_mutations_enabled()
             self.ensure_workspace_paths_safe()
@@ -285,7 +290,8 @@ class ControlRuntime:
                 raise JobStateError(str(exc)) from exc
             if not self.runner.is_running:
                 self.runner.start()
-            return self.runner.retry(job_id)
+            return (self.runner.retry(job_id, reuse_complete_resources=True)
+                    if reuse_complete_resources else self.runner.retry(job_id))
 
     def register_curated_source(self, path: str | Path, window_key: str | None = None) -> str:
         """Store a native-selected source directory behind a one-use opaque id."""
@@ -715,15 +721,30 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
         response_model=JobResponse,
         status_code=status.HTTP_201_CREATED,
     )
-    def retry_job(job_id: str) -> JobResponse:
+    def retry_job(job_id: str, body: RetryRequest | None = None) -> JobResponse:
         try:
-            return _job_response(runtime.retry_job(job_id))
+            return _job_response(runtime.retry_job(job_id, reuse_complete_resources=bool(body and body.reuse_complete_resources)))
         except JobNotFoundError as exc:
             raise _job_not_found() from exc
         except RunnerBusyError as exc:
             raise _runner_busy() from exc
         except CuratedImportError as exc:
             raise _curated_import_http_error(exc) from exc
+        except JobStateError as exc:
+            raise _job_state_conflict(exc) from exc
+        except JobStoreError as exc:
+            raise _storage_unavailable() from exc
+
+    @router.get("/jobs/{job_id}/resource-reuse")
+    def preview_resource_reuse(job_id: str) -> dict:
+        from project_health.application.jobs import preview_retry_resource_reuse
+        try:
+            runtime.ensure_workspace_paths_safe()
+            return preview_retry_resource_reuse(runtime.runner.store, job_id, runtime.runner.paths.raw_root)
+        except CuratedImportError as exc:
+            raise _curated_import_http_error(exc) from exc
+        except JobNotFoundError as exc:
+            raise _job_not_found() from exc
         except JobStateError as exc:
             raise _job_state_conflict(exc) from exc
         except JobStoreError as exc:

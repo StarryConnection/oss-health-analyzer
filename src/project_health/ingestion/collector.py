@@ -136,6 +136,8 @@ class RepositoryCollector:
         storage.write_manifest(manifest)
 
         try:
+            if cancel_requested is not None and cancel_requested():
+                raise GitHubApiError("GitHub collection cancelled")
             repository_detail = self.client.get_json(
                 f"/repos/{quote(request.owner, safe='')}/{quote(request.repository_name, safe='')}"
             )
@@ -149,6 +151,8 @@ class RepositoryCollector:
 
             resource_proofs: dict[str, dict[str, Any]] = {}
             for resource, filename in _RESOURCE_FILES.items():
+                if cancel_requested is not None and cancel_requested():
+                    raise GitHubApiError("GitHub collection cancelled")
                 stats: dict[str, Any] = {
                     "path": filename,
                     "requests": 0,
@@ -222,6 +226,8 @@ class RepositoryCollector:
 
                 def on_page(page_count: int, *, current_stats: dict[str, Any] = stats) -> None:
                     current_stats["requests"] = page_count
+                    if cancel_requested is not None and cancel_requested():
+                        raise GitHubApiError("GitHub collection cancelled")
 
                 raw_records = self._records_for(resource, request, on_page)
                 filtered_records = self._filter_records(resource, raw_records, request, stats)

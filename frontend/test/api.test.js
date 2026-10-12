@@ -16,6 +16,7 @@ import {
   fetchRepositoryMetrics,
   fetchRepositorySummary,
   fetchRecentControlJobs,
+  fetchResourceReusePreview,
   fetchControlWorkspace,
   fetchCoverage,
   fetchSummary,
@@ -389,6 +390,37 @@ test("curated import does not accept malformed success payloads", async () => {
   );
 });
 
+
+test("retry resource reuse is explicit and carries no source path or credential", async () => {
+  const calls = [];
+  globalThis.document = documentWithSession(SESSION_VALUE);
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return jsonResponse({ candidate_count: 0, items: [] });
+  };
+  await retryControlJob("job-001");
+  await retryControlJob("job-001", { reuseCompleteResources: true });
+  assert.equal(calls[0].options.body, undefined);
+  assert.deepEqual(JSON.parse(calls[1].options.body), { reuse_complete_resources: true });
+  assert.equal(calls[1].options.headers["X-Project-Health-Session"], SESSION_VALUE);
+  const controller = new AbortController();
+  await fetchResourceReusePreview("job-001", { signal: controller.signal });
+  assert.equal(calls[2].url, "/api/v1/control/jobs/job-001/resource-reuse");
+  assert.equal(calls[2].options.method, "GET");
+  assert.equal(calls[2].options.body, undefined);
+  assert.equal(calls[2].options.headers["X-Project-Health-Session"], SESSION_VALUE);
+});
+
+test("reuse preview aborts before any local request", async () => {
+  globalThis.document = documentWithSession(SESSION_VALUE);
+  let called = false;
+  globalThis.fetch = async () => { called = true; throw new Error("must not fetch"); };
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(fetchResourceReusePreview("job-001", { signal: controller.signal }),
+                       (error) => error.code === "request_cancelled");
+  assert.equal(called, false);
+});
 
 test("retry and cancel use explicit protected task actions", async () => {
   const calls = [];

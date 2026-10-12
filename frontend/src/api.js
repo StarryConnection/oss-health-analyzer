@@ -359,9 +359,16 @@ export function createRepositoryAnalysisJob(payload) {
   });
 }
 
-export function retryControlJob(jobId) {
+export function retryControlJob(jobId, { reuseCompleteResources = false } = {}) {
   return requestControlJson(`/jobs/${encodeURIComponent(jobId)}/retry`, {
-    method: "POST"
+    method: "POST",
+    ...(reuseCompleteResources ? { payload: { reuse_complete_resources: true } } : {})
+  });
+}
+
+export function fetchResourceReusePreview(jobId, { signal } = {}) {
+  return requestControlJson(`/jobs/${encodeURIComponent(jobId)}/resource-reuse`, {
+    signal, timeoutMs: CURATED_OPERATION_TIMEOUT_MS
   });
 }
 
