@@ -67,4 +67,16 @@ normalizer 共用字段包含 `actor_login` 和 `raw`；平台 v2 行还保留 `
 
 资源不完整、不可用、缺失、出现无效记录，或窗口 partial/unknown 时，Top-1/Top-3 数量和比例均为 null；观察计数仍保留。原因分别为 `commit_resource_incomplete`、`commit_resource_unavailable`、`commit_resource_missing`、`invalid_commit_records`、`month_window_partial`、`month_window_unknown`。这避免把可见子样本比例说成完整月份结果。
 
-本轮只交 R4-04。月度留存 R4-05 将在后续独立增量实现，并复用这里的作者和机器人规则；它不会由本函数推断或计算。新结果不改 13 项指标、历史评分或健康度。
+## 相邻月作者留存
+
+R4-05 提供 `calculate_contributor_retention(scope, base_period, current_period)`。两个 period 都是严格对象，字段仅允许 `month`、`commits`、`resource_status`、`invalid_count`、`window_status`；两组行使用同一个已验证 `scope`，因此必须匹配同平台、实例、仓库及 `source_run_id`。`record_id` 在两个月合并后也必须唯一，避免同一提交被错误地放入两个窗口。两个月都按 UTC `YYYY-MM` 校验，且 current 必须紧邻 base；跨年相邻（如 `2025-12` → `2026-01`）合法。缺字段、额外字段、非法月份、跨运行/身份行会抛 `ValueError`。资源缺失需用 `resource_status="missing"` 明确表示，不能省略月份对象或用空列表冒充完整空月。
+
+函数逐条校验规范 commit 行，并从 `raw.author.id` 直接构造两个月各自的临时非机器人作者账号集合；不会从集中度计数、姓名、login、邮箱或提交者字段反推个人集合。身份和机器人判定与 R4-04 相同：只有正整数作者 ID 且有明确非 Bot 证据才进入作者集合；GitLab commit 作者身份仍为 unknown。集合与个人 ID 不会写入结果。
+
+返回值为 `schema_version: 1` 的聚合对象，包含 `scope`、`base_month`、`current_month`、顶层 `status`/`reason`、两个月各自的 `base`/`current` 观察证据、`retention` 和规则 `policy`。每个 period 保留 completeness 状态与原因、`observed_commit_count`、`identified_account_commit_count`/`identified_account_author_count`、`account_id_coverage_share`、unknown 作者计数、已知 Bot 计数、Bot 状态未知计数、`author_identity_status`/`author_identity_reason`，以及 `identifiable_non_bot_commit_count`/`identifiable_non_bot_author_count`。这些是该月可见记录的观察计数；空、null 和 unknown 仍保持不同含义。
+
+`retention` 只输出 `scope="identifiable_non_bot_authors"`、base/current 可辨识非 Bot 作者数、`observed_intersection_author_count`、`retention_share` 与原因。交集数字明确表示两组已观察 ID 集合的交集，不导出 ID。仅当两月相邻、两资源 `complete`、两月 `invalid_count=0`、两窗口均为 `full`，且 base 可辨识非 Bot 作者集合非空时，才计算 `intersection / base_author_count`。因此已验证的完整空 current 月对非空 base 集合留存率为 `0.0`；空 base 或无可辨识非 Bot base 作者时比例为 null。任何未知/机器人身份记录都排除在作者集合之外，但每月身份覆盖和 Bot 覆盖计数会揭示局限；这个比例只描述可辨识非 Bot 子集，不能称为整体社区留存。
+
+固定首要原因按以下顺序选择：`months_not_adjacent`；base period 的 completeness 原因；current period 的 completeness 原因；`base_no_identifiable_non_bot_authors`。period 原因采用集中度的资源/窗口原因；顶层在前缀 `base_` 或 `current_` 后保留该原因，例如 `base_invalid_commit_records` 或 `current_month_window_unknown`。月份缺口、任一期 missing/unavailable/incomplete、invalid_count 大于零、窗口 partial/unknown，均使比例为 null；即使部分月份仍有可解析行，观察分母和观察交集仍可见，但不会冒充完整月份比例。
+
+本模块仅计算分析证据，不改 13 项指标、历史评分、健康度或 pipeline。

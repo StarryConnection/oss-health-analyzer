@@ -191,6 +191,206 @@ def calculate_contribution_concentration(
     }
 
 
+def calculate_contributor_retention(
+    scope: Mapping[str, Any],
+    base_period: Mapping[str, Any],
+    current_period: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Compare identifiable non-bot author sets across adjacent UTC months.
+
+    Each period contains ``month``, ``commits``, ``resource_status``,
+    ``invalid_count``, and ``window_status``. Counts and observed set overlap
+    remain visible for incomplete input, but a retention share is available
+    only when both adjacent months are complete and the base set is non-empty.
+    """
+
+    output_scope, schema_version = _validate_scope(scope)
+    seen_record_ids: set[str] = set()
+    base, base_authors = _analyze_retention_period(
+        base_period, output_scope, schema_version, seen_record_ids
+    )
+    current, current_authors = _analyze_retention_period(
+        current_period, output_scope, schema_version, seen_record_ids
+    )
+
+    if _month_index(current["month"]) - _month_index(base["month"]) != 1:
+        status = "incomplete"
+        reason = "months_not_adjacent"
+    else:
+        blocked_period = next(
+            (
+                (label, period)
+                for label, period in (("base", base), ("current", current))
+                if period["status"] != "complete"
+            ),
+            None,
+        )
+        if blocked_period is not None:
+            label, period = blocked_period
+            status = period["status"]
+            reason = f"{label}_{period['reason']}"
+        elif base["identifiable_non_bot_author_count"] == 0:
+            status = "complete"
+            reason = "base_no_identifiable_non_bot_authors"
+        else:
+            status = "complete"
+            reason = None
+
+    observed_intersection = len(base_authors & current_authors)
+    retention_share = (
+        observed_intersection / base["identifiable_non_bot_author_count"]
+        if reason is None
+        else None
+    )
+    return {
+        "schema_version": 1,
+        "scope": output_scope,
+        "base_month": base["month"],
+        "current_month": current["month"],
+        "status": status,
+        "reason": reason,
+        "base": base,
+        "current": current,
+        "retention": {
+            "scope": "identifiable_non_bot_authors",
+            "base_author_count": base["identifiable_non_bot_author_count"],
+            "current_author_count": current["identifiable_non_bot_author_count"],
+            "observed_intersection_author_count": observed_intersection,
+            "retention_share": retention_share,
+            "reason": reason,
+        },
+        "policy": {
+            "author_identity": "platform_instance_author_account_id",
+            "author_field": "raw.author.id",
+            "bot_evidence": ["raw.author.type=User", "raw.author.type=Bot", "raw.author.bot boolean"],
+            "retained_population": "identifiable_non_bot_authors_only",
+            "unknown_and_bots": "excluded_from_retained_population",
+            "names_logins_and_emails": "never_used_as_identity",
+            "committer_fallback": "never_used_as_author",
+        },
+    }
+
+
+def _analyze_retention_period(
+    period: Mapping[str, Any],
+    scope: Mapping[str, Any],
+    schema_version: int,
+    seen_record_ids: set[str],
+) -> tuple[dict[str, Any], set[str]]:
+    required_fields = {"month", "commits", "resource_status", "invalid_count", "window_status"}
+    if not isinstance(period, Mapping) or set(period) != required_fields:
+        raise ValueError("retention period fields are invalid")
+    month = period["month"]
+    commits = period["commits"]
+    resource_status = period["resource_status"]
+    invalid_count = period["invalid_count"]
+    window_status = period["window_status"]
+    _validate_month(month)
+    if not isinstance(resource_status, str) or resource_status not in _RESOURCE_STATUSES:
+        raise ValueError("retention resource_status is unsupported")
+    if not isinstance(window_status, str) or window_status not in _WINDOW_STATUSES:
+        raise ValueError("retention window_status is unsupported")
+    if isinstance(invalid_count, bool) or not isinstance(invalid_count, int) or invalid_count < 0:
+        raise ValueError("retention invalid_count must be a non-negative integer")
+    if isinstance(commits, (str, bytes, bytearray)) or not isinstance(commits, Sequence):
+        raise ValueError("retention commits must be a sequence of normalized records")
+
+    author_keys: set[str] = set()
+    identified_accounts: set[str] = set()
+    known_bot_accounts: set[str] = set()
+    unknown_bot_accounts: set[str] = set()
+    identifiable_non_bot_commit_count = 0
+    identified_account_commit_count = 0
+    unknown_author_commit_count = 0
+    known_bot_commit_count = 0
+    known_bot_without_account_id_commit_count = 0
+    bot_status_unknown_commit_count = 0
+    for record in commits:
+        _validate_commit_record(record, scope, schema_version, month, seen_record_ids)
+        account_key, classification = _classify_author(
+            record["raw"], scope["platform"], scope["instance_url"]
+        )
+        if classification == "bot":
+            known_bot_commit_count += 1
+            if account_key is None:
+                known_bot_without_account_id_commit_count += 1
+            else:
+                identified_account_commit_count += 1
+                identified_accounts.add(account_key)
+                known_bot_accounts.add(account_key)
+            continue
+        if account_key is None:
+            unknown_author_commit_count += 1
+            continue
+        identified_account_commit_count += 1
+        identified_accounts.add(account_key)
+        if classification == "non_bot":
+            identifiable_non_bot_commit_count += 1
+            author_keys.add(account_key)
+        else:
+            bot_status_unknown_commit_count += 1
+            unknown_bot_accounts.add(account_key)
+
+    observed_commit_count = len(commits)
+    complete = resource_status == "complete" and invalid_count == 0 and window_status == "full"
+    status, reason = _result_status(resource_status, invalid_count, window_status, complete=complete)
+    if observed_commit_count == 0:
+        author_identity_status = "no_samples"
+        author_identity_reason = "no_commit_samples"
+    else:
+        identity_reasons = []
+        if unknown_author_commit_count:
+            identity_reasons.append("author_id_unavailable")
+        if known_bot_without_account_id_commit_count:
+            identity_reasons.append("known_bot_id_unavailable")
+        if bot_status_unknown_commit_count:
+            identity_reasons.append("bot_status_unknown")
+        author_identity_status = "incomplete" if identity_reasons else "complete"
+        if len(identity_reasons) == 1:
+            author_identity_reason = identity_reasons[0]
+        elif identity_reasons:
+            author_identity_reason = "multiple_identity_limitations"
+        else:
+            author_identity_reason = None
+
+    result = {
+        "month": month,
+        "resource_status": resource_status,
+        "window_status": window_status,
+        "invalid_count": invalid_count,
+        "status": status,
+        "reason": reason,
+        "observed_commit_count": observed_commit_count,
+        "identified_account_commit_count": identified_account_commit_count,
+        "identified_account_author_count": len(identified_accounts),
+        "account_id_coverage_share": (
+            identified_account_commit_count / observed_commit_count
+            if observed_commit_count
+            else None
+        ),
+        "unknown_author_commit_count": unknown_author_commit_count,
+        "known_bot_commit_count": known_bot_commit_count,
+        "known_bot_author_count": len(known_bot_accounts),
+        "known_bot_without_account_id_commit_count": known_bot_without_account_id_commit_count,
+        "bot_status_unknown_commit_count": bot_status_unknown_commit_count,
+        "bot_status_unknown_author_count": len(unknown_bot_accounts),
+        "identified_account_with_unknown_bot_status": {
+            "commit_count": bot_status_unknown_commit_count,
+            "author_count": len(unknown_bot_accounts),
+        },
+        "author_identity_status": author_identity_status,
+        "author_identity_reason": author_identity_reason,
+        "identifiable_non_bot_commit_count": identifiable_non_bot_commit_count,
+        "identifiable_non_bot_author_count": len(author_keys),
+    }
+    return result, author_keys
+
+
+def _month_index(month: str) -> int:
+    year, month_number = month.split("-", 1)
+    return int(year) * 12 + int(month_number)
+
+
 def _validate_scope(scope: Mapping[str, Any]) -> tuple[dict[str, Any], int]:
     if not isinstance(scope, Mapping) or not _SCOPE_REQUIRED.issubset(scope) or set(scope) - _SCOPE_ALLOWED:
         raise ValueError("scope fields are invalid")

@@ -6,7 +6,10 @@ from typing import Any
 
 import pytest
 
-from project_health.analytics.contributor_structure import calculate_contribution_concentration
+from project_health.analytics.contributor_structure import (
+    calculate_contribution_concentration,
+    calculate_contributor_retention,
+)
 from project_health.platforms import repository_identity
 
 
@@ -75,6 +78,33 @@ def _calculate(
         invalid_count=invalid_count,
         window_status=window_status,
     )
+
+
+def _retention_period(
+    month: str,
+    commits: list[dict[str, Any]],
+    *,
+    resource_status: str = "complete",
+    invalid_count: int = 0,
+    window_status: str = "full",
+) -> dict[str, Any]:
+    return {
+        "month": month,
+        "commits": commits,
+        "resource_status": resource_status,
+        "invalid_count": invalid_count,
+        "window_status": window_status,
+    }
+
+
+def _month_record(
+    number: int,
+    month: str,
+    author: dict[str, Any] | None,
+    *,
+    scope: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    return _record(number, author, scope=scope, event_time=f"{month}-15T12:00:00Z")
 
 
 def test_hand_calculated_concentration_uses_only_identified_non_bots() -> None:
@@ -510,3 +540,348 @@ def test_v2_identity_must_match_the_scope_and_repo() -> None:
 
     with pytest.raises(ValueError, match="does not match its fields"):
         calculate_contribution_concentration(bad_scope, "2026-01", [], "complete", window_status="full")
+
+
+def test_hand_calculated_retention_uses_only_identifiable_non_bot_authors() -> None:
+    scope = _scope()
+    base_commits = [
+        _month_record(1, "2025-12", {"id": 101, "login": "old", "type": "User"}),
+        _month_record(2, "2025-12", {"id": 101, "login": "renamed", "type": "user"}),
+        _month_record(3, "2025-12", {"id": 202, "bot": False}),
+        _month_record(4, "2025-12", {"id": 303, "type": "Bot"}),
+        _month_record(5, "2025-12", None),
+        _month_record(6, "2025-12", {"id": 404, "type": "automation"}),
+    ]
+    current_commits = [
+        _month_record(7, "2026-01", {"id": 101, "login": "new-name", "type": "User"}),
+        _month_record(8, "2026-01", {"id": 505, "type": "User"}),
+        _month_record(9, "2026-01", {"id": 303, "type": "Bot"}),
+        _month_record(10, "2026-01", None),
+    ]
+
+    result = calculate_contributor_retention(
+        scope,
+        _retention_period("2025-12", base_commits),
+        _retention_period("2026-01", current_commits),
+    )
+
+    assert result["status"] == "complete"
+    assert result["reason"] is None
+    assert result["base_month"] == "2025-12"
+    assert result["current_month"] == "2026-01"
+    assert result["base"]["observed_commit_count"] == 6
+    assert result["base"]["identifiable_non_bot_commit_count"] == 3
+    assert result["base"]["identifiable_non_bot_author_count"] == 2
+    assert result["base"]["account_id_coverage_share"] == pytest.approx(5 / 6)
+    assert result["base"]["unknown_author_commit_count"] == 1
+    assert result["base"]["known_bot_commit_count"] == 1
+    assert result["base"]["bot_status_unknown_commit_count"] == 1
+    assert result["base"]["author_identity_status"] == "incomplete"
+    assert result["current"]["identifiable_non_bot_author_count"] == 2
+    assert result["current"]["unknown_author_commit_count"] == 1
+    assert result["current"]["known_bot_commit_count"] == 1
+    assert result["retention"] == {
+        "scope": "identifiable_non_bot_authors",
+        "base_author_count": 2,
+        "current_author_count": 2,
+        "observed_intersection_author_count": 1,
+        "retention_share": 0.5,
+        "reason": None,
+    }
+
+
+def test_complete_empty_current_month_has_zero_retention_when_base_is_nonempty() -> None:
+    base = _retention_period(
+        "2026-01",
+        [_month_record(1, "2026-01", {"id": 77, "type": "User"})],
+    )
+    current = _retention_period("2026-02", [])
+
+    result = calculate_contributor_retention(_scope(), base, current)
+
+    assert result["status"] == "complete"
+    assert result["current"]["observed_commit_count"] == 0
+    assert result["current"]["account_id_coverage_share"] is None
+    assert result["retention"]["observed_intersection_author_count"] == 0
+    assert result["retention"]["retention_share"] == 0.0
+
+
+@pytest.mark.parametrize(
+    "base_commits",
+    (
+        [],
+        [_month_record(1, "2026-01", None)],
+        [_month_record(1, "2026-01", {"id": 77, "type": "Bot"})],
+        [_month_record(1, "2026-01", {"id": 0, "type": "User"})],
+    ),
+)
+def test_empty_or_unidentifiable_base_set_keeps_retention_null(
+    base_commits: list[dict[str, Any]],
+) -> None:
+    result = calculate_contributor_retention(
+        _scope(),
+        _retention_period("2026-01", base_commits),
+        _retention_period(
+            "2026-02", [_month_record(2, "2026-02", {"id": 77, "type": "User"})]
+        ),
+    )
+
+    assert result["status"] == "complete"
+    assert result["reason"] == "base_no_identifiable_non_bot_authors"
+    assert result["retention"]["retention_share"] is None
+
+
+def test_zero_author_id_is_unknown_and_cannot_enter_retention_sets() -> None:
+    result = calculate_contributor_retention(
+        _scope(),
+        _retention_period("2026-01", [_month_record(1, "2026-01", {"id": "000", "type": "User"})]),
+        _retention_period("2026-02", []),
+    )
+
+    assert result["base"]["unknown_author_commit_count"] == 1
+    assert result["base"]["identified_account_commit_count"] == 0
+    assert result["base"]["author_identity_reason"] == "author_id_unavailable"
+    assert result["retention"]["base_author_count"] == 0
+    assert result["retention"]["retention_share"] is None
+
+
+def test_same_name_different_account_ids_are_not_merged_for_retention() -> None:
+    base = _retention_period(
+        "2026-01",
+        [
+            _month_record(1, "2026-01", {"id": 101, "login": "same", "name": "Same", "type": "User"}),
+            _month_record(2, "2026-01", {"id": 202, "login": "same", "name": "Same", "type": "User"}),
+        ],
+    )
+    current = _retention_period(
+        "2026-02", [_month_record(3, "2026-02", {"id": 101, "login": "same", "name": "Same", "type": "User"})]
+    )
+
+    result = calculate_contributor_retention(_scope(), base, current)
+
+    assert result["base"]["identifiable_non_bot_author_count"] == 2
+    assert result["retention"]["observed_intersection_author_count"] == 1
+    assert result["retention"]["retention_share"] == 0.5
+
+
+def test_non_adjacent_months_suppress_share_even_when_both_resources_are_complete() -> None:
+    result = calculate_contributor_retention(
+        _scope(),
+        _retention_period("2026-01", [_month_record(1, "2026-01", {"id": 77, "type": "User"})]),
+        _retention_period("2026-03", [_month_record(2, "2026-03", {"id": 77, "type": "User"})]),
+    )
+
+    assert result["status"] == "incomplete"
+    assert result["reason"] == "months_not_adjacent"
+    assert result["retention"]["observed_intersection_author_count"] == 1
+    assert result["retention"]["retention_share"] is None
+
+
+def test_partial_month_keeps_only_observed_intersection_and_nulls_share() -> None:
+    base = _retention_period(
+        "2026-01",
+        [_month_record(1, "2026-01", {"id": 77, "type": "User"})],
+        window_status="partial",
+    )
+    current = _retention_period(
+        "2026-02", [_month_record(2, "2026-02", {"id": 77, "type": "User"})]
+    )
+
+    result = calculate_contributor_retention(_scope(), base, current)
+
+    assert result["reason"] == "base_month_window_partial"
+    assert result["retention"]["observed_intersection_author_count"] == 1
+    assert result["retention"]["retention_share"] is None
+
+
+@pytest.mark.parametrize(
+    ("label", "period_values", "expected_status", "expected_reason"),
+    (
+        ("base", {"resource_status": "missing"}, "missing", "base_commit_resource_missing"),
+        ("base", {"resource_status": "unavailable"}, "unavailable", "base_commit_resource_unavailable"),
+        ("base", {"resource_status": "incomplete"}, "incomplete", "base_commit_resource_incomplete"),
+        ("base", {"invalid_count": 1}, "incomplete", "base_invalid_commit_records"),
+        ("base", {"window_status": "partial"}, "incomplete", "base_month_window_partial"),
+        ("base", {"window_status": "unknown"}, "incomplete", "base_month_window_unknown"),
+        ("current", {"resource_status": "missing"}, "missing", "current_commit_resource_missing"),
+        ("current", {"resource_status": "unavailable"}, "unavailable", "current_commit_resource_unavailable"),
+        ("current", {"resource_status": "incomplete"}, "incomplete", "current_commit_resource_incomplete"),
+        ("current", {"invalid_count": 1}, "incomplete", "current_invalid_commit_records"),
+        ("current", {"window_status": "partial"}, "incomplete", "current_month_window_partial"),
+        ("current", {"window_status": "unknown"}, "incomplete", "current_month_window_unknown"),
+    ),
+)
+def test_month_evidence_blockers_suppress_retention_share(
+    label: str,
+    period_values: dict[str, Any],
+    expected_status: str,
+    expected_reason: str,
+) -> None:
+    base_values = {"month": "2026-01", "commits": []}
+    current_values = {"month": "2026-02", "commits": []}
+    (base_values if label == "base" else current_values).update(period_values)
+
+    result = calculate_contributor_retention(
+        _scope(),
+        _retention_period(**base_values),
+        _retention_period(**current_values),
+    )
+
+    assert result["status"] == expected_status
+    assert result["reason"] == expected_reason
+    assert result["retention"]["retention_share"] is None
+
+
+def test_reason_priority_is_month_gap_then_base_then_current_then_empty_base() -> None:
+    base = _retention_period("2026-01", [], window_status="partial")
+    current = _retention_period("2026-03", [], resource_status="missing")
+
+    result = calculate_contributor_retention(_scope(), base, current)
+
+    assert result["reason"] == "months_not_adjacent"
+    assert result["retention"]["retention_share"] is None
+
+    current["month"] = "2026-02"
+    result = calculate_contributor_retention(_scope(), base, current)
+    assert result["reason"] == "base_month_window_partial"
+
+    base["window_status"] = "full"
+    result = calculate_contributor_retention(_scope(), base, current)
+    assert result["reason"] == "current_commit_resource_missing"
+
+    current["resource_status"] = "complete"
+    result = calculate_contributor_retention(_scope(), base, current)
+    assert result["reason"] == "base_no_identifiable_non_bot_authors"
+
+
+def test_retention_uses_same_account_coverage_and_identity_status_as_concentration() -> None:
+    commits = [
+        _month_record(1, "2026-01", {"id": 77, "type": "User"}),
+        _month_record(2, "2026-01", None),
+        _month_record(3, "2026-01", {"id": 88, "type": "automation"}),
+    ]
+
+    retention = calculate_contributor_retention(
+        _scope(),
+        _retention_period("2026-01", commits),
+        _retention_period("2026-02", []),
+    )
+    concentration = _calculate(commits, month="2026-01")
+
+    for field in ("account_id_coverage_share", "author_identity_status", "author_identity_reason"):
+        assert retention["base"][field] == concentration[field]
+
+
+def test_retention_rejects_rows_from_another_run_or_instance() -> None:
+    identity = repository_identity("gitlab", "https://one.example.test", "81", "group/project")
+    other_identity = repository_identity("gitlab", "https://two.example.test", "81", "group/project")
+    scope = _scope(
+        platform="gitlab",
+        instance_url=identity["instance_url"],
+        repo=identity["path"],
+        source_run_id="shared-run",
+        identity=identity,
+    )
+    wrong_run = _month_record(2, "2026-02", None, scope=scope)
+    wrong_run["source_run_id"] = "another-run"
+    wrong_instance = _month_record(3, "2026-02", None, scope=scope)
+    wrong_instance["instance_url"] = other_identity["instance_url"]
+
+    for record in (wrong_run, wrong_instance):
+        with pytest.raises(ValueError, match="does not match the selected run"):
+            calculate_contributor_retention(
+                scope,
+                _retention_period("2026-01", []),
+                _retention_period("2026-02", [record]),
+            )
+
+
+def test_retention_rejects_a_commit_id_repeated_across_months() -> None:
+    base_record = _month_record(1, "2026-01", {"id": 77, "type": "User"})
+    current_record = _month_record(2, "2026-02", {"id": 77, "type": "User"})
+    current_record["record_id"] = base_record["record_id"]
+
+    with pytest.raises(ValueError, match="record_id is duplicated"):
+        calculate_contributor_retention(
+            _scope(),
+            _retention_period("2026-01", [base_record]),
+            _retention_period("2026-02", [current_record]),
+        )
+
+
+def test_gitlab_commit_author_names_and_emails_do_not_create_retention_identity() -> None:
+    identity = repository_identity("gitlab", "https://git.example.test", "91", "group/project")
+    scope = _scope(
+        platform="gitlab",
+        instance_url=identity["instance_url"],
+        repo=identity["path"],
+        source_run_id="gitlab-run",
+        identity=identity,
+    )
+    base_record = _month_record(1, "2026-01", None, scope=scope)
+    base_record["raw"].update({"author_name": "same", "author_email": "same@example.test"})
+    current_record = _month_record(2, "2026-02", None, scope=scope)
+    current_record["raw"].update({"author_name": "same", "author_email": "same@example.test"})
+
+    result = calculate_contributor_retention(
+        scope,
+        _retention_period("2026-01", [base_record]),
+        _retention_period("2026-02", [current_record]),
+    )
+
+    assert result["base"]["unknown_author_commit_count"] == 1
+    assert result["current"]["unknown_author_commit_count"] == 1
+    assert result["retention"]["base_author_count"] == 0
+    assert result["retention"]["retention_share"] is None
+
+
+def test_retention_rejects_invalid_period_objects_and_months() -> None:
+    with pytest.raises(ValueError, match="retention period fields are invalid"):
+        calculate_contributor_retention(_scope(), {"month": "2026-01"}, _retention_period("2026-02", []))
+
+    with pytest.raises(ValueError, match="month must be a UTC YYYY-MM value"):
+        calculate_contributor_retention(
+            _scope(), _retention_period("2026-13", []), _retention_period("2027-01", [])
+        )
+
+
+def test_retention_is_pure_and_does_not_export_author_identifiers() -> None:
+    scope = _scope()
+    base_commits = [
+        _month_record(
+            1,
+            "2026-01",
+            {
+                "id": 998877665544332211,
+                "login": "retention-login-private",
+                "name": "retention-name-private",
+                "email": "retention-email-private@example.test",
+                "type": "User",
+            },
+        )
+    ]
+    current_commits = [
+        _month_record(2, "2026-02", {"id": 998877665544332211, "type": "User"})
+    ]
+    original_scope = deepcopy(scope)
+    original_base = deepcopy(base_commits)
+    original_current = deepcopy(current_commits)
+
+    result = calculate_contributor_retention(
+        scope,
+        _retention_period("2026-01", base_commits),
+        _retention_period("2026-02", current_commits),
+    )
+
+    assert scope == original_scope
+    assert base_commits == original_base
+    assert current_commits == original_current
+    assert result["retention"]["retention_share"] == 1.0
+    serialized = json.dumps(result, sort_keys=True)
+    for secret in (
+        "998877665544332211",
+        "retention-login-private",
+        "retention-name-private",
+        "retention-email-private@example.test",
+    ):
+        assert secret not in serialized
