@@ -568,14 +568,34 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
         except RunnerBusyError as exc:
             raise _runner_busy() from exc
 
+    def read_workspace_runs() -> list[dict[str, object]]:
+        from .platform_curated import list_platform_runs
+
+        runtime.ensure_workspace_paths_safe()
+        return [*data_access.list_runs(), *list_platform_runs()]
+
+    def platform_limitations() -> list[str]:
+        return ([] if data_access.get_backend() == "files" else
+                ["Gitee / GitLab schema v2 results require the files backend; MySQL is not supported"])
+
     @router.get("/runs")
     def protected_runs() -> dict[str, object]:
-        from .platform_curated import list_platform_runs
         try:
-            runtime.ensure_workspace_paths_safe()
-            return {"items": [*data_access.list_runs(), *list_platform_runs()],
-                    "platform_limitations": ([] if data_access.get_backend() == "files" else
-                                             ["Gitee / GitLab schema v2 results require the files backend; MySQL is not supported"])}
+            return {"items": read_workspace_runs(),
+                    "platform_limitations": platform_limitations()}
+        except curated.CuratedDataError as exc:
+            raise HTTPException(exc.status_code, detail=exc.detail) from exc
+        except CuratedImportError as exc:
+            raise _curated_import_http_error(exc) from exc
+
+    @router.get("/library", response_model=dict[str, object])
+    def library_bootstrap() -> dict[str, object]:
+        """Read the guarded workspace identity and strict run list once."""
+        try:
+            runs = read_workspace_runs()
+            return {"schema_version": 1, "workspace_status": runtime.workspace_status(runs),
+                    "items": runs, "platform_results_included": True,
+                    "platform_limitations": platform_limitations()}
         except curated.CuratedDataError as exc:
             raise HTTPException(exc.status_code, detail=exc.detail) from exc
         except CuratedImportError as exc:
@@ -601,10 +621,7 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
     @router.get("/workspace", response_model=dict[str, object])
     def workspace_status() -> dict[str, object]:
         try:
-            from .platform_curated import list_platform_runs
-            runtime.ensure_workspace_paths_safe()
-            runs = [*data_access.list_runs(), *list_platform_runs()]
-            return runtime.workspace_status(runs)
+            return runtime.workspace_status(read_workspace_runs())
         except curated.CuratedDataError as exc:
             raise _workspace_unavailable() from exc
         except CuratedImportError as exc:

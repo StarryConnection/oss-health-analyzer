@@ -644,7 +644,7 @@ import {
 import {
   ApiError,
   fetchControlRuns,
-  fetchControlWorkspace,
+  fetchControlLibrary,
   fetchAnnotationReport,
   fetchAnnotationReports,
   fetchExperimentReport,
@@ -1549,9 +1549,16 @@ async function restoreCurrentWorkspaceViewPreferences() {
   const loadAbortController = new AbortController();
   viewPreferenceLoadAbortController = loadAbortController;
   const bootstrap = viewPreferenceRestore.begin();
+  const libraryPromise = fetchControlLibrary({ signal: loadAbortController.signal }).then(response => {
+    if (response?.schema_version !== 1 || response.platform_results_included !== true ||
+        !response.workspace_status || !Array.isArray(response.items)) {
+      throw new ApiError("工作区和运行清单响应结构无效。", 0);
+    }
+    return response;
+  });
   const [workspaceResult, listResult] = await Promise.allSettled([
-    fetchControlWorkspace({ signal: loadAbortController.signal }),
-    loadRuns()
+    libraryPromise,
+    loadRuns({ responsePromise: libraryPromise })
   ]);
   if (!viewPreferenceRestore.isCurrentRequest(bootstrap)) {
     return;
@@ -1565,7 +1572,7 @@ async function restoreCurrentWorkspaceViewPreferences() {
     return;
   }
 
-  const workspaceId = workspaceResult.value?.workspace?.id;
+  const workspaceId = workspaceResult.value?.workspace_status?.workspace?.id;
   const token = viewPreferenceRestore.bindWorkspace(bootstrap, workspaceId);
   if (!token) {
     setViewPreferenceMessage(
@@ -1970,7 +1977,8 @@ function resolveHealthRead(result, run, modelId, query, formatError) {
 async function loadRuns({
   preferredKey = "",
   loadSelection = true,
-  deferSelectionLoad = false
+  deferSelectionLoad = false,
+  responsePromise = null
 } = {}) {
   const requestId = runSelection.beginListRequest();
   loadingRuns.value = true;
@@ -1978,7 +1986,8 @@ async function loadRuns({
   runsListError.value = "";
   globalError.value = "";
   try {
-    const response = hasControlSession() ? await fetchControlRuns() : await fetchRuns();
+    const response = responsePromise ? await responsePromise
+      : hasControlSession() ? await fetchControlRuns() : await fetchRuns();
     if (!runSelection.isCurrentListRequest(requestId)) {
       return { status: "stale", requestId };
     }

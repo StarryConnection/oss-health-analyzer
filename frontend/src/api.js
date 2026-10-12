@@ -112,24 +112,24 @@ function withPeriodQuery(path, startPeriod, endPeriod) {
   return query ? path + "?" + query : path;
 }
 
-export function fetchRuns() {
-  return requestJson("/runs");
+export function fetchRuns({ signal } = {}) {
+  return requestJson("/runs", { signal });
 }
 
-export function fetchSummary(repo, runId) {
-  return requestJson(projectPath(repo, runId, "summary"));
+export function fetchSummary(repo, runId, { signal } = {}) {
+  return requestJson(projectPath(repo, runId, "summary"), { signal });
 }
 
-export function fetchMetrics(repo, runId, { startPeriod = "", endPeriod = "" } = {}) {
+export function fetchMetrics(repo, runId, { startPeriod = "", endPeriod = "", signal } = {}) {
   return requestJson(
-    withPeriodQuery(projectPath(repo, runId, "metrics"), startPeriod, endPeriod)
+    withPeriodQuery(projectPath(repo, runId, "metrics"), startPeriod, endPeriod), { signal }
   );
 }
 
 export function fetchHealth(
   repo,
   runId,
-  { startPeriod = "", endPeriod = "", model = "baseline-v1" } = {}
+  { startPeriod = "", endPeriod = "", model = "baseline-v1", signal } = {}
 ) {
   const path = projectPath(repo, runId, "health");
   const params = new URLSearchParams();
@@ -144,14 +144,14 @@ export function fetchHealth(
   }
   const query = params.toString();
   return requestJson(
-    query ? path + "?" + query : path
+    query ? path + "?" + query : path, { signal }
   );
 }
 
 export function fetchHealthExplanation(
   repo,
   runId,
-  { startPeriod = "", endPeriod = "", model = "baseline-v1" } = {}
+  { startPeriod = "", endPeriod = "", model = "baseline-v1", signal } = {}
 ) {
   const params = new URLSearchParams();
   if (startPeriod) {
@@ -165,12 +165,12 @@ export function fetchHealthExplanation(
   }
   const query = params.toString();
   const path = projectPath(repo, runId, "health-explanation");
-  return requestJson(query ? path + "?" + query : path);
+  return requestJson(query ? path + "?" + query : path, { signal });
 }
 
-export function fetchCoverage(repo, runId, { startPeriod = "", endPeriod = "" } = {}) {
+export function fetchCoverage(repo, runId, { startPeriod = "", endPeriod = "", signal } = {}) {
   return requestJson(
-    withPeriodQuery(projectPath(repo, runId, "coverage"), startPeriod, endPeriod)
+    withPeriodQuery(projectPath(repo, runId, "coverage"), startPeriod, endPeriod), { signal }
   );
 }
 
@@ -232,7 +232,11 @@ export function fetchControlCapabilities({ signal } = {}) {
 }
 
 export function fetchControlWorkspace({ signal } = {}) {
-  return requestControlJson("/workspace", { signal });
+  return requestControlJson("/workspace", { signal, timeoutMs: CURATED_OPERATION_TIMEOUT_MS });
+}
+
+export function fetchControlLibrary({ signal } = {}) {
+  return requestControlJson("/library", { signal, timeoutMs: CURATED_OPERATION_TIMEOUT_MS });
 }
 
 export function fetchControlPlatforms() {
@@ -259,8 +263,8 @@ export function deleteControlInstance(instanceId) {
   });
 }
 
-export function fetchControlRuns() {
-  return requestControlJson("/runs");
+export function fetchControlRuns({ signal } = {}) {
+  return requestControlJson("/runs", { signal, timeoutMs: CURATED_OPERATION_TIMEOUT_MS });
 }
 
 function repositoryRunPath(repositoryId, runId, resource) {
@@ -271,24 +275,24 @@ function repositoryRunPath(repositoryId, runId, resource) {
   );
 }
 
-export function fetchRepositorySummary(repositoryId, runId) {
-  return requestControlJson(repositoryRunPath(repositoryId, runId, "summary"));
+export function fetchRepositorySummary(repositoryId, runId, { signal } = {}) {
+  return requestControlJson(repositoryRunPath(repositoryId, runId, "summary"), { signal });
 }
 
 export function fetchRepositoryMetrics(
   repositoryId,
   runId,
-  { startPeriod = "", endPeriod = "" } = {}
+  { startPeriod = "", endPeriod = "", signal } = {}
 ) {
   return requestControlJson(
-    withPeriodQuery(repositoryRunPath(repositoryId, runId, "metrics"), startPeriod, endPeriod)
+    withPeriodQuery(repositoryRunPath(repositoryId, runId, "metrics"), startPeriod, endPeriod), { signal }
   );
 }
 
 export function fetchRepositoryHealth(
   repositoryId,
   runId,
-  { startPeriod = "", endPeriod = "", model = "baseline-v1" } = {}
+  { startPeriod = "", endPeriod = "", model = "baseline-v1", signal } = {}
 ) {
   const params = new URLSearchParams();
   if (startPeriod) params.set("start_period", startPeriod);
@@ -296,13 +300,13 @@ export function fetchRepositoryHealth(
   if (model && model !== "baseline-v1") params.set("model", model);
   const query = params.toString();
   const path = repositoryRunPath(repositoryId, runId, "health");
-  return requestControlJson(query ? path + "?" + query : path);
+  return requestControlJson(query ? path + "?" + query : path, { signal });
 }
 
 export function fetchRepositoryHealthExplanation(
   repositoryId,
   runId,
-  { startPeriod = "", endPeriod = "", model = "baseline-v1" } = {}
+  { startPeriod = "", endPeriod = "", model = "baseline-v1", signal } = {}
 ) {
   const params = new URLSearchParams();
   if (startPeriod) params.set("start_period", startPeriod);
@@ -310,16 +314,16 @@ export function fetchRepositoryHealthExplanation(
   if (model && model !== "baseline-v1") params.set("model", model);
   const query = params.toString();
   const path = repositoryRunPath(repositoryId, runId, "health-explanation");
-  return requestControlJson(query ? path + "?" + query : path);
+  return requestControlJson(query ? path + "?" + query : path, { signal });
 }
 
 export function fetchRepositoryCoverage(
   repositoryId,
   runId,
-  { startPeriod = "", endPeriod = "" } = {}
+  { startPeriod = "", endPeriod = "", signal } = {}
 ) {
   return requestControlJson(
-    withPeriodQuery(repositoryRunPath(repositoryId, runId, "coverage"), startPeriod, endPeriod)
+    withPeriodQuery(repositoryRunPath(repositoryId, runId, "coverage"), startPeriod, endPeriod), { signal }
   );
 }
 

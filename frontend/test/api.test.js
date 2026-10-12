@@ -7,6 +7,7 @@ import {
   createRepositoryAnalysisJob,
   deleteControlInstance,
   fetchControlCapabilities,
+  fetchControlLibrary,
   fetchControlPlatforms,
   fetchControlRuns,
   fetchRepositoryCoverage,
@@ -17,6 +18,10 @@ import {
   fetchRecentControlJobs,
   fetchControlWorkspace,
   fetchCoverage,
+  fetchSummary,
+  fetchRuns,
+  fetchMetrics,
+  fetchHealth,
   fetchHealthExplanation,
   hasControlSession,
   importCuratedResults,
@@ -481,6 +486,47 @@ test("an already cancelled diagnostic read makes no request", async () => {
   await assert.rejects(fetchControlWorkspace({ signal: caller.signal }),
     (error) => error instanceof ApiError && error.code === "request_cancelled");
   assert.equal(calls, 0);
+});
+
+test("library bootstrap uses one protected request and allows a bounded full-library read", async () => {
+  globalThis.document = documentWithSession(SESSION_VALUE);
+  const timeouts = [];
+  globalThis.setTimeout = (callback, milliseconds, ...args) => {
+    timeouts.push(milliseconds); return originalSetTimeout(callback, milliseconds, ...args);
+  };
+  const calls = [];
+  const payload = {schema_version:1,workspace_status:{workspace:{id:"workspace-" + "a".repeat(64)}},
+    items:[],platform_results_included:true,platform_limitations:[]};
+  globalThis.fetch = async (url, options) => {calls.push({url,options});return jsonResponse(payload);};
+  assert.deepEqual(await fetchControlLibrary(),payload);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].url,"/api/v1/control/library");
+  assert.equal(calls[0].options.headers["X-Project-Health-Session"],SESSION_VALUE);
+  assert.equal(timeouts[0],60000);
+  globalThis.document = documentWithSession("");
+  await assert.rejects(fetchControlLibrary(),error=>error.code === "control_unavailable");
+  assert.equal(calls.length,1);
+});
+
+test("run lists and all v1/v2 comparison detail reads propagate cancellation without upstream detail", async () => {
+  globalThis.document = documentWithSession(SESSION_VALUE);
+  const repositoryId = "gitlab-" + "a".repeat(64);
+  const reads = [signal=>fetchControlLibrary({signal}),signal=>fetchControlRuns({signal}),
+    signal=>fetchRuns({signal}),signal=>fetchSummary("acme/demo","run-1",{signal}),
+    signal=>fetchMetrics("acme/demo","run-1",{signal}),signal=>fetchCoverage("acme/demo","run-1",{signal}),
+    signal=>fetchHealth("acme/demo","run-1",{signal}),signal=>fetchHealthExplanation("acme/demo","run-1",{signal}),
+    signal=>fetchRepositorySummary(repositoryId,"run-1",{signal}),signal=>fetchRepositoryMetrics(repositoryId,"run-1",{signal}),
+    signal=>fetchRepositoryCoverage(repositoryId,"run-1",{signal}),signal=>fetchRepositoryHealth(repositoryId,"run-1",{signal}),
+    signal=>fetchRepositoryHealthExplanation(repositoryId,"run-1",{signal})];
+  for (const read of reads) {
+    const caller = new AbortController();let captured;
+    globalThis.fetch = async (_url,options) => {captured=options.signal;return new Promise((_resolve,reject)=>{
+      options.signal.addEventListener("abort",()=>reject(new DOMException("secret upstream path","AbortError")),{once:true});
+    });};
+    const pending = read(caller.signal);caller.abort();
+    await assert.rejects(pending,error=>error instanceof ApiError && error.code === "request_cancelled" && error.message === "本地读取已取消。");
+    assert.equal(captured.aborted,true);
+  }
 });
 
 function documentWithSession(token) {
