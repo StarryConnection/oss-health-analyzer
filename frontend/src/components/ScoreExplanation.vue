@@ -23,7 +23,7 @@
         <p class="score-state">下列解释按月展示。当前范围总分是月度分数的平均值，不把月度贡献直接相加作为区间总分。</p>
 
         <p v-if="!periods.length" class="score-state">当前范围没有可展示的月度解释。</p>
-        <article v-for="row in periods" :key="row.key" class="score-period">
+        <article v-for="row in periods" :key="row.key" :id="`${modelLabel}-period-${row.period}`" tabindex="-1" class="score-period">
           <h3>{{ row.periodLabel }}</h3>
           <p v-if="row.available === false" class="score-state">{{ scoreExplanationMessage(row.reason) }}</p>
           <template v-else>

@@ -6,6 +6,8 @@ import {
   resourceProvenanceRows,
   scoreExplanationMessage
 } from "./workspace.js";
+import { buildInsightSummary } from "./insights.js";
+import { insightSummaryHtml } from "./insightPresentation.js";
 export const METRIC_COLUMNS = [
   ["commit_count", "count"], ["issue_opened_count", "count"],
   ["issue_closed_count", "count"], ["pr_opened_count", "count"],
@@ -256,6 +258,15 @@ function renderHtml(snapshot, rows) {
   const identity = v2Identity(snapshot);
   const isV2 = snapshot.schemaVersion === 2;
   const isGitLab = identity?.platform === "gitlab";
+  let insightSummary = null;
+  try {
+    insightSummary = buildInsightSummary({ ...snapshot, schemaVersion: isV2 ? 2 : 1 });
+  } catch {
+    if (snapshot.insightSummary != null) throw new Error("摘要依据与当前导出成果不一致，请重新读取。");
+  }
+  if (snapshot.insightSummary != null && JSON.stringify(snapshot.insightSummary) !== JSON.stringify(insightSummary)) {
+    throw new Error("摘要与当前运行或窗口不一致，请重新读取。");
+  }
   const limitations = snapshotLimitations(snapshot, coverage);
   const provenanceDetails = resourceProvenanceRows(snapshot.summary?.source?.resource_provenance,
     isGitLab ? "MR" : "PR").map(row => "<li>" + escapeHtml(row.label) + "：" + escapeHtml(row.detail) + "</li>").join("");
@@ -335,7 +346,7 @@ function renderHtml(snapshot, rows) {
     "<h3>逐月覆盖原因</h3>" + coverageDetails + "<ul>" + limitations
       .map(value => "<li>" + escapeHtml(typeof value === "string" && value.includes("。")
         ? value : coverageEvidenceLabel(value, isGitLab ? "MR" : "PR")) + "</li>").join("") + "</ul>" +
-    models + "<p>打印：保存此 HTML，使用系统浏览器打开后按 Ctrl+P，选择横向或另存为 PDF。</p></body></html>";
+    insightSummaryHtml(insightSummary) + models + "<p>打印：保存此 HTML，使用系统浏览器打开后按 Ctrl+P，选择横向或另存为 PDF。</p></body></html>";
 }
 
 export function generateDashboardExport(format, snapshot) {

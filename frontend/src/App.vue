@@ -400,6 +400,8 @@
           </div>
         </section>
 
+        <InsightPanel :summary="dashboardInsights" :loading="loading" @evidence="openInsightEvidence" />
+
         <section class="score-explanations-grid" aria-label="逐月评分解释">
           <ScoreExplanation
             id="baseline-score-explanation"
@@ -505,7 +507,7 @@
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="row in periodRows" :key="row.period">
+                <tr v-for="row in periodRows" :key="row.period" :id="`metrics-period-${row.period}`" tabindex="-1">
                   <td class="period-cell">{{ row.period }}</td>
                   <td class="score-cell">{{ formatScore(row.health?.score) }}</td>
                   <td class="score-cell candidate-score">{{ formatScore(row.calibratedHealth?.score) }}</td>
@@ -643,6 +645,9 @@ import FluentSelect from "./components/FluentSelect.vue";
 import HiveActivityPanel from "./components/HiveActivityPanel.vue";
 import HiveWarehousePanel from "./components/HiveWarehousePanel.vue";
 import ScoreExplanation from "./components/ScoreExplanation.vue";
+import InsightPanel from "./components/InsightPanel.vue";
+import { buildInsightSummary } from "./insights.js";
+import { insightEvidenceTarget } from "./insightPresentation.js";
 import UsageGuide from "./components/UsageGuide.vue";
 import WorkspacePanel from "./components/WorkspacePanel.vue";
 import ComparisonPanel from "./components/ComparisonPanel.vue";
@@ -869,10 +874,8 @@ const canExport = computed(() =>
     pywebviewSaveAvailable: pywebviewSaveAvailable.value
   })
 );
-const dashboardExportAction = createDashboardExportAction({
-  canExport: () => canExport.value,
-  getIdentity: () => dashboardIdentity.value,
-  getSnapshot: () => ({
+function currentDashboardSnapshot() {
+  return {
     repo: selectedRun.value?.repo,
     runId: selectedRun.value?.source_run_id,
     schemaVersion: selectedRun.value?.schema_version === 2 ? 2 : 1,
@@ -888,7 +891,17 @@ const dashboardExportAction = createDashboardExportAction({
     coverage: coverage.value,
     healthExplanation: healthExplanation.value,
     calibratedExplanation: calibratedHealthExplanation.value
-  }),
+  };
+}
+const dashboardInsights = computed(() => {
+  if (loading.value || loadingRuns.value || globalError.value ||
+      loadedDashboardIdentity.value !== dashboardIdentity.value || !summary.value || !metrics.value) return null;
+  try { return buildInsightSummary(currentDashboardSnapshot()); } catch { return null; }
+});
+const dashboardExportAction = createDashboardExportAction({
+  canExport: () => canExport.value,
+  getIdentity: () => dashboardIdentity.value,
+  getSnapshot: () => ({ ...currentDashboardSnapshot(), insightSummary: dashboardInsights.value }),
   generate: generateDashboardExport,
   save: saveDashboardArtifact,
   onState: ({ busy, notice, kind }) => {
@@ -1897,9 +1910,16 @@ async function saveComparisonExport(format) {
     comparisonExportMessage.value = "比较快照保存失败，原有目标仍保留，请重试。";
   } finally {comparisonExportBusy.value = false;}
 }
-async function openComparisonEvidence({run,startPeriod:requestedStart,endPeriod:requestedEnd,modelId}) {
+async function openInsightEvidence({summary: insight, fact, period}) {
+  if (insight !== dashboardInsights.value || !selectedRun.value) return;
+  const target = insightEvidenceTarget(insight, fact, period);
+  if (!target || target.runId !== selectedRun.value.source_run_id || target.repo !== selectedRun.value.repo) return;
+  await openComparisonEvidence({ ...target, run: selectedRun.value });
+}
+async function openComparisonEvidence({run,startPeriod:requestedStart,endPeriod:requestedEnd,modelId,metric}) {
   if (!libraryRunIsCurrent(run) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(requestedStart) ||
-      requestedStart !== requestedEnd || !["baseline-v1","calibrated-v1"].includes(modelId)) return;
+      requestedStart !== requestedEnd || !(["baseline-v1","calibrated-v1"].includes(modelId) ||
+      ["commit_count", "active_contributor_count"].includes(metric))) return;
   const intent = markViewPreferenceInteraction("runIdentity","periodRange","view");
   const key = runKey(run);
   runSelection.invalidateListRequests(); loadingRuns.value = false;
@@ -1910,8 +1930,12 @@ async function openComparisonEvidence({run,startPeriod:requestedStart,endPeriod:
   const result = await loadDetails({preserveCurrent:true});
   if (!viewPreferenceRestore.isCurrentInteraction(intent) || selectedKey.value !== key || result.status !== "success" || globalError.value) return;
   await nextTick();
-  const target = document.getElementById(modelId === "baseline-v1" ? "baseline-score-explanation" : "calibrated-score-explanation");
-  if (target) {target.open = true; target.focus(); target.scrollIntoView({block:"start",behavior:"auto"});}
+  if (modelId) {
+    const panel = document.getElementById(modelId === "baseline-v1" ? "baseline-score-explanation" : "calibrated-score-explanation");
+    if (panel) panel.open = true;
+  }
+  const target = document.getElementById(modelId ? `${modelId}-period-${requestedStart}` : `metrics-period-${requestedStart}`);
+  if (target) { target.focus(); target.scrollIntoView({ block: "start", behavior: "auto" }); }
   void persistCurrentViewPreferences();
 }
 

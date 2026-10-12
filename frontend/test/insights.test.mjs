@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { buildInsightSummary } from "../src/insights.js";
+import { generateDashboardExport } from "../src/export.js";
+import { insightEvidenceTarget, insightFactText, insightStateMessage, insightSummaryHtml } from "../src/insightPresentation.js";
 
 const PERIODS = ["2025-01", "2025-02", "2025-03"];
 const RESOURCE_NAMES = ["commits", "issues", "pull_requests", "contributors", "releases"];
@@ -233,6 +235,55 @@ function codesFor(summary, ruleId, subject) {
     .filter(item => item.ruleId === ruleId && item.subject === subject)
     .map(item => item.code);
 }
+
+test("dashboard wording and HTML use the same frozen facts, zero and migration limitations", () => {
+  const input = makeSnapshot({ metricValues: {
+    "2025-01": { commit_count: 2 }, "2025-02": { commit_count: 1 }, "2025-03": { commit_count: 0 }
+  } });
+  const insightSummary = buildInsightSummary(input);
+  const html = generateDashboardExport("html", { ...input, insightSummary }).content;
+  assert.match(html, /摘要规则版本：fact-summary-v1/);
+  assert.match(html, /2 → 1 → 0/);
+  for (const fact of insightSummary.facts) assert.ok(html.includes(insightFactText(fact)));
+  assert.ok(html.includes(insightStateMessage(insightSummary)));
+  assert.match(html, /迁移应用，尚未针对本平台校准/);
+  assert.match(html, /逐月证据与历史参数/);
+  assert.ok(Object.isFrozen(insightSummary));
+});
+
+test("HTML rejects a stale summary after values, run or window change", () => {
+  const input = makeSnapshot();
+  const insightSummary = buildInsightSummary(input);
+  input.metrics.items[2].commit_count = 10;
+  assert.throws(() => generateDashboardExport("html", { ...input, insightSummary }), /摘要.*不一致/);
+  const unchanged = makeSnapshot();
+  assert.throws(() => generateDashboardExport("html", { ...unchanged,
+    insightSummary: { ...insightSummary, runId: "late-run" } }), /摘要.*不一致/);
+  assert.throws(() => generateDashboardExport("html", { ...unchanged,
+    insightSummary: { ...insightSummary, window: { ...insightSummary.window, endPeriod: "2025-02" } } }), /摘要.*不一致/);
+});
+
+test("evidence targets remain within the exact frozen run, fact and month", () => {
+  const summary = buildInsightSummary(makeSnapshot());
+  const metric = summary.facts.find(fact => fact.subject.metric === "commit_count");
+  const score = summary.facts.find(fact => fact.subject.modelId === "baseline-v1");
+  assert.equal(insightEvidenceTarget(summary, metric, "2025-02").metric, "commit_count");
+  assert.equal(insightEvidenceTarget(summary, score, "2025-03").modelId, "baseline-v1");
+  assert.deepEqual(insightEvidenceTarget(summary, metric, "2025-01").repositoryIdentity, summary.repositoryIdentity);
+  assert.equal(insightEvidenceTarget(summary, { ...metric }, "2025-01"), null);
+  assert.equal(insightEvidenceTarget(summary, metric, "2024-12"), null);
+});
+
+test("missing evidence is an explained state and report text is always escaped", () => {
+  const summary = buildInsightSummary(makeSnapshot({ summarySource: false }));
+  assert.equal(summary.status, "insufficient_evidence");
+  const html = generateDashboardExport("html", { ...makeSnapshot({ summarySource: false }), insightSummary: summary }).content;
+  assert.ok(html.includes(insightStateMessage(summary)));
+  assert.match(html, /资源来源依据未知/);
+  const escaped = insightSummaryHtml({ ...summary, runId: '<img src=x onerror="bad">' });
+  assert.match(escaped, /&lt;img/);
+  assert.ok(!escaped.includes("<img"));
+});
 
 test("builds four independent strict facts, retains zero, freezes detached output, and flags migration models", () => {
   const input = makeSnapshot({
