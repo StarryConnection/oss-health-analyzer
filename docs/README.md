@@ -7,6 +7,8 @@
 - [项目总览与快速开始](../README.md)：项目当前能力、数据流、运行方式和关键目录树。
 - [毕设目录职责与存放规则](workspace_layout.md)：整个毕设目录的软件、文档、数据、发布包与历史归档导航。
 - [开发手册](DEVELOPMENT.md)：环境配置、测试、敏感信息和提交约定。
+- [运行比较与冻结导出](comparison_reading.md)：选择两种比较模式、逐项重试、身份/窗口/模型限制以及CSV和离线HTML。
+- [本地隔离复验入口](local_validation.md)：默认全量/定向范围、真实退出码、Windows兼容及凭据保护。
 - [Gitee / GitLab分析指南](platform_repository_analysis.md)：已实现的平台/实例、v2身份、凭据、缺失指标、控制读取、导入与CSV/HTML。
 - [Gitee 0.4.0验收](experiments/gitee_repository_analysis_acceptance_2026-10-11.md)与[GitLab 0.5.0验收](experiments/gitlab_repository_analysis_acceptance_2026-10-11.md)：自动、合成、浏览器和原生通过；真实联网分项待验收。
 - [系统架构说明](architecture/system_overview.md)：模块职责、数据契约和实现边界。

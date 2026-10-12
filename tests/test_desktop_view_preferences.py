@@ -79,6 +79,17 @@ def test_preferences_are_bounded_versioned_and_scoped_per_workspace(tmp_path):
     assert load_view_preferences(WORKSPACE_B, environ) == second
 
 
+def test_comparison_view_is_persisted_in_its_workspace_only(tmp_path):
+    environ = _environment(tmp_path)
+    payload = {**_payload(WORKSPACE_A), "view": "comparison"}
+    save_view_preferences(WORKSPACE_A, payload, environ)
+    assert load_view_preferences(WORKSPACE_A, environ) == payload
+    assert load_view_preferences(WORKSPACE_B, environ) is None
+    with pytest.raises(ViewPreferenceError):
+        save_view_preferences(WORKSPACE_A, {**payload, "view": "untrusted-page"}, environ)
+    assert load_view_preferences(WORKSPACE_A, environ) == payload
+
+
 def test_save_creates_only_the_missing_localappdata_root(tmp_path):
     local_app_data = tmp_path / "fresh-local-app-data"
     environ = {"LOCALAPPDATA": str(local_app_data)}

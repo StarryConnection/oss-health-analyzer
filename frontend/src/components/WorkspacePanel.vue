@@ -447,14 +447,43 @@
       </div>
 
       <label class="workspace-search field">
-        <span>搜索仓库或运行 ID</span>
+        <span>搜索仓库、运行、别名或备注</span>
         <input
           :value="runQuery"
           type="search"
-          placeholder="例如 fastapi 或运行 ID"
+          placeholder="例如 fastapi、运行 ID 或本地备注"
           @input="setRunQuery($event.target.value)"
         />
       </label>
+
+      <div class="library-filters" aria-label="结果库筛选">
+        <label class="field"><span>平台</span><FluentSelect v-model="libraryPlatform" :options="platformOptions" aria-label="筛选平台" /></label>
+        <label class="field"><span>实例</span><FluentSelect v-model="libraryInstance" :options="instanceOptions" aria-label="筛选实例" /></label>
+        <label class="field"><span>可见性</span><FluentSelect v-model="libraryVisibility" :options="visibilityOptions" aria-label="筛选可见性" /></label>
+        <label class="field"><span>完整性</span><FluentSelect v-model="libraryCoverage" :options="coverageOptions" aria-label="筛选完整性" /></label>
+        <label class="field"><span>健康度</span><FluentSelect v-model="libraryHealth" :options="healthOptions" aria-label="筛选健康度" /></label>
+        <label class="field"><span>月份窗口</span><FluentSelect v-model="libraryWindow" :options="windowOptions" aria-label="筛选月份窗口" /></label>
+        <label v-if="libraryWindow === 'range'" class="field"><span>起始月份</span><input v-model="libraryStart" type="month" aria-label="筛选起始月份" /></label>
+        <label v-if="libraryWindow === 'range'" class="field"><span>结束月份</span><input v-model="libraryEnd" type="month" aria-label="筛选结束月份" /></label>
+        <label class="library-favorite-filter"><input v-model="favoritesOnly" type="checkbox" :disabled="!libraryMetadataReady" />仅收藏</label>
+        <button type="button" class="secondary-button compact" @click="clearLibraryFilters">清空所有筛选</button>
+      </div>
+      <p v-if="libraryWindow === 'range' && (!libraryStart || !libraryEnd || libraryStart > libraryEnd)" class="workspace-inline-alert" role="status">请选择有效的起止月份。</p>
+      <p class="library-count" aria-live="polite">显示 {{ visibleRuns.length }} / {{ runs.length }} 个运行 · 按生成时间降序，未知时间保留稳定身份排序</p>
+      <div v-if="libraryMetadataMessage" class="workspace-inline-alert" role="status">{{ libraryMetadataMessage }}</div>
+      <div v-if="!libraryMetadataReady && workspaceId" class="library-metadata-actions">
+        <span>收藏和备注尚未读取成功，当前不可修改。</span>
+        <button type="button" class="secondary-button compact" :disabled="libraryMetadataBusy" @click="emit('retry-library-metadata')">重新读取收藏和备注</button>
+      </div>
+      <div v-if="orphanMetadataCount && libraryMetadataReady" class="library-metadata-actions">
+        <span>{{ orphanMetadataCount }} 条收藏、别名或备注暂未出现在当前清单，现有记录仍保留。</span>
+        <button v-if="!confirmMetadataCleanup" type="button" class="secondary-button compact" :disabled="libraryMetadataBusy || runsLoading || !!runsError" @click="confirmMetadataCleanup = true">清理孤立元数据</button>
+        <template v-else>
+          <span>确认后仅移除这些本地记录，分析成果仍保留。</span>
+          <button type="button" class="secondary-button compact" :disabled="libraryMetadataBusy || runsLoading || !!runsError" @click="emit('clean-library-metadata'); confirmMetadataCleanup = false">确认清理 {{ orphanMetadataCount }} 条</button>
+          <button type="button" class="secondary-button compact" @click="confirmMetadataCleanup = false">保留记录</button>
+        </template>
+      </div>
 
       <div v-if="runsLoading && !runs.length" class="workspace-state-card" aria-live="polite">
         <span class="spinner"></span><div><strong>正在读取数据资料库</strong></div>
@@ -472,6 +501,7 @@
           <div class="workspace-run-heading">
             <div>
               <strong>{{ run.repo }}</strong>
+              <span v-if="repositoryMetadata(run).alias" class="library-alias">本地别名：{{ repositoryMetadata(run).alias }}</span>
               <small class="workspace-run-period">{{ formatRunPeriodRange(run) }} · {{ run.period_count }} 个月</small>
               <code :title="run.source_run_id">生成于 {{ formatRunDateTime(run.source_run_id) }}</code>
             </div>
@@ -483,7 +513,22 @@
             <div><dt>月份数</dt><dd>{{ run.period_count }}</dd></div>
             <div><dt>运行 ID</dt><dd><code :title="run.source_run_id">{{ shortRunId(run.source_run_id) }}</code></dd></div>
             <div><dt>完整性</dt><dd>{{ coverageStatusLabel(run.coverage_status) }}</dd></div>
+            <div><dt>平台</dt><dd>{{ runPlatformLabel(run) }}</dd></div>
+            <div class="library-identity-field"><dt>实例</dt><dd class="library-identity">{{ run.schema_version === 2 ? run.repository_identity.instance_url : 'https://github.com' }}</dd></div>
+            <div class="library-identity-field"><dt>仓库身份</dt><dd class="library-identity"><code>{{ repositoryMetadataKey(run) }}</code></dd></div>
+            <div><dt>可见性</dt><dd>{{ run.schema_version === 2 ? visibilityLabel(run.repository_identity.visibility) : '未知' }}</dd></div>
           </dl>
+          <p v-if="runMetadata(run).note" class="library-note">{{ runMetadata(run).note }}</p>
+          <div class="library-metadata-actions">
+            <button type="button" class="secondary-button compact" :aria-pressed="!!repositoryMetadata(run).favorite" :disabled="!libraryMetadataReady || libraryMetadataBusy" @click="emit('change-repository-metadata', {run, changes: {favorite: !repositoryMetadata(run).favorite}})">{{ repositoryMetadata(run).favorite ? '取消收藏' : '收藏仓库' }}</button>
+            <button type="button" class="secondary-button compact" :disabled="!libraryMetadataReady || libraryMetadataBusy" @click="editMetadata(run)">编辑别名和备注</button>
+          </div>
+          <form v-if="metadataEditing === runIdentity(run)" class="library-metadata-editor" @submit.prevent="saveMetadataEdit(run)">
+            <label class="field"><span>仓库别名（最多 80 字符）</span><input v-model="metadataAlias" maxlength="80" :disabled="libraryMetadataBusy" /></label>
+            <label class="field"><span>本次运行备注（最多 1000 字符）</span><textarea v-model="metadataNote" maxlength="1000" rows="3" :disabled="libraryMetadataBusy"></textarea></label>
+            <small>仅保存本地纯文本。请勿填写凭据、URL 或本机路径；留空可移除别名或备注。</small>
+            <div class="library-metadata-actions"><button type="submit" class="primary-button compact" :disabled="!libraryMetadataReady || libraryMetadataBusy">{{ libraryMetadataBusy ? '正在保存' : '保存本地记录' }}</button><button type="button" class="secondary-button compact" :disabled="libraryMetadataBusy" @click="metadataEditing = ''">关闭编辑</button></div>
+          </form>
           <button class="primary-button" type="button" @click="emit('open-run', run)">在数据看板查看</button>
         </article>
       </div>
@@ -572,6 +617,9 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import DiagnosticReportPanel from "./DiagnosticReportPanel.vue";
+import FluentSelect from "./FluentSelect.vue";
+import { filterAndSortRuns } from "../runLibrary.js";
+import { repositoryMetadataKey, runMetadataKey } from "../libraryMetadata.js";
 import {
   ApiError,
   cancelControlJob,
@@ -612,6 +660,10 @@ const props = defineProps({
   viewPreferenceSearch: { type: String, default: "" },
   viewPreferenceResetAvailable: { type: Boolean, default: false },
   workspaceId: { type: String, default: "" },
+  libraryMetadata: { type: Object, default: null },
+  libraryMetadataReady: { type: Boolean, default: false },
+  libraryMetadataBusy: { type: Boolean, default: false },
+  libraryMetadataMessage: { type: String, default: "" },
   diagnosticCoverage: { type: Object, default: null }
 });
 const emit = defineEmits([
@@ -620,7 +672,8 @@ const emit = defineEmits([
   "retry-runs",
   "update:view-preference-tab",
   "update:view-preference-search",
-  "reset-view-preferences"
+  "reset-view-preferences", "retry-library-metadata", "change-repository-metadata",
+  "clean-library-metadata", "save-library-metadata-edit"
 ]);
 
 const tabs = [
@@ -664,6 +717,43 @@ const pendingWorkspaceSelection = ref(null);
 const runQuery = ref(typeof props.viewPreferenceSearch === "string"
   ? props.viewPreferenceSearch
   : "");
+const libraryPlatform = ref("");
+const libraryInstance = ref("");
+const libraryVisibility = ref("");
+const libraryCoverage = ref("");
+const libraryHealth = ref("");
+const libraryWindow = ref("");
+const libraryStart = ref("");
+const libraryEnd = ref("");
+const favoritesOnly = ref(false);
+const metadataEditing = ref("");
+const metadataAlias = ref("");
+const metadataNote = ref("");
+const confirmMetadataCleanup = ref(false);
+const platformOptions = [{value:"",label:"全部平台"},{value:"github",label:"GitHub"},{value:"gitee",label:"Gitee"},{value:"gitlab",label:"GitLab"},{value:"unknown",label:"未知平台"}];
+const visibilityOptions = [{value:"",label:"全部可见性"},{value:"public",label:"公开"},{value:"private",label:"私有"},{value:"internal",label:"内部"},{value:"unknown",label:"未知"}];
+const coverageOptions = [{value:"",label:"全部完整性"},{value:"full",label:"完整"},{value:"partial",label:"部分"},{value:"missing",label:"缺失"},{value:"unknown",label:"未知"}];
+const healthOptions = [{value:"",label:"全部健康度"},{value:"true",label:"健康度可用"},{value:"false",label:"健康度不可用"},{value:"unknown",label:"未知"}];
+const windowOptions = [{value:"",label:"不限月份"},{value:"range",label:"指定月份交集"},{value:"unknown",label:"未知窗口"}];
+const instanceOptions = computed(() => [{value:"",label:"全部实例"}, ...[...new Set(props.runs.map(run => run.schema_version === 2 ? run.repository_identity?.instance_url : "https://github.com").filter(Boolean))].sort().map(value=>({value,label:value})),{value:"unknown",label:"未知实例"}]);
+function repositoryMetadata(run) {return props.libraryMetadata?.repositories?.[repositoryMetadataKey(run)] ?? {};}
+function runMetadata(run) {return props.libraryMetadata?.runs?.[runMetadataKey(run)] ?? {};}
+function runPlatformLabel(run) {return run.schema_version === 2 ? ({github:"GitHub",gitee:"Gitee",gitlab:"GitLab"}[run.repository_identity?.platform] ?? "未知") : "GitHub";}
+function visibilityLabel(value) {return {public:"公开",private:"私有",internal:"内部"}[value] ?? "未知";}
+function clearLibraryFilters() {
+  libraryPlatform.value = libraryInstance.value = libraryVisibility.value = libraryCoverage.value = libraryHealth.value = libraryWindow.value = libraryStart.value = libraryEnd.value = "";
+  favoritesOnly.value = false; setRunQuery("");
+}
+function editMetadata(run) {
+  metadataEditing.value = runIdentity(run); metadataAlias.value = repositoryMetadata(run).alias ?? ""; metadataNote.value = runMetadata(run).note ?? "";
+}
+function saveMetadataEdit(run) {
+  emit("save-library-metadata-edit", {run,alias:metadataAlias.value,note:metadataNote.value});
+}
+const orphanMetadataCount = computed(() => {
+  const repositories = new Set(props.runs.map(repositoryMetadataKey)); const identities = new Set(props.runs.map(runMetadataKey));
+  return Object.keys(props.libraryMetadata?.repositories ?? {}).filter(key=>!repositories.has(key)).length + Object.keys(props.libraryMetadata?.runs ?? {}).filter(key=>!identities.has(key)).length;
+});
 let jobsRequestSerial = 0;
 let capabilitiesRequestSerial = 0;
 let workspaceRequestSerial = 0;
@@ -678,7 +768,15 @@ const attentionJobCount = computed(() =>
   jobs.value.filter((job) => ["partial_failure", "failed", "interrupted"].includes(job.status)).length
 );
 const runSummary = computed(() => summarizeRuns(props.runs));
-const visibleRuns = computed(() => filterRuns(props.runs, runQuery.value));
+const visibleRuns = computed(() => {
+  const query = runQuery.value.trim().toLocaleLowerCase();
+  return filterAndSortRuns(props.runs, {platform:libraryPlatform.value,instanceUrl:libraryInstance.value,
+    visibility:libraryVisibility.value,coverageStatus:libraryCoverage.value,
+    healthAvailable:libraryHealth.value === "" ? null : libraryHealth.value === "unknown" ? "unknown" : libraryHealth.value === "true",
+    window:libraryWindow.value === "range" ? {startPeriod:libraryStart.value,endPeriod:libraryEnd.value} : libraryWindow.value === "unknown" ? "unknown" : ""})
+    .filter(run=>!favoritesOnly.value || !!repositoryMetadata(run).favorite)
+    .filter(run=>!query || filterRuns([run],query).length || `${repositoryMetadata(run).alias ?? ""}\n${runMetadata(run).note ?? ""}`.toLocaleLowerCase().includes(query));
+});
 const workspaceMonthRange = computed(() => {
   const { start_month: startMonth, end_month: endMonth } = workspaceState.value?.runs || {};
   if (!startMonth || !endMonth) {
@@ -1318,3 +1416,23 @@ onBeforeUnmount(() => {
   clearPoll();
 });
 </script>
+
+<style scoped>
+.library-filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin:16px 0; align-items:end; }
+.library-filters .field { min-width:0; }
+.library-favorite-filter { display:flex; align-items:center; gap:8px; min-height:40px; }
+.library-count { color:var(--muted); font-size:13px; }
+.library-metadata-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:12px 0; }
+.library-alias { display:block; margin-top:6px; color:var(--blue); overflow-wrap:anywhere; }
+.library-note { white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; }
+.library-identity { overflow-wrap:anywhere; word-break:break-word; }
+.workspace-run-card dl { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.workspace-run-card dl > div { min-width:0; }
+.workspace-run-card dt { font-size:11px; }
+.workspace-run-card dd { font-size:12px; line-height:1.5; }
+.library-identity-field { grid-column:1 / -1; }
+.library-metadata-editor { display:grid; gap:12px; padding:12px; border:1px solid var(--line); border-radius:12px; }
+.library-metadata-editor input,.library-metadata-editor textarea { width:100%; min-width:0; box-sizing:border-box; color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:10px; font:inherit; }
+.library-metadata-editor small { color:var(--muted); overflow-wrap:anywhere; }
+@media(max-width:540px) { .library-filters,.workspace-run-card dl { grid-template-columns:minmax(0,1fr); } }
+</style>

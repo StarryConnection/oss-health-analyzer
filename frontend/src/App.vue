@@ -36,6 +36,12 @@
           </button>
           <button
             type="button"
+            :class="{ active: activeView === 'comparison' }"
+            :aria-current="activeView === 'comparison' ? 'page' : undefined"
+            @click="setActiveView('comparison')"
+          >运行比较</button>
+          <button
+            type="button"
             :class="{ active: activeView === 'guide' }"
             :aria-current="activeView === 'guide' ? 'page' : undefined"
             @click="setActiveView('guide')"
@@ -395,6 +401,8 @@
 
         <section class="score-explanations-grid" aria-label="逐月评分解释">
           <ScoreExplanation
+            id="baseline-score-explanation"
+            tabindex="-1"
             model-label="baseline-v1"
             :pull-request-label="pullRequestLabel"
             :explanation="healthExplanation"
@@ -402,6 +410,8 @@
             :error="healthExplanationError"
           />
           <ScoreExplanation
+            id="calibrated-score-explanation"
+            tabindex="-1"
             model-label="calibrated-v1"
             :pull-request-label="pullRequestLabel"
             :explanation="calibratedHealthExplanation"
@@ -570,6 +580,10 @@
         :view-preference-search="workspacePreferenceSearch"
         :view-preference-reset-available="viewPreferenceWorkspaceReady && viewPreferencesReady"
         :workspace-id="viewPreferenceWorkspaceId || ''"
+        :library-metadata="libraryMetadata"
+        :library-metadata-ready="libraryMetadataReady"
+        :library-metadata-busy="libraryMetadataBusy"
+        :library-metadata-message="libraryMetadataMessage"
         :diagnostic-coverage="diagnosticCoverage"
         @show-analysis="setActiveView('analysis')"
         @open-run="openRunFromWorkspace"
@@ -577,8 +591,25 @@
         @update:view-preference-tab="updateWorkspacePreferenceTab"
         @update:view-preference-search="updateWorkspacePreferenceSearch"
         @reset-view-preferences="resetWorkspaceViewPreferences"
+        @retry-library-metadata="loadWorkspaceLibraryMetadata"
+        @change-repository-metadata="changeRepositoryMetadata"
+        @save-library-metadata-edit="saveLibraryMetadataEdit"
+        @clean-library-metadata="cleanLibraryMetadata"
       />
       <UsageGuide v-else-if="activeView === 'guide'" @show-dashboard="setActiveView('dashboard')" />
+      <KeepAlive :max="1">
+        <ComparisonPanel v-if="activeView === 'comparison'" :runs="runs" :workspace-id="viewPreferenceWorkspaceId || ''"
+          :library-metadata="libraryMetadata" :read-snapshot="readRunSnapshot"
+          :export-available="!pywebviewPresent || pywebviewSaveAvailable"
+          @open-evidence="openComparisonEvidence" @export-snapshot="prepareComparisonExport" />
+      </KeepAlive>
+      <section v-if="pendingComparisonExport" class="panel comparison-export-actions" aria-label="保存冻结的比较快照">
+        <div><strong>当前比较快照已冻结</strong><p>后续选择或月份变更不会修改本次待保存的内容。选择 {{ pendingComparisonExport.comparison.selectedCount }} 项，成功 {{ pendingComparisonExport.comparison.successfulCount }} 项。</p></div>
+        <button type="button" class="primary-button" :disabled="comparisonExportBusy" @click="saveComparisonExport('csv')">保存比较 CSV</button>
+        <button type="button" class="primary-button" :disabled="comparisonExportBusy" @click="saveComparisonExport('html')">保存比较 HTML</button>
+        <button type="button" class="secondary-button" :disabled="comparisonExportBusy" @click="pendingComparisonExport = null">关闭待保存快照</button>
+      </section>
+      <p v-if="comparisonExportMessage" class="panel comparison-export-actions" role="status">{{ comparisonExportMessage }}</p>
       <aside
         v-if="viewPreferenceMessage"
         class="view-preference-message"
@@ -602,7 +633,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import AnalysisWizard from "./components/AnalysisWizard.vue";
 import ChartPanel from "./components/ChartPanel.vue";
 import CoveragePanel from "./components/CoveragePanel.vue";
@@ -613,9 +644,16 @@ import HiveWarehousePanel from "./components/HiveWarehousePanel.vue";
 import ScoreExplanation from "./components/ScoreExplanation.vue";
 import UsageGuide from "./components/UsageGuide.vue";
 import WorkspacePanel from "./components/WorkspacePanel.vue";
+import ComparisonPanel from "./components/ComparisonPanel.vue";
+import { readRunSnapshot } from "./comparisonApi.js";
+import { buildComparisonExportSnapshot, comparisonRowsAsCsv, comparisonHtmlReport,
+  comparisonExportFilename } from "./comparisonExport.js";
 import { generateDashboardExport, saveDashboardExport } from "./export.js";
 import { defaultViewPreferences } from "./viewPreferences.js";
 import { createNativeViewPreferences } from "./nativeViewPreferences.js";
+import { createNativeLibraryMetadata } from "./nativeLibraryMetadata.js";
+import { repositoryMetadataKey, runMetadataKey, updateRepositoryMetadata,
+  updateRunMetadata, removeOrphanedLibraryMetadata } from "./libraryMetadata.js";
 import {
   createViewPreferenceRestoreLifecycle,
   mergeChangedViewPreferences,
@@ -665,7 +703,7 @@ import {
   hasControlSession
 } from "./api.js";
 
-const VIEW_IDS = new Set(["dashboard", "analysis", "workspace", "guide"]);
+const VIEW_IDS = new Set(["dashboard", "analysis", "workspace", "comparison", "guide"]);
 const WORKSPACE_TABS = new Set(["tasks", "data", "diagnostics"]);
 const VIEW_PREFERENCE_FIELDS = new Set(["runIdentity", "periodRange", "view", "tab", "search"]);
 const runs = ref([]);
@@ -692,6 +730,18 @@ const viewPreferenceMessageKind = ref("info");
 const viewPreferenceRestore = createViewPreferenceRestoreLifecycle();
 const manuallyChangedViewPreferenceFields = new Set();
 const viewPreferenceStorage = createNativeViewPreferences();
+const libraryMetadataStorage = createNativeLibraryMetadata();
+const libraryMetadata = ref(null);
+const libraryMetadataReady = ref(false);
+const libraryMetadataBusy = ref(false);
+const libraryMetadataMessage = ref("");
+const pendingComparisonExport = ref(null);
+const comparisonExportBusy = ref(false);
+const comparisonExportMessage = ref("");
+let libraryMetadataLoadController = null;
+let libraryMetadataGeneration = 0;
+let libraryMetadataWriteQueue = Promise.resolve();
+let libraryMetadataPendingWrites = 0;
 let viewPreferenceSavedBaseline = defaultViewPreferences();
 let viewPreferenceScopeGeneration = 0;
 let viewPreferenceOperationGeneration = 0;
@@ -876,6 +926,7 @@ const activeViewInfo = computed(() => ({
   dashboard: { title: "本地只读数据", detail: "数据来自本地文件 · 不写入源数据" },
   analysis: { title: "显式本地任务", detail: "最终确认后才访问所选平台" },
   workspace: { title: "本地应用状态", detail: "任务、数据与诊断集中查看" },
+  comparison: { title: "本地运行比较", detail: "同平台实例 · 来源与模型证据" },
   guide: { title: "内置使用说明", detail: "查看操作方法与数据边界" }
 }[activeView.value] || { title: "本地只读数据", detail: "不写入源数据" }));
 
@@ -1588,6 +1639,7 @@ async function restoreCurrentWorkspaceViewPreferences() {
   viewPreferencesReady.value = false;
   viewPreferencesRestorationCompleted.value = false;
   viewPreferencesCleared.value = false;
+  void loadWorkspaceLibraryMetadata();
 
   const loaded = await viewPreferenceStorage.load(workspaceId, {
     signal: loadAbortController.signal
@@ -1692,6 +1744,80 @@ async function restoreCurrentWorkspaceViewPreferences() {
   viewPreferenceRestore.finish(token);
 }
 
+async function loadWorkspaceLibraryMetadata() {
+  const workspaceId = viewPreferenceWorkspaceId.value;
+  const scope = viewPreferenceScopeGeneration;
+  if (!viewPreferenceWorkspaceReady.value || !/^workspace-[a-f0-9]{64}$/.test(workspaceId)) return;
+  const generation = ++libraryMetadataGeneration;
+  libraryMetadataLoadController?.abort();
+  const controller = new AbortController();
+  libraryMetadataLoadController = controller;
+  libraryMetadataReady.value = false;
+  libraryMetadataBusy.value = true;
+  libraryMetadata.value = null;
+  libraryMetadataMessage.value = "";
+  const result = await libraryMetadataStorage.load(workspaceId, {signal:controller.signal});
+  if (!isCurrentViewPreferenceScope(workspaceId,scope) || generation !== libraryMetadataGeneration) return;
+  libraryMetadataLoadController = null;
+  libraryMetadataBusy.value = false;
+  if (result.status === "loaded") {
+    libraryMetadata.value = result.metadata;
+    libraryMetadataReady.value = true;
+  } else if (result.status !== "cancelled") {
+    libraryMetadataMessage.value = result.message || "收藏和备注读取失败，请重新读取后再修改。";
+  }
+}
+
+function updateLibraryMetadata(makeNext) {
+  const workspaceId = viewPreferenceWorkspaceId.value;
+  const scope = viewPreferenceScopeGeneration;
+  const generation = libraryMetadataGeneration;
+  if (!libraryMetadataReady.value || !isCurrentViewPreferenceScope(workspaceId,scope)) return;
+  libraryMetadataBusy.value = true;
+  libraryMetadataMessage.value = "";
+  libraryMetadataPendingWrites += 1;
+  const current = () => isCurrentViewPreferenceScope(workspaceId,scope) && generation === libraryMetadataGeneration;
+  const perform = async () => {
+    if (!current() || !libraryMetadataReady.value) return;
+    const next = makeNext(libraryMetadata.value,workspaceId);
+    if (!next) {
+      libraryMetadataMessage.value = "记录未通过验证。别名最多80字符、备注最多1000字符，请勿包含凭据、URL、本机路径或非法控制字符。";
+      return;
+    }
+    const result = await libraryMetadataStorage.save(workspaceId,next);
+    if (!current()) return;
+    if (result.status === "saved") libraryMetadata.value = next;
+    else libraryMetadataMessage.value = result.message || "收藏和备注保存失败，原有记录仍保留。";
+  };
+  const result = libraryMetadataWriteQueue.then(perform,perform);
+  libraryMetadataWriteQueue = result.then(()=>undefined,()=>undefined);
+  return result.finally(() => {
+    libraryMetadataPendingWrites -= 1;
+    if (current()) libraryMetadataBusy.value = libraryMetadataPendingWrites > 0;
+  });
+}
+
+function libraryRunIsCurrent(run) {
+  const identity = runIdentity(run);
+  return !!identity && runs.value.some(item => runIdentity(item) === identity);
+}
+function changeRepositoryMetadata({run,changes}) {
+  if (!libraryRunIsCurrent(run)) return;
+  return updateLibraryMetadata((value,scope) => updateRepositoryMetadata(value,scope,repositoryMetadataKey(run),changes));
+}
+function saveLibraryMetadataEdit({run,alias,note}) {
+  if (!libraryRunIsCurrent(run)) return;
+  return updateLibraryMetadata((value,scope) => {
+    const next = updateRepositoryMetadata(value,scope,repositoryMetadataKey(run),{alias});
+    return next ? updateRunMetadata(next,scope,runMetadataKey(run),note) : null;
+  });
+}
+function cleanLibraryMetadata() {
+  if (loadingRuns.value || runsListError.value) return;
+  return updateLibraryMetadata((value,scope) => removeOrphanedLibraryMetadata(value,scope,{
+    repositoryKeys:runs.value.map(repositoryMetadataKey),runIdentities:runs.value.map(runMetadataKey)}));
+}
+
 function setActiveView(view, { userInitiated = true } = {}) {
   if (!VIEW_IDS.has(view)) {
     return;
@@ -1701,6 +1827,7 @@ function setActiveView(view, { userInitiated = true } = {}) {
     markViewPreferenceInteraction("view");
   }
   activeView.value = view;
+  if (view === "comparison") void nextTick(() => window.dispatchEvent(new Event("resize")));
   closePeriodPicker();
   if (typeof window !== "undefined") {
     window.history.replaceState(null, "", `#${view}`);
@@ -1738,6 +1865,52 @@ function showJobInWorkspace(job) {
   workspacePreferenceTab.value = "tasks";
   workspacePreferenceSearch.value = "";
   setActiveView("workspace", { userInitiated: false });
+  void persistCurrentViewPreferences();
+}
+
+function prepareComparisonExport(selection) {
+  if (comparisonExportBusy.value) return;
+  try {
+    pendingComparisonExport.value = buildComparisonExportSnapshot({...selection,
+      workspaceId:viewPreferenceWorkspaceId.value,metadata:libraryMetadata.value,
+      generatedAt:new Date().toISOString()});
+    comparisonExportMessage.value = "";
+  } catch {
+    comparisonExportMessage.value = "比较快照未通过身份或成果校验，请重新读取后导出。";
+  }
+}
+async function saveComparisonExport(format) {
+  if (comparisonExportBusy.value || !pendingComparisonExport.value) return;
+  comparisonExportBusy.value = true;
+  comparisonExportMessage.value = "";
+  try {
+    const snapshot = pendingComparisonExport.value;
+    const artifact = {format,filename:comparisonExportFilename(snapshot,format),
+      mimeType:format === "csv" ? "text/csv;charset=utf-8" : "text/html;charset=utf-8",
+      content:format === "csv" ? comparisonRowsAsCsv(snapshot) : comparisonHtmlReport(snapshot)};
+    const result = await saveDashboardArtifact(artifact);
+    comparisonExportMessage.value = result.status === "saved" ? "比较快照已保存。"
+      : result.status === "cancelled" ? "已取消保存，目标文件未修改。"
+      : result.message || "比较快照保存失败，请重试。";
+  } catch {
+    comparisonExportMessage.value = "比较快照保存失败，原有目标仍保留，请重试。";
+  } finally {comparisonExportBusy.value = false;}
+}
+async function openComparisonEvidence({run,startPeriod:requestedStart,endPeriod:requestedEnd,modelId}) {
+  if (!libraryRunIsCurrent(run) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(requestedStart) ||
+      requestedStart !== requestedEnd || !["baseline-v1","calibrated-v1"].includes(modelId)) return;
+  const intent = markViewPreferenceInteraction("runIdentity","periodRange","view");
+  const key = runKey(run);
+  runSelection.invalidateListRequests(); loadingRuns.value = false;
+  setActiveView("dashboard",{userInitiated:false});
+  const initial = await selectRun(key,{userInitiated:false,force:true});
+  if (!viewPreferenceRestore.isCurrentInteraction(intent) || selectedKey.value !== key || initial.status !== "success" || globalError.value) return;
+  startPeriod.value = requestedStart; endPeriod.value = requestedEnd; filterError.value = "";
+  const result = await loadDetails({preserveCurrent:true});
+  if (!viewPreferenceRestore.isCurrentInteraction(intent) || selectedKey.value !== key || result.status !== "success" || globalError.value) return;
+  await nextTick();
+  const target = document.getElementById(modelId === "baseline-v1" ? "baseline-score-explanation" : "calibrated-score-explanation");
+  if (target) {target.open = true; target.focus(); target.scrollIntoView({block:"start",behavior:"auto"});}
   void persistCurrentViewPreferences();
 }
 
@@ -2508,6 +2681,9 @@ onBeforeUnmount(() => {
   viewPreferenceOperationGeneration += 1;
   viewPreferenceLoadAbortController?.abort();
   viewPreferenceLoadAbortController = null;
+  libraryMetadataGeneration += 1;
+  libraryMetadataLoadController?.abort();
+  libraryMetadataLoadController = null;
   if (typeof window !== "undefined") {
     window.removeEventListener("pywebviewready", refreshPywebviewAvailability);
   }
@@ -2528,3 +2704,9 @@ onBeforeUnmount(() => {
   }
 });
 </script>
+
+<style scoped>
+.comparison-export-actions { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin-top:18px; padding:20px; }
+.comparison-export-actions > div { flex:1 1 320px; min-width:0; }
+.comparison-export-actions p { margin:8px 0 0; color:var(--muted); overflow-wrap:anywhere; }
+</style>

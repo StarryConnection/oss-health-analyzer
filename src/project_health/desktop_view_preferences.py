@@ -32,7 +32,7 @@ _PATH_PATTERNS = (
 _TOP_LEVEL_FIELDS = frozenset(
     {"version", "workspaceId", "runIdentity", "periodRange", "view", "tab", "search"}
 )
-_VIEWS = frozenset({"dashboard", "analysis", "workspace", "guide"})
+_VIEWS = frozenset({"dashboard", "analysis", "workspace", "comparison", "guide"})
 _TABS = frozenset({"tasks", "data", "diagnostics"})
 _MAX_FILE_BYTES = 16 * 1024
 _MAX_JSON_CHARACTERS = 4096
