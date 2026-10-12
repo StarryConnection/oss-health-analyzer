@@ -43,7 +43,7 @@ def validate_summary_v2(summary: Mapping[str, Any], *, expected_repo: str | None
     _keys(summary, _SUMMARY_SOURCE_FIELDS | {"repository_identity"})
     try:
         identity = validate_repository_identity(summary["repository_identity"])
-        validate_source(summary["source"])
+        validate_source(summary["source"], repository_identity=summary.get("repository_identity"), repo=summary.get("repo"))
     except (ValueError, TypeError) as exc:
         raise curated.CuratedDataError(500, "platform source or identity is invalid") from exc
     if (summary.get("schema_version") != 2 or summary["source"].get("schema_version") != 2

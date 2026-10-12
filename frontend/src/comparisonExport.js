@@ -346,10 +346,39 @@ function statusValue(value, allowed, fallback = "unknown") {
 
 function safeUtcInstant(value) {
   return typeof value === "string" && value.length <= 40 &&
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value) &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$/.test(value) &&
     !Number.isNaN(Date.parse(value))
     ? value
     : null;
+}
+
+function projectResourceProvenance(value, snapshot) {
+  if (value == null) return null;
+  if (!isRecord(value) || value.schema_version !== 1 || !isRecord(value.resources) ||
+      Object.keys(value.resources).some(key => !RESOURCE_KEYS.includes(key))) fail("invalid_resource_provenance");
+  const resources = {};
+  for (const [name, entry] of Object.entries(value.resources)) {
+    if (!isRecord(entry) || !["collected", "reused"].includes(entry.source)) fail("invalid_resource_provenance");
+    if (entry.source === "collected") {
+      resources[name] = { source: "collected", ...(entry.reason_code ? { reason_code: safeReason(entry.reason_code) } : {}) };
+      continue;
+    }
+    const identity = entry.source_repository_identity;
+    const target = snapshot.repositoryIdentity;
+    if (!isV2RepositoryIdentity(identity) ||
+        (target ? ["platform", "instance_url", "remote_id", "repository_id"].some(key => identity[key] !== target[key])
+          : identity.platform !== "github" || identity.instance_url !== "https://github.com" || identity.path !== snapshot.repo) ||
+        !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(entry.source_run_id ?? "") ||
+        !safeUtcInstant(entry.source_snapshot_at) || !safeUtcInstant(entry.reused_at) ||
+        Date.parse(entry.reused_at) < Date.parse(entry.source_snapshot_at) ||
+        !/^[a-f0-9]{64}$/.test(entry.source_sha256 ?? "") ||
+        !/^sha256:[a-f0-9]{64}$/.test(entry.parameter_fingerprint ?? "")) fail("invalid_resource_provenance");
+    resources[name] = Object.fromEntries(["source", "source_run_id", "source_snapshot_at", "reused_at",
+      "source_sha256", "parameter_fingerprint"].map(key => [key, entry[key]]));
+    resources[name].source_repository_identity = Object.fromEntries(["platform", "instance_url", "remote_id",
+      "path", "visibility", "repository_id"].map(key => [key, identity[key]]));
+  }
+  return { schema_version: 1, resources };
 }
 
 function projectSourceEvidence(snapshot) {
@@ -360,6 +389,9 @@ function projectSourceEvidence(snapshot) {
   const coverageResources = coverage?.resources;
   return {
     schemaVersion: [1, 2].includes(summarySource?.schema_version) ? summarySource.schema_version : null,
+    ...(summarySource?.resource_provenance != null ? {
+      resourceProvenance: projectResourceProvenance(summarySource.resource_provenance, snapshot)
+    } : {}),
     requestedWindow: isRecord(coverage.requested_window) ? {
       start: safeUtcInstant(coverage.requested_window.start),
       endExclusive: safeUtcInstant(coverage.requested_window.end_exclusive)
@@ -792,7 +824,9 @@ export function buildComparisonExportSnapshot({
     selectionIncomplete,
     comparison: comparisonProjection,
     selections,
-    limitations: [...LIMITATIONS]
+    limitations: [...LIMITATIONS, ...(selections.some(selection =>
+      Object.values(selection.sourceEvidence?.resourceProvenance?.resources ?? {}).some(row => row.source === "reused"))
+      ? ["复用保留原快照时间；本次复用时间不表示重新采集，也不保证数据已更新。"] : [])]
   };
   try {
     canonicalJson(projection);

@@ -223,6 +223,36 @@ export function coverageResourceLabel(resource, pullRequestLabel = "PR") {
     : "相关资源";
 }
 
+export function resourceReuseReasonLabel(code) {
+  const labels = {
+    resource_not_complete: "旧资源未完整采集",
+    current_access_denied: "当前凭据无访问权限",
+    current_access_unverified: "当前访问权限尚未核验",
+    repository_identity_mismatch: "仓库身份已变化",
+    request_parameters_mismatch: "采集参数已变化",
+    source_contract_missing: "旧运行缺少复用证明",
+    source_run_unfinished: "旧运行尚未完成",
+    source_run_missing: "旧运行已不可读取",
+    source_evidence_invalid: "本地来源证据无法通过校验"
+  };
+  return Object.prototype.hasOwnProperty.call(labels, code) ? labels[code] : "旧资源不满足复用条件";
+}
+
+export function resourceProvenanceRows(provenance, pullRequestLabel = "PR") {
+  if (provenance?.schema_version !== 1 || !provenance.resources ||
+      typeof provenance.resources !== "object" || Array.isArray(provenance.resources)) return [];
+  return Object.keys(coverageResourceLabels).map(key => {
+    const entry = provenance.resources[key];
+    const source = ["collected", "reused"].includes(entry?.source) ? entry.source : "unknown";
+    const detail = source === "reused"
+      ? `复用原运行 ${entry.source_run_id}；原快照（UTC）${entry.source_snapshot_at}；本次复用（UTC）${entry.reused_at}`
+      : source === "collected"
+        ? `本次采集${entry.reason_code ? "；" + resourceReuseReasonLabel(entry.reason_code) : ""}`
+        : "来源未知";
+    return { key, label: coverageResourceLabel(key, pullRequestLabel), source, detail };
+  });
+}
+
 export function coverageEvidenceLabel(evidence, pullRequestLabel = "PR") {
   const code = typeof evidence === "string" ? evidence : evidence?.code;
   let label = Object.prototype.hasOwnProperty.call(coverageEvidenceLabels, code)

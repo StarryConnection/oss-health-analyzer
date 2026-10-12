@@ -96,6 +96,26 @@ test("v2 CSV prefixes the full identity and source evidence while retaining miss
   assert.match(generateDashboardExport("html", state).content, /source_evidence/);
 });
 
+test("dashboard CSV and HTML preserve resource origin for legacy and platform runs", () => {
+  for (const state of [snapshot(), v2Snapshot("gitlab")]) {
+    const provenance = { schema_version: 1, resources: { commits: {
+      source: "reused", source_run_id: "origin-run", source_snapshot_at: "2025-01-01T00:00:00Z",
+      reused_at: "2026-10-12T10:00:00.123456Z"
+    } } };
+    state.summary.source = { ...state.summary.source, resource_provenance: provenance };
+    const before = JSON.stringify(state);
+    const [headers, values] = parseCsv(generateDashboardExport("csv", state).content);
+    assert.equal(headers.length, values.length);
+    assert.deepEqual(JSON.parse(values[headers.indexOf("source_evidence_json")]).source.resource_provenance, provenance);
+    const html = generateDashboardExport("html", state).content;
+    assert.match(html, /资源快照来源/);
+    assert.match(html, /原快照（UTC）2025-01-01T00:00:00Z/);
+    assert.match(html, /本次复用（UTC）2026-10-12T10:00:00.123456Z/);
+    assert.match(html, /不保证数据已更新/);
+    assert.equal(JSON.stringify(state), before);
+  }
+});
+
 test("v2 GitLab exports expose MR wording and filenames distinguish identical paths per instance", () => {
   const first = generateDashboardExport("html", v2Snapshot("gitlab", "gitlab-com-1042"));
   const second = generateDashboardExport("html", v2Snapshot("gitlab", "self-hosted-1042"));

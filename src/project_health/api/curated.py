@@ -237,7 +237,7 @@ def _validate_summary(
         raise CuratedDataError(500, "summary.json has an unsupported schema")
     if "source" in summary:
         try:
-            validate_source(summary["source"])
+            validate_source(summary["source"], repo=summary.get("repo"))
         except (TypeError, ValueError) as exc:
             raise CuratedDataError(500, "summary.json source metadata is invalid") from exc
     repo = summary.get("repo")

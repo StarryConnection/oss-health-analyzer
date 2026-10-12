@@ -10,6 +10,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from project_health.analytics.resource_provenance import (
+    ResourceProvenanceError,
+    validate_raw_resource_provenance,
+)
 from project_health.platforms import validate_repository_identity
 
 
@@ -49,6 +53,7 @@ class SourceMetadata:
     schema_version: int = 1
     repository_identity: dict[str, str] | None = None
     source_status: str = "success"
+    resource_provenance: dict[str, Any] | None = None
 
 
 def process_run(
@@ -103,6 +108,8 @@ def process_run(
         manifest["source_status"] = metadata.source_status
     if metadata.collection_evidence is not None:
         manifest["source_collection"] = metadata.collection_evidence
+    if metadata.resource_provenance is not None:
+        manifest["resource_provenance"] = metadata.resource_provenance
     _write_manifest(destination_dir, manifest)
 
     current_resource: str | None = None
@@ -212,6 +219,14 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
     source_run_id = source_dir.name
     if not source_run_id or source_run_id in {".", ".."}:
         raise ProcessingError("source run directory name is invalid")
+    try:
+        resource_provenance = validate_raw_resource_provenance(
+            manifest,
+            source_dir,
+            source_run_id=source_run_id,
+        )
+    except ResourceProvenanceError as exc:
+        raise ProcessingError("source resource provenance is invalid") from exc
 
     return SourceMetadata(
         repo=repo,
@@ -223,6 +238,7 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
         schema_version=schema_version,
         repository_identity=repository_identity,
         source_status=source_status,
+        resource_provenance=resource_provenance,
     )
 
 

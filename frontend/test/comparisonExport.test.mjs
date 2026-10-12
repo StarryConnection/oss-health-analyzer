@@ -299,6 +299,28 @@ function build(mode, items, overrides = {}) {
   });
 }
 
+test("comparison exports retain old resource snapshots and reject cross-instance reuse", () => {
+  const alpha = v2Snapshot({ repo: "group/alpha", remoteId: "11" });
+  const beta = v2Snapshot({ repo: "group/beta", remoteId: "12" });
+  const reused = { source: "reused", source_run_id: "origin-run",
+    source_repository_identity: { ...alpha.repositoryIdentity, path: "old/alpha" },
+    source_snapshot_at: "2025-02-01T00:00:00.123456Z", reused_at: "2026-10-12T00:00:00.123456Z",
+    source_sha256: "a".repeat(64), parameter_fingerprint: "sha256:" + "b".repeat(64) };
+  alpha.summary.source.resource_provenance = { schema_version: 1, resources: { commits: reused } };
+  const before = JSON.stringify(alpha);
+  const output = build("repositories", [successItem(alpha), successItem(beta)]);
+  const projected = output.selections[0].sourceEvidence.resourceProvenance;
+  assert.deepEqual(projected.resources.commits, reused);
+  const selection = parseCsv(comparisonRowsAsCsv(output)).find(row => row.record_type === "selection");
+  assert.deepEqual(JSON.parse(selection.source_evidence_json).resourceProvenance, projected);
+  assert.match(comparisonHtmlReport(output), /2025-02-01T00:00:00.123456Z/);
+  assert.match(comparisonHtmlReport(output), /不保证数据已更新/);
+  assert.equal(JSON.stringify(alpha), before);
+  alpha.summary.source.resource_provenance.resources.commits.source_repository_identity = beta.repositoryIdentity;
+  assert.throws(() => build("repositories", [successItem(alpha), successItem(beta)]),
+    error => error.code === "invalid_resource_provenance");
+});
+
 test("repository-mode export preserves 13 metric units, zero/null/missing rows and model evidence", () => {
   const alphaSnapshot = v2Snapshot({
     repo: "group/alpha",

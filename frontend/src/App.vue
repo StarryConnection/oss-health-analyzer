@@ -275,6 +275,7 @@
 
           <CoveragePanel
             :coverage="coverage"
+            :resource-provenance="summary?.source?.resource_provenance"
             :message="coverageMessage"
             :pull-request-label="pullRequestLabel"
             :loading="loading"

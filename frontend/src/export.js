@@ -3,6 +3,7 @@ import {
   coverageEvidenceLabel,
   isV2RepositoryIdentity,
   sameRepositoryIdentity,
+  resourceProvenanceRows,
   scoreExplanationMessage
 } from "./workspace.js";
 export const METRIC_COLUMNS = [
@@ -44,6 +45,10 @@ function snapshotLimitations(snapshot, coverage) {
   const platform = v2Identity(snapshot)?.platform;
   if (platform === "gitee" || platform === "gitlab") {
     warnings.push("健康度模型为迁移应用，尚未针对该平台校准。");
+  }
+  if (resourceProvenanceRows(snapshot.summary?.source?.resource_provenance)
+    .some(row => row.source === "reused")) {
+    warnings.push("复用保留原快照时间；本次复用时间不表示重新采集，也不保证数据已更新。");
   }
   return warnings;
 }
@@ -176,12 +181,14 @@ function renderCsv(snapshot, rows) {
   const coverage = snapshot.coverage ?? {};
   const identity = v2Identity(snapshot);
   const isV2 = snapshot.schemaVersion === 2;
+  const hasLegacyProvenance = !isV2 && snapshot.summary?.source?.resource_provenance != null;
   const prefixHeaders = isV2 ? [
     "export_schema_version", "schema_version", "platform", "instance_url", "remote_id",
     "repository_path", "visibility", "repository_id", "repo", "source_run_id",
     "generated_at_utc", "selected_start_period", "selected_end_period", "source_evidence_json"
   ] : [
-    "export_schema_version", "repo", "source_run_id", "generated_at_utc", "selected_start_period", "selected_end_period"
+    "export_schema_version", "repo", "source_run_id", "generated_at_utc", "selected_start_period", "selected_end_period",
+    ...(hasLegacyProvenance ? ["source_evidence_json"] : [])
   ];
   const headers = [
     ...prefixHeaders,
@@ -205,7 +212,8 @@ function renderCsv(snapshot, rows) {
       snapshot.endPeriod || rows.at(-1).period, evidence
     ] : [
       1, snapshot.repo, snapshot.runId, snapshot.summary.generated_at,
-      snapshot.startPeriod || rows[0].period, snapshot.endPeriod || rows.at(-1).period
+      snapshot.startPeriod || rows[0].period, snapshot.endPeriod || rows.at(-1).period,
+      ...(hasLegacyProvenance ? [evidence] : [])
     ];
     lines.push([
       ...prefixCells, row.period, row.period_start, row.period_end,
@@ -249,6 +257,8 @@ function renderHtml(snapshot, rows) {
   const isV2 = snapshot.schemaVersion === 2;
   const isGitLab = identity?.platform === "gitlab";
   const limitations = snapshotLimitations(snapshot, coverage);
+  const provenanceDetails = resourceProvenanceRows(snapshot.summary?.source?.resource_provenance,
+    isGitLab ? "MR" : "PR").map(row => "<li>" + escapeHtml(row.label) + "：" + escapeHtml(row.detail) + "</li>").join("");
   const sourceEvidence = {
     source: snapshot.summary?.source ?? snapshot.summary?.source_metadata ?? null,
     resources: coverage.resources ?? null,
@@ -321,7 +331,8 @@ function renderHtml(snapshot, rows) {
       status: coverage.status ?? "unknown", requested_window: coverage.requested_window ?? null,
       periods: coverage.periods ?? [], resources: coverage.resources ?? null,
       source_evidence: sourceEvidence
-    }, null, 2)) + "</pre><h3>逐月覆盖原因</h3>" + coverageDetails + "<ul>" + limitations
+    }, null, 2)) + "</pre>" + (provenanceDetails ? "<h3>资源快照来源</h3><ul>" + provenanceDetails + "</ul>" : "") +
+    "<h3>逐月覆盖原因</h3>" + coverageDetails + "<ul>" + limitations
       .map(value => "<li>" + escapeHtml(typeof value === "string" && value.includes("。")
         ? value : coverageEvidenceLabel(value, isGitLab ? "MR" : "PR")) + "</li>").join("") + "</ul>" +
     models + "<p>打印：保存此 HTML，使用系统浏览器打开后按 Ctrl+P，选择横向或另存为 PDF。</p></body></html>";

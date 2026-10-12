@@ -452,8 +452,8 @@ def _build_source_metadata(
         or not isinstance(processing, Mapping)
         or set(processing) != set(RESOURCE_NAMES)
     ):
-        if schema_version == 2:
-            raise ValueError("v2 processed manifest resource evidence is incomplete")
+        if schema_version == 2 or "resource_provenance" in manifest:
+            raise ValueError("processed manifest resource evidence is incomplete")
         return None
 
     resources: dict[str, dict[str, Any]] = {}
@@ -482,7 +482,9 @@ def _build_source_metadata(
             },
             "resources": resources,
         }
-        return validate_source(source)
+        if "resource_provenance" in manifest:
+            source["resource_provenance"] = manifest["resource_provenance"]
+        return validate_source(source, repository_identity=manifest.get("repository_identity"), repo=manifest.get("repo"))
 
     for name in RESOURCE_NAMES:
         collection_stats = collection.get(name)
@@ -513,9 +515,13 @@ def _build_source_metadata(
         },
         "resources": resources,
     }
+    if "resource_provenance" in manifest:
+        source["resource_provenance"] = manifest["resource_provenance"]
     try:
-        validate_source(source)
+        validate_source(source, repository_identity=manifest.get("repository_identity"), repo=manifest.get("repo"))
     except (TypeError, ValueError):
+        if "resource_provenance" in manifest:
+            raise
         return None
     return source
 

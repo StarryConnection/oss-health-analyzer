@@ -447,7 +447,7 @@ def _read_input(source_dir: Path) -> tuple[Mapping[str, Any], list[dict[str, Any
         try:
             if summary.get("source") is None:
                 raise ValueError("v2 summary source is missing")
-            validate_source(summary.get("source"))
+            validate_source(summary.get("source"), repository_identity=summary.get("repository_identity"), repo=summary.get("repo"))
         except (TypeError, ValueError) as exc:
             raise HealthError("summary source is invalid") from exc
     else:

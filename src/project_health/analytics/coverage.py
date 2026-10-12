@@ -8,6 +8,10 @@ import re
 from typing import Any
 
 from project_health.platforms import validate_repository_identity
+from project_health.analytics.resource_provenance import (
+    ResourceProvenanceError,
+    validate_resource_provenance_extension,
+)
 
 
 SOURCE_SCHEMA_VERSION = 1
@@ -78,7 +82,12 @@ _MAX_COVERAGE_MONTHS = 1200
 _LATEST_EXCLUSIVE_BOUNDARY = datetime(9999, 12, 1, tzinfo=timezone.utc)
 
 
-def validate_source(source: Any) -> dict[str, Any]:
+def validate_source(
+    source: Any,
+    *,
+    repository_identity: Mapping[str, Any] | None = None,
+    repo: str | None = None,
+) -> dict[str, Any]:
     """Validate a fixed source-v1 or source-v2 completeness object."""
 
     if not isinstance(source, Mapping):
@@ -86,8 +95,42 @@ def validate_source(source: Any) -> dict[str, Any]:
     version = source.get("schema_version")
     if isinstance(version, bool) or not isinstance(version, int) or version not in {1, 2}:
         raise ValueError("summary source schema_version is unsupported")
-    if set(source) != _SOURCE_FIELDS:
+    allowed_source_fields = _SOURCE_FIELDS | frozenset({"resource_provenance"})
+    if not _SOURCE_FIELDS <= set(source) or set(source) - allowed_source_fields:
         raise ValueError("summary source fields are invalid")
+
+    canonical_source = dict(source)
+    if "resource_provenance" in source:
+        extension = source["resource_provenance"]
+        provenance_resources = (
+            extension.get("resources") if isinstance(extension, Mapping) else None
+        )
+        has_reused = (
+            isinstance(provenance_resources, Mapping)
+            and any(
+                isinstance(entry, Mapping) and entry.get("source") == "reused"
+                for entry in provenance_resources.values()
+            )
+        )
+        if has_reused and version == 2 and repository_identity is None:
+            raise ValueError(
+                "summary source resource provenance requires repository identity"
+            )
+        if has_reused and version == 1 and (
+            not isinstance(repo, str) or not repo or repo != repo.strip()
+        ):
+            raise ValueError("summary source resource provenance requires legacy repo")
+        try:
+            canonical_source["resource_provenance"] = validate_resource_provenance_extension(
+                source.get("resource_provenance"),
+                repository_identity=repository_identity if version == 2 else None,
+                repo=repo if version == 1 else None,
+            )
+        except ResourceProvenanceError as exc:
+            detail = "unsupported" if "unsupported" in str(exc) else "invalid"
+            raise ValueError(f"summary source resource provenance is {detail}") from exc
+        except (TypeError, ValueError) as exc:
+            raise ValueError("summary source resource provenance is invalid") from exc
 
     window = source.get("requested_window")
     if not isinstance(window, Mapping) or set(window) != _WINDOW_FIELDS:
@@ -105,7 +148,7 @@ def validate_source(source: Any) -> dict[str, Any]:
     if not isinstance(resources, Mapping) or set(resources) != set(RESOURCE_NAMES):
         raise ValueError("summary source resources are invalid")
     if version == 2:
-        return _validate_v2_source_resources(source, resources)
+        return _validate_v2_source_resources(canonical_source, resources)
 
     for name in RESOURCE_NAMES:
         entry = resources.get(name)
@@ -168,7 +211,7 @@ def validate_source(source: Any) -> dict[str, Any]:
         if reason_total != invalid:
             raise ValueError(f"summary source resource {name} invalid reasons are inconsistent")
 
-    return dict(source)
+    return canonical_source
 
 
 def _validate_v2_source_resources(
@@ -336,7 +379,11 @@ def coverage_summary_status(
     source = summary.get("source")
     if source is None:
         return "unknown"
-    source = validate_source(source)
+    source = validate_source(
+        source,
+        repository_identity=summary.get("repository_identity"),
+        repo=summary.get("repo"),
+    )
     if source["schema_version"] == 2:
         start, end = _source_bounds(source)
         if not _is_month_boundary(start) or not _is_month_boundary(end):
@@ -376,7 +423,15 @@ def build_coverage(
         if _period_selected(period, start_period, end_period)
     }
     source_value = summary.get("source")
-    source = validate_source(source_value) if source_value is not None else None
+    source = (
+        validate_source(
+            source_value,
+            repository_identity=summary.get("repository_identity"),
+            repo=summary.get("repo"),
+        )
+        if source_value is not None
+        else None
+    )
     if source is not None and source["schema_version"] == 2:
         return _build_v2_coverage(
             summary,

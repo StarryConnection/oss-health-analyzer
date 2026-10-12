@@ -10,6 +10,8 @@ import {
   coverageStageStatusLabel,
   coverageStatusLabel,
   coverageWindowStatusLabel,
+  resourceProvenanceRows,
+  resourceReuseReasonLabel,
   createRunSelectionController,
   filterRuns,
   formatRunDateTime,
@@ -36,6 +38,26 @@ import {
   workspaceActionGate,
   workspaceStatusRefreshEffect
 } from "../src/workspace.js";
+
+test("resource provenance keeps old snapshots and missing entries unknown, with MR wording", () => {
+  assert.deepEqual(resourceProvenanceRows(null), []);
+  assert.deepEqual(resourceProvenanceRows({ schema_version: 2, resources: {} }), []);
+  const input = { schema_version: 1, resources: {
+    commits: { source: "reused", source_run_id: "old-run", source_snapshot_at: "2025-01-02T00:00:00Z",
+      reused_at: "2026-10-12T00:00:00Z" },
+    pull_requests: { source: "collected", reason_code: "resource_not_complete" }
+  } };
+  const before = JSON.stringify(input);
+  const rows = resourceProvenanceRows(input, "MR");
+  assert.match(rows[0].detail, /原运行 old-run；原快照（UTC）2025-01-02/);
+  assert.match(rows[0].detail, /本次复用（UTC）2026-10-12/);
+  assert.equal(rows[1].source, "unknown");
+  assert.equal(rows[1].detail, "来源未知");
+  assert.equal(rows[2].label, "MR");
+  assert.match(rows[2].detail, /本次采集；旧资源未完整采集/);
+  assert.equal(resourceReuseReasonLabel("token=secret"), "旧资源不满足复用条件");
+  assert.equal(JSON.stringify(input), before);
+});
 
 test("task result navigation retains v2 repository identity across same-name runs", () => {
   const identity = {

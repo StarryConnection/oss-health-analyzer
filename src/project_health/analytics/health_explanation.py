@@ -65,7 +65,7 @@ def explain_health(
     if schema_version == 2:
         try:
             identity = validate_repository_identity(health_document.get("repository_identity"))
-            source = validate_source(health_document.get("source"))
+            source = validate_source(health_document.get("source"), repository_identity=health_document.get("repository_identity"), repo=health_document.get("repo"))
             if source["schema_version"] != 2:
                 raise ValueError("health source schema_version is invalid")
             source_resources = source["resources"]

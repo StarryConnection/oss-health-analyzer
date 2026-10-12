@@ -38,6 +38,13 @@
           {{ row.label }}：{{ row.detail }}
         </span>
       </div>
+      <div v-if="provenanceRows.length" class="coverage-provenance">
+        <strong>资源快照来源</strong>
+        <p>复用保留原快照时间；复用时间不表示重新采集，也不保证数据已更新。</p>
+        <ul>
+          <li v-for="row in provenanceRows" :key="row.key">{{ row.label }}：{{ row.detail }}</li>
+        </ul>
+      </div>
     </template>
   </section>
 </template>
@@ -47,11 +54,13 @@ import { computed } from "vue";
 import {
   coverageEvidenceLabel,
   coverageResourceRows,
+  resourceProvenanceRows,
   coverageWindowStatusLabel
 } from "../workspace.js";
 
 const props = defineProps({
   coverage: { type: Object, default: null },
+  resourceProvenance: { type: Object, default: null },
   pullRequestLabel: { type: String, default: "PR" },
   message: { type: String, default: "当前运行没有可核验的来源完整性说明。" },
   loading: { type: Boolean, default: false },
@@ -69,6 +78,7 @@ const limitations = computed(() =>
     : []
 );
 const resourceRows = computed(() => coverageResourceRows(props.coverage?.resources, props.pullRequestLabel));
+const provenanceRows = computed(() => resourceProvenanceRows(props.resourceProvenance, props.pullRequestLabel));
 
 function periodStatusLabel(value) {
   if (!knownStatuses.has(value)) {
@@ -148,6 +158,16 @@ function evidenceLabel(evidence) {
   font-size: 12px;
   line-height: 1.65;
 }
+
+.coverage-provenance {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.coverage-provenance p { margin: 4px 0; }
+.coverage-provenance ul { margin: 6px 0 0; padding-left: 19px; }
 
 .coverage-periods {
   display: grid;
