@@ -328,7 +328,7 @@ function Remove-OwnedShortTemporaryRoot([string]$RepositoryRoot, [string]$Tempor
     $item = Get-Item -LiteralPath $resolvedTarget -Force
     if (
         [string]::Equals($actualParent, $expectedParent, [StringComparison]::OrdinalIgnoreCase) -and
-        $targetName -match '^vl-[0-9a-f]{32}$' -and
+        $targetName -match '^vl-[0-9a-f]{8}$' -and
         ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0
     ) {
         Remove-Item -LiteralPath $resolvedTarget -Recurse -Force
@@ -493,7 +493,8 @@ function Invoke-LocalVerification {
     New-Item -ItemType Directory -Path $evidenceRoot -ErrorAction Stop | Out-Null
     $blankWorkingDirectory = Join-Path $evidenceRoot 'cwd'
     New-Item -ItemType Directory -Path $blankWorkingDirectory -ErrorAction Stop | Out-Null
-    $shortTemporaryRoot = Join-Path $buildRoot ('vl-' + [guid]::NewGuid().ToString('N'))
+    # Keep deeply nested curated import fixtures below the Windows path limit.
+    $shortTemporaryRoot = Join-Path $buildRoot ('vl-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     if (Test-Path -LiteralPath $shortTemporaryRoot) {
         [Console]::Error.WriteLine('A generated temporary path already exists; refusing to reuse it.')
         return 2

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import uuid
@@ -141,6 +142,10 @@ def test_isolated_cli_entry_from_chinese_empty_working_directory(validation_scra
     assert report["isolation"]["processEnvironmentRestoredInFinally"] is True
     assert report["isolation"]["valuesRecorded"] is False
     assert report["isolation"]["backend"] == "files"
+    temporary_root = Path(report["isolation"]["temporaryRoot"])
+    assert temporary_root.parent == REPOSITORY_ROOT / "build"
+    assert re.fullmatch(r"vl-[0-9a-f]{8}", temporary_root.name)
+    assert not temporary_root.exists()
     assert "GITHUB_TOKEN" in report["isolation"]["scrubbedVariableNames"]
     assert "API_DATA_BACKEND" in report["isolation"]["scrubbedVariableNames"]
     assert all(

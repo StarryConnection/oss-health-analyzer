@@ -23,6 +23,7 @@ def _create_junction(link: Path, target: Path) -> None:
         shell=True,
         capture_output=True,
         text=True,
+        encoding="mbcs",
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert link.is_junction()

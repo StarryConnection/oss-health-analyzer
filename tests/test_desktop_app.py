@@ -554,6 +554,7 @@ def test_native_junction_root_keeps_path_evidence_and_is_rejected_before_writes(
         shell=True,
         capture_output=True,
         text=True,
+        encoding="mbcs",
     )
     if result.returncode != 0:
         pytest.skip("Windows could not create an isolated junction in the temp directory")

@@ -337,6 +337,7 @@ def test_control_reads_reject_jobs_junction_before_query_or_state_lock_write(
         shell=True,
         capture_output=True,
         text=True,
+        encoding="mbcs",
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert junction.is_junction()

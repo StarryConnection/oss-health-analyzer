@@ -352,6 +352,8 @@ def test_default_api_still_loads_mysql_backend_from_cwd_dotenv(
     cwd = tmp_path / "working"
     cwd.mkdir()
     monkeypatch.chdir(cwd)
+    # This test explicitly reads only its own synthetic dotenv fixture.
+    monkeypatch.delenv("PYTHON_DOTENV_DISABLED", raising=False)
     (cwd / ".env").write_text("API_DATA_BACKEND=mysql\n", encoding="utf-8")
     monkeypatch.delenv("API_DATA_BACKEND", raising=False)
     run_item = {

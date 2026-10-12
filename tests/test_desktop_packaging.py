@@ -447,6 +447,7 @@ def test_output_parent_junction_is_rejected_before_writing_outside_fixture(
         ["cmd.exe", "/c", "mklink", "/J", str(dist_parent), str(outside)],
         capture_output=True,
         text=True,
+        encoding="mbcs",
     )
     if junction.returncode != 0:
         pytest.skip(f"Windows could not create an isolated output junction: {junction.stderr}")

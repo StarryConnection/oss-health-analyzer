@@ -264,6 +264,8 @@ def test_dotenv_and_browser_open_happen_only_after_uvicorn_is_ready(
     expected_opened: list[bool],
 ) -> None:
     dist = frontend_dist(tmp_path)
+    # Only the explicit temporary project_root below may load this fixture.
+    monkeypatch.delenv("PYTHON_DOTENV_DISABLED", raising=False)
     (tmp_path / ".env").write_text(
         "LOCAL_APP_TEST_VALUE=loaded\nLOCAL_APP_TEST_EXISTING=file\n",
         encoding="utf-8",

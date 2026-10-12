@@ -15,7 +15,7 @@
 默认阶段顺序如下：
 
 1. `powershell-syntax`：查询已安装的 `powershell.exe` 和 `pwsh.exe`，并在实际存在的 Windows PowerShell 5.1/PowerShell 7 下解析入口脚本；JSON 记录每个已验证解释器的版本。缺失的解释器会在能力清单中体现，不假称已验证。
-2. `python-tests`：从空工作目录运行 `python -m pytest -c <仓库>/pytest.ini <仓库>/tests -q -rs --basetemp <本轮短临时根>/p`，避免默认临时路径叠加长测试名。
+2. `python-tests`：从空工作目录运行 `python -m pytest -c <仓库>/pytest.ini <仓库>/tests -q -rs --basetemp <本轮短临时根>/p`，避免默认临时路径叠加长测试名。临时根为 `build/vl-<8位随机十六进制>`，已有同名目录会被拒绝；清理仍核验绝对父目录、精确名称和非 reparse 属性。短名称避免 Windows 深层成果导入路径超限；Windows junction 夹具以系统编码读取 `mklink` 输出，不受 Python UTF-8 模式影响。
 3. `python-compile`：对 `src`、`tests`、`scripts` 运行 `python -m compileall -q`。
 4. `cli-main-help` 和 `cli-curated-import-help`：从空工作目录验证两个离线帮助入口。
 5. `frontend-test` 和 `frontend-build`：使用现有 `frontend/node_modules` 执行 `npm test` 与 `npm run build`。构建产物写入本轮隔离短目录。
