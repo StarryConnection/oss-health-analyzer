@@ -14,29 +14,29 @@
 | R1-06 诊断预览保存 | implemented / targeted_passed | 受保护快照读取、冻结HTML预览/保存、失败保留和工作区取消；动作9项/API取消19项定向通过。浏览器与新EXE保存另属R1-08 |
 | R1-07 六类联网 | pending（用户选择） | Gitee公开/私有、GitLab官方公开/私有、自建公开/私有均待样本/实例/只读授权 |
 | R1-08 第1轮交付 | passed（离线范围） | clean d87e624 / 0.6.0候选03实际原生保存6995B、取消、锁失败保留、A/B恢复/重置/离线宽窄通过，实际进程0/端口释放；Python779 passed/5条件skip/2warning、前端153/153及浏览器7+2场景。[验收](../experiments/development_round1_acceptance_2026-10-12.md)与[交接](development_round1_handoff_2026-10-12.md)；六类联网仍pending |
-| R2-01 结构筛选排序 | helper_verified / UI_pending | 88a847c；复用全文搜索，unknown独立，窗口交集及稳定UTC时间/身份排序，5项新测试已进入实际npm；[契约](../run_library_organization.md) |
-| R2-02 收藏别名备注 | storage_verified / integration_pending | af8d955；可信工作区/稳定身份、純文本、64KiB与条目限制、原子存储，前端10项与Python联合66通过4条件skip。原生桥/页面/重开尚待接入 |
+| R2-01 结构筛选排序 | automated_browser_passed / native_pending | 88a847c；平台/实例/可见性/来源/模型/窗口筛选、unknown独立、窗口交集和稳定UTC排序已接页；npm188通过，build04七组Edge交互/25图实际审阅，390px长身份卡片修复复验通过；[契约](../run_library_organization.md) |
+| R2-02 收藏别名备注 | automated_browser_passed / native_pending | af8d955 / 183110b；可信工作区/稳定身份、纯文本、有界原子存储、原生白名单桥及页面队列已接入。桌面/偏好/元数据/验证入口联合117 passed、4符号链接条件skip；Edge收藏/备注/别名及字面HTML输入已验，EXE A/B重开待验收 |
 | R2-03 比较契约 | implemented / targeted_passed | fd21c77；同平台同实例2–4仓库或稳定同仓库双run，月份/参数/组件/来源可比性；12项手算/身份/纯度测试通过，实际合成API形状另已核对。[契约](../comparison_contract.md) |
-| R2-04 比较读取生命周期 | helper_verified / API_UI_pending | 81ab561；最多4项/2并发、逐项失败重试、取消与过期请求7项通过；真正API的AbortSignal与页面接入仍待完成 |
-| R2-05 比较UI | component_written / integration_pending | 独立ComparisonPanel已有选择/读取/失败/13指标/趋势，主页面接入与真实宽窄/键盘尚待验收 |
-| R2-06 比较导出 | generator_verified / integration_pending | 固定快照/CSV/离线HTML辅助9项通过，连同比较共24项exit0；尚未接原生安全保存/界面，纳入本轮离线交付 |
+| R2-04 比较读取生命周期 | automated_browser_passed / native_pending | 81ab561；最多4项/2并发和逐项重试；严格七类API读取/AbortSignal/缺失模型对/固定模型名6项并入实际188项npm；真实403注入/逐项重试、迟到响应、工作区/月份切换通过 |
+| R2-05 比较UI | automated_browser_passed / native_pending | 两种模式、13指标/趋势、来源及参数限制、独立导航、保留选择及逐月解释往返已接入；build04七组交互/25张1366/390截图已主审与独立复核，表格局部滚动及深浅色可读；终态v2任务按钮另待原生 |
+| R2-06 比较导出 | browser_passed / native_pending | d5ea7fe / d070b5b；冻结CSV/离线HTML接现有保存桥；浏览器冻结/下载/禁JS离线宽窄通过，双模型表局部滚动修复实际复验。同源EXE保存/取消/失败保留待验收 |
 | R2-07 第2轮交付 | pending | 新minor实际版本、clean包、收藏/比较/导出原生与交接 |
-| R3-01 复用资格来源 | pending | 完整资源、同身份/参数、原快照/校验、权限核验 |
-| R3-02 采集资源复用 | pending | 新run，失败资源第一页重采，不复用部分页 |
+| R3-01 复用资格来源 | implemented / targeted_passed | d644934；严格请求指纹、稳定身份、完整资源证明、原快照与当前权限门禁；纳入主代理103项实际定向测试 |
+| R3-02 采集资源复用 | implemented / targeted_passed | a22e2c5；GitHub/Gitee/GitLab新run、流式校验复制、部分资源第一页重采及原身份/快照来源。主审补GitHub异常导入与重复JSON拒绝；103 passed/exit0（resource-reuse-root04），真实请求节省pending |
 | R3-03 A组任务/交付 | pending | 显式复用选择、CLI/任务/UI、独立clean包与原生 |
 | R3-04 10/100/1000基准 | server_measured / UI_pending | 270观察/30组/60实际HTTP worker均exit0，n=3新进程及n=15热读；1000项runs热p50约10.89秒。未清OS缓存，UI搜索/比较/导出另测；原始数据在r3/benchmark/results-02 |
-| R3-05 实证优化 | in_progress | 实测启动workspace/runs各自严格枚举；合并读取一次，保留全部成果校验，不引入历史文件缓存；同样本前后测量待做 |
+| R3-05 实证优化 | server_measured / UI_in_progress | 2e3a5c1；受保护control/library一次严格枚举，无持久缓存。108实际HTTP观察/24worker全0、逐样本语义一致；打开/读取字节减半，1000项热p50 19.68→11.39秒；[测量记录](../experiments/development_round3_performance_acceptance_2026-10-12.md)，失败/240s超时保留，UI独立派生数据集测量继续 |
 | R3-06 有界备份格式 | generator_verified / integration_pending | 标准库ZIP、3必需+calibrated可选、v1/v2严格校验、摘要/容量/源复核；主审补Windows路径碰撞，14项定向实际通过，接口/原生尚待 |
-| R3-07 校验恢复预览 | in_progress | 独占worker续接有界ZIP验证/预览，复用严格导入；尚未作为恢复通过 |
+| R3-07 校验恢复预览 | implemented / targeted_passed | 1e668c3；有界ZIP逐字节/摘要/身份校验、私有短期ticket、逐run原子/整批partial结果。主审补unchanged提交前重验与取消；备份/恢复/导入94 passed/exit0，无原生或接口交付声明 |
 | R3-08 C组原生/交付 | pending | 二进制归档专用授权桥与CLI，独立clean包/原生往返 |
-| R3-09 本地验证入口 | pending | 显式凭据隔离、空cwd/短临时目录、失败退出、环境恢复 |
+| R3-09 本地验证入口 | default_full_passed | f8dbc6b / cf56fdd；凭据/PAT隔离、空cwd、8位随机短basetemp、实际退出码、失败即停及环境恢复。首次default-full两项Windows路径/编码失败已保留并修复；第二次实际Python986 passed/5条件skip、frontend188、PS5.1/7解析、compile/CLI/build/desktop boundaries全部0，报告local-validation-root-full-20261012-01a129b9-02 |
 | R3-10 CI | pending（托管条件） | 当前git remote为空；不假定GitHub托管、不自动push或发布 |
 | R3-11 第3轮汇总 | pending | A/C分组证据，B/D按实际适用，保护及限制交接 |
-| R4-01 事实规则 | pending | 确定性证据/边界，不称因果或校准 |
-| R4-02 事实纯计算 | pending | 已验证快照、稳定规则版本/身份/月份，离线不变输入 |
+| R4-01 事实规则 | contract_frozen | 2078544；同一严格快照、连续完整三月、固定规则/分母/历史参数，不称因果或平台校准 |
+| R4-02 事实纯计算 | implemented / targeted_passed | df0a86b；严格快照/原13指标/内嵌两模型推导三月事实，0/null/缺月/部分有明确边界；实际npm188包含其9项，UI另属R4-03 |
 | R4-03 事实UI/HTML | pending | 同一冻结结论，证据跳转/无摘要原因 |
-| R4-04 集中度 | pending | 可辨识账号提交Top1/Top3，未知/bot分母/覆盖 |
-| R4-05 月度留存 | pending | 相邻可辨识作者集合，完整空当前可0，空基期/不完整null |
+| R4-04 集中度 | implemented / targeted_passed | 534a6b2；正整数作者ID及明确非Bot子集Top1/Top3，GitLab原生作者未知，身份/窗口/资源完整性独立；主代理52项实际通过，尚未接可选成果链路 |
+| R4-05 月度留存 | implemented / targeted_passed | dfa35b3；相邻严格UTC月、同scope与可辨识非Bot账号集合，完整空当前可0、空基期/不完整null，分母/观察交集/身份局限独立输出且不持久个人ID。作者模块81项纳入主代理102项定向与默认986项全量，扩展链路另待R4-06 |
 | R4-06 可选成果链路 | pending | 独立版本与严格身份/白名单，旧四必需成果/13指标/两模型兼容 |
 | R4-07 验证协议 | pending | 冻结样本/参考/分组时间隔离与接受标准，不伪造标签 |
 | R4-08 v2验证工具 | pending | 旧v1不变、v2跨实例、缺参考insufficient、CLI实际流程 |

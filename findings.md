@@ -1,5 +1,13 @@
 # 2026-10-12：四轮实施开工发现
 
+- 资料库旧dl第二列auto会被长repository_id撑大，将其他字段挤成竖列；长身份整行、两列均minmax(0,1fr)、390px单列后实际字段宽302px，标签高15px，身份client/scroll均302，无页面横溢。比较HTML的两个模型表也需独立滚动容器，不能只包指标表。
+- 默认隔离验证的32位GUID临时目录仍会使Windows深层curated staging路径超限；改为8位随机名、碰撞拒绝和精确安全清理后全量通过。PYTHONUTF8不能用于解码cmd/mklink的系统编码，错误会进入subprocess读线程并污染线程异常断言；显式mbcs保留原安全断言。最初两项失败及22 warnings诊断保留，不改产品路径门禁。
+- 合成GitHub服务也需认证后的仓库元数据接口，因为新采集器在五资源前核验当前访问；固定synthetic ID/path/private返回不增加资源请求计数，不声称自定义fixture API拥有官方平台身份。
+
+- ZIP恢复的unchanged状态也必须在提交时复核源/目标、工作区空闲与取消；只沿用预览状态会误报预览后已改变的目标。现通过既有严格导入器commit重验，不重写curated内容，变化/取消回归通过。
+- 作者集中度和留存不能使用Normalizer的actor_login/author_login回退字段作为作者证据；只按正整数raw.author.id与明确非Bot证据形成平台/实例子集，GitLab commit无原生账号ID时保持unknown。Normalizer行无重复六字段身份，scope须来自已经验证的manifest；显式身份字段冲突仍逐项拒绝。
+- 本地验证脚本的子进程隔离新增独立/分隔PAT名，但不能误删PATH；默认pytest必须指定同轮短basetemp。脚本只持久命令/阶段/退出码/安全计数而不保存原stdout/stderr或环境值，失败细节由相关独立验收日志补足。
+
 - 原生03候选的A/B偏好隔离和重置后默认重开已实际核对；窗口恢复、保存冻结内容、失败保留及离线HTML证据与build身份对应，不依赖源码浏览器代替原生。系统保存框焦点AX偶归属搜索，已按可见输入框/选中文本/输入值核验操作并保留限制。
 - 现有v2列表每run严格读summary/metrics/health/calibrated，v1亦读成果。1000项热读取约10.89秒；App同时workspace/runs会重复完整枚举。选择合并启动响应，避免放宽字段/文件验证或持久缓存导致篡改漏检；单次runs仍有其成本，优化结论需前后实测。
 - 当前严格导入合法契约是summary/metrics/health三必需、health-calibrated可选，计划“四必需”文字不应拒绝既有baseline-only合法成果。备份文档已明确差异；归档使用相同契约而非制造缺失模型。
