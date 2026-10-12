@@ -14,6 +14,10 @@
 
 元数据版本为 1，仅接受 `version/workspaceId/repositories/runs` 四个顶层字段。别名最多 80 个 UTF-16 单元，备注最多 1000 个，可保存换行和纯文本标记。拒绝明显凭据、URL、本地路径、非法控制字符及孤立代理项；最多 256 个仓库、512 个运行，序列化不得超过 64 KiB。界面必须以文本呈现，不解释为 HTML。
 
-浏览器使用工作区专属 localStorage 键。`desktop_library_metadata.py` 提供固定 `%LOCALAPPDATA%/ProjectHealthStudio/library-metadata/<workspace-id>.json` 的有界存储，复用查看偏好的文件安全检查，拒绝链接、重解析点、硬链接及重复 JSON 字段；原子替换失败保留原文件。当前尚未接入原生桥和页面，不能据此声称 EXE 元数据重开已通过。
+浏览器使用工作区专属 localStorage 键。`desktop_library_metadata.py` 提供固定 `%LOCALAPPDATA%/ProjectHealthStudio/library-metadata/<workspace-id>.json` 的有界存储，复用查看偏好的文件安全检查，拒绝链接、重解析点、硬链接及重复 JSON 字段；原子替换失败保留原文件。原生桥提供固定工作区 ID 的读取、保存和清除，校验应用窗口来源及当前工作区，不接受路径；切换工作区待重开时拒绝写入。
+
+`nativeLibraryMetadata.js` 等待原生桥就绪，并串行保存、冻结调用时的内容；原生失败不回落到浏览器存储。浏览器与原生损坏或跨工作区记录均返回读取失败，页面应在重新读取成功前禁止修改；调用取消后不发布迟到数据。页面接入及同源 EXE 的实际重开仍待验收。
 
 元数据定向验证包含前端 10 项及与查看偏好一起执行的 Python 66 项通过、4 项符号链接条件跳过；实际 Windows junction 与硬链接拒绝另已通过。首轮测试夹具失败及修正后的日志均保留在本轮 ignored 证据目录。
+
+新增桥适配验证：前端相关 23 项通过，`npm test` 实际 179 项通过；桌面桥及元数据存储 77 项通过、2 项文件/目录符号链接创建条件跳过。首次回归发现桥公开方法白名单需要纳入新增的三项固定方法，补齐后通过；两次原始日志保留在 `build/acceptance/rounds-20261012-01a129b9/r2/metadata/bridge01/` 与 `bridge02/`。这些自动结果不代替原生交互验收。

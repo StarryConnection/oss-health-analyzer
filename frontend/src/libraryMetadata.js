@@ -331,22 +331,28 @@ export function removeOrphanedLibraryMetadata(value, workspaceId, options = {}) 
   return validateLibraryMetadata({ ...metadata, repositories, runs }, workspaceId);
 }
 
-export function loadLibraryMetadata(workspaceId, storage = defaultStorage()) {
+export function readLibraryMetadata(workspaceId, storage = defaultStorage()) {
   const empty = emptyLibraryMetadata(workspaceId);
   const key = storageKey(workspaceId);
-  if (!empty || !storage) {
-    return empty;
+  if (!empty || !storage || typeof storage.getItem !== "function") {
+    return { status: "failed", metadata: null };
   }
   try {
     const serialized = storage.getItem(key);
+    if (serialized === null) return { status: "loaded", metadata: empty };
     if (typeof serialized !== "string" || !serialized || serialized.length > MAX_JSON_CHARACTERS ||
         new TextEncoder().encode(serialized).length > MAX_FILE_BYTES) {
-      return empty;
+      return { status: "failed", metadata: null };
     }
-    return normalizeLibraryMetadata(JSON.parse(serialized), workspaceId);
+    const metadata = validateLibraryMetadata(JSON.parse(serialized), workspaceId);
+    return metadata ? { status: "loaded", metadata } : { status: "failed", metadata: null };
   } catch {
-    return empty;
+    return { status: "failed", metadata: null };
   }
+}
+
+export function loadLibraryMetadata(workspaceId, storage = defaultStorage()) {
+  return readLibraryMetadata(workspaceId, storage).metadata ?? emptyLibraryMetadata(workspaceId);
 }
 
 export function saveLibraryMetadata(workspaceId, value, storage = defaultStorage()) {

@@ -46,17 +46,18 @@ function nativeTarget(windowObject) {
   };
 }
 
-function expectsNativeBridge(windowObject) {
+export function expectsNativeBridge(windowObject) {
   return Boolean(windowObject?.pywebview || windowObject?.chrome?.webview);
 }
 
-function hasPreferenceBridge(windowObject) {
-  return ["load_view_preferences", "save_view_preferences", "clear_view_preferences"]
+function hasPreferenceBridge(windowObject, methods) {
+  return methods
     .every((name) => typeof windowObject?.pywebview?.api?.[name] === "function");
 }
 
-function detectBackend(windowObject, bridgeReadyTimeoutMs) {
-  if (hasPreferenceBridge(windowObject)) {
+export function detectNativeStorageBackend(windowObject, bridgeReadyTimeoutMs,
+  methods = ["load_view_preferences", "save_view_preferences", "clear_view_preferences"]) {
+  if (hasPreferenceBridge(windowObject, methods)) {
     return Promise.resolve(nativeTarget(windowObject));
   }
   if (!windowObject || typeof windowObject.addEventListener !== "function" ||
@@ -90,7 +91,7 @@ function detectBackend(windowObject, bridgeReadyTimeoutMs) {
   });
 }
 
-function waitWithAbort(promise, signal) {
+export function waitWithAbort(promise, signal) {
   if (!signal) {
     return promise;
   }
@@ -153,7 +154,7 @@ export function createNativeViewPreferences({
       backendPromise = null;
     }
     if (!backendPromise) {
-      backendPromise = detectBackend(
+      backendPromise = detectNativeStorageBackend(
         windowObject,
         Math.max(0, Number(bridgeReadyTimeoutMs) || 0)
       ).then((backend) => {

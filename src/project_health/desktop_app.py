@@ -33,6 +33,12 @@ from project_health.desktop_view_preferences import (
     load_view_preferences,
     save_view_preferences,
 )
+from project_health.desktop_library_metadata import (
+    LibraryMetadataError,
+    clear_library_metadata,
+    load_library_metadata,
+    save_library_metadata,
+)
 
 
 DEFAULT_DESKTOP_PORT = 8766
@@ -445,6 +451,36 @@ class DesktopBridge:
             return {"status": "cleared"}
         except ViewPreferenceError:
             return self._failed("preference_clear_failed", "本机视图偏好重置失败，请重试。")
+
+    def load_library_metadata(self, workspace_id: str) -> dict[str, object]:
+        denied = self._view_preference_access(workspace_id)
+        if denied is not None:
+            return denied
+        try:
+            metadata = load_library_metadata(workspace_id, self._session.original_environment)
+            return {"status": "loaded", "metadata": metadata}
+        except LibraryMetadataError:
+            return self._failed("metadata_read_failed", "收藏和备注读取失败，请重新读取。")
+
+    def save_library_metadata(self, workspace_id: str, payload: object) -> dict[str, str]:
+        denied = self._view_preference_access(workspace_id)
+        if denied is not None:
+            return denied
+        try:
+            save_library_metadata(workspace_id, payload, self._session.original_environment)
+            return {"status": "saved"}
+        except LibraryMetadataError:
+            return self._failed("metadata_save_failed", "收藏和备注保存失败，请重试。")
+
+    def clear_library_metadata(self, workspace_id: str) -> dict[str, str]:
+        denied = self._view_preference_access(workspace_id)
+        if denied is not None:
+            return denied
+        try:
+            clear_library_metadata(workspace_id, self._session.original_environment)
+            return {"status": "cleared"}
+        except LibraryMetadataError:
+            return self._failed("metadata_clear_failed", "收藏和备注清除失败，请重试。")
 
     def select_curated_source(self) -> dict[str, str]:
         if not self._authorized_window():

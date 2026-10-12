@@ -476,6 +476,50 @@ def test_native_view_preferences_do_not_expose_storage_failure_details(
     assert "private-path-token" not in repr(responses)
 
 
+def test_native_library_metadata_is_bound_to_workspace_origin_and_original_environment(tmp_path: Path) -> None:
+    workspace_id = "workspace-" + "a" * 64
+    runtime = SimpleNamespace(workspace_status=lambda _: {"workspace": {"id": workspace_id}})
+    bridge, session, window = _desktop_bridge(tmp_path, runtime)
+    payload = {"version": 1, "workspaceId": workspace_id,
+               "repositories": {"legacy:github:acme/demo": {"favorite": True, "alias": "样本 {{原样}}"}},
+               "runs": {"acme/demo::run-1": {"note": "离线核对"}}}
+    assert bridge.load_library_metadata(workspace_id) == {"status": "loaded", "metadata": None}
+    assert bridge.save_library_metadata(workspace_id, payload) == {"status": "saved"}
+    assert bridge.load_library_metadata(workspace_id)["metadata"] == payload
+    wrong_id = "workspace-" + "b" * 64
+    for method, args in ((bridge.load_library_metadata, (wrong_id,)),
+                         (bridge.save_library_metadata, (wrong_id, payload)),
+                         (bridge.clear_library_metadata, (wrong_id,))):
+        assert method(*args)["code"] == "workspace_mismatch"
+    window.get_current_url = lambda: "https://example.com/"
+    assert bridge.clear_library_metadata(workspace_id)["code"] == "unauthorized_origin"
+    window.get_current_url = lambda: "http://127.0.0.1:8766/"
+    session.restart_root = tmp_path / "next"
+    assert bridge.clear_library_metadata(workspace_id)["code"] == "workspace_unavailable"
+    session.restart_root = None
+    assert bridge.load_library_metadata(workspace_id)["metadata"] == payload
+    assert bridge.clear_library_metadata(workspace_id) == {"status": "cleared"}
+    assert bridge.load_library_metadata(workspace_id)["metadata"] is None
+
+
+def test_native_library_metadata_storage_failure_preserves_safe_messages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workspace_id = "workspace-" + "a" * 64
+    runtime = SimpleNamespace(workspace_status=lambda _: {"workspace": {"id": workspace_id}})
+    bridge, _session, _window = _desktop_bridge(tmp_path, runtime)
+
+    def failed(*_args):
+        raise desktop_app.LibraryMetadataError("safe_failure") from OSError("private-path-token")
+
+    for name in ("load_library_metadata", "save_library_metadata", "clear_library_metadata"):
+        monkeypatch.setattr(desktop_app, name, failed)
+    responses = [bridge.load_library_metadata(workspace_id), bridge.save_library_metadata(workspace_id, {}),
+                 bridge.clear_library_metadata(workspace_id)]
+    assert all(item["status"] == "failed" for item in responses)
+    assert "private-path-token" not in repr(responses)
+
+
 def test_native_source_chooser_returns_only_a_windowless_opaque_ticket(
     tmp_path: Path,
 ) -> None:
@@ -717,6 +761,7 @@ def test_webview_is_locked_down_and_uses_only_the_loopback_origin(
     } == {
         "activate_workspace", "select_curated_source", "select_workspace", "save_report",
         "load_view_preferences", "save_view_preferences", "clear_view_preferences",
+        "load_library_metadata", "save_library_metadata", "clear_library_metadata",
     }
     assert webview.create_args["url"] == "http://127.0.0.1:8766/"
     assert webview.start_args == {
