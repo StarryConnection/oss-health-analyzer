@@ -27,8 +27,9 @@ python -m project_health.analytics.health_cli --input-dir data/curated/<repo-slu
 
 - `baseline-v1` 是默认模型，权重 activity 0.40、collaboration 0.35、responsiveness 0.25。
 - `calibrated-v1` 是候选版本，权重为 0.35、0.35、0.30。
-- `baseline-v2` 是相对评分版本：以窗口内各字段中位数为基准（中位数对应 75 分、两倍对应 100 分），并按采集 manifest 剔除该平台不适用的资源（`fetched=0` 视为资源不存在，`fetched>0` 且 `written=0` 视为窗口内无新增）；PR/Issue 响应样本数少于 3 时不计响应度；连续 3 个月综合活跃量低于自身中位数一半时等级最高为 warning。某字段中位数为 0 时回退到 v1 的绝对上限口径，不丢弃整个组件。
+- `baseline-v2` 是相对评分版本：以窗口内各字段中位数为基准（中位数对应 75 分、两倍对应 100 分），并按采集 manifest 剔除该平台不适用的资源（`fetched=0` 视为资源不存在，`fetched>0` 且 `written=0` 视为窗口内无新增）；PR/Issue 响应样本数少于 3 时不计响应度；连续 3 个月综合活跃量低于 `max(自身中位数一半, 绝对下限 5)` 时等级最高为 warning，并在该月写入 `low_activity_capped: true`。某字段中位数为 0 时回退到 v1 的绝对上限口径，不丢弃整个组件。
 - 健康度 CLI 默认仍使用 baseline-v1；已有输出文件不会被覆盖。calibrated-v1 默认写入独立的 `health-calibrated.json`，baseline-v2 写入 `health-baseline-v2.json`；三个模型的配置与结果互不影响。
+- **`baseline-v2` 的定位是离线方法验证模型，不接入产品链路。** 它只通过健康度 CLI 生成与复核：API（`api/curated.py` 的 `_HEALTH_FILES`）、前端比较面板与导出列、事实摘要规则（R4-01 已冻结，只覆盖 baseline-v1 与 calibrated-v1）、归档与导入白名单都不识别它，`data/curated` 下的 `health-baseline-v2.json` 会被导入器与归档器安全忽略。若要接入产品，应作为一次独立功能轮次，同步以上四处并重新做浏览器与原生验收。
 - `calibrated-v1` 不等于最终校准模型，只是手工候选权重；目前不会因评估结果自动改动配置。
 
 对场景单调性与敏感性做离线检查：
