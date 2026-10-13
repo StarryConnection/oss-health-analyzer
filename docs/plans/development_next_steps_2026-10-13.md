@@ -64,7 +64,13 @@
 ### N2：收口第 2 轮原生验收（规模：中，需要可用 GUI 通道）
 
 - **前置**：`r2/native02/` 已有比较两种模式、A/B 元数据、取消与锁失败证据；批准包为 0.7.0 `fecc719`。
-- **剩余项**：剩余原生宽窄交互（需可用 GUI 通道；不做替代性声明）。
+- **✅ 原生宽窄交互已执行（2026-10-13）**：`r2/native03/run_native_widths.ps1` 在隔离 `fixtures/workspace-a` 与独立端口 19291 上真实启动 `dist/windows-round2-20261012-01a129b9-01/ProjectHealthStudio.exe`：
+  - **宽屏**（最大化 1707×960）与**窄屏**（请求 390×844）各截一张，**均正常渲染、非白屏**——R2 此前记录的「激活与最大化后仍返回白色截图」**未复现**，该现象应重新归类为当时抓取工具的问题，而非应用渲染缺陷；
+  - 窗口正确加载 fixture 数据（运行选择显示 `example/project · 2025-01 至 2025-02 · 2 个月`），深色主题、导航标签与「本地只读数据」标识均正常；
+  - **新发现**：请求 390 宽时窗口实际约 **790px**，**原生窗口存在最小宽度**，390 在原生通道不可达成——后续原生窄屏验收应以实际最小宽度为准，390 宽度仍交由浏览器通道验证；
+  - 关闭：`CloseMainWindow` 成功，**残留进程 0、端口已释放**；`ExitCode` 未取到，记 **unknown**（不以进程消失推断为 0）。
+  - 证据：`r2/native03/screenshots/D-wide-1707-full.png`、`D-narrow-390-full.png`、`r2/native03/logs/native03-observation.json`。
+  - 过程记录：脚本首跑因**无 UTF-8 BOM**、中文路径被按 ANSI 解码成 `D:\浣滀笟\姣曡椤圭洰` 而失败，加 BOM 后通过——与 N3 轮 `provision_mysql_readonly.ps1` 是同一类问题。
 - **✅ 第 2 轮验收记录已完成（2026-10-13）**：见[第 2 轮验收记录](../experiments/round2_acceptance_2026-10-13.md)，汇总基线（`fecc719` / 0.7.0 / 包 17.6 MB）、20 个材料分组、本轮四项离线核对结论（A/B 元数据隔离、导出与锁失败保留、比较报告离线读取、保护 after），以及两项如实登记的未完成（原生退出码 unknown、剩余原生宽窄交互未执行）。
 - **✅ 比较报告离线读取核对已完成（2026-10-13，独立复核）**：对 `exports/comparison-same-run.html`（20745B）自行计数验证，与既有 `comparison-html-static-audit.json` 一致——`<script` **0** 次、`src=`/`href=` **0** 次、`<a ` **0** 次；`http/https` 仅 **2** 处，均为**展示用的实例地址文本** `https://gitlab.com`（出现在身份区块，非资源引用）；文档头带 `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`，从策略上禁止加载任何外部资源；含 `viewport` 自适应（对应宽窄阅读）。身份以**中文标签 + 值**呈现（实例、远端编号 7101），`null`/`—` 占位 17 处。
   - **订正一处自查误判**：本轮一度用 `repository_id` 等 JSON 字段名检索得到 0 次，据此怀疑与审计的 `has_repository_identity: true` 冲突；实际该报告以中文标签呈现身份、字段名本就不出现，审计结论正确，未构成不一致。
