@@ -27,8 +27,9 @@ python -m project_health.analytics.health_cli --input-dir data/curated/<repo-slu
 
 - `baseline-v1` 是默认模型，权重 activity 0.40、collaboration 0.35、responsiveness 0.25。
 - `calibrated-v1` 是候选版本，权重为 0.35、0.35、0.30。
-- 健康度 CLI 默认仍使用 baseline-v1；已有输出文件不会被覆盖。calibrated-v1 默认写入独立的 `health-calibrated.json`。
-- `calibrated-v1` 不等于最终校准模型；目前不会因评估结果自动改动配置。
+- `baseline-v2` 是相对评分版本：以窗口内各字段中位数为基准（中位数对应 75 分、两倍对应 100 分），并按采集 manifest 剔除该平台不适用的资源（`fetched=0` 视为资源不存在，`fetched>0` 且 `written=0` 视为窗口内无新增）；PR/Issue 响应样本数少于 3 时不计响应度；连续 3 个月综合活跃量低于自身中位数一半时等级最高为 warning。某字段中位数为 0 时回退到 v1 的绝对上限口径，不丢弃整个组件。
+- 健康度 CLI 默认仍使用 baseline-v1；已有输出文件不会被覆盖。calibrated-v1 默认写入独立的 `health-calibrated.json`，baseline-v2 写入 `health-baseline-v2.json`；三个模型的配置与结果互不影响。
+- `calibrated-v1` 不等于最终校准模型，只是手工候选权重；目前不会因评估结果自动改动配置。
 
 对场景单调性与敏感性做离线检查：
 

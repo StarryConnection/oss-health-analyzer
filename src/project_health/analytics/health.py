@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import statistics
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -80,6 +81,7 @@ class HealthModelConfig:
     duration_cap_days: float
     level_thresholds: Mapping[str, float]
     trend_threshold: float
+    relative_scoring: Mapping[str, Any] | None = None
 
     @classmethod
     def from_mapping(
@@ -143,6 +145,10 @@ class HealthModelConfig:
         trend_threshold = value.get("trend_threshold")
         _validate_positive_number(trend_threshold, "trend_threshold")
 
+        relative_scoring = _validated_relative_scoring(
+            value.get("relative_scoring"), name
+        )
+
         return cls(
             name=name,
             component_weights=MappingProxyType(component_weights),
@@ -151,12 +157,13 @@ class HealthModelConfig:
             duration_cap_days=float(duration_cap),
             level_thresholds=MappingProxyType(level_thresholds),
             trend_threshold=float(trend_threshold),
+            relative_scoring=relative_scoring,
         )
 
     def as_output(self) -> dict[str, Any]:
         """Return JSON-serializable model metadata embedded in health output."""
 
-        return {
+        output = {
             "name": self.name,
             "score_range": [SCORE_MIN, SCORE_MAX],
             "component_weights": dict(self.component_weights),
@@ -166,6 +173,9 @@ class HealthModelConfig:
             "level_thresholds": dict(self.level_thresholds),
             "trend_threshold": self.trend_threshold,
         }
+        if self.relative_scoring is not None:
+            output["relative_scoring"] = dict(self.relative_scoring)
+        return output
 
 
 def load_model_config(
@@ -216,7 +226,7 @@ def calculate_health(
     if target.exists():
         raise HealthError(f"output file already exists: {target}")
 
-    result = _build_result(summary, rows, config)
+    result = _build_result(summary, rows, config, source_dir=source_dir)
     _write_json_atomic(target, result)
     return target
 
@@ -606,22 +616,54 @@ def _build_result(
     summary: Mapping[str, Any],
     rows: list[dict[str, Any]],
     config: HealthModelConfig,
+    *,
+    source_dir: Path | None = None,
 ) -> dict[str, Any]:
+    relative = config.relative_scoring
+    applicability: dict[str, str] = {}
+    activity_fields: tuple[str, ...] = tuple(config.activity_caps)
+    medians: dict[str, float] = {}
+    low_flags: list[bool] = []
+    low_line: float | None = None
+
+    if relative is not None:
+        if source_dir is not None:
+            applicability = _load_applicability(source_dir, summary)
+        activity_fields = _relative_activity_fields(config, applicability)
+        medians = _window_medians(
+            rows, activity_fields + ("active_contributor_count",)
+        )
+        totals = [_activity_total(row, applicability) for row in rows]
+        median_total = statistics.median(totals) if totals else 0.0
+        low_line = median_total * float(relative["low_activity_ratio"])
+        low_flags = [total < low_line for total in totals]
+
     periods: list[dict[str, Any]] = []
     previous_components: dict[str, float | None] | None = None
     previous_score: float | None = None
 
-    for row in rows:
-        components = _component_scores(row, config)
+    for index, row in enumerate(rows):
+        if relative is None:
+            components = _component_scores(row, config)
+        else:
+            components = _relative_component_scores(
+                row, activity_fields, medians, applicability, config, relative
+            )
         score = _weighted_score(components, config)
         score_change = _difference(score, previous_score)
+        level = _level(score, config)
+        if relative is not None and _low_activity_streak(
+            low_flags, index, int(relative["low_activity_streak_months"])
+        ):
+            if level in ("healthy", "stable"):
+                level = "warning"
         periods.append(
             {
                 "period": row["period"],
                 "period_start": row["period_start"],
                 "period_end": row["period_end"],
                 "score": score,
-                "level": _level(score, config),
+                "level": level,
                 "components": components,
                 "trend": (
                     "baseline"
@@ -672,6 +714,15 @@ def _build_result(
         },
         "periods": periods,
     }
+    if relative is not None:
+        result["applicability"] = dict(applicability)
+        result["relative_basis"] = {
+            "basis": relative["basis"],
+            "midpoint_score": relative["midpoint_score"],
+            "activity_fields": list(activity_fields),
+            "medians": dict(medians),
+            "low_activity_line": low_line,
+        }
     if summary.get("schema_version") == 2:
         result["repository_identity"] = summary["repository_identity"]
         if summary.get("source") is not None:
@@ -745,6 +796,206 @@ def _duration_score(
     if value is None:
         return None
     return _rounded(max(0.0, 1.0 - float(value) / duration_cap_days) * 100)
+
+
+_RELATIVE_BASIS = "window_median"
+
+
+def _validated_relative_scoring(
+    value: Any, model_name: str
+) -> Mapping[str, Any] | None:
+    """Validate the optional relative-scoring block of one model definition."""
+
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        raise HealthError(f"model {model_name} relative_scoring must be an object")
+    if value.get("basis") != _RELATIVE_BASIS:
+        raise HealthError(
+            f"model {model_name} relative_scoring basis must be {_RELATIVE_BASIS!r}"
+        )
+    midpoint = value.get("midpoint_score")
+    _validate_positive_number(midpoint, "relative_scoring.midpoint_score")
+    if not SCORE_MIN < float(midpoint) < SCORE_MAX:
+        raise HealthError("relative_scoring.midpoint_score must be between 0 and 100")
+    samples = value.get("min_duration_samples")
+    _validate_positive_integer(samples, "relative_scoring.min_duration_samples")
+    streak = value.get("low_activity_streak_months")
+    _validate_positive_integer(streak, "relative_scoring.low_activity_streak_months")
+    ratio = value.get("low_activity_ratio")
+    _validate_positive_number(ratio, "relative_scoring.low_activity_ratio")
+    if not 0.0 < float(ratio) <= 1.0:
+        raise HealthError("relative_scoring.low_activity_ratio must be in (0, 1]")
+    return MappingProxyType(
+        {
+            "basis": _RELATIVE_BASIS,
+            "midpoint_score": float(midpoint),
+            "min_duration_samples": int(samples),
+            "low_activity_streak_months": int(streak),
+            "low_activity_ratio": float(ratio),
+        }
+    )
+
+
+def _load_applicability(
+    source_dir: Path, summary: Mapping[str, Any]
+) -> dict[str, str]:
+    """Classify issues/releases applicability from the collection manifest.
+
+    ``absent``     the platform has no such resource (fetched == 0)
+    ``not_used``   the resource exists but nothing new fell inside the window
+    ``applicable`` normal
+
+    An empty mapping means no manifest could be read; every field then stays
+    applicable and the absolute scoring path is preserved.
+    """
+
+    run_id = source_dir.name
+    slug = source_dir.parent.name
+    data_root = source_dir.parents[2] if len(source_dir.parents) > 2 else source_dir.parent
+    manifest_path = data_root / "raw" / slug / run_id / "manifest.json"
+    if not manifest_path.is_file():
+        return {}
+    try:
+        document = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    resources = document.get("resources")
+    if not isinstance(resources, Mapping):
+        return {}
+    result: dict[str, str] = {}
+    for resource in ("issues", "releases"):
+        entry = resources.get(resource)
+        if not isinstance(entry, Mapping):
+            continue
+        fetched = entry.get("fetched")
+        written = entry.get("written")
+        if not isinstance(fetched, int) or not isinstance(written, int):
+            continue
+        if fetched == 0:
+            result[resource] = "absent"
+        elif written == 0:
+            result[resource] = "not_used"
+        else:
+            result[resource] = "applicable"
+    return result
+
+
+def _relative_activity_fields(
+    config: HealthModelConfig, applicability: Mapping[str, str]
+) -> tuple[str, ...]:
+    """Activity fields that remain in the score after applicability filtering."""
+
+    fields = ["commit_count", "pr_opened_count"]
+    if applicability.get("issues", "applicable") == "applicable":
+        fields.append("issue_opened_count")
+    if applicability.get("releases", "applicable") == "applicable":
+        fields.append("release_count")
+    return tuple(fields)
+
+
+def _window_medians(
+    rows: list[dict[str, Any]], fields: tuple[str, ...]
+) -> dict[str, float]:
+    medians: dict[str, float] = {}
+    for field in fields:
+        values = [row[field] for row in rows if row.get(field) is not None]
+        medians[field] = statistics.median(values) if values else 0.0
+    return medians
+
+
+def _relative_score(value: int | float, median: float, midpoint: float) -> float:
+    """Map value/median onto a score: 0 -> 0, 1 (median) -> midpoint, >=2 -> 100."""
+
+    ratio = float(value) / float(median)
+    if ratio <= 1.0:
+        return _rounded(ratio * midpoint)
+    return _rounded(min(midpoint + (ratio - 1.0) * (SCORE_MAX - midpoint), SCORE_MAX))
+
+
+def _activity_total(row: Mapping[str, Any], applicability: Mapping[str, str]) -> int:
+    total = int(row.get("commit_count") or 0) + int(row.get("pr_opened_count") or 0)
+    if applicability.get("issues", "applicable") == "applicable":
+        total += int(row.get("issue_opened_count") or 0)
+    return total
+
+
+def _low_activity_streak(flags: list[bool], index: int, months: int) -> bool:
+    if months <= 0 or index + 1 < months:
+        return False
+    return all(flags[index - offset] for offset in range(months))
+
+
+def _relative_component_scores(
+    row: Mapping[str, Any],
+    fields: tuple[str, ...],
+    medians: Mapping[str, float],
+    applicability: Mapping[str, str],
+    config: HealthModelConfig,
+    settings: Mapping[str, Any],
+) -> dict[str, float | None]:
+    """Component scores on the window-median basis.
+
+    A field whose window median is zero falls back to the absolute capped score
+    instead of dropping the whole component, so projects without a stable
+    activity level are still measured against the v1 baseline.
+    """
+
+    midpoint = float(settings["midpoint_score"])
+    min_samples = int(settings["min_duration_samples"])
+
+    activity_values: list[float] = []
+    for field in fields:
+        value = row.get(field)
+        if value is None:
+            continue
+        median = medians.get(field, 0.0)
+        if median <= 0:
+            cap = config.activity_caps.get(field)
+            if cap is None:
+                continue
+            activity_values.append(_capped_score(value, cap))
+        else:
+            activity_values.append(_relative_score(value, median, midpoint))
+    activity = _average(activity_values)
+
+    collaboration_values: list[float] = []
+    contributor = row.get("active_contributor_count")
+    if contributor is not None:
+        median = medians.get("active_contributor_count", 0.0)
+        if median <= 0:
+            collaboration_values.append(
+                _capped_score(contributor, config.active_contributor_cap)
+            )
+        else:
+            collaboration_values.append(_relative_score(contributor, median, midpoint))
+    if row.get("pr_merge_rate") is not None:
+        collaboration_values.append(round(float(row["pr_merge_rate"]) * 100, 2))
+    collaboration = _average(collaboration_values)
+
+    responsiveness_values: list[float | None] = []
+    if applicability.get("issues", "applicable") == "applicable":
+        issue_samples = row.get("issue_closed_duration_sample_count")
+        if issue_samples is not None and int(issue_samples) >= min_samples:
+            responsiveness_values.append(
+                _duration_score(
+                    row.get("issue_closed_median_days"), config.duration_cap_days
+                )
+            )
+    pr_samples = row.get("pr_merged_duration_sample_count")
+    if pr_samples is not None and int(pr_samples) >= min_samples:
+        responsiveness_values.append(
+            _duration_score(row.get("pr_merged_median_days"), config.duration_cap_days)
+        )
+    responsiveness = _average(
+        value for value in responsiveness_values if value is not None
+    )
+
+    return {
+        "activity": activity,
+        "collaboration": collaboration,
+        "responsiveness": responsiveness,
+    }
 
 
 def _average(values: Any) -> float | None:

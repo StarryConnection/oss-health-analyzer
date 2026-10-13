@@ -42,6 +42,34 @@
         "warning": 40
       },
       "trend_threshold": 5
+    },
+    "baseline-v2": {
+      "component_weights": {
+        "activity": 0.4,
+        "collaboration": 0.35,
+        "responsiveness": 0.25
+      },
+      "activity_caps": {
+        "commit_count": 10,
+        "issue_opened_count": 10,
+        "pr_opened_count": 10,
+        "release_count": 1
+      },
+      "active_contributor_cap": 5,
+      "duration_cap_days": 30,
+      "level_thresholds": {
+        "healthy": 80,
+        "stable": 60,
+        "warning": 40
+      },
+      "trend_threshold": 5,
+      "relative_scoring": {
+        "basis": "window_median",
+        "midpoint_score": 75,
+        "min_duration_samples": 3,
+        "low_activity_streak_months": 3,
+        "low_activity_ratio": 0.5
+      }
     }
   }
 }
