@@ -12,8 +12,10 @@
 | 归档与恢复 | 已接入 | 随归档打包；恢复的文件数判定为 3..5 区间，旧三文件与四文件归档继续可读 |
 | 前端展示 | 已接入 | 数据层、投影层、`ContributorStructurePanel` 与看板挂载；缺失与读取失败分别提示 |
 | 导出投影 | 已接入 | `contributorStructureExportRows` 按快照口径校验身份与月份，越界一律返回 null |
-| 导出列（CSV/HTML） | 待接线 | 需在 `export.js` 的 `exportRows` 表头与行生成处合并 |
-| 浏览器验收 | 待执行 | Playwright + 系统 Edge，含宽窄布局与未生成扩展的缺失态 |
+| 导出列（CSV/HTML） | 已接入 | CSV 10 个 `contributor_structure_*` 列与 HTML“贡献结构（可选扩展）”小节共用 `contributorStructureExportRows`；缺失时 CSV 留空、HTML 不输出小节 |
+| 浏览器验收 | 已完成（合成 v2 夹具） | Playwright 1.62.1 + 系统 Edge 155，1440/390 双宽度、有/无扩展、快速切换、CSV/HTML 导出；[验收记录](experiments/contributor_structure_browser_acceptance_2026-10-13.md) |
+
+受保护读取的路由登记是这次验收才发现的缺口：`get_platform_detail(kind="contributor-structure")` 早已实现，但 `api/control.py` 的明细路由元组漏登记该 kind，前端请求恒 404。路由与测试已补齐（同一提交）。
 
 接入边界：扩展始终是**可选**文件——缺少它不影响导入、归档、恢复、读取与展示。它只在带 `source` 证据的 v2 运行上生成；现有 15 个 curated 成果均为 v1 且无 source，按上述规则**无法生成扩展**，因此真实数据验证依赖新采集运行（属用户已选择暂缓的联网项），当前验证基于合成 v2 夹具。
 

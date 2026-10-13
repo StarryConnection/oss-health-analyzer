@@ -40,24 +40,25 @@
 
 ## 3. 待办四项
 
-### N1：R4-06 贡献扩展接入全链路（规模：大，**进行中**）
+### N1：R4-06 贡献扩展接入全链路（规模：大，**已完成**）
 
 - **前置**：候选模块 `contributor_extensions.py`、契约与测试已入库（`4ba861e`）。
 - **已完成**：
   - ✅ **落盘（`7e43837`）**：`analytics/cli.py` 新增 `--contributor-structure` 开关，指标计算完成后按 curated 的 `summary.json`/`metrics.jsonl` 与 processed 的 `commits.jsonl` 构建扩展并原子写入 `contributor-structure.json`。缺 source 或提交数与 source 记录不一致时明确拒绝，不伪造扩展。3 项测试。
   - ✅ **受保护读取（`0c544c7`）**：`get_platform_detail` 新增 `kind=contributor-structure`，复用导入器的严格读取（16MiB 上限、重复键拒绝）与配套校验器；无扩展返回 **404 而不是空结构**，避免把“没有扩展”误读成“该运行确实没有可辨识作者”。
   - ✅ **导入与归档（`57e45ac`）**：扩展进入 curated 可选文件白名单，导入时按扩展自带的严格白名单**单独校验**（不靠忽略额外字段）；归档随之打包；恢复的文件数判定由固定集合 `{3,4}` 改为 `3..5` 区间，旧三文件与四文件归档继续可读。扩展始终是非必需文件。
-- **剩余**：
-  - ⏳ **HTML 导出列**：在 `export.js` 的 HTML 渲染段加入同名的 `contributor_structure_*` 条目，复用同一套 `contributorStructureExportRows` 结果；未生成扩展时给中性说明而不是 0。CSV 侧已按同样口径完成，可直接对照。
-  - ⏳ **浏览器验收**：Playwright + 系统 Edge。
-    - ✅ **前置 (1) 已完成**：合成 v2 运行已生成在 `build/acceptance/model-v2-20261013-01/workspace/`，含 `summary.json`、`metrics.jsonl` 与 `contributor-structure.json`（3 个月；首月 `retention` 为 null 属预期，因无上月可比）。生成脚本 `make_browser_workspace.py` **复用测试夹具**构建，保证内容与产品校验器一致；目录被 Git 忽略，**未写入 `data/curated`**。
-    - ⏳ **前置 (2)(3)(4)**：用该 workspace 启动服务（避免触碰真实成果与用户配置）；场景覆盖面板显示、未生成扩展时的中性文案、宽窄布局与 CSV 新列；截图逐张实际审阅，HTTP 200 或 DOM 文本不能替代视觉结论。
-    - 使用提示：workspace 根即上述目录，curated 位于其 `data/curated/`；`repository_id` 与 run 名见脚本输出（`gitee-845f82fc…` / `run-20261013-contrib-01`）。
-- **前端验证基线**：前端 209 passed、生产构建 exit 0；Python 全量 1091 passed / 0 failed。
-- **已完成的前端提交链**：数据层 `af5a6f1` → 投影层 `3153f60` → 面板 `34a4b8a` → 看板集成 `b02040b` → 导出投影与校验 `d47e4b1` → CSV 列接线 `adb90aa` → 快照携带 `bac4e4c`。
+  - ✅ **导出列（`adb90aa` / `f01d031`）**：CSV 10 个 `contributor_structure_*` 列与 HTML“贡献结构（可选扩展）”小节均由同一套 `contributorStructureExportRows` 结果驱动；缺失时 CSV 为空单元格、HTML 不输出小节。
+  - ✅ **浏览器验收（本轮完成）**：Playwright 1.62.1 + 系统 Edge 155，隔离 workspace 合成 v2 双运行，1440/390 双宽度、有/无扩展、快速切换、CSV/HTML 导出实测；截图逐张审阅。**发现并修复三处真实缺陷**：
+    - `App.vue` 看板装载 8 个请求解构成 9 个变量（`b02040b` 引入），整组错位使贡献结构读到评分解释 → 面板报“读取失败”、导出丢扩展。已对齐顺序并新增 3 项回归。
+    - `control.py` 受保护明细路由元组漏登记 `contributor-structure`（`0c544c7` 的读取实现从未接线），前端请求恒 404 → 有扩展也只显示中性文案。已补路由与 2 项路由测试。
+    - `ContributorStructurePanel.vue` 表格未套横向滚动容器，命中全局 `table{min-width:930px}` → 390px 下整页横溢到 957px。已按既有面板约定改为 `.contributor-table-wrap`。
+  - ✅ **验收前置修正**：上一轮交付的合成 workspace **无法被产品校验器读取**（摘要缺 `generated_at`/`granularity`/`totals`/`snapshot`，指标行缺 13 项字段），已重写生成脚本并加产品校验器自检。
+- **验收记录**：[贡献结构扩展浏览器验收](experiments/contributor_structure_browser_acceptance_2026-10-13.md)（实际命令、退出码、截图清单、限制）。
+- **前端验证基线**：前端 213 passed、生产构建 exit 0；Python 全量 1093 passed / 5 skipped / 0 failed。
+- **已完成的前端提交链**：数据层 `af5a6f1` → 投影层 `3153f60` → 面板 `34a4b8a` → 看板集成 `b02040b` → 导出投影与校验 `d47e4b1` → CSV 列接线 `adb90aa` → 快照携带 `bac4e4c` → HTML 小节 `f01d031`。
 - **导出侧的默认拒绝规则**（勿放宽）：无平台身份、身份与快照不符、月份超出导出范围，三种情形一律返回 null 并整组留空。这条规则挡住了「先看 v2 运行再切到 v1 运行导致扩展串入 v1 导出」的真实路径，已有测试覆盖。
-- **重要发现（影响验证方式）**：现有 **15 个 curated 成果全部是 `schema_version=1`、没有 `source` 证据**，按契约无法生成贡献扩展。因此扩展只存在于**新采集的 v2 运行**上，真实数据验证依赖联网采集（用户已选择暂缓）；当前全部验证基于合成 v2 夹具。不得据此把 R4-06 写成真实数据已验收。
-- **完成条件**：旧无扩展、新合法、坏版本/身份/source/字段、往返（导出→导入→再读）四类验证通过；前端 `npm test` 与生产构建；核心 13 项指标与两个历史模型结果语义不变。
+- **重要发现（影响验证方式）**：现有 **15 个 curated 成果全部是 `schema_version=1`、没有 `source` 证据**，按契约无法生成贡献扩展。因此扩展只存在于**新采集的 v2 运行**上，真实数据验证依赖联网采集（用户已选择暂缓）；当前全部验证基于合成 v2 夹具。**不得据此把 R4-06 写成真实数据已验收。**
+- **完成条件核对**：旧无扩展、新合法、坏版本/身份/source/字段、往返（导出→导入→再读）四类验证通过；前端 `npm test` 与生产构建通过；核心 13 项指标与两个历史模型结果语义未变（全量回归 0 failed）。
 - **注意**：不得从 curated 计数反推个人身份；无 processed 作者证据时保持 `unknown`。
 
 ### N2：收口第 2 轮原生验收（规模：中，需要可用 GUI 通道）
@@ -99,12 +100,12 @@
 
 1. ~~**N3**（小、无外部依赖，先把全量回归清干净，后续各项的通过标准才不会被既有失败干扰）~~ **已完成（`35ce1f9`）**：修掉 MySQL 多容器检测的 fail-open 缺陷与一处过时断言，全量由 `2 failed` 变为 **1087 passed / 5 skipped / 0 failed**。
 2. **N4**（勘察已完成，代码改动受联网条件制约）：先查证平台的时间过滤参数，效果必须用真实样本核对请求次数与写入条数。
-3. **N1**（大、共享文件多，适合在回归干净后集中推进）。
+3. ~~**N1**~~ **已完成**：功能、导出与浏览器验收全部通过（合成 v2 夹具），三处集成缺陷已修复；真实数据验收依赖新采集 v2 运行，仍待联网项。见[验收记录](experiments/contributor_structure_browser_acceptance_2026-10-13.md)。
 4. **N2**（受 GUI 通道制约，通道可用时随时插入；不可用则保持 pending）。
 
 ## 5. 可复制给工作会话的启动说明
 
-> 在 `D:\作业\毕设\项目` 接续四轮推进，执行 `docs/plans/development_next_steps_2026-10-13.md` 中的 N1–N4。基线 `master / 4ba861e`、版本 0.7.0、工作树干净。先读 `AGENTS.md`、本计划、[进度交接](development_progress_handoff_2026-10-13.md) 与根三份管理记录，实时确认 Git/进程/并行任务。禁止 `reset`/`clean`/未经授权 `stash`。子代理已授权 `gpt-6-luna / max`，按非重叠责任分工；主代理负责共享文件、审阅与白名单提交。
+> 在 `D:\作业\毕设\项目` 接续四轮推进，执行 `docs/plans/development_next_steps_2026-10-13.md` 中的 N2/N4（N1、N3 已完成）。基线 `master / eebcb26`、版本 0.7.0、工作树干净。先读 `AGENTS.md`、本计划、[进度交接](development_progress_handoff_2026-10-13.md) 与根三份管理记录，实时确认 Git/进程/并行任务。禁止 `reset`/`clean`/未经授权 `stash`。子代理已授权 `gpt-6-luna / max`，按非重叠责任分工；主代理负责共享文件、审阅与白名单提交。
 >
 > 测试统一使用短 basetemp：`python -m pytest -q --basetemp=D:\bt1 -p no:cacheprovider`（长路径会触发 Windows MAX_PATH，表现为导入用例失败，不是代码缺陷）。两个系统目录权限已损坏且删不掉（`%TEMP%\pytest-of-StarryConnection` 与项目内 `.pytest_cache`），不绕开会让默认 `pytest` 产生大量 setup error，需管理员会话处理。
 >
