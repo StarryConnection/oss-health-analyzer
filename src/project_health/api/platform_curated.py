@@ -204,6 +204,8 @@ def get_platform_detail(repository_id: str, run_id: str, kind: str, start_period
                 "period_end": selected[-1]["period_end"] if selected else None, "period_count": len(selected), "items": selected}
     if kind == "coverage":
         return {**build_coverage(summary, rows, start_period, end_period), **identity}
+    if kind == "contributor-structure":
+        return _contributor_structure_detail(run_dir, summary, rows, identity)
     filename = curated._HEALTH_FILES.get(model)
     if filename is None:
         raise curated.CuratedDataError(400, "invalid health model")
@@ -221,3 +223,35 @@ def get_platform_detail(repository_id: str, run_id: str, kind: str, start_period
     if kind == "health-explanation":
         return {**explain_health(selected, select_health_periods(health, start_period, end_period)), **identity}
     raise curated.CuratedDataError(404, "platform detail not found")
+
+
+def _contributor_structure_detail(
+    run_dir: Path,
+    summary: Mapping[str, Any],
+    rows: list[dict[str, Any]],
+    identity: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Read the optional contributor structure extension under strict validation.
+
+    A run without the extension stays valid; the caller sees an explicit 404
+    instead of an empty structure, so absence is never confused with a real
+    all-zero result.
+    """
+
+    path = run_dir / "contributor-structure.json"
+    if not path.is_file():
+        raise curated.CuratedDataError(404, "platform contributor structure not found")
+    from project_health.analytics.contributor_extensions import (
+        validate_contributor_extensions,
+    )
+    from project_health.application.curated_import import _parse_object, _read_source_file
+
+    try:
+        payload, _ = _read_source_file(path)
+        extension = _parse_object(payload, "contributor-structure.json")
+        validate_contributor_extensions(extension, summary=summary, metric_rows=rows)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        raise curated.CuratedDataError(
+            500, "platform contributor structure failed strict validation"
+        ) from exc
+    return {**extension, **identity}

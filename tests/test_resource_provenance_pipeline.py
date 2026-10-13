@@ -413,6 +413,13 @@ def test_api_read_and_strict_import_keep_or_reject_provenance(
         read_health = platform_curated.get_platform_detail(identity["repository_id"], run_dir.name, "health")
         assert read_summary["source"]["resource_provenance"] == raw_manifest["resource_provenance"]
         assert read_health["source"]["resource_provenance"] == raw_manifest["resource_provenance"]
+        # 未生成可选贡献扩展的运行仍是合法成果：读取必须给出明确的不存在，
+        # 而不是返回空结构让人误以为该运行真的没有可辨识作者。
+        with pytest.raises(curated.CuratedDataError) as missing_structure:
+            platform_curated.get_platform_detail(
+                identity["repository_id"], run_dir.name, "contributor-structure"
+            )
+        assert missing_structure.value.status_code == 404
         result = service.commit(preview["preview_id"])
         assert result["status"] == "imported"
         restored = destination / "data" / "curated" / identity["repository_id"] / run_dir.name
