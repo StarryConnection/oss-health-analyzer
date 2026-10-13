@@ -1,4 +1,15 @@
+# 2026-10-13：进度文档与续接交接
+
+- 用户要求给推进进度并写Markdown用于交接；已编制 `docs/plans/development_progress_handoff_2026-10-13.md`，含分轮状态、实际SHA/版本、证据适用范围、8个候选归属、保护/进程断点及可复制启动说明。
+- d50aff0事实摘要UI/HTML及依据跳转已独立提交，199项前端和608模块生产构建exit0；首轮Vite EPERM日志保留。3070a97补UI性能实测与12张截图审阅，100/1000资料库loading和10项服务1/1退出均如实记录。
+- R4验证辅助五文件经worker run05 12 passed/exit0，仍未提交；R4贡献扩展三文件保留待集成。R2新发现A重开、单运行CSV/HTML、取消和锁失败证据，主代理已审阅4图与旧目标SHA保持记录；余项/保护after/正式原生交付未完成。
+- 实时Git已到b18f35f；新增baseline-v2及分页三提交不属于上述冻结验证结果，本轮未独立复验其两项失败。批准R2 EXE SHA复算一致；只读审计未见该包进程或19290/19292–94监听，旧业务退出码仍unknown。四轮未全部完成，目标工具usageLimited，没有标complete或改账户。
+
 # 2026-10-12：四轮项目推进实施开工
+
+- R3 A：13d2073 严格保留资源原快照、身份、请求指纹与 SHA 证明，processed/source/指标/两模型/解释/导入与 CSV/HTML传递同一来源；141项定向实际通过。c5ea1db 增加显式默认不复用的重试、受保护候选预览及CLI/UI，并补GitHub任务向采集器的取消回调；194项定向实际通过、frontend193/build通过。浏览器服务用冻结c5ea副本，首轮服务退出0/19292释放后继续新轮；不把候选预览当当前权限已通过。
+- R3 C：8f82851 限定13文件提交归档workflow/API/CLI/原生桥/界面/测试/说明。227项Python定向（2既有弃用警告）、frontend195及604模块生产构建退出0。实际覆盖v1/v2全部成果字节往返、同内容不覆盖、会话隔离/过期/单次、源改变、POST鉴权/Host/Origin、部分取消及失败保留旧目标。首轮7failed/219passed与GBK输出失败保留；修复Windows ctime核验后第2/3轮通过。浏览器与C组clean新EXE仍待验收，未宣称第3轮完成。
+- 三个既有gpt-6-luna/max角色因额度停止后已按原独占范围一次续接。主代理保留并接管archive测试；frontend继续R2既有EXE，ingestion继续冻结A浏览器，processing仅主审R4验证辅助五文件。未改账户、切换模型或覆盖未提交扩展成果。
 
 - R2 build04实际七组Edge交互与25张1366/390截图已独立逐张审阅，主审复核窄屏卡片、指标表及离线模型表。长repository_id原挤成竖列已修复为长字段整行/窄屏单列；HTML双模型表局部滚动d070b5b。终态v2任务按钮准备在原生补验，当前不填通过。
 - 默认全量入口首轮984 passed/2 failed/5 skipped，诊断复现保留；短随机临时根避免Windows深层导入路径超限，mklink以系统编码读取，dotenv夹具只在自己的临时根解除禁载。修复cf56fdd后default-full第二轮Python986 passed/5条件skip、前端188、PS5.1/7解析、compile/CLI/build/desktop boundaries全部exit0。离线元数据夹具c284d8a定向实际贯通双次新run，保留五资源计数及认证拒绝。
