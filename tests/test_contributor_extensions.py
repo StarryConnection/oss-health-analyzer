@@ -2,10 +2,13 @@ from __future__ import annotations
 
 from copy import deepcopy
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from project_health.analytics import cli, contributor_extensions
+from project_health.analytics.metrics import MetricsError
 from project_health.analytics.contributor_extensions import (
     build_contributor_extensions,
     validate_contributor_extensions,
@@ -427,3 +430,75 @@ def _legacy_summary_with_source() -> tuple[dict[str, Any], list[dict[str, Any]]]
         },
     }
     return summary, metrics
+
+
+def _write_run_files(
+    processed: Path,
+    curated: Path,
+    summary: dict[str, Any],
+    metrics: list[dict[str, Any]],
+    commits: list[dict[str, Any]],
+) -> None:
+    """写出落盘所需的最小 processed 与 curated 目录。"""
+
+    processed.mkdir(parents=True, exist_ok=True)
+    curated.mkdir(parents=True, exist_ok=True)
+    (processed / "commits.jsonl").write_text(
+        "".join(json.dumps(record) + "\n" for record in commits), encoding="utf-8"
+    )
+    (curated / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
+    (curated / "metrics.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in metrics), encoding="utf-8"
+    )
+
+
+def test_cli_landing_writes_extension_the_validator_accepts(tmp_path: Path) -> None:
+    """processed→curated 落盘：生成的可选扩展必须能被配套校验器接受。"""
+
+    summary, metrics = _summary(commit_count=2, months=("2026-01",))
+    commits = [
+        _commit(1, "2026-01", {"id": 991001, "type": "User"}, summary=summary),
+        _commit(2, "2026-01", {"id": 991002, "type": "User"}, summary=summary),
+    ]
+    processed = tmp_path / "processed"
+    curated = tmp_path / "curated"
+    _write_run_files(processed, curated, summary, metrics, commits)
+
+    target = cli.calculate_contributor_structure(processed, curated)
+
+    assert target.name == cli.CONTRIBUTOR_STRUCTURE_FILE
+    extension = json.loads(target.read_text(encoding="utf-8"))
+    contributor_extensions.validate_contributor_extensions(
+        extension, summary=summary, metric_rows=metrics
+    )
+
+    # 既有扩展不被覆盖
+    with pytest.raises(MetricsError):
+        cli.calculate_contributor_structure(processed, curated)
+
+
+def test_cli_landing_rejects_summary_without_source(tmp_path: Path) -> None:
+    """缺少 source 的历史摘要不可构建扩展；旧 v1 成果保持合法。"""
+
+    summary, metrics = _summary(commit_count=1, months=("2026-01",), source=False)
+    processed = tmp_path / "processed"
+    curated = tmp_path / "curated"
+    _write_run_files(processed, curated, summary, metrics, [])
+
+    with pytest.raises(ValueError):
+        cli.calculate_contributor_structure(processed, curated)
+    assert not (curated / cli.CONTRIBUTOR_STRUCTURE_FILE).exists()
+
+
+def test_cli_landing_rejects_commit_count_mismatch(tmp_path: Path) -> None:
+    """processed 提交数与 source 记录不一致时必须拒绝。"""
+
+    summary, metrics = _summary(commit_count=3, months=("2026-01",))
+    commits = [_commit(1, "2026-01", {"id": 991001, "type": "User"}, summary=summary)]
+    processed = tmp_path / "processed"
+    curated = tmp_path / "curated"
+    _write_run_files(processed, curated, summary, metrics, commits)
+
+    with pytest.raises(ValueError):
+        cli.calculate_contributor_structure(processed, curated)
+    assert not (curated / cli.CONTRIBUTOR_STRUCTURE_FILE).exists()
