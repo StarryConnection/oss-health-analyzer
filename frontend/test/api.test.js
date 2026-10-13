@@ -10,6 +10,7 @@ import {
   fetchControlLibrary,
   fetchControlPlatforms,
   fetchControlRuns,
+  fetchRepositoryContributorStructure,
   fetchRepositoryCoverage,
   fetchRepositoryHealth,
   fetchRepositoryHealthExplanation,
@@ -335,6 +336,23 @@ test("coverage reads use the selected run and month range", async () => {
     "/api/v1/projects/pallets/flask/runs/run%20%2Fone/coverage?start_period=2025-02&end_period=2025-04"
   );
   assert.equal(calls[0].options.method, "GET");
+});
+
+
+test("contributor structure reads the optional extension on the protected route", async () => {
+  const calls = [];
+  globalThis.document = documentWithSession(SESSION_VALUE);
+  globalThis.fetch = async (url, options) => {calls.push({url, options});return jsonResponse({kind: "contributor_structure", periods: []});};
+
+  await fetchRepositoryContributorStructure("repo /id", "run /one");
+
+  assert.equal(calls.length, 1);
+  assert.equal(
+    calls[0].url,
+    "/api/v1/control/repositories/repo%20%2Fid/runs/run%20%2Fone/contributor-structure"
+  );
+  assert.equal(calls[0].options.method, "GET");
+  assert.equal(calls[0].options.headers["X-Project-Health-Session"], SESSION_VALUE);
 });
 
 

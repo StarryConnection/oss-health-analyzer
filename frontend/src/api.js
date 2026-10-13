@@ -327,6 +327,13 @@ export function fetchRepositoryCoverage(
   );
 }
 
+export function fetchRepositoryContributorStructure(repositoryId, runId, { signal } = {}) {
+  // 可选扩展：运行未生成时后端返回 404，调用方据此显示中性说明而不是零值。
+  return requestControlJson(
+    repositoryRunPath(repositoryId, runId, "contributor-structure"), { signal }
+  );
+}
+
 export function fetchControlJobs({ status = "", offset = 0, limit = 100, order = "", signal } = {}) {
   const params = new URLSearchParams({
     offset: String(offset),
