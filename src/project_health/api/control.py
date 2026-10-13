@@ -708,7 +708,8 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
                 raise _curated_import_http_error(exc) from exc
         return read_detail
 
-    for detail_kind in ("summary", "metrics", "health", "coverage", "health-explanation"):
+    for detail_kind in ("summary", "metrics", "health", "coverage", "health-explanation",
+                        "contributor-structure"):
         router.add_api_route("/repositories/{repository_id}/runs/{run_id}/" + detail_kind,
                              detail_handler(detail_kind), methods=["GET"], name="platform_" + detail_kind)
 

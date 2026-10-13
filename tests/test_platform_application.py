@@ -16,6 +16,7 @@ from project_health.api.main import create_app
 from project_health.api.context import ProjectRootMiddleware
 from project_health.ingestion import platform_collector
 from project_health import cli
+from project_health.analytics import cli as analytics_cli
 from test_platform_ingestion import FakeClient, _payload_key
 
 SESSION = "synthetic-platform-session-0123456789abcdef"
@@ -124,6 +125,38 @@ def test_synthetic_collection_to_models_control_api_and_explanations(tmp_path, p
         for model in ("baseline-v1", "calibrated-v1"):
             explanation = client.get(base + "/health-explanation", params={"model": model}, headers=READ)
             assert explanation.json()["periods"][0]["available"] is True, explanation.text
+
+
+@pytest.mark.parametrize("platform", ["gitee", "gitlab"])
+def test_contributor_structure_route_is_registered_and_optional(tmp_path, platform):
+    """可选扩展必须真的能通过受保护路由读到。
+
+    路由漏登记时读取端只会在前端表现为 404：面板退回中性文案、导出静默丢列，
+    而 `get_platform_detail(kind="contributor-structure")` 自身的单元测试仍然通过。
+    """
+
+    _, run_dir = run_synthetic(tmp_path, platform)
+    summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    repository_id = summary["repository_identity"]["repository_id"]
+    base = f"/api/v1/control/repositories/{repository_id}/runs/{run_dir.name}"
+    client, _ = client_for(tmp_path)
+    with client:
+        # 未生成扩展的运行：明确 404，不是空结构。
+        assert client.get(base + "/contributor-structure").status_code == 401
+        missing = client.get(base + "/contributor-structure", headers=READ)
+        assert missing.status_code == 404, missing.text
+        assert client.get(base + "/summary", headers=READ).status_code == 200
+
+        processed = next((tmp_path / "data/processed" / repository_id).glob("*/commits.jsonl")).parent
+        analytics_cli.calculate_contributor_structure(processed, run_dir)
+        response = client.get(base + "/contributor-structure", headers=READ)
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        assert payload["schema_version"] == 2, payload.keys()
+        assert payload["repository_identity"] == summary["repository_identity"]
+        assert [period["period"] for period in payload["periods"]] == [
+            row["period"] for row in map(json.loads, (run_dir / "metrics.jsonl").read_text(encoding="utf-8").splitlines())
+        ]
 
 
 @pytest.mark.parametrize("empty,unavailable,max_pages", [(True, False, 10), (False, True, 10), (False, False, 1)])
