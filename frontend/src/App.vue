@@ -401,6 +401,7 @@
         </section>
 
         <InsightPanel :summary="dashboardInsights" :loading="loading" @evidence="openInsightEvidence" />
+        <ContributorStructurePanel :structure="contributorStructure" :notice="contributorStructureMessage" :loading="loading" />
 
         <section class="score-explanations-grid" aria-label="逐月评分解释">
           <ScoreExplanation
@@ -645,7 +646,9 @@ import FluentSelect from "./components/FluentSelect.vue";
 import HiveActivityPanel from "./components/HiveActivityPanel.vue";
 import HiveWarehousePanel from "./components/HiveWarehousePanel.vue";
 import ScoreExplanation from "./components/ScoreExplanation.vue";
+import ContributorStructurePanel from "./components/ContributorStructurePanel.vue";
 import InsightPanel from "./components/InsightPanel.vue";
+import { contributorStructureNotice } from "./contributorStructure.js";
 import { buildInsightSummary } from "./insights.js";
 import { insightEvidenceTarget } from "./insightPresentation.js";
 import UsageGuide from "./components/UsageGuide.vue";
@@ -701,6 +704,7 @@ import {
   fetchMetrics,
   fetchRuns,
   fetchSummary,
+  fetchRepositoryContributorStructure,
   fetchRepositoryCoverage,
   fetchRepositoryHealth,
   fetchRepositoryHealthExplanation,
@@ -760,6 +764,8 @@ const metrics = ref(null);
 const health = ref(null);
 const calibratedHealth = ref(null);
 const coverage = ref(null);
+const contributorStructure = ref(null);
+const contributorStructureMessage = ref("");
 const healthExplanation = ref(null);
 const calibratedHealthExplanation = ref(null);
 const experimentReports = ref([]);
@@ -2296,6 +2302,9 @@ async function loadDetails({ preserveCurrent = false } = {}) {
         ? fetchRepositoryCoverage(repositoryId, run.source_run_id, query)
         : fetchCoverage(run.repo, run.source_run_id, query),
       repositoryId
+        ? fetchRepositoryContributorStructure(repositoryId, run.source_run_id)
+        : Promise.reject({ status: 404 }),
+      repositoryId
         ? fetchRepositoryHealthExplanation(repositoryId, run.source_run_id, { ...query, model: "baseline-v1" })
         : fetchHealthExplanation(run.repo, run.source_run_id, { ...query, model: "baseline-v1" }),
       repositoryId
@@ -2310,8 +2319,17 @@ async function loadDetails({ preserveCurrent = false } = {}) {
         calibratedHealthResult,
         coverageResult,
         healthExplanationResult,
-        calibratedExplanationResult
+        calibratedExplanationResult,
+        contributorStructureResult
       ] = results;
+      if (contributorStructureResult.status === "fulfilled") {
+        contributorStructure.value = contributorStructureResult.value;
+        contributorStructureMessage.value = "";
+      } else {
+        // 可选扩展：v1 运行与未生成扩展的运行都走这里，显示中性说明而不是零值。
+        contributorStructure.value = null;
+        contributorStructureMessage.value = contributorStructureNotice(contributorStructureResult.reason);
+      }
       const fatalErrors = [];
       if (summaryResult.status === "fulfilled" && detailMatchesRun(summaryResult.value, run)) {
         summary.value = summaryResult.value;
