@@ -64,7 +64,8 @@
 ### N2：收口第 2 轮原生验收（规模：中，需要可用 GUI 通道）
 
 - **前置**：`r2/native02/` 已有比较两种模式、A/B 元数据、取消与锁失败证据；批准包为 0.7.0 `fecc719`。
-- **剩余项**：剩余原生宽窄交互；第 2 轮正式验收与交接文档。
+- **剩余项**：剩余原生宽窄交互（需可用 GUI 通道；不做替代性声明）。
+- **✅ 第 2 轮验收记录已完成（2026-10-13）**：见[第 2 轮验收记录](../experiments/round2_acceptance_2026-10-13.md)，汇总基线（`fecc719` / 0.7.0 / 包 17.6 MB）、20 个材料分组、本轮四项离线核对结论（A/B 元数据隔离、导出与锁失败保留、比较报告离线读取、保护 after），以及两项如实登记的未完成（原生退出码 unknown、剩余原生宽窄交互未执行）。
 - **✅ 比较报告离线读取核对已完成（2026-10-13，独立复核）**：对 `exports/comparison-same-run.html`（20745B）自行计数验证，与既有 `comparison-html-static-audit.json` 一致——`<script` **0** 次、`src=`/`href=` **0** 次、`<a ` **0** 次；`http/https` 仅 **2** 处，均为**展示用的实例地址文本** `https://gitlab.com`（出现在身份区块，非资源引用）；文档头带 `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`，从策略上禁止加载任何外部资源；含 `viewport` 自适应（对应宽窄阅读）。身份以**中文标签 + 值**呈现（实例、远端编号 7101），`null`/`—` 占位 17 处。
   - **订正一处自查误判**：本轮一度用 `repository_id` 等 JSON 字段名检索得到 0 次，据此怀疑与审计的 `has_repository_identity: true` 冲突；实际该报告以中文标签呈现身份、字段名本就不出现，审计结论正确，未构成不一致。
 - **✅ A/B 元数据与配置证据关联已完成（2026-10-13，文件层证据）**：`fixtures/profile-a/ProjectHealthStudio/` 下四个文件给出隔离性的直接证据——
