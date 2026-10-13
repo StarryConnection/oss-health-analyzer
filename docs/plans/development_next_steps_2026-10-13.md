@@ -64,7 +64,9 @@
 ### N2：收口第 2 轮原生验收（规模：中，需要可用 GUI 通道）
 
 - **前置**：`r2/native02/` 已有比较两种模式、A/B 元数据、取消与锁失败证据；批准包为 0.7.0 `fecc719`。
-- **剩余项**：比较报告离线宽窄实际读取；剩余原生宽窄交互；第 2 轮正式验收与交接文档。
+- **剩余项**：剩余原生宽窄交互；第 2 轮正式验收与交接文档。
+- **✅ 比较报告离线读取核对已完成（2026-10-13，独立复核）**：对 `exports/comparison-same-run.html`（20745B）自行计数验证，与既有 `comparison-html-static-audit.json` 一致——`<script` **0** 次、`src=`/`href=` **0** 次、`<a ` **0** 次；`http/https` 仅 **2** 处，均为**展示用的实例地址文本** `https://gitlab.com`（出现在身份区块，非资源引用）；文档头带 `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`，从策略上禁止加载任何外部资源；含 `viewport` 自适应（对应宽窄阅读）。身份以**中文标签 + 值**呈现（实例、远端编号 7101），`null`/`—` 占位 17 处。
+  - **订正一处自查误判**：本轮一度用 `repository_id` 等 JSON 字段名检索得到 0 次，据此怀疑与审计的 `has_repository_identity: true` 冲突；实际该报告以中文标签呈现身份、字段名本就不出现，审计结论正确，未构成不一致。
 - **✅ A/B 元数据与配置证据关联已完成（2026-10-13，文件层证据）**：`fixtures/profile-a/ProjectHealthStudio/` 下四个文件给出隔离性的直接证据——
   - 两个 workspace 各有独立 `workspaceId`（`9520b1b1…` 与 `c68feea0…`），并**按其命名独立文件**；
   - **同一仓库**（`gitee-241acd9c…`）在 A 的别名为 `A <b>literal</b>`、在 B 为 `B <i>literal</i>`；**同一 run** 在 A 的备注为 `A <b>note literal</b>`、在 B 为 `B workspace only`——同样输入在两个 workspace 下互不覆盖，这是隔离性最强的证据；
