@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  contributorStructureExportRows,
   contributorStructureMissing,
   contributorStructureNotice,
   contributorStructureRows
@@ -90,4 +91,46 @@ test("空或非法结构不抛错", () => {
   assert.deepEqual(contributorStructureRows(null), []);
   assert.deepEqual(contributorStructureRows({}), []);
   assert.deepEqual(contributorStructureRows({ periods: "bad" }), []);
+});
+
+
+test("导出投影拒绝身份不符的扩展", () => {
+  const structure = {
+    repository_identity: { repository_id: "repo-1" },
+    periods: [{ period: "2026-01", concentration: {} }]
+  };
+  assert.equal(contributorStructureExportRows(structure, { repositoryId: "repo-2" }), null);
+  assert.equal(
+    contributorStructureExportRows(structure, { repositoryId: "repo-1" }).length,
+    1
+  );
+});
+
+
+test("导出投影拒绝越界月份而不是静默截断", () => {
+  const structure = {
+    repository_identity: { repository_id: "repo-1" },
+    periods: [
+      { period: "2026-01", concentration: {} },
+      { period: "2026-03", concentration: {} }
+    ]
+  };
+  // 导出范围 2026-01..2026-02，扩展却含 2026-03：拒绝，而不是悄悄丢掉那一行
+  assert.equal(
+    contributorStructureExportRows(structure, { periods: new Set(["2026-01", "2026-02"]) }),
+    null
+  );
+  assert.equal(
+    contributorStructureExportRows(structure, {
+      periods: new Set(["2026-01", "2026-03"])
+    }).length,
+    2
+  );
+});
+
+
+test("没有扩展时导出投影返回 null 而不是空数组", () => {
+  assert.equal(contributorStructureExportRows(null, {}), null);
+  assert.equal(contributorStructureExportRows({}, {}), null);
+  assert.equal(contributorStructureExportRows({ periods: "bad" }, {}), null);
 });

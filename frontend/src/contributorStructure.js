@@ -35,3 +35,22 @@ export function contributorStructureRows(structure) {
     note: period.reason ?? period.concentration?.reason ?? null
   }));
 }
+
+/**
+ * 把扩展投影成导出用的逐月行。
+ *
+ * 与展示层不同，导出必须与快照的严格校验同等严格：身份不符、结构缺失或月份
+ * 超出导出范围时返回 null，由调用方决定拒绝导出还是省略扩展，而不是静默导出
+ * 越界或来源不符的数据。
+ */
+export function contributorStructureExportRows(structure, { periods, repositoryId } = {}) {
+  if (!structure || !Array.isArray(structure.periods)) return null;
+  if (repositoryId && structure.repository_identity?.repository_id !== repositoryId) {
+    return null;
+  }
+  const rows = contributorStructureRows(structure);
+  const allowed = periods instanceof Set ? periods : new Set(periods ?? []);
+  if (allowed.size === 0) return rows;
+  if (rows.some((row) => !allowed.has(row.period))) return null;
+  return rows;
+}
