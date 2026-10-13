@@ -231,6 +231,46 @@ test("multi-month exports keep both models, embedded parameters and rounding evi
   assert.ok(!html.includes("[object Object]"));
 });
 
+test("HTML 导出按扩展有无渲染或省略贡献结构小节", () => {
+  const state = v2Snapshot();
+  const without = generateDashboardExport("html", state).content;
+  assert.equal(without.includes("贡献结构（可选扩展）"), false);
+
+  const withStructure = generateDashboardExport("html", {
+    ...state,
+    contributorStructure: {
+      repository_identity: { repository_id: "repo-identity-a" },
+      periods: [{
+        period: state.metrics.items[0].period,
+        status: "complete",
+        observed_commit_count: 4,
+        identified_account_commit_count: 3,
+        identified_account_author_count: 2,
+        account_id_coverage_share: 0.75,
+        unknown_author_commit_count: 1,
+        known_bot_commit_count: 0,
+        concentration: { top1_share: 0.6667, top3_share: 1 },
+        retention: { retention_share: 0.5 }
+      }]
+    }
+  }).content;
+  assert.equal(withStructure.includes("贡献结构（可选扩展）"), true);
+  assert.equal(withStructure.includes("75.0%"), true);
+  assert.equal(withStructure.includes("66.7%"), true);
+  assert.equal(withStructure.includes("50.0%"), true);
+
+  // 身份不符时必须整节省略，而不是把别的运行的扩展渲染进本报告
+  const mismatched = generateDashboardExport("html", {
+    ...state,
+    contributorStructure: {
+      repository_identity: { repository_id: "other-repo" },
+      periods: [{ period: state.metrics.items[0].period, concentration: {} }]
+    }
+  }).content;
+  assert.equal(mismatched.includes("贡献结构（可选扩展）"), false);
+});
+
+
 test("native save preserves success/cancel/failure and never falls back after bridge failure", async () => {
   const artifact = generateDashboardExport("csv", snapshot());
   for (const status of ["saved", "cancelled", "failed"]) {
