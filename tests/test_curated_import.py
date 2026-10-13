@@ -26,6 +26,18 @@ from project_health.application.jobs import (
 )
 from project_health.cli import main
 from project_health.local_app import LocalAppError, _create_local_application
+from project_health.application import curated_import
+
+
+def test_contributor_structure_is_optional_but_supported() -> None:
+    """贡献扩展是可选第五类文件：非必需、被支持，且不改变必需契约。"""
+
+    assert "contributor-structure.json" in curated_import._OPTIONAL_FILES
+    assert "contributor-structure.json" in curated_import._SUPPORTED_FILES
+    assert "contributor-structure.json" not in curated_import._REQUIRED_FILES
+    # 归档与恢复按 3..5 的文件数区间判定，而不是固定的 {3, 4} 集合
+    assert len(curated_import._REQUIRED_FILES) == 3
+    assert len(curated_import._SUPPORTED_FILES) == 5
 
 
 _ALLOWED_FILES = {

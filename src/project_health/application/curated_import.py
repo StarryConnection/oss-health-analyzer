@@ -26,7 +26,7 @@ from .jobs import JobStore, JobStoreError, validate_workspace_storage_paths
 _REPOSITORY_DIR = re.compile(r"^([A-Za-z0-9_.-]+)__([A-Za-z0-9_.-]+)$")
 _SAFE_RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 _REQUIRED_FILES = ("summary.json", "metrics.jsonl", "health.json")
-_OPTIONAL_FILES = ("health-calibrated.json",)
+_OPTIONAL_FILES = ("health-calibrated.json", "contributor-structure.json")
 _SUPPORTED_FILES = frozenset((*_REQUIRED_FILES, *_OPTIONAL_FILES))
 _SUMMARY_FIELDS = frozenset(
     {
@@ -524,6 +524,19 @@ class CuratedImportService:
                 calibrated = _parse_object(by_name["health-calibrated.json"], "health-calibrated.json")
                 _validate_health_document(calibrated, summary, metrics, "calibrated-v1")
                 models.append("calibrated-v1")
+            if "contributor-structure.json" in by_name:
+                # The optional extension has its own strict whitelist; it is
+                # never validated by ignoring extra fields.
+                from project_health.analytics.contributor_extensions import (
+                    validate_contributor_extensions,
+                )
+
+                structure = _parse_object(
+                    by_name["contributor-structure.json"], "contributor-structure.json"
+                )
+                validate_contributor_extensions(
+                    structure, summary=summary, metric_rows=metrics
+                )
             periods = [row["period"] for row in metrics]
             if summary["schema_version"] == 2:
                 item.update(schema_version=2, repository_identity=summary["repository_identity"])

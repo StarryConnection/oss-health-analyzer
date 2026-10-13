@@ -181,7 +181,7 @@ class CuratedRestoreService:
                     for path, payload in validated.files.items()
                     if path.startswith(prefix)
                 }
-                if len(run_files) not in {len(_REQUIRED_FILES), len(_SUPPORTED_FILES)}:
+                if not len(_REQUIRED_FILES) <= len(run_files) <= len(_SUPPORTED_FILES):
                     raise CuratedRestoreError("invalid_manifest", "归档运行文件数量无效")
                 _materialize(run_files, source_root)
                 importer_preview = self._import_service.preview(source_root)
