@@ -2,6 +2,21 @@
 
 本模块提供 contributor_structure 可选扩展的纯计算与校验接口。它不改写核心 13 项月度指标、两种历史模型或旧 curated 文件；未包含此扩展的既有 v1/v2 成果仍按原规则读取。API、导入/导出、备份和前端接入由主代理另行协调。
 
+## 接入状态（2026-10-13）
+
+| 环节 | 状态 | 入口 |
+| --- | --- | --- |
+| 落盘 | 已接入 | `analytics/cli.py --contributor-structure` 写出 `contributor-structure.json` |
+| 受保护读取 | 已接入 | `get_platform_detail(kind="contributor-structure")`；未生成扩展的运行返回 404，而不是空结构 |
+| 导入 | 已接入 | 进入 curated 可选文件白名单，按本契约**单独严格校验**，不靠忽略额外字段加载 |
+| 归档与恢复 | 已接入 | 随归档打包；恢复的文件数判定为 3..5 区间，旧三文件与四文件归档继续可读 |
+| 前端展示 | 已接入 | 数据层、投影层、`ContributorStructurePanel` 与看板挂载；缺失与读取失败分别提示 |
+| 导出投影 | 已接入 | `contributorStructureExportRows` 按快照口径校验身份与月份，越界一律返回 null |
+| 导出列（CSV/HTML） | 待接线 | 需在 `export.js` 的 `exportRows` 表头与行生成处合并 |
+| 浏览器验收 | 待执行 | Playwright + 系统 Edge，含宽窄布局与未生成扩展的缺失态 |
+
+接入边界：扩展始终是**可选**文件——缺少它不影响导入、归档、恢复、读取与展示。它只在带 `source` 证据的 v2 运行上生成；现有 15 个 curated 成果均为 v1 且无 source，按上述规则**无法生成扩展**，因此真实数据验证依赖新采集运行（属用户已选择暂缓的联网项），当前验证基于合成 v2 夹具。
+
 接口为：
 
     build_contributor_extensions(summary, metric_rows, commits) -> dict
