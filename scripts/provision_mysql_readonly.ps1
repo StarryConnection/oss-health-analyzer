@@ -234,7 +234,14 @@ try {
         throw 'mysql service is not healthy'
     }
     if ($containerText.StartsWith('[')) {
-        $containers = @(ConvertFrom-Json -InputObject $containerText)
+        # Windows PowerShell 5.1 does not unroll the array that ConvertFrom-Json
+        # returns, so wrapping it in @() keeps .Count at 1 and makes the
+        # multi-container check below fail open. Assign it directly instead.
+        # Keep this file ASCII-only: it has no UTF-8 BOM and PS 5.1 reads it as ANSI.
+        $containers = ConvertFrom-Json -InputObject $containerText
+        if ($containers -isnot [System.Array]) {
+            $containers = @($containers)
+        }
     } else {
         $containers = @(
             foreach ($row in ($containerText -split "`r?`n")) {

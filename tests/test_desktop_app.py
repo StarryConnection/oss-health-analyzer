@@ -763,6 +763,8 @@ def test_webview_is_locked_down_and_uses_only_the_loopback_origin(
         "activate_workspace", "select_curated_source", "select_workspace", "save_report",
         "load_view_preferences", "save_view_preferences", "clear_view_preferences",
         "load_library_metadata", "save_library_metadata", "clear_library_metadata",
+        # R3-08 归档功能有意新增的原生文件桥方法（8f82851）
+        "choose_archive_file", "save_curated_archive",
     }
     assert webview.create_args["url"] == "http://127.0.0.1:8766/"
     assert webview.start_args == {
