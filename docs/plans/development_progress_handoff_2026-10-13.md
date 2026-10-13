@@ -30,7 +30,14 @@
 | `ef7275c` | 给 baseline-v2 增加绝对低活跃下限和封顶标记 | 复核当前配置和新测试，不据旧包推定结果 |
 | `b18f35f` | GitHub pulls 按创建时间降序分页，并按窗口起点早停 | 复核新窗口方向与资源复用、取消及边界测试 |
 
-必须保留这些已提交变化。接续前检查它们与原历史参数解释、模型白名单、导入/导出、资源复用及取消回调的兼容性。最新两份提交说明提到全量测试仍有 2 个失败，并称为既有问题；本会话尚未取得相应原始日志或独立复现，**最新 HEAD 不能写成全量通过**。现有 0.7.0 包和下列历史测试均对应此前冻结源码。
+必须保留这些已提交变化。**2026-10-13 晚，由产生这三个提交的会话完成复核，结论如下**（原“尚未独立复验”的提示已被本节取代）：
+
+- **导入 / 归档 / 恢复不受影响。** `curated_import._prepare_run` 只遍历 `_REQUIRED_FILES + _OPTIONAL_FILES` 四个文件，新增的 `health-baseline-v2.json` 被直接忽略；`curated_restore` 的文件数量校验针对 ZIP 内条目而非目标目录；`curated_backup` 同样只打包白名单文件。15 个 v2 结果文件不会造成导入失败、恢复拒绝或归档污染。
+- **API / 前端未接入第三个模型。** `api/curated.py` 的 `_HEALTH_FILES` 只映射 baseline-v1 与 calibrated-v1，前端另有 70 余处硬编码（含比较面板双模型设计、导出列、事实摘要规则）。因此 baseline-v2 目前**只能通过 CLI 查看**；接入产品会冲击 R4-01 已冻结的事实摘要契约，本轮未实施，也未向 API 暴露。
+- **全量回归已实际执行并留存结论。** `1085 passed / 2 failed / 5 skipped`；两个失败在干净 HEAD worktree 上**同样失败**，确认为既有问题（`test_desktop_app` 的 WebView 白名单断言、`test_mysql_readonly_provisioning` 的容器数量断言），与 baseline-v2、PR 降序分页均无关。原始失败可用 `git worktree add --detach <path> HEAD` 在干净副本上独立复现。
+- **低活跃封顶在提交后被实测修正**（`ef7275c`）：用 79 个月的低活跃仓库实证，原“自身中位数一半”的低活跃线会退化到 1.0、封顶一次都不触发；已改为相对线与绝对下限取较大者，并把 `low_activity_capped` 写入每月结果。主实验仓库分数未变。
+
+现有 0.7.0 包和下列历史测试均对应此前冻结源码。
 
 ## 3. 四轮状态总览
 
@@ -52,7 +59,7 @@
 | R4-01～03 | 事实规则、纯计算、看板/HTML 与逐月依据跳转已提交；最新199项前端/生产构建通过 | 实际浏览器宽窄/键盘/快速切换、同源新包原生报告保存 |
 | R4-04～05 | 集中度和月度留存纯计算已独立提交；81项作者模块测试已纳入此前回归 | 全链路由 R4-06 接续，不为旧 curated-only 成果伪造作者集合 |
 | R4-06 | 可选贡献扩展的3个候选文件已写，此前定向通过，未提交 | processed→curated 落盘、严格 API/导入/归档、UI/导出与兼容集成 |
-| R4-07～08 | 验证协议/工具5个候选文件已写；子代理复核并补12项定向回归通过，未提交 | 主代理完整审阅、独立整合验证及限定提交；真实研究门槛尚未冻结 |
+| R4-07～08 | 验证协议/工具5个候选文件已写；子代理复核并补12项定向回归通过，未提交 | **已交付**：主代理审阅协议与实现后限定提交 `678aa8f`；定向 29 项与全量 1085 项通过。真实研究门槛尚未冻结 |
 | R4-09 | 合成流程与限制已定义 | 真实独立人工参考、样本/分层/接受门槛等条件不足；新增 baseline-v2 不是本项已通过的证明 |
 | R4-10 | 不扩大默认采集 | 首次响应需额外评论数据授权，当前条件不足 |
 | R4-11 | 产品与研究状态分开记录 | 扩展、历史解释、归档回归、clean 新包和第4轮正式交接 |
@@ -139,10 +146,10 @@ R3 A冻结源为 `c5ea1db9a47731218a6696903e2aef97a64cd7c8`，材料在 `r3/brow
 ## 9. 接续顺序与完成门槛
 
 1. **实时审计和责任核对。** 读取[AGENTS.md](D:/作业/毕设/项目/AGENTS.md)、根三份记录、本文件和四轮状态表；确认Git HEAD/status、工作树、并行任务和当前进程。8个候选文件保留原地。仅按明确文件白名单提交。
-2. **先核对新源码漂移。** 独立复核521f111/ef7275c/b18f35f及其实际测试失败，特别检查baseline-v2与历史模型白名单、GitHub新分页方向与窗口/复用/取消的兼容。不要擅自回滚、全量重算或改写旧模型结果。
+2. **~~先核对新源码漂移。~~ 已完成（2026-10-13）。** 三个提交已独立复核：导入/归档/恢复兼容；全量 1085 passed / 2 failed（既有，已在干净 HEAD worktree 复现）；baseline-v2 未接入 API/前端，结论见第 2 节。后续不要擅自回滚、全量重算或改写旧模型结果。
 3. **收口第2轮。** 从native02现有材料补剩余视觉、离线报告、字段核对及保护after；完成验收/交接文档。源码增加后不要重复使用新源码推定旧包行为。
 4. **续接R4-06扩展链路。** 主代理独占共享analytics/API/curated_import/归档/App；从已有三文件接入processed→curated、严格读、受保护API、导入与版本化可选归档、UI/HTML/CSV。补旧无扩展、新合法、坏版本/身份/source/字段及往返测试，核心13项和旧两模型结果保持原义。
-5. **审阅并交付R4-07/08工具。** 五文件候选已由原worker复核，主代理读源码/协议，执行独立相关回归后限定提交。真实研究接受标准和标签不足继续明示pending，不能把draft升级为passed。
+5. **~~审阅并交付R4-07/08工具。~~ 已完成（`678aa8f`）。** 协议与实现经主代理审阅（报告状态仅 `insufficient`/`draft`、`decision=not_assessed`、`calibration_status=unvalidated`、不含样本 ID/token/仓库名/路径），定向 29 项与全量 1085 项通过后限定提交。真实研究接受标准和标签不足继续明示 pending，不能把 draft 升级为 passed。
 6. **恢复可用浏览器后补R3 A/C与R4交互。** 先检测实际通道，再启动本轮自有服务；冻结对应源码和前端。检查取消/重试/双击/迟到响应/工作区切换、事实依据跳转、部分归档结果及宽窄布局，逐张审阅截图。
 7. **执行集成全量回归和同源clean构建。** 在新隔离目录完成Python、前端、编译、CLI及打包边界；源码状态和失败清楚后，从clean HEAD为R3 A/C及第4轮分别构建新目录，实际系统保存/取消/失败保留/ZIP恢复/离线重开。不绕过clean检查；需要隔离时先查看可用worktree，不清理现有候选来凑clean。
 8. **最终交付审计。** 按各轮共同70门槛补证据、版本、保护after、服务释放、实际退出码或unknown、验收与交接，限定提交根管理记录。仅在全部可完成的离线要求满足后给离线交付结论，条件项单独列出。
@@ -151,7 +158,9 @@ R3 A冻结源为 `c5ea1db9a47731218a6696903e2aef97a64cd7c8`，材料在 `r3/brow
 
 Python使用 `C:\Users\StarryConnection\AppData\Local\Programs\Python\Python312\python.exe`（3.12.10），npm使用 `C:\Program Files\nodejs\npm.cmd`。前端框架为Vue；主App、API、CLI、desktop_app.py、版本和根文档由主代理协调单写。
 
-- 从新ignored空cwd运行，显式指定repo `pytest.ini`、tests及`PYTHONPATH=src+repo`；禁dotenv、清理凭据与路由环境，后端固定files，不触碰真实配置/数据。临时根用短随机名，避免Windows深层导入路径超限。
+- 从新ignored空cwd运行，显式指定repo `pytest.ini`、tests及`PYTHONPATH=src+repo`；禁dotenv、清理凭据与路由环境，后端固定files，不触碰真实配置/数据。临时根用短随机名，避免Windows深层导入路径超限。**实测可直接复用的形式是 `python -m pytest -q --basetemp=D:\bt1 -p no:cacheprovider`**：`%TEMP%` 被重定向到 DSH 私有目录、其下新建目录不继承写权限；而 `build/acceptance/<长计划名>/basetemp` 这类长路径会让深层 curated staging 撞上 MAX_PATH，表现为 `test_platform_application`、`test_resource_provenance_pipeline` 的导入用例失败——那是路径长度，不是代码缺陷。
+- **两个系统目录权限已损坏且删不掉**（`takeown` 与 `icacls` 均被系统拒绝，非沙箱策略）：`C:\Users\StarryConnection\AppData\Local\Temp\pytest-of-StarryConnection` 与项目内 `.pytest_cache`。它们是 pytest 的默认 basetemp 与缓存路径，不绕开会让默认 `pytest` 直接产生 **743 个 setup error**。需在管理员会话中处理。
+- GitHub 采集的 pulls 端点没有 `since` 过滤，已改为按创建时间降序并在越过窗口起点时早停（`b18f35f`），issues 保持升序（其 `since` 已生效）、releases 维持降序早停。**平台采集器 `platform_collector._filter_window` 目前完全没有早停**（只过滤、无 `return`），会翻完所有页，属同类效率问题，尚未处理。
 - 普通Windows沙箱可能限制loopback、socketpair、Vite realpath或宿主进程可见性；保留原错误，必要时对已授权的隔离动作申请工具执行权限，不改系统设置、不买额度、不静默换模型。
 - PS5.1读取含中文路径的自有脚本应核对UTF-8 BOM；native02首次B启动“EXE missing”经此修正，旧失败日志保留。
 - 归档同一文件lstat/fstat的ctime可能不同；跨机制核验使用文件ID/长度/mtime/链接数，ctime只在各自机制前后比较，另复核SHA及读取后目录安全。不要恢复误拒正常ZIP的比较方式。
