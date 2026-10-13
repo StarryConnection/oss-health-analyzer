@@ -136,6 +136,17 @@
 
 ## 8. 浏览器受阻与性能测量的实际边界
 
+**2026-10-13 晚更新：浏览器通道已确认可用。** 实测 Playwright 1.62.1 配合系统 Edge 155.0.4283.45 可正常启动、渲染并读取页面文本，**无需任何额外权限**：
+
+```javascript
+const { chromium } = await import(pathToFileURL(
+  "C:/Users/StarryConnection/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs"
+));
+const browser = await chromium.launch({ channel: "msedge", headless: true });
+```
+
+Playwright 位于 Codex 运行时的依赖目录，**不是项目依赖**（`frontend/package.json` 只有 vue、vite、echarts），不能也不必靠 `npm ci` 获得；历史离线验收脚本（如 `build/acceptance/gitee-20261011-01a129b9/01/offline/offline-edge-acceptance.mjs`）一直使用这个入口。**受阻的是会话内置 Browser 插件（`nodeRepl.fetch request failed`、iab 不可用），不是浏览器自动化本身**；后续浏览器验收直接走 Playwright + 系统 Edge，不要再等插件通道。仍不得用 HTTP 200、AX 文本或静态 HTML 代替真实视觉。
+
 R3 A冻结源为 `c5ea1db9a47731218a6696903e2aef97a64cd7c8`，材料在 `r3/browser-root01/`。最新[浏览器通道记录](D:/作业/毕设/项目/build/acceptance/rounds-20261012-01a129b9/r3/browser-root01/logs/browser-access-status-03.json)明确：
 
 - Edge插件创建标签、枚举和正式new-tab入口均返回 `nodeRepl.fetch request failed`；iab不可用。
