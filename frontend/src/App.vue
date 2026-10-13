@@ -896,7 +896,9 @@ function currentDashboardSnapshot() {
     calibratedHealth: calibratedHealth.value,
     coverage: coverage.value,
     healthExplanation: healthExplanation.value,
-    calibratedExplanation: calibratedHealthExplanation.value
+    calibratedExplanation: calibratedHealthExplanation.value,
+    // 可选扩展：未生成时为 null，导出侧按空单元格处理，不写成零值。
+    contributorStructure: contributorStructure.value
   };
 }
 const dashboardInsights = computed(() => {

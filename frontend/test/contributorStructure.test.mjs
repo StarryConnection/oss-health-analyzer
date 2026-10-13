@@ -117,12 +117,16 @@ test("导出投影拒绝越界月份而不是静默截断", () => {
   };
   // 导出范围 2026-01..2026-02，扩展却含 2026-03：拒绝，而不是悄悄丢掉那一行
   assert.equal(
-    contributorStructureExportRows(structure, { periods: new Set(["2026-01", "2026-02"]) }),
+    contributorStructureExportRows(structure, {
+      periods: new Set(["2026-01", "2026-02"]),
+      repositoryId: "repo-1"
+    }),
     null
   );
   assert.equal(
     contributorStructureExportRows(structure, {
-      periods: new Set(["2026-01", "2026-03"])
+      periods: new Set(["2026-01", "2026-03"]),
+      repositoryId: "repo-1"
     }).length,
     2
   );
@@ -133,4 +137,17 @@ test("没有扩展时导出投影返回 null 而不是空数组", () => {
   assert.equal(contributorStructureExportRows(null, {}), null);
   assert.equal(contributorStructureExportRows({}, {}), null);
   assert.equal(contributorStructureExportRows({ periods: "bad" }, {}), null);
+});
+
+
+test("没有平台身份的导出拒绝携带扩展", () => {
+  const structure = {
+    repository_identity: { repository_id: "repo-1" },
+    periods: [{ period: "2026-01", concentration: {} }]
+  };
+  // v1 快照没有 repositoryId：先看 v2 运行再切到 v1 运行时，不能把上一个运行的扩展带进去
+  assert.equal(
+    contributorStructureExportRows(structure, { periods: new Set(["2026-01"]) }),
+    null
+  );
 });

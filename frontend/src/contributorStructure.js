@@ -45,7 +45,10 @@ export function contributorStructureRows(structure) {
  */
 export function contributorStructureExportRows(structure, { periods, repositoryId } = {}) {
   if (!structure || !Array.isArray(structure.periods)) return null;
-  if (repositoryId && structure.repository_identity?.repository_id !== repositoryId) {
+  // 没有平台身份的导出（v1 快照）不接受扩展：否则先看 v2 运行、再切到 v1 运行时，
+  // 上一个运行的扩展会被误带进 v1 导出。
+  if (!repositoryId) return null;
+  if (structure.repository_identity?.repository_id !== repositoryId) {
     return null;
   }
   const rows = contributorStructureRows(structure);
