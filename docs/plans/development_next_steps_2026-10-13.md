@@ -64,7 +64,13 @@
 ### N2：收口第 2 轮原生验收（规模：中，需要可用 GUI 通道）
 
 - **前置**：`r2/native02/` 已有比较两种模式、A/B 元数据、取消与锁失败证据；批准包为 0.7.0 `fecc719`。
-- **剩余项**：A/B 元数据视觉与配置证据关联；比较报告离线宽窄实际读取；剩余原生宽窄交互；第 2 轮正式验收与交接文档。
+- **剩余项**：比较报告离线宽窄实际读取；剩余原生宽窄交互；第 2 轮正式验收与交接文档。
+- **✅ A/B 元数据与配置证据关联已完成（2026-10-13，文件层证据）**：`fixtures/profile-a/ProjectHealthStudio/` 下四个文件给出隔离性的直接证据——
+  - 两个 workspace 各有独立 `workspaceId`（`9520b1b1…` 与 `c68feea0…`），并**按其命名独立文件**；
+  - **同一仓库**（`gitee-241acd9c…`）在 A 的别名为 `A <b>literal</b>`、在 B 为 `B <i>literal</i>`；**同一 run** 在 A 的备注为 `A <b>note literal</b>`、在 B 为 `B workspace only`——同样输入在两个 workspace 下互不覆盖，这是隔离性最强的证据；
+  - 别名与备注以**字面文本**落盘（`<b>`/`<i>` 未被当作标签解释），与「字面 HTML 输入」的验证一致；
+  - 视图偏好与库元数据存放在**两个独立目录**，字段结构不同（前者含 `runIdentity`/`view`/`tab`，后者含 `repositories`/`runs`）。
+  - **边界**：以上为**文件层**证据，由本轮直接读取；截图侧的视觉结论仍依据既有 `00`–`03` 号截图与验收记录，**本轮未独立复看截图**。
 - **✅ 导出与锁目标核对已完成（2026-10-13，基于 `r2/native02` 现有材料，未重跑原生）**：`logs/locked-target-verification.json` 记录锁失败场景下 `locked-target.csv` 前后 SHA-256 **完全一致**（`5F05172F…BE72`，`unchanged: true`）、导出目录内**无残留临时文件**、锁子进程 `exitCode 0`。导出目录六件产物清单完整：比较 CSV 75976B / 比较 HTML 20745B / 看板 CSV 18789B / 看板 HTML 31539B / 静态审计 379B / 锁目标 39B（**39 字节为旧目标内容被保留**，即写入失败时未清空既有文件）。
 - **⚠️ 原生进程退出记录：如实记为 unknown**：`runs/run-20261012T150500Z-0a0b02/logs/process-observation.json` 是 **monitoring 快照**（观测时间 16:06:13Z，晚于 15:05:04Z 的启动），两个进程均 `state: still_running`、`exit_code: null`，`forced_termination: false`。之后没有收尾记录，**退出码不可取回**——按项目约定记 unknown，**不得从“现在进程不存在”推断为 0**。该项无法通过补充读取关闭，需新一轮原生运行才能取得真实退出码。
 - **✅ 保护 after 已完成（2026-10-13）**：`protect_inputs.py after` 实际执行，退出码 1（存在 1 处预期内变更）。基线 **1257** 个受保护文件，**1256 个哈希一致**；唯一变更为 `config/health_models.json`，由 `521f111` / `ef7275c` 新增 baseline-v2 模型所致，属**有意变更**并有提交记录。宿主偏好目录 0 增 0 删、存在性未变；跳过 0（全部可读，无 reparse）。证据：`build/acceptance/rounds-20261012-01a129b9/r2/protection01/protection-after.json`。
