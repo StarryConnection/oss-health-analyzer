@@ -2314,15 +2314,17 @@ async function loadDetails({ preserveCurrent = false } = {}) {
         : fetchHealthExplanation(run.repo, run.source_run_id, { ...query, model: "calibrated-v1" })
     ]),
     (results) => {
+      // 依次对应上面 8 个请求（摘要、指标、两套健康度、覆盖、贡献结构、两套评分解释）。
+      // 这里多一个变量就会整体错位：贡献结构会读到评分解释，面板和导出同时出错。
       const [
         summaryResult,
         metricsResult,
         healthResult,
         calibratedHealthResult,
         coverageResult,
+        contributorStructureResult,
         healthExplanationResult,
-        calibratedExplanationResult,
-        contributorStructureResult
+        calibratedExplanationResult
       ] = results;
       if (contributorStructureResult.status === "fulfilled") {
         contributorStructure.value = contributorStructureResult.value;
