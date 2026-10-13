@@ -204,6 +204,16 @@ function contributorStructureCells(structureRows, period) {
   ];
 }
 
+function structureCell(value) {
+  if (value === null || value === undefined) return "—";
+  return escapeHtml(String(value));
+}
+
+function structureShare(value) {
+  if (value === null || value === undefined) return "—";
+  return escapeHtml((value * 100).toFixed(1) + "%");
+}
+
 function renderCsv(snapshot, rows) {
   const coverage = snapshot.coverage ?? {};
   const identity = v2Identity(snapshot);
@@ -299,6 +309,10 @@ function renderHtml(snapshot, rows) {
     throw new Error("摘要与当前运行或窗口不一致，请重新读取。");
   }
   const limitations = snapshotLimitations(snapshot, coverage);
+  const structureRows = contributorStructureExportRows(snapshot.contributorStructure, {
+    periods: new Set(rows.map((row) => row.period)),
+    repositoryId: identity?.repository_id
+  });
   const provenanceDetails = resourceProvenanceRows(snapshot.summary?.source?.resource_provenance,
     isGitLab ? "MR" : "PR").map(row => "<li>" + escapeHtml(row.label) + "：" + escapeHtml(row.detail) + "</li>").join("");
   const sourceEvidence = {
@@ -369,6 +383,17 @@ function renderHtml(snapshot, rows) {
     "<p>图表替代说明：以下表格逐月列出 13 项原始指标和两套模型的总分；空值显示为 —，保留 0。</p>" +
     "<div class=\"table-scroll\"><table><thead><tr>" + headings.map(value => "<th>" +
     escapeHtml(value) + "</th>").join("") + "</tr></thead><tbody>" + table + "</tbody></table></div>" +
+    (structureRows && structureRows.length
+      ? "<h2>贡献结构（可选扩展）</h2><div class=\"table-scroll\"><table><thead><tr>" +
+        ["月份", "提交", "可辨识账号提交", "账号覆盖率", "未知作者提交", "Bot 提交", "Top-1", "Top-3", "次月留存"]
+          .map(value => "<th>" + value + "</th>").join("") + "</tr></thead><tbody>" +
+        structureRows.map(row => "<tr><td>" + structureCell(row.period) + "</td><td>" +
+          structureCell(row.observed) + "</td><td>" + structureCell(row.identifiedAccounts) + "</td><td>" +
+          structureShare(row.coverage) + "</td><td>" + structureCell(row.unknownAuthors) + "</td><td>" +
+          structureCell(row.bots) + "</td><td>" + structureShare(row.top1) + "</td><td>" +
+          structureShare(row.top3) + "</td><td>" + structureShare(row.retention) + "</td></tr>").join("") +
+        "</tbody></table></div><p>集中度只统计有稳定平台账号 ID 且非已确认 bot 的提交；显示为 — 表示该月没有可辨识的非 bot 提交或缺少可比基期，不是零集中度。本扩展不含账号 ID、昵称、邮箱或提交内容。</p>"
+      : "") +
     "<h2>覆盖依据与统计限制</h2><pre>" + escapeHtml(JSON.stringify({
       status: coverage.status ?? "unknown", requested_window: coverage.requested_window ?? null,
       periods: coverage.periods ?? [], resources: coverage.resources ?? null,
