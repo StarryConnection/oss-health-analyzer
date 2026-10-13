@@ -68,7 +68,8 @@
         "midpoint_score": 75,
         "min_duration_samples": 3,
         "low_activity_streak_months": 3,
-        "low_activity_ratio": 0.5
+        "low_activity_ratio": 0.5,
+        "low_activity_absolute_floor": 5
       }
     }
   }

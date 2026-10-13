@@ -635,7 +635,10 @@ def _build_result(
         )
         totals = [_activity_total(row, applicability) for row in rows]
         median_total = statistics.median(totals) if totals else 0.0
-        low_line = median_total * float(relative["low_activity_ratio"])
+        low_line = max(
+            median_total * float(relative["low_activity_ratio"]),
+            float(relative["low_activity_absolute_floor"]),
+        )
         low_flags = [total < low_line for total in totals]
 
     periods: list[dict[str, Any]] = []
@@ -652,28 +655,31 @@ def _build_result(
         score = _weighted_score(components, config)
         score_change = _difference(score, previous_score)
         level = _level(score, config)
+        capped = False
         if relative is not None and _low_activity_streak(
             low_flags, index, int(relative["low_activity_streak_months"])
         ):
             if level in ("healthy", "stable"):
                 level = "warning"
-        periods.append(
-            {
-                "period": row["period"],
-                "period_start": row["period_start"],
-                "period_end": row["period_end"],
-                "score": score,
-                "level": level,
-                "components": components,
-                "trend": (
-                    "baseline"
-                    if previous_score is None
-                    else _trend(score_change, config)
-                ),
-                "score_change": score_change,
-                "drivers": _drivers(previous_components, components, config),
-            }
-        )
+                capped = True
+        entry = {
+            "period": row["period"],
+            "period_start": row["period_start"],
+            "period_end": row["period_end"],
+            "score": score,
+            "level": level,
+            "components": components,
+            "trend": (
+                "baseline"
+                if previous_score is None
+                else _trend(score_change, config)
+            ),
+            "score_change": score_change,
+            "drivers": _drivers(previous_components, components, config),
+        }
+        if relative is not None:
+            entry["low_activity_capped"] = capped
+        periods.append(entry)
         previous_components = components
         previous_score = score
 
@@ -722,6 +728,7 @@ def _build_result(
             "activity_fields": list(activity_fields),
             "medians": dict(medians),
             "low_activity_line": low_line,
+            "low_activity_absolute_floor": relative["low_activity_absolute_floor"],
         }
     if summary.get("schema_version") == 2:
         result["repository_identity"] = summary["repository_identity"]
@@ -826,6 +833,8 @@ def _validated_relative_scoring(
     _validate_positive_number(ratio, "relative_scoring.low_activity_ratio")
     if not 0.0 < float(ratio) <= 1.0:
         raise HealthError("relative_scoring.low_activity_ratio must be in (0, 1]")
+    floor = value.get("low_activity_absolute_floor")
+    _validate_positive_number(floor, "relative_scoring.low_activity_absolute_floor")
     return MappingProxyType(
         {
             "basis": _RELATIVE_BASIS,
@@ -833,6 +842,7 @@ def _validated_relative_scoring(
             "min_duration_samples": int(samples),
             "low_activity_streak_months": int(streak),
             "low_activity_ratio": float(ratio),
+            "low_activity_absolute_floor": float(floor),
         }
     )
 

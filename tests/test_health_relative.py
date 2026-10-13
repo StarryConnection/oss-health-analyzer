@@ -14,6 +14,7 @@ import pytest
 
 from project_health.analytics.health import (
     HealthError,
+    _build_result,
     _load_applicability,
     _low_activity_streak,
     _relative_activity_fields,
@@ -29,6 +30,7 @@ LEGAL = {
     "min_duration_samples": 3,
     "low_activity_streak_months": 3,
     "low_activity_ratio": 0.5,
+    "low_activity_absolute_floor": 5,
 }
 RUN_DIR = Path("/check/data/curated/owner__repo/run1")
 NOT_USED = {"issues": "not_used", "releases": "absent"}
@@ -198,3 +200,68 @@ def test_excluded_issue_duration_is_ignored() -> None:
         row, ("commit_count", "pr_opened_count"), medians, NOT_USED, config, settings
     )
     assert components["responsiveness"] is None
+
+
+def _month(period: str, commit: int = 1, pr: int = 1, issue: int = 1) -> dict:
+    """构造一个最小的月度指标行。"""
+
+    return {
+        "period": period,
+        "period_start": f"{period}-01T00:00:00Z",
+        "period_end": f"{period}-01T00:00:00Z",
+        "commit_count": commit,
+        "issue_opened_count": issue,
+        "issue_closed_count": 0,
+        "pr_opened_count": pr,
+        "pr_closed_count": pr,
+        "pr_merged_count": pr,
+        "active_contributor_count": 1,
+        "release_count": 0,
+        "issue_closed_duration_sample_count": 0,
+        "pr_merged_duration_sample_count": 10,
+        "pr_merge_rate": 1.0,
+        "issue_closed_median_days": None,
+        "pr_merged_median_days": 1.0,
+    }
+
+
+def _summary(months: int) -> dict:
+    return {
+        "schema_version": 1,
+        "repo": "owner/repo",
+        "source_run_id": "run-1",
+        "period_start": "2025-01-01T00:00:00Z",
+        "period_end": f"2025-{months + 1:02d}-01T00:00:00Z",
+    }
+
+
+def test_absolute_floor_caps_chronically_low_project() -> None:
+    """长期低迷的项目：自身中位数很低，绝对下限仍然要拦住。"""
+
+    rows = [_month(f"2025-{month:02d}") for month in range(1, 7)]
+    result = _build_result(_summary(6), rows, load_model_config("baseline-v2"))
+
+    # 每月活跃量 3：相对线只有 1.5，必须靠绝对下限 5 才拦得住
+    assert result["relative_basis"]["low_activity_line"] == 5.0
+    assert result["relative_basis"]["low_activity_absolute_floor"] == 5.0
+
+    capped = [p for p in result["periods"] if p.get("low_activity_capped")]
+    assert len(capped) == 4                       # 从第 3 个月起连续满足
+    assert all(p["level"] == "warning" for p in capped)
+    assert all(p["score"] >= 60 for p in capped)  # 分数本身达标，是封顶压到 warning
+    assert result["periods"][0]["low_activity_capped"] is False
+
+
+def test_active_project_is_not_capped() -> None:
+    """活跃项目不应触发低活跃封顶。"""
+
+    rows = [_month(f"2025-{month:02d}", commit=40, pr=30, issue=20) for month in range(1, 7)]
+    result = _build_result(_summary(6), rows, load_model_config("baseline-v2"))
+    assert all(p["low_activity_capped"] is False for p in result["periods"])
+
+
+def test_baseline_v1_periods_keep_their_shape() -> None:
+    rows = [_month(f"2025-{month:02d}") for month in range(1, 5)]
+    result = _build_result(_summary(4), rows, load_model_config("baseline-v1"))
+    assert all("low_activity_capped" not in p for p in result["periods"])
+    assert "relative_basis" not in result
