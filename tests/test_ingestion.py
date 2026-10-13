@@ -478,3 +478,66 @@ def test_collection_cli_redacts_secret_url_and_path_from_errors(
     assert secret not in error_text
     assert "private.example" not in error_text
     assert str(tmp_path) not in error_text
+
+
+def _window_request() -> CollectionRequest:
+    return CollectionRequest.from_strings(
+        repo="owner/repo", since="2025-01-01", until="2025-12-31"
+    )
+
+
+def test_descending_pull_requests_stop_once_past_the_window_start() -> None:
+    """PR 按创建时间降序拉取：越过窗口起点后不再读取更旧的页。"""
+
+    stats: dict[str, Any] = {"fetched": 0, "accepted": 0, "skipped": 0}
+    records = [
+        {"number": 4, "created_at": "2025-06-01T00:00:00Z"},
+        {"number": 3, "created_at": "2025-01-01T00:00:00Z"},
+        {"number": 2, "created_at": "2024-12-31T00:00:00Z"},
+        {"number": 1, "created_at": "2020-01-01T00:00:00Z"},
+    ]
+    accepted = list(
+        RepositoryCollector._filter_records(
+            "pull_requests", iter(records), _window_request(), stats
+        )
+    )
+    assert [item["number"] for item in accepted] == [4, 3]
+    assert stats["fetched"] == 3  # 第 4 条从未被读取，翻页已停止
+    assert stats["skipped"] == 1
+
+
+def test_ascending_issues_stop_once_past_the_window_end() -> None:
+    """issues 仍按升序拉取：越过窗口终点后停止。"""
+
+    stats: dict[str, Any] = {"fetched": 0, "accepted": 0, "skipped": 0}
+    records = [
+        {"number": 1, "created_at": "2025-01-01T00:00:00Z"},
+        {"number": 2, "created_at": "2025-12-31T00:00:00Z"},
+        {"number": 3, "created_at": "2026-01-01T00:00:00Z"},
+        {"number": 4, "created_at": "2026-02-01T00:00:00Z"},
+    ]
+    accepted = list(
+        RepositoryCollector._filter_records(
+            "issues", iter(records), _window_request(), stats
+        )
+    )
+    assert [item["number"] for item in accepted] == [1, 2]
+    assert stats["fetched"] == 3
+
+
+def test_descending_releases_stop_once_past_the_window_start() -> None:
+    """releases 同为降序，越过窗口起点后停止。"""
+
+    stats: dict[str, Any] = {"fetched": 0, "accepted": 0, "skipped": 0}
+    records = [
+        {"id": 3, "published_at": "2025-03-01T00:00:00Z"},
+        {"id": 2, "published_at": "2024-11-01T00:00:00Z"},
+        {"id": 1, "published_at": "2019-01-01T00:00:00Z"},
+    ]
+    accepted = list(
+        RepositoryCollector._filter_records(
+            "releases", iter(records), _window_request(), stats
+        )
+    )
+    assert [item["id"] for item in accepted] == [3]
+    assert stats["fetched"] == 2

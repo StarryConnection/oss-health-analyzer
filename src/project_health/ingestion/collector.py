@@ -357,11 +357,13 @@ class RepositoryCollector:
             }
             path = f"{resource_path}/issues"
         elif resource == "pull_requests":
+            # The pulls endpoint has no `since` filter, so page from newest to
+            # oldest: pages before the window start no longer have to be fetched.
             params = {
                 **common_params,
                 "state": "all",
                 "sort": "created",
-                "direction": "asc",
+                "direction": "desc",
             }
             path = f"{resource_path}/pulls"
         elif resource == "contributors":
@@ -403,11 +405,16 @@ class RepositoryCollector:
             timestamp = _parse_timestamp(timestamp_text)
             if timestamp is None or not request.window_start <= timestamp < request.window_end:
                 stats["skipped"] += 1
-                if resource in {"issues", "pull_requests"} and timestamp is not None:
-                    if timestamp >= request.window_end:
-                        return
-                if resource == "releases" and timestamp is not None and timestamp < request.window_start:
-                    return
+                if timestamp is not None:
+                    if resource == "issues":
+                        # Ascending pages: everything after the window end is newer.
+                        if timestamp >= request.window_end:
+                            return
+                    elif resource in {"pull_requests", "releases"}:
+                        # Descending pages: once past the window start nothing
+                        # older can fall inside the window.
+                        if timestamp < request.window_start:
+                            return
                 continue
 
             stats["accepted"] = stats.get("accepted", 0) + 1
