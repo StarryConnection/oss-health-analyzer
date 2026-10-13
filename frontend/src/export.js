@@ -8,6 +8,7 @@ import {
 } from "./workspace.js";
 import { buildInsightSummary } from "./insights.js";
 import { insightSummaryHtml } from "./insightPresentation.js";
+import { contributorStructureExportRows } from "./contributorStructure.js";
 export const METRIC_COLUMNS = [
   ["commit_count", "count"], ["issue_opened_count", "count"],
   ["issue_closed_count", "count"], ["pr_opened_count", "count"],
@@ -179,6 +180,30 @@ function modelHeaders(prefix) {
   ];
 }
 
+const CONTRIBUTOR_STRUCTURE_COLUMNS = [
+  "status", "observed_commit_count", "identified_account_commit_count",
+  "identified_account_author_count", "account_id_coverage_share",
+  "unknown_author_commit_count", "known_bot_commit_count",
+  "top1_share", "top3_share", "retention_share"
+];
+
+function contributorStructureHeaders() {
+  return CONTRIBUTOR_STRUCTURE_COLUMNS.map((column) => "contributor_structure_" + column);
+}
+
+function contributorStructureCells(structureRows, period) {
+  const row = Array.isArray(structureRows)
+    ? structureRows.find((item) => item.period === period)
+    : null;
+  // 运行未生成扩展或该月不在扩展内时整组留空：null 是空单元格，0 才是真实零值。
+  if (!row) return CONTRIBUTOR_STRUCTURE_COLUMNS.map(() => null);
+  return [
+    row.status ?? null, row.observed ?? null, row.identifiedAccounts ?? null,
+    row.identifiedAuthors ?? null, row.coverage ?? null, row.unknownAuthors ?? null,
+    row.bots ?? null, row.top1 ?? null, row.top3 ?? null, row.retention ?? null
+  ];
+}
+
 function renderCsv(snapshot, rows) {
   const coverage = snapshot.coverage ?? {};
   const identity = v2Identity(snapshot);
@@ -192,12 +217,17 @@ function renderCsv(snapshot, rows) {
     "export_schema_version", "repo", "source_run_id", "generated_at_utc", "selected_start_period", "selected_end_period",
     ...(hasLegacyProvenance ? ["source_evidence_json"] : [])
   ];
+  const structureRows = contributorStructureExportRows(snapshot.contributorStructure, {
+    periods: new Set(rows.map((row) => row.period)),
+    repositoryId: identity?.repository_id
+  });
   const headers = [
     ...prefixHeaders,
     "period", "period_start_utc", "period_end_utc",
     ...METRIC_COLUMNS.map(([key]) => key), "coverage_status", "coverage_reasons_json",
     "requested_start_utc", "requested_end_utc", "resource_evidence_json",
-    "statistical_limitations_json", ...modelHeaders("baseline_v1"), ...modelHeaders("calibrated_v1")
+    "statistical_limitations_json", ...modelHeaders("baseline_v1"), ...modelHeaders("calibrated_v1"),
+    ...contributorStructureHeaders()
   ];
   const lines = [headers];
   for (const row of rows) {
@@ -223,7 +253,8 @@ function renderCsv(snapshot, rows) {
       month?.reasons ?? [], coverage.requested_window?.start, coverage.requested_window?.end_exclusive,
       coverage.resources ?? null, snapshotLimitations(snapshot, coverage),
       ...modelCells(snapshot.health, snapshot.healthExplanation, row.period),
-      ...modelCells(snapshot.calibratedHealth, snapshot.calibratedExplanation, row.period)
+      ...modelCells(snapshot.calibratedHealth, snapshot.calibratedExplanation, row.period),
+      ...contributorStructureCells(structureRows, row.period)
     ]);
   }
   // BOM helps common Windows spreadsheet programs detect UTF-8; null is an empty cell.
