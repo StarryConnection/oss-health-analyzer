@@ -6,7 +6,7 @@
 
 ## 当前状态
 
-第2轮资料库组织与比较源码已收口为 **0.7.0**：平台/实例/来源筛选、收藏/别名/备注、两种运行比较、逐项重试和冻结CSV/HTML导出已接入。默认全量Python986项通过、5条件跳过，前端188项通过；七组浏览器交互与25张宽窄截图已审阅。新clean EXE及原生重开/保存验收仍在推进，当前不作为交付通过。使用见[比较指南](docs/comparison_reading.md)，四轮实际进度见[37项实施状态](docs/plans/development_execution_status_2026-10-12.md)；真实联网按用户选择待验收。
+第3轮资源复用、有界备份恢复及第4轮事实摘要、可选贡献结构已接入，当前源码为 **0.8.0 候选**。2026-10-15正在补归档版本与v1/v2扩展兼容、当前全量回归、浏览器及各分组新EXE验收，尚未宣称本轮交付通过。第2轮0.7.0包及其既有证据继续保留。使用见[比较指南](docs/comparison_reading.md)、[归档操作](docs/curated_archive_workflow.md)、[事实摘要](docs/dashboard_fact_summary.md)与[贡献扩展契约](docs/contributor_extensions_contract.md)，实际分层进度见[37项实施状态](docs/plans/development_execution_status_2026-10-12.md)；真实联网按用户选择待验收。
 
 四轮推进的第1轮离线功能已交付，当轮源码 **0.6.0**；[首轮新包](dist/windows-round1-20261012-01a129b9-03/ProjectHealthStudio.exe)来自clean `d87e624`。完整服务器等待、工作区查看恢复和冻结诊断预览/保存已实现，实际浏览器及同源EXE保存、取消、失败保留、跨工作区重开/重置和离线HTML通过。详见[首轮验收](docs/experiments/development_round1_acceptance_2026-10-12.md)、[交接](docs/plans/development_round1_handoff_2026-10-12.md)和[37项实施状态](docs/plans/development_execution_status_2026-10-12.md)。第三至四轮继续实施；以下0.5.0及更早记录为各轮当时的历史交付。
 
