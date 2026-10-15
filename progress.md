@@ -5,6 +5,10 @@
 - 新证据根rounds-20261015-01a129b9；现有浏览器工具插件失败不直接当当前阻碍，按本会话技能可用性使用已安装Playwright/Edge；不为合成验证读取真实PAT或外联。
 - 保护before实际1274文件、0跳过；覆盖原清单及当前config/data/旧dist/宿主偏好，after还会核对受保护根新增/删除，仅明确声明的新包输出可新增。未复制秘密内容。
 - b95d7d2修复贡献扩展归档：备份和恢复在发布/暂存前严校验已知扩展；新含扩展归档schema2，原核心归档保持1；reader兼容原合法1（含早期扩展）和2，未知版本明确unsupported，预览报告实际输入版本。新增9项行为测试，独立112项定向全0、源哈希前后稳定，证据archive-compat01。API/前端v1/v2身份修复正由extensions_identity独占。
+- a9684e3完成扩展身份修复：source-v1受保护路由/有界重复键与身份校验、v2保留独立schema1、前端及CSV/HTML按实际v1/v2身份/月份投影；77项Python/217项前端/build通过。worker交回后仅执行新ignored R4浏览器。
+- c426992冻结0.8.0，实际default-full1107 passed/5 skipped、前端217、PS5.1/7/compile/CLI/build/desktop boundaries全0。五skip已单独保留原始理由，均Windows symlink不可用；未改ACL。真实CLI六run/28文件/30027B格式2归档恢复SHA一致、旧目标重存被拒绝，十命令预期退出均通过。
+- A/C/R4分别从同一clean c426992构建新目录包，均exit0；EXE与sidecar哈希一致、Windows资源均0.8.0，artifact-verification.json记录各自buildID/JS/CSS身份。这是历史延迟交付的集中补交，不声称原推荐次序已执行；各分组原生仍在继续。
+- R4浏览器首轮误用旧frontend/dist已保留：verify_local的build输出是会清理的独立临时目录，并不更新root frontend/dist。主代理纠正来源到实际新R4包work/frontend-dist，另开execution02重新验；未因QA陈旧输入改产品。R3首次card匹配retry_of及取消轮询等待问题也为harness缺陷，失败保留。
 
 # 2026-10-13：进度文档与续接交接
 

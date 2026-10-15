@@ -1,5 +1,7 @@
 # 下一阶段执行计划（2026-10-13）
 
+> 历史接续计划：当前状态已由[2026-10-15进度交接](development_progress_handoff_2026-10-15.md)和[37项实施状态](development_execution_status_2026-10-12.md)更新。下文保留10月13日的判断/证据；其中全量失败、N1仅v2和原生pending不能直接当作当前事实。实际新复验请用 `scripts/verify_local.ps1` 的隔离入口，不照搬历史固定临时目录。
+
 本计划接续[四轮详细索引](development_rounds_index_2026-10-12.md)与[进度交接](development_progress_handoff_2026-10-13.md)，不重新分配四轮 37 小项的编号，也不改变各轮原有的完成门槛。它只把当前仍然开放的工作收敛成四项可独立执行的接续任务。
 
 ## 1. 编制基线与本轮已完成
@@ -53,7 +55,7 @@
     - `control.py` 受保护明细路由元组漏登记 `contributor-structure`（`0c544c7` 的读取实现从未接线），前端请求恒 404 → 有扩展也只显示中性文案。已补路由与 2 项路由测试。
     - `ContributorStructurePanel.vue` 表格未套横向滚动容器，命中全局 `table{min-width:930px}` → 390px 下整页横溢到 957px。已按既有面板约定改为 `.contributor-table-wrap`。
   - ✅ **验收前置修正**：上一轮交付的合成 workspace **无法被产品校验器读取**（摘要缺 `generated_at`/`granularity`/`totals`/`snapshot`，指标行缺 13 项字段），已重写生成脚本并加产品校验器自检。
-- **验收记录**：[贡献结构扩展浏览器验收](experiments/contributor_structure_browser_acceptance_2026-10-13.md)（实际命令、退出码、截图清单、限制）。
+- **验收记录**：[贡献结构扩展浏览器验收](../experiments/contributor_structure_browser_acceptance_2026-10-13.md)（实际命令、退出码、截图清单、限制）。
 - **前端验证基线**：前端 213 passed、生产构建 exit 0；Python 全量 1093 passed / 5 skipped / 0 failed。
 - **已完成的前端提交链**：数据层 `af5a6f1` → 投影层 `3153f60` → 面板 `34a4b8a` → 看板集成 `b02040b` → 导出投影与校验 `d47e4b1` → CSV 列接线 `adb90aa` → 快照携带 `bac4e4c` → HTML 小节 `f01d031`。
 - **导出侧的默认拒绝规则**（勿放宽）：无平台身份、身份与快照不符、月份超出导出范围，三种情形一律返回 null 并整组留空。这条规则挡住了「先看 v2 运行再切到 v1 运行导致扩展串入 v1 导出」的真实路径，已有测试覆盖。
@@ -119,7 +121,7 @@
 
 1. ~~**N3**（小、无外部依赖，先把全量回归清干净，后续各项的通过标准才不会被既有失败干扰）~~ **已完成（`35ce1f9`）**：修掉 MySQL 多容器检测的 fail-open 缺陷与一处过时断言，全量由 `2 failed` 变为 **1087 passed / 5 skipped / 0 failed**。
 2. **N4**（勘察已完成，代码改动受联网条件制约）：先查证平台的时间过滤参数，效果必须用真实样本核对请求次数与写入条数。
-3. ~~**N1**~~ **已完成**：功能、导出与浏览器验收全部通过（合成 v2 夹具），三处集成缺陷已修复；真实数据验收依赖新采集 v2 运行，仍待联网项。见[验收记录](experiments/contributor_structure_browser_acceptance_2026-10-13.md)。
+3. ~~**N1**~~ **已完成**：功能、导出与浏览器验收全部通过（合成 v2 夹具），三处集成缺陷已修复；真实数据验收依赖新采集 v2 运行，仍待联网项。见[验收记录](../experiments/contributor_structure_browser_acceptance_2026-10-13.md)。
 4. **N2**（受 GUI 通道制约，通道可用时随时插入；不可用则保持 pending）。
 
 ## 5. 可复制给工作会话的启动说明

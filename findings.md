@@ -6,6 +6,8 @@
 - 贡献扩展此前有三处确定缺陷：backup只验证核心/健康而不验证扩展；v2 API的identity合并覆盖扩展schema1；合法source-v1扩展可导入却被App当404且投影只接受v2。已独立修归档112项通过，API/UI交由独占worker继续；主任务自动生成保持明确的CLI显式边界。
 - 旧目录导入按白名单只复制已知文件，与当前保留15个离线health-baseline-v2.json的已决边界一致；不机械改成拒绝所有兄弟文件。新归档通过schema2让不识别扩展的旧读者拒绝；无法事后修改旧二进制通用错误文案。已知contributor-structure.json的未知版本/坏字段严拒。
 - 首个归档补丁因_select_runs实际签名在同一行而未匹配，工具整批拒绝且未写入；按真实签名重做后，新增混合v1/v2/扩展字节往返、旧版本兼容、坏字段/source/身份及正确hash下非法扩展拒绝均通过。
+- verify_local.ps1第576行前端生产构建写到短临时目录，finally会清理，不更新仓库frontend/dist。主代理曾错误提供root旧dist给R4worker，已承认纠正并保留首轮；新执行使用clean构建包的frontend-dist并逐文件核hash，不能仅凭源SHA为UI输入背书。
+- R3 UI首两处失败均为harness：搜索任意code会误匹配新任务retry_of字段；API已cancelled不代表页面轮询已更新按钮。应匹配实际任务ID栏，并等待UI控件可见。修正QA不需改产品，已成功主路径不能被故障注入的后续定位失败抹去，仍需限定场景报告。
 
 # 2026-10-13：交接审计发现
 

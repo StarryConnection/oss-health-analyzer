@@ -6,11 +6,11 @@
 | --- | --- | --- |
 | 当前状态、源计划及并行审计 | complete | 主代理；原四轮37项范围与条件联网pending保持，其他相关软件会话未加载 |
 | R2原生/证据缺口 | in_progress | r2_native仅写新ignored验收；核对既有材料、补最小必要交互与可靠进程句柄/实际退出，主代理复核 |
-| R3 A/C实际浏览器与新包 | in_progress | r3_browser先A，合成资源客户端+原产品pipeline，冻结60c5并独立前端；主代理原生桥/CLI/版本/clean构建，A/C分别70 |
-| R4扩展兼容与事实交互 | in_progress | extensions_audit只读归档版本与pipeline接线；主代理最小修复、测试及后续事实浏览器/新包 |
-| 当前集成、版本与最终交付 | pending | 主代理独占共享源码、verify_local.ps1完整入口、版本与独立新包、保护前后、四轮状态/验收/交接限定提交 |
+| R3 A/C实际浏览器与新包 | in_progress / packages_built | r3_browser合成客户端+真实pipeline，冻结60c5并独立前端；主代理已从clean c426992分别构建A/C新0.8.0包，原生仍须逐包验收 |
+| R4扩展兼容与事实交互 | automated_passed / browser_in_progress | b95d7d2/a9684e3归档与v1/v2严格读取修复；extensions_identity已交回源码，转为最终冻结源/新包dist的真实R4浏览器，原生另验 |
+| 当前集成、版本与最终交付 | regression_passed / acceptance_in_progress | c426992/0.8.0默认全量1107/5skip、前端217及全部阶段exit0；三个独立包已构建/身份核验，保护after、分组原生/最终交接仍在执行 |
 
-本轮新证据根 `build/acceptance/rounds-20261015-01a129b9/`；旧包/原成果/失败材料全部保留。子代理沿用已确认gpt-6-luna/max，不自行提交或更改共享文件。正式包按实际最终clean来源构建，不能用R2 fecc719包代替R3/R4；联网、真实独立参考、首响额外资源与CI托管单独pending。以下保留原交接历史。
+本轮新证据根 `build/acceptance/rounds-20261015-01a129b9/`；当前独立[进度交接](docs/plans/development_progress_handoff_2026-10-15.md)已写明源码/包/自动证据与仍在执行的动作。旧包/原成果/失败材料全部保留。子代理沿用已确认gpt-6-luna/max，不自行提交或更改共享文件。不能用R2 fecc719包代替R3/R4；联网、真实独立参考、首响额外资源与CI托管单独pending。以下保留原交接历史。
 
 # 当前进度交接（2026-10-13）
 
