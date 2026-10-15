@@ -4,7 +4,7 @@
 
 本表是当前实施记录，不把规划、旧回归、mock或未测原生写成完成。共同身份、0/null、严格导入、历史模型与保护约定保持；每小项独立验证/限定提交，轮末以及R3 A/C分别按70做同源新包验收。
 
-2026-10-15恢复推进：用户明确恢复，目标active；本轮实际起点clean60c5d57/0.7.0。原8个R4候选已提交，N3两项既有失败已修。当前clean产品冻结c426992/0.8.0，实际完整入口1107 passed/5条件skip、前端217及全部阶段exit0；A/C/R4已分别构建新目录包并核身份，原生仍在执行。当前以[10月15日独立交接](development_progress_handoff_2026-10-15.md)为准；旧10月13未提交/测试失败状态保留作历史。真实联网仍pending，完整离线交付尚未收口。
+2026-10-15恢复推进：用户明确恢复，目标active；本轮实际起点clean60c5d57/0.7.0。原8个R4候选已提交，N3两项既有失败已修。当前clean产品冻结c426992/0.8.0，实际完整入口1107 passed/5条件skip、前端217及全部阶段exit0；A/C/R4已分别构建新目录包并核身份，原生仍待验收。用户随后要求[完整项目交接](../PROJECT_HANDOFF_2026-10-15.md)，现未新开验收，三个pending_init子代理回合已中断；保护after1274项无变化/0跳过，15:08宿主专用端口无监听。旧10月13状态及[本轮推进快照](development_progress_handoff_2026-10-15.md)保留作历史，最新现场以完整交接第14节为准。真实联网仍pending，完整离线交付尚未收口。
 
 | 小任务 | 状态 | 责任与当前证据/出口 |
 | --- | --- | --- |
@@ -36,7 +36,7 @@
 | R3-11 第3轮汇总 | pending | A/C分组证据，B/D按实际适用，保护及限制交接 |
 | R4-01 事实规则 | contract_frozen | 2078544；同一严格快照、连续完整三月、固定规则/分母/历史参数，不称因果或平台校准 |
 | R4-02 事实纯计算 | implemented / targeted_passed | df0a86b；严格快照/原13指标/内嵌两模型推导三月事实，0/null/缺月/部分有明确边界；实际npm188包含其9项，UI另属R4-03 |
-| R4-03 事实UI/HTML | implemented / regression_passed / browser_in_progress / native_pending | d50aff0同一冻结摘要/HTML及逐月依据；本轮217前端/完整回归全0。六组合成成果、最终c426992及新包dist进入实际宽窄/键盘/切换。首次旧root dist与源不匹配已定位为QA来源问题，保留失败后换新包产物，不改产品；新EXE另验 |
+| R4-03 事实UI/HTML | implemented / regression_passed / browser_script_completed / visual_partial / native_pending | d50aff0同一冻结摘要/HTML及逐月依据；本轮217前端/完整回归全0。最终c426与正确新包dist的execution06实存134项成功断言/10图/7下载，含0/null、v1/v2、迟到、逐月焦点、CSV/离线HTML；部分截图主审。全部事实卡/可见焦点视觉、退出/独立验收及新EXE未收口。旧dist/QA失败保留 |
 | R4-04 集中度 | implemented / targeted_passed | 534a6b2；正整数作者ID及明确非Bot子集Top1/Top3，GitLab原生作者未知，身份/窗口/资源完整性独立；主代理52项实际通过，尚未接可选成果链路 |
 | R4-05 月度留存 | implemented / targeted_passed | dfa35b3；相邻严格UTC月、同scope与可辨识非Bot账号集合，完整空当前可0、空基期/不完整null，分母/观察交集/身份局限独立输出且不持久个人ID。作者模块81项纳入主代理102项定向与默认986项全量，扩展链路另待R4-06 |
 | R4-06 可选成果链路 | implemented / compatibility_regression_passed / browser_in_progress | 旧CLI/API/导入/面板/导出及合成v2浏览器证据保留。10月15 b95d7d2/a9684e3修扩展严校验/归档版本、v1受保护读取与投影、v2独立schema；112/77定向、当前1107/217完整全0。最终UI/新包继续验。显式CLI生成，不宣称普通新任务自动产出 |

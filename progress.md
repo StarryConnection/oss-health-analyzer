@@ -1,5 +1,8 @@
 # 2026-10-15：恢复推进
 
+- 最新用户要求完整项目交接：新增docs/PROJECT_HANDOFF_2026-10-15.md，含全系统而非仅R3/R4，README/docs索引已导航。两处curated只读核对均7仓库/15运行/230月、全部v1无source；仓库另有15个离线baseline-v2，旧workspace无。0.3–0.7五个旧EXE实际SHA/资源与sidecar全部一致。
+- 保护after实际exit0：1274基线文件0变、0跳过，宿主0增0删/存在性一致，受保护根0意外新增/删除，只有预声明三个新包共6文件。15:08宿主只读19295–19297无监听、QA所属进程为空；旧退出unknown保持。子代理pending_init回合已中断，不新开验收。
+- R3最终c426目录只见源zip/logs空，未执行最终源UI；60c5主flow exit1/tail0证据保留。R4 execution06实存completed/134断言全true、10图7下载、页面异常0及2个预期缺扩展404；主代理已复看v1窄/HTML离线宽窄，完整视觉/退出/native仍pending。R2HTML工具挂起无最终observation，三个0.8包native未开始。完整目标未完成，本次不以交接文档当完成证明。
 - 用户明确继续接手；目标从paused恢复active。实时master/60c5d57、0.7.0、clean、单worktree；最新N1浏览器与第2轮补证据已入库，原R4八文件已提交，不重复实现。
 - 已恢复非重叠gpt-6-luna/max分工：r3_browser新ignored目录执行A/C离线真实产品流程，r2_native仅补旧批准包的必要原生证据，extensions_audit只读核对可选扩展的归档版本/生成接线。主代理独占共享代码、版本、保护、完整回归与限定提交。
 - 新证据根rounds-20261015-01a129b9；现有浏览器工具插件失败不直接当当前阻碍，按本会话技能可用性使用已安装Playwright/Edge；不为合成验证读取真实PAT或外联。
