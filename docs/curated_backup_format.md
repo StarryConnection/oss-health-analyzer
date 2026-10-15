@@ -11,11 +11,13 @@ v1: data/curated/<owner>__<repo>/<source_run_id>/
 v2: data/curated/<repository_identity.repository_id>/<source_run_id>/
 ```
 
-It rechecks workspace storage paths, selected run directories, and every selected artifact. It validates v1 and v2 summaries, metrics, source coverage, and baseline/calibrated health documents through the existing `curated_import` strict validators. The archive is returned only if every selected run and every present artifact passes validation and remains unchanged through the final source check.
+It rechecks workspace storage paths, selected run directories, and every selected artifact. It validates v1 and v2 summaries, metrics, source coverage, and baseline/calibrated health documents through the existing `curated_import` strict validators. A present `contributor-structure.json` is also validated against its independent extension version, exact field allowlist, selected run identity, source reference and metric months before any archive is published. The archive is returned only if every selected artifact passes validation and remains unchanged through the final source check.
 
 The current strict importer requires `summary.json`, `metrics.jsonl`, and `health.json`; `health-calibrated.json` is optional and remains optional in this format. The R3 plan's phrase “four required curated files” does not match that implemented contract: existing import tests confirm a missing calibrated result is a legal baseline-only run. Archives preserve this absence instead of manufacturing a file or rejecting the valid run.
 
-Only those four filenames are read or included. Unselected runs, unknown files in a selected run, raw and processed data, configuration, environment files, runtime jobs, import state, old packages, and other workspace contents are outside the read set. Selected v2 identity data may include private repository path and visibility information; the caller must treat the resulting archive as private local user data. Credentials and session values are not added to the manifest or read as inputs.
+`contributor-structure.json` is an additional optional filename. New archives containing it use archive `schema_version: 2`; archives containing only the original core/model files retain archive version 1. This archive version is distinct from each run's curated version and the extension's own `schema_version: 1`. Readers support both archive versions, including valid version-1 archives containing extensions produced before this format correction. Unknown archive versions return `unsupported_archive_version` before staging or target writes; preview metadata reports the actual input archive version.
+
+Only the three required filenames and two known optional filenames are read or included. Unselected runs, other filenames in a selected run (including the separately scoped offline `health-baseline-v2.json`), raw and processed data, configuration, environment files, runtime jobs, import state, old packages, and other workspace contents are outside the read set. A known extension with an unknown version or invalid payload is rejected, rather than omitted. Older binaries cannot restore archive version 2; they may report their historical generic invalid-manifest error. Direct-directory import by an older binary may still import only the core files, so use the versioned archive workflow when preservation of extensions is required. Selected v2 identity data may include private repository path and visibility information; the caller must treat the resulting archive as private local user data. Credentials and session values are not added to the manifest or read as inputs.
 
 ## ZIP members
 
@@ -26,6 +28,7 @@ The ZIP contains one root `manifest.json` and the actual curated files for each 
 <repository-directory>/<source_run_id>/metrics.jsonl
 <repository-directory>/<source_run_id>/health.json
 <repository-directory>/<source_run_id>/health-calibrated.json  # only when present
+<repository-directory>/<source_run_id>/contributor-structure.json  # only when present; archive version 2
 ```
 
 No explicit directory entries are written. V1 repository directories use the existing `owner__repo` layout; v2 directories use the canonical hashed `repository_id`.

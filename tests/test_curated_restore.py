@@ -883,7 +883,7 @@ def test_strict_manifest_and_digest_failures_are_rejected(
         expected = "invalid_manifest"
     elif change == "bad_version":
         malformed = _mutate_manifest(archive_bytes, lambda value: value.update(schema_version=9))
-        expected = "invalid_manifest"
+        expected = "unsupported_archive_version"
     elif change == "bad_limits":
         malformed = _mutate_manifest(archive_bytes, lambda value: value["limits"].update(max_runs=33))
         expected = "invalid_manifest"

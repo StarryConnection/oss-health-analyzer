@@ -27,6 +27,7 @@ from . import curated_backup
 from .curated_backup import (
     ARCHIVE_FORMAT,
     ARCHIVE_SCHEMA_VERSION,
+    CONTRIBUTOR_ARCHIVE_SCHEMA_VERSION,
     CuratedBackupError,
     MAX_ARCHIVE_BYTES,
     MAX_COMPRESSION_RATIO,
@@ -97,6 +98,7 @@ class CuratedRestoreError(RuntimeError):
 
 @dataclass(frozen=True)
 class _ValidatedArchive:
+    schema_version: int
     generated_at: str
     selections: tuple[_SelectedRun, ...]
     files: Mapping[str, bytes]
@@ -503,6 +505,7 @@ def _validate_archive(archive_bytes: bytes) -> _ValidatedArchive:
                 raise CuratedRestoreError("invalid_manifest", "归档总大小与清单不一致")
             _validate_curated_runs(selections, files)
             return _ValidatedArchive(
+                schema_version=manifest["schema_version"],
                 generated_at=manifest["generated_at"],
                 selections=selections,
                 files=files,
@@ -626,8 +629,10 @@ def _read_member_bounded(
 def _manifest_selections(manifest: Mapping[str, Any]) -> tuple[_SelectedRun, ...]:
     if set(manifest) != _MANIFEST_FIELDS:
         raise CuratedRestoreError("invalid_manifest", "备份清单字段或版本无效")
-    if manifest["archive_format"] != ARCHIVE_FORMAT or type(manifest["schema_version"]) is not int or manifest["schema_version"] != ARCHIVE_SCHEMA_VERSION:
+    if manifest["archive_format"] != ARCHIVE_FORMAT or type(manifest["schema_version"]) is not int:
         raise CuratedRestoreError("invalid_manifest", "备份清单字段或版本无效")
+    if manifest["schema_version"] not in {ARCHIVE_SCHEMA_VERSION, CONTRIBUTOR_ARCHIVE_SCHEMA_VERSION}:
+        raise CuratedRestoreError("unsupported_archive_version", "此备份归档版本尚不受支持，请使用兼容版本的应用")
     generated_at = manifest["generated_at"]
     if not _is_canonical_utc_timestamp(generated_at):
         raise CuratedRestoreError("invalid_manifest", "备份清单时间无效")
@@ -742,6 +747,7 @@ def _validate_curated_runs(
             if "health-calibrated.json" in by_name:
                 calibrated = _parse_object(by_name["health-calibrated.json"], "health-calibrated.json")
                 _validate_health_document(calibrated, summary, rows, "calibrated-v1")
+            curated_backup._validate_contributor_structure(by_name, summary, rows)
         except (KeyError, UnicodeDecodeError, ValueError, TypeError, OverflowError) as exc:
             raise CuratedRestoreError("invalid_curated_run", "归档成果未通过严格curated校验") from exc
 
@@ -881,7 +887,7 @@ def _preview_response(
         "preview_id": preview_id,
         "archive": {
             "archive_format": ARCHIVE_FORMAT,
-            "schema_version": ARCHIVE_SCHEMA_VERSION,
+            "schema_version": validated.schema_version,
             "generated_at": validated.generated_at,
             "run_count": len(validated.selections),
             "payload_file_count": validated.payload_file_count,

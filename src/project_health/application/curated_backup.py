@@ -38,6 +38,7 @@ from .curated_import import (
 
 ARCHIVE_FORMAT = "project-health-curated-backup"
 ARCHIVE_SCHEMA_VERSION = 1
+CONTRIBUTOR_ARCHIVE_SCHEMA_VERSION = 2
 MANIFEST_FILENAME = "manifest.json"
 
 MAX_RUNS = 32
@@ -175,6 +176,7 @@ def build_curated_backup(
             if "health-calibrated.json" in contents:
                 calibrated = _parse_object(contents["health-calibrated.json"], "health-calibrated.json")
                 _validate_health_document(calibrated, summary, rows, "calibrated-v1")
+            _validate_contributor_structure(contents, summary, rows)
 
             archive_paths: list[str] = []
             file_records: list[dict[str, Any]] = []
@@ -240,7 +242,11 @@ def build_curated_backup(
 
     manifest: dict[str, Any] = {
         "archive_format": ARCHIVE_FORMAT,
-        "schema_version": ARCHIVE_SCHEMA_VERSION,
+        "schema_version": (
+            CONTRIBUTOR_ARCHIVE_SCHEMA_VERSION
+            if any(item.archive_path.endswith("/contributor-structure.json") for item in payload_files)
+            else ARCHIVE_SCHEMA_VERSION
+        ),
         "generated_at": timestamp,
         "run_count": len(selected),
         "payload_file_count": len(payload_files),
@@ -282,6 +288,17 @@ def build_curated_backup(
         raise CuratedBackupError("source_changed", "所选成果在生成备份时发生变化") from exc
 
     return CuratedBackup(archive=archive_bytes, manifest=_freeze_json(manifest))
+
+
+def _validate_contributor_structure(
+    contents: Mapping[str, bytes], summary: Mapping[str, Any], rows: Sequence[Mapping[str, Any]],
+) -> None:
+    if "contributor-structure.json" not in contents:
+        return
+    from project_health.analytics.contributor_extensions import validate_contributor_extensions
+
+    extension = _parse_object(contents["contributor-structure.json"], "contributor-structure.json")
+    validate_contributor_extensions(extension, summary=summary, metric_rows=rows)
 
 
 def _select_runs(selections: Sequence[Mapping[str, Any]]) -> tuple[_SelectedRun, ...]:

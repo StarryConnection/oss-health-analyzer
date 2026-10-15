@@ -4,6 +4,8 @@ R3-07 validates the R3-06 ZIP format and previews restoration through the existi
 
 The archive format and generator-side contract are documented in [curated_backup_format.md](curated_backup_format.md). Restoring accepts both v1 GitHub curated runs and v2 platform runs. Each run is validated against its own schema and identity. A v1 run cannot carry a v2 identity, a v2 run must match its six-field `repository_identity`, and repeated or Windows-colliding destinations are rejected. An archive may contain independently valid v1 and v2 runs when their canonical destinations do not collide.
 
+Archive schema versions 1 and 2 are supported. New archives containing the optional contributor structure use version 2; previously generated valid version-1 archives, including those with this known optional extension, remain readable. Every present extension is strictly validated before materializing the private preview source. Unknown archive versions fail as `unsupported_archive_version` before target writes. The API response envelope stays at version 1, while `archive.schema_version` reports the actual input archive version.
+
 ## Public service API
 
 `CuratedRestoreService(workspace_root, import_service=None, ttl_seconds=900)` fixes the target workspace at construction. When no importer is supplied, the service creates a `CuratedImportService` configured for the local files backend. Its public operations are:
