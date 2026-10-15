@@ -116,6 +116,26 @@ test("dashboard CSV and HTML preserve resource origin for legacy and platform ru
   }
 });
 
+test("合法 v1 贡献扩展进入 CSV 和离线 HTML 投影", () => {
+  const state = snapshot();
+  state.contributorStructure = {
+    schema_version: 1, kind: "contributor_structure", curated_schema_version: 1,
+    repo: state.repo, source_run_id: state.runId,
+    source: { schema_version: 1, collection_status: "complete" },
+    periods: [{ period: "2026-01", status: "complete", observed_commit_count: 4,
+      identified_account_commit_count: 4, identified_account_author_count: 2,
+      account_id_coverage_share: 1, unknown_author_commit_count: 0, known_bot_commit_count: 0,
+      concentration: { top1_share: 0.5, top3_share: 1 }, retention: null }]
+  };
+  const csv = generateDashboardExport("csv", state).content;
+  const [headers, values] = parseCsv(csv);
+  assert.equal(values[headers.indexOf("contributor_structure_observed_commit_count")], "4");
+  assert.equal(values[headers.indexOf("contributor_structure_top1_share")], "0.5");
+  const html = generateDashboardExport("html", state).content;
+  assert.match(html, /贡献结构（可选扩展）/);
+  assert.match(html, /50\.0%/);
+});
+
 test("v2 GitLab exports expose MR wording and filenames distinguish identical paths per instance", () => {
   const first = generateDashboardExport("html", v2Snapshot("gitlab", "gitlab-com-1042"));
   const second = generateDashboardExport("html", v2Snapshot("gitlab", "self-hosted-1042"));
@@ -236,23 +256,37 @@ test("HTML 导出按扩展有无渲染或省略贡献结构小节", () => {
   const without = generateDashboardExport("html", state).content;
   assert.equal(without.includes("贡献结构（可选扩展）"), false);
 
+  const repo = state.repositoryIdentity.path;
+  state.repo = repo;
+  state.summary.repo = repo;
+  state.metrics.repo = repo;
+  state.metrics.items[0].repo = repo;
+  state.coverage.repo = repo;
+  const structure = {
+    schema_version: 1,
+    kind: "contributor_structure",
+    curated_schema_version: 2,
+    repo,
+    source_run_id: state.runId,
+    source: state.summary.source,
+    periods: [{
+      period: state.metrics.items[0].period,
+      status: "complete",
+      observed_commit_count: 4,
+      identified_account_commit_count: 3,
+      identified_account_author_count: 2,
+      account_id_coverage_share: 0.75,
+      unknown_author_commit_count: 1,
+      known_bot_commit_count: 0,
+      concentration: { top1_share: 0.6667, top3_share: 1 },
+      retention: { retention_share: 0.5 }
+    }],
+    repository_identity: state.repositoryIdentity
+  };
+
   const withStructure = generateDashboardExport("html", {
     ...state,
-    contributorStructure: {
-      repository_identity: { repository_id: "repo-identity-a" },
-      periods: [{
-        period: state.metrics.items[0].period,
-        status: "complete",
-        observed_commit_count: 4,
-        identified_account_commit_count: 3,
-        identified_account_author_count: 2,
-        account_id_coverage_share: 0.75,
-        unknown_author_commit_count: 1,
-        known_bot_commit_count: 0,
-        concentration: { top1_share: 0.6667, top3_share: 1 },
-        retention: { retention_share: 0.5 }
-      }]
-    }
+    contributorStructure: structure
   }).content;
   assert.equal(withStructure.includes("贡献结构（可选扩展）"), true);
   assert.equal(withStructure.includes("75.0%"), true);
@@ -263,8 +297,8 @@ test("HTML 导出按扩展有无渲染或省略贡献结构小节", () => {
   const mismatched = generateDashboardExport("html", {
     ...state,
     contributorStructure: {
-      repository_identity: { repository_id: "other-repo" },
-      periods: [{ period: state.metrics.items[0].period, concentration: {} }]
+      ...structure,
+      repository_identity: { ...state.repositoryIdentity, repository_id: "other-repo" }
     }
   }).content;
   assert.equal(mismatched.includes("贡献结构（可选扩展）"), false);

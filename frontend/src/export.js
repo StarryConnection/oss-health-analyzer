@@ -229,7 +229,10 @@ function renderCsv(snapshot, rows) {
   ];
   const structureRows = contributorStructureExportRows(snapshot.contributorStructure, {
     periods: new Set(rows.map((row) => row.period)),
-    repositoryId: identity?.repository_id
+    schemaVersion: snapshot.schemaVersion ?? 1,
+    repo: snapshot.repo,
+    runId: snapshot.runId,
+    repositoryIdentity: identity
   });
   const headers = [
     ...prefixHeaders,
@@ -311,7 +314,10 @@ function renderHtml(snapshot, rows) {
   const limitations = snapshotLimitations(snapshot, coverage);
   const structureRows = contributorStructureExportRows(snapshot.contributorStructure, {
     periods: new Set(rows.map((row) => row.period)),
-    repositoryId: identity?.repository_id
+    schemaVersion: snapshot.schemaVersion ?? 1,
+    repo: snapshot.repo,
+    runId: snapshot.runId,
+    repositoryIdentity: identity
   });
   const provenanceDetails = resourceProvenanceRows(snapshot.summary?.source?.resource_provenance,
     isGitLab ? "MR" : "PR").map(row => "<li>" + escapeHtml(row.label) + "：" + escapeHtml(row.detail) + "</li>").join("");

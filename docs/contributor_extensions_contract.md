@@ -1,23 +1,23 @@
 # 可选贡献结构扩展契约
 
-本模块提供 contributor_structure 可选扩展的纯计算与校验接口。它不改写核心 13 项月度指标、两种历史模型或旧 curated 文件；未包含此扩展的既有 v1/v2 成果仍按原规则读取。API、导入/导出、备份和前端接入由主代理另行协调。
+本模块提供 contributor_structure 可选扩展的纯计算、校验及产品接入契约。它不改写核心 13 项月度指标、两种历史模型或旧 curated 文件；未包含此扩展的既有 v1/v2 成果仍按原规则读取。
 
-## 接入状态（2026-10-13）
+## 接入状态（2026-10-15兼容修补轮）
 
 | 环节 | 状态 | 入口 |
 | --- | --- | --- |
-| 落盘 | 已接入 | `analytics/cli.py --contributor-structure` 写出 `contributor-structure.json` |
-| 受保护读取 | 已接入 | `get_platform_detail(kind="contributor-structure")`；未生成扩展的运行返回 404，而不是空结构 |
+| 落盘 | 已接入 | `analytics/cli.py --contributor-structure` 显式写出 `contributor-structure.json`；普通分析任务不自动生成扩展 |
+| 受保护读取 | 已接入v1/v2并完成自动回归 | v2为 `/api/v1/control/repositories/{repository_id}/runs/{run_id}/contributor-structure`；v1为 `/api/v1/control/projects/{owner}/{repo}/runs/{run_id}/contributor-structure`；均校验会话与Host/Origin、大小/重复键/路径及文件身份，未生成返回404，不增加匿名扩展路由 |
 | 导入 | 已接入 | 进入 curated 可选文件白名单，按本契约**单独严格校验**，不靠忽略额外字段加载 |
-| 归档与恢复 | 已接入 | 随归档打包；恢复的文件数判定为 3..5 区间，旧三文件与四文件归档继续可读 |
+| 归档与恢复 | 已接入并补严格校验 | 发布/暂存前单独校验扩展；含扩展的新归档使用格式2，核心归档保持格式1；当前读取端兼容原合法1与2，未知归档版本明确拒绝；详见[格式](curated_backup_format.md) |
 | 前端展示 | 已接入 | 数据层、投影层、`ContributorStructurePanel` 与看板挂载；缺失与读取失败分别提示 |
 | 导出投影 | 已接入 | `contributorStructureExportRows` 按快照口径校验身份与月份，越界一律返回 null |
 | 导出列（CSV/HTML） | 已接入 | CSV 10 个 `contributor_structure_*` 列与 HTML“贡献结构（可选扩展）”小节共用 `contributorStructureExportRows`；缺失时 CSV 留空、HTML 不输出小节 |
-| 浏览器验收 | 已完成（合成 v2 夹具） | Playwright 1.62.1 + 系统 Edge 155，1440/390 双宽度、有/无扩展、快速切换、CSV/HTML 导出；[验收记录](experiments/contributor_structure_browser_acceptance_2026-10-13.md) |
+| 浏览器验收 | 原合成v2已记录，本轮兼容修补待复验 | 原Playwright/Edge 1440/390、有/无扩展、快速切换、CSV/HTML结果见[10月13日记录](experiments/contributor_structure_browser_acceptance_2026-10-13.md)；该证据不替代本轮v1与独立扩展版本的复验 |
 
 受保护读取的路由登记是这次验收才发现的缺口：`get_platform_detail(kind="contributor-structure")` 早已实现，但 `api/control.py` 的明细路由元组漏登记该 kind，前端请求恒 404。路由与测试已补齐（同一提交）。
 
-接入边界：扩展始终是**可选**文件——缺少它不影响导入、归档、恢复、读取与展示。它只在带 `source` 证据的 v2 运行上生成；现有 15 个 curated 成果均为 v1 且无 source，按上述规则**无法生成扩展**，因此真实数据验证依赖新采集运行（属用户已选择暂缓的联网项），当前验证基于合成 v2 夹具。
+接入边界：扩展始终是**可选**文件——缺少它不影响导入、归档、恢复、读取与展示。带可核验 `source` 的v1与v2运行均可显式生成；扩展自身 `schema_version` 始终为1，`curated_schema_version` 才是其附属成果的1或2。API不能用curated身份覆盖扩展版号，前端及导出同时核对扩展版本、curated版本、repo/run、v2完整实例身份和月份范围；缺失、401/403与数据无效分别显示。现有15个curated成果虽为v1，不能生成扩展的原因是**没有source证据**，不能据此把所有v1成果当作不支持。当前验证使用合成数据；真实联网依用户选择继续待验收。
 
 接口为：
 

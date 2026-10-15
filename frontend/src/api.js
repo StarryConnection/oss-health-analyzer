@@ -334,6 +334,18 @@ export function fetchRepositoryContributorStructure(repositoryId, runId, { signa
   );
 }
 
+export function fetchLegacyContributorStructure(repo, runId, { signal } = {}) {
+  const [owner, name, ...extra] = String(repo || "").split("/");
+  if (!owner || !name || extra.length) {
+    return Promise.reject(new ApiError("旧版仓库身份无效。", 400));
+  }
+  return requestControlJson(
+    "/projects/" + encodeURIComponent(owner) + "/" + encodeURIComponent(name) +
+      "/runs/" + encodeURIComponent(runId) + "/contributor-structure",
+    { signal }
+  );
+}
+
 export function fetchControlJobs({ status = "", offset = 0, limit = 100, order = "", signal } = {}) {
   const params = new URLSearchParams({
     offset: String(offset),

@@ -25,7 +25,7 @@ const EXPECTED_CALLS = [
   "fetchRepositoryHealth", "fetchHealth",
   "fetchRepositoryHealth", "fetchHealth",
   "fetchRepositoryCoverage", "fetchCoverage",
-  "fetchRepositoryContributorStructure",
+  "fetchRepositoryContributorStructure", "fetchLegacyContributorStructure",
   "fetchRepositoryHealthExplanation", "fetchHealthExplanation",
   "fetchRepositoryHealthExplanation", "fetchHealthExplanation"
 ];
@@ -61,12 +61,11 @@ test("数据装载的请求与解构变量数量一致（多一个变量会整�
   const { text } = dashboardLoadingSource();
   const requests = requestNames(text);
   const variables = resultVariables(text);
-  // 7 个请求各带两个三元分支，贡献结构请求没有旧接口分支（v1 运行直接 404），
-  // 因此是 7×2+1=15 次调用、8 个请求、8 个解构变量。
-  assert.equal(requests.length, 15);
+  // 8 个并发位置各有 v1/v2 分支，贡献结构的 v1 分支走受保护 legacy API。
+  assert.equal(requests.length, 16);
   assert.equal(
     variables.length,
-    (requests.length - 1) / 2 + 1,
+    requests.length / 2,
     `解构变量 ${variables.length} 个`
   );
 });
@@ -96,6 +95,6 @@ test("多出一个变量的错位写法会被数量断言拦下", () => {
   assert.notEqual(misaligned, text, "错位样本未生效");
   assert.notEqual(
     resultVariables(misaligned).length,
-    (requestNames(misaligned).length - 1) / 2 + 1
+    requestNames(misaligned).length / 2
   );
 });

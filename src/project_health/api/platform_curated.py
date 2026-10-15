@@ -254,4 +254,6 @@ def _contributor_structure_detail(
         raise curated.CuratedDataError(
             500, "platform contributor structure failed strict validation"
         ) from exc
-    return {**extension, **identity}
+    # The extension version is independent from the curated schema version:
+    # it stays schema_version=1 when attached to a v2 repository identity.
+    return {**identity, **extension}

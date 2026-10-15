@@ -152,11 +152,59 @@ def test_contributor_structure_route_is_registered_and_optional(tmp_path, platfo
         response = client.get(base + "/contributor-structure", headers=READ)
         assert response.status_code == 200, response.text
         payload = response.json()
-        assert payload["schema_version"] == 2, payload.keys()
+        assert payload["schema_version"] == 1, payload.keys()
+        assert payload["curated_schema_version"] == 2
+        assert payload["repo"] == summary["repo"]
+        assert payload["source_run_id"] == run_dir.name
         assert payload["repository_identity"] == summary["repository_identity"]
         assert [period["period"] for period in payload["periods"]] == [
             row["period"] for row in map(json.loads, (run_dir / "metrics.jsonl").read_text(encoding="utf-8").splitlines())
         ]
+        assert client.get(
+            f"/api/v1/projects/{summary['repo']}/runs/{run_dir.name}/contributor-structure"
+        ).status_code == 404
+
+
+def test_v2_contributor_structure_keeps_same_name_instances_isolated(tmp_path):
+    registry = PlatformRegistry(tmp_path)
+    registry.save("lab-one", "Lab One", "https://one.example/git")
+    registry.save("lab-two", "Lab Two", "https://two.example/git")
+    runs = [
+        run_synthetic(tmp_path, "gitlab", repo="group/shared", remote_id=41,
+                      instance_id="lab-one", instance_url="https://one.example/git"),
+        run_synthetic(tmp_path, "gitlab", repo="group/shared", remote_id=41,
+                      instance_id="lab-two", instance_url="https://two.example/git"),
+    ]
+    expected = []
+    for _, run_dir in runs:
+        summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+        repository_id = summary["repository_identity"]["repository_id"]
+        processed = next((tmp_path / "data/processed" / repository_id).glob("*/commits.jsonl")).parent
+        analytics_cli.calculate_contributor_structure(processed, run_dir)
+        expected.append((summary, run_dir))
+
+    client, _ = client_for(tmp_path)
+    with client:
+        responses = []
+        for summary, run_dir in expected:
+            identity = summary["repository_identity"]
+            response = client.get(
+                f"/api/v1/control/repositories/{identity['repository_id']}/runs/{run_dir.name}/contributor-structure",
+                headers=READ,
+            )
+            assert response.status_code == 200, response.text
+            payload = response.json()
+            assert payload["schema_version"] == 1
+            assert payload["curated_schema_version"] == 2
+            assert payload["repository_identity"] == identity
+            responses.append(payload)
+        assert responses[0]["repo"] == responses[1]["repo"] == "group/shared"
+        assert responses[0]["repository_identity"]["repository_id"] != responses[1]["repository_identity"]["repository_id"]
+        first_identity = expected[0][0]["repository_identity"]
+        assert client.get(
+            f"/api/v1/control/repositories/{first_identity['repository_id']}/runs/{expected[1][1].name}/contributor-structure",
+            headers=READ,
+        ).status_code == 404
 
 
 @pytest.mark.parametrize("empty,unavailable,max_pages", [(True, False, 10), (False, True, 10), (False, False, 1)])

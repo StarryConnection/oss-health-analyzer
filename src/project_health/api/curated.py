@@ -152,6 +152,62 @@ def get_health(
     return select_health_periods(health, start_period, end_period)
 
 
+def get_contributor_structure(owner: str, repo: str, run_id: str) -> dict[str, Any]:
+    """Return a strictly validated optional extension from a legacy v1 run."""
+
+    from project_health.application.curated_import import (
+        _contained_without_reparse,
+        _parse_object,
+        _read_source_file,
+        _validate_metrics_run,
+    )
+
+    owner = _safe_component(owner, "owner")
+    repo = _safe_component(repo, "repo")
+    run_id = _safe_component(run_id, "run_id")
+    root = _curated_root()
+    try:
+        root = root.resolve(strict=False)
+    except OSError as exc:
+        raise CuratedDataError(500, "unable to resolve curated data path") from exc
+    run_dir = root / f"{owner}__{repo}" / run_id
+    if not _contained_without_reparse(run_dir, root):
+        raise CuratedDataError(400, "invalid curated data path")
+    if not run_dir.is_dir():
+        raise CuratedDataError(404, "curated run not found")
+
+    summary_path = run_dir / "summary.json"
+    metrics_path = run_dir / "metrics.jsonl"
+    extension_path = run_dir / "contributor-structure.json"
+    if not summary_path.is_file() or not metrics_path.is_file() or not extension_path.is_file():
+        raise CuratedDataError(404, "contributor structure not found")
+    try:
+        summary_bytes, _ = _read_source_file(summary_path)
+        metrics_bytes, _ = _read_source_file(metrics_path)
+        summary, rows = _validate_metrics_run(
+            summary_bytes,
+            metrics_bytes,
+            expected_repo=f"{owner}/{repo}",
+            expected_run_id=run_id,
+            expected_repository_dir=f"{owner}__{repo}",
+        )
+        if summary["schema_version"] != 1:
+            raise CuratedDataError(404, "curated run not found")
+        extension_bytes, _ = _read_source_file(extension_path)
+        extension = _parse_object(extension_bytes, "contributor-structure.json")
+    except CuratedDataError:
+        raise
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        raise CuratedDataError(500, "contributor-structure.json failed strict validation") from exc
+
+    from project_health.analytics.contributor_extensions import validate_contributor_extensions
+
+    try:
+        return validate_contributor_extensions(extension, summary=summary, metric_rows=rows)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise CuratedDataError(500, "contributor-structure.json failed strict validation") from exc
+
+
 def _curated_root() -> Path:
     project_root = current_project_root()
     if project_root is not None:

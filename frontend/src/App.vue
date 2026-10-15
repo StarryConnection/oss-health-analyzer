@@ -648,7 +648,10 @@ import HiveWarehousePanel from "./components/HiveWarehousePanel.vue";
 import ScoreExplanation from "./components/ScoreExplanation.vue";
 import ContributorStructurePanel from "./components/ContributorStructurePanel.vue";
 import InsightPanel from "./components/InsightPanel.vue";
-import { contributorStructureNotice } from "./contributorStructure.js";
+import {
+  contributorStructureMatchesRun,
+  contributorStructureNotice
+} from "./contributorStructure.js";
 import { buildInsightSummary } from "./insights.js";
 import { insightEvidenceTarget } from "./insightPresentation.js";
 import UsageGuide from "./components/UsageGuide.vue";
@@ -705,6 +708,7 @@ import {
   fetchRuns,
   fetchSummary,
   fetchRepositoryContributorStructure,
+  fetchLegacyContributorStructure,
   fetchRepositoryCoverage,
   fetchRepositoryHealth,
   fetchRepositoryHealthExplanation,
@@ -2305,7 +2309,7 @@ async function loadDetails({ preserveCurrent = false } = {}) {
         : fetchCoverage(run.repo, run.source_run_id, query),
       repositoryId
         ? fetchRepositoryContributorStructure(repositoryId, run.source_run_id)
-        : Promise.reject({ status: 404 }),
+        : fetchLegacyContributorStructure(run.repo, run.source_run_id),
       repositoryId
         ? fetchRepositoryHealthExplanation(repositoryId, run.source_run_id, { ...query, model: "baseline-v1" })
         : fetchHealthExplanation(run.repo, run.source_run_id, { ...query, model: "baseline-v1" }),
@@ -2326,13 +2330,18 @@ async function loadDetails({ preserveCurrent = false } = {}) {
         healthExplanationResult,
         calibratedExplanationResult
       ] = results;
-      if (contributorStructureResult.status === "fulfilled") {
+      if (contributorStructureResult.status === "fulfilled" &&
+          contributorStructureMatchesRun(contributorStructureResult.value, run)) {
         contributorStructure.value = contributorStructureResult.value;
         contributorStructureMessage.value = "";
       } else {
-        // 可选扩展：v1 运行与未生成扩展的运行都走这里，显示中性说明而不是零值。
+        // 可选扩展：保持缺失、受保护读取和身份/版本错配的状态彼此不同。
         contributorStructure.value = null;
-        contributorStructureMessage.value = contributorStructureNotice(contributorStructureResult.reason);
+        contributorStructureMessage.value = contributorStructureNotice(
+          contributorStructureResult.status === "fulfilled"
+            ? { status: 500 }
+            : contributorStructureResult.reason
+        );
       }
       const fatalErrors = [];
       if (summaryResult.status === "fulfilled" && detailMatchesRun(summaryResult.value, run)) {

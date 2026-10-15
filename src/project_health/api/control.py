@@ -713,6 +713,14 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
         router.add_api_route("/repositories/{repository_id}/runs/{run_id}/" + detail_kind,
                              detail_handler(detail_kind), methods=["GET"], name="platform_" + detail_kind)
 
+    @router.get("/projects/{owner}/{repo}/runs/{run_id}/contributor-structure")
+    def read_legacy_contributor_structure(owner: str, repo: str, run_id: str) -> dict[str, object]:
+        try:
+            runtime.ensure_workspace_paths_safe()
+            return curated.get_contributor_structure(owner, repo, run_id)
+        except curated.CuratedDataError as exc:
+            raise HTTPException(exc.status_code, detail=exc.detail) from exc
+
     @router.get("/workspace", response_model=dict[str, object])
     def workspace_status() -> dict[str, object]:
         try:

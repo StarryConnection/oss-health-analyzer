@@ -11,6 +11,7 @@ import {
   fetchControlPlatforms,
   fetchControlRuns,
   fetchRepositoryContributorStructure,
+  fetchLegacyContributorStructure,
   fetchRepositoryCoverage,
   fetchRepositoryHealth,
   fetchRepositoryHealthExplanation,
@@ -351,6 +352,24 @@ test("contributor structure reads the optional extension on the protected route"
     calls[0].url,
     "/api/v1/control/repositories/repo%20%2Fid/runs/run%20%2Fone/contributor-structure"
   );
+  assert.equal(calls[0].options.method, "GET");
+  assert.equal(calls[0].options.headers["X-Project-Health-Session"], SESSION_VALUE);
+});
+
+
+test("legacy v1 contributor structure uses the protected control path", async () => {
+  const calls = [];
+  globalThis.document = documentWithSession(SESSION_VALUE);
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return jsonResponse({ schema_version: 1, curated_schema_version: 1 });
+  };
+
+  await fetchLegacyContributorStructure("example/project", "run /one");
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url,
+    "/api/v1/control/projects/example/project/runs/run%20%2Fone/contributor-structure");
   assert.equal(calls[0].options.method, "GET");
   assert.equal(calls[0].options.headers["X-Project-Health-Session"], SESSION_VALUE);
 });
