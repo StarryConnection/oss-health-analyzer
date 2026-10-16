@@ -71,7 +71,11 @@ kind 固定为 summary、metrics、coverage、health、health-explanation；月�
 
 13 项指标、UTC 半开窗口和两模型公式保持。commit 使用作者日期优先；Gitee Issue 号可为字符串，closed/rejected 的完成时间取 finished_at；GitLab MR 用原生 merged_at/closed_at，仅 merged 状态缺 closed_at 时回退 merged_at。未来 Release 不计入已发布活动。GitLab contributor name/email 是全历史快照，不能拼成平台账号或月活人数。
 
-GitLab 原生 Release 和 contributor 响应可以没有 `id`。采集优先使用准确 ID；无 ID 时，Release 用 `tag_name`，contributor 用规范化的 name/email 组合进行快照分页去重。缺少可用键仍标记不完整；快照去重键不用于月活身份归因。字段依据为 [GitLab Releases API](https://docs.gitlab.com/api/releases/#list-releases) 与 [Repository contributors API](https://docs.gitlab.com/api/repositories/#get-contributor-list)。
+GitLab 原生 Release 和 contributor 响应可以没有 `id`。采集优先使用准确 ID；无 ID 时，Release 用 `tag_name`，contributor 用规范化的 name/email 组合进行快照分页去重。GitLab分页快照缺少可用键仍标记不完整；快照去重键不用于月活身份归因。字段依据为 [GitLab Releases API](https://docs.gitlab.com/api/releases/#list-releases) 与 [Repository contributors API](https://docs.gitlab.com/api/repositories/#get-contributor-list)。
+
+Gitee的contributors接口返回单次原生快照数组，不按`page/per_page`分页；数组超过每页条数也不会重复请求。若服务器却宣告next页或总数矛盾，仍明确判不完整。Gitee无账号ID时用name/email作本次快照去重；连姓名、邮箱、login都缺失的原生行独立保留，在标准化JSONL中仅用`snapshot-row:<行号>`作局部记录键，不伪造账号或丢掉合法贡献数字。数字账号ID的整数/字符串/前导零别名统一规范后去重，原始记录不改写。
+
+贡献者身份质量沿用严格的`source.resources.contributors.actor_identity.status/reason`：空快照或全稳定账号为`complete`；混合为`incomplete / snapshot_stable_actor_id_missing`；全无稳定账号为`unavailable / snapshot_stable_actor_id_unavailable`。这不等于采集/处理不完整：有效快照的`snapshot.contributor_count`是条目数量，`contribution_total`是原生贡献总和，仍可用，但不能当作历史月活人数。事件缺账号时只使依赖身份的月活/协作不可用，不删除合法Commit、Issue、PR或Release计数及可计算的activity组件。旧v1、旧成果和旧分数不变；新的Gitee快照策略使用独立资源指纹，旧分页证明不自动复用。
 
 | 情况 | 月指标与评分语义 |
 | --- | --- |

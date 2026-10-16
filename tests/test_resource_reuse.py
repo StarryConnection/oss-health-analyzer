@@ -151,6 +151,38 @@ def _evaluate(
     )
 
 
+def test_gitee_snapshot_policy_invalidates_only_its_legacy_resource_proof(monkeypatch):
+    from project_health.ingestion import resource_reuse as reuse
+
+    request = _request(platform="gitee", path="acme/demo")
+    semantics = reuse._resource_semantics(request, "contributors")
+    assert semantics["requests"] == [{"label": "all", "params": {}}]
+    assert semantics["pagination"] == "single_response_snapshot"
+    assert semantics["deduplication"] == "id-or-gitee-name-email-or-unmerged-row"
+    current = {resource: parameter_fingerprint(request, resource) for resource in ("contributors", "commits", "issues")}
+    original = reuse._resource_semantics
+
+    def legacy(descriptor, resource):
+        value = original(descriptor, resource)
+        if descriptor["platform"] == "gitee" and resource == "contributors":
+            value.pop("pagination")
+            value["requests"] = [{"label": "all", "params": {"page": 1, "per_page": descriptor["per_page"]}}]
+            value["deduplication"] = "id"
+        return value
+
+    with monkeypatch.context() as context:
+        context.setattr(reuse, "_resource_semantics", legacy)
+        legacy_fingerprint = parameter_fingerprint(request, "contributors")
+        for resource in ("commits", "issues"):
+            assert parameter_fingerprint(request, resource) == current[resource]
+    assert legacy_fingerprint != current["contributors"]
+    source = _manifest(request, resource="contributors")
+    source["resource_reuse"]["resources"]["contributors"]["parameter_fingerprint"] = legacy_fingerprint
+    decision = _evaluate(source, target=request, resource="contributors")
+    assert decision["eligible"] is False
+    assert decision["reason_code"] == "source_contract_invalid"
+
+
 def test_complete_resource_reuse_keeps_source_identity_digest_and_snapshot_time():
     source_request = _request()
     source = _manifest(source_request)

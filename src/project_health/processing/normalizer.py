@@ -430,7 +430,18 @@ def _normalized_records(
                 continue
 
             try:
-                normalized = _normalize_record(resource, raw, metadata)
+                if (
+                    metadata.schema_version == 2
+                    and resource == "contributors"
+                    and metadata.repository_identity is not None
+                    and metadata.repository_identity["platform"] == "gitee"
+                    and isinstance(raw, dict)
+                ):
+                    normalized = _normalize_platform_contributor(
+                        raw, metadata, snapshot_row_number=line_number
+                    )
+                else:
+                    normalized = _normalize_record(resource, raw, metadata)
             except RecordInvalid as exc:
                 if metadata.schema_version == 2 and exc.reason in {
                     "outside_source_window",
@@ -448,7 +459,7 @@ def _normalized_records(
                 stats["skipped"] += 1
                 continue
             seen.add(record_id)
-            if "actor_events" in stats and resource != "contributors":
+            if "actor_events" in stats:
                 stats["actor_events"] += 1
                 if normalized.get("actor_login") is not None:
                     stats["identified_actors"] += 1
@@ -665,23 +676,36 @@ def _normalize_platform_pull_request(
 
 
 def _normalize_platform_contributor(
-    raw: dict[str, Any], metadata: SourceMetadata
+    raw: dict[str, Any],
+    metadata: SourceMetadata,
+    *,
+    snapshot_row_number: int | None = None,
 ) -> dict[str, Any]:
     login = _optional_text(raw.get("login", raw.get("username")))
-    account_id = raw.get("id")
+    account_id = _platform_account_id(raw.get("id"))
     if account_id is not None:
-        record_id = _as_identifier(account_id)
+        record_id = str(account_id)
     else:
         name = _optional_text(raw.get("name"))
         email = _optional_text(raw.get("email"))
         if not login and not name and not email:
-            raise RecordInvalid("missing_id")
-        # Contributor responses are a snapshot; this key is only for de-duplication
-        # within that snapshot and never joins an event actor to a platform account.
-        record_id = "snapshot:" + "|".join((login or "", name or "", email or ""))
+            if (
+                snapshot_row_number is None
+                or metadata.repository_identity is None
+                or metadata.repository_identity["platform"] != "gitee"
+            ):
+                raise RecordInvalid("missing_id")
+            # This position only preserves a Gitee snapshot row; it is not an
+            # account or event-actor identity and is unique within this JSONL.
+            record_id = f"snapshot-row:{snapshot_row_number}"
+            login = None
+        else:
+            # Contributor responses are a snapshot; this key is only for de-duplication
+            # within that snapshot and never joins an event actor to a platform account.
+            record_id = "snapshot:" + "|".join((login or "", name or "", email or ""))
     contributions = raw.get("contributions", raw.get("commits"))
     contributions = _required_int(contributions)
-    actor_login = _platform_actor_login(metadata, raw)
+    actor_login = _platform_actor_login(metadata, {"id": account_id})
     result = _base_record(
         resource="contributor",
         record_id=record_id,
@@ -692,7 +716,7 @@ def _normalize_platform_contributor(
     )
     result.update(
         {
-            "user_id": _optional_int(account_id) if account_id is not None else None,
+            "user_id": account_id,
             "login": login,
             "contributions": contributions,
         }
@@ -977,6 +1001,18 @@ def _optional_int(value: Any) -> int | None:
     return value
 
 
+def _platform_account_id(value: Any) -> int | None:
+    if value is None:
+        return None
+    identifier = _as_identifier(value)
+    if not identifier.isdecimal():
+        raise RecordInvalid("invalid_id")
+    try:
+        return int(identifier)
+    except ValueError as exc:
+        raise RecordInvalid("invalid_id") from exc
+
+
 def _optional_bool(value: Any) -> bool | None:
     if value is None:
         return None
@@ -1171,7 +1207,16 @@ def _public_stats(stats: dict[str, Any]) -> dict[str, Any]:
         actor_reason = None
         if identified < events:
             actor_status = "incomplete" if identified else "unavailable"
-            actor_reason = "stable_actor_id_missing" if identified else "stable_actor_id_unavailable"
+            reason_prefix = (
+                "snapshot_"
+                if stats["path"] == RESOURCE_FILES["contributors"]
+                else ""
+            )
+            actor_reason = (
+                reason_prefix + "stable_actor_id_missing"
+                if identified
+                else reason_prefix + "stable_actor_id_unavailable"
+            )
         result["actor_identity"] = {"status": actor_status, "reason": actor_reason}
     return result
 

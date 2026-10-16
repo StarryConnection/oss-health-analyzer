@@ -574,7 +574,9 @@ def _resource_semantics(request: Mapping[str, Any], resource: str) -> dict[str, 
         dedupe = "id-or-gitlab-tag" if platform == "gitlab" else "id"
     elif resource == "contributors":
         timestamps = []
-        dedupe = "id-or-gitlab-name-email-snapshot" if platform == "gitlab" else "id"
+        dedupe = "id-or-gitlab-name-email-snapshot" if platform == "gitlab" else "id-or-gitee-name-email-or-unmerged-row"
+        if platform == "gitee":
+            requests = [{"label": "all", "params": {}}]
     else:  # guarded by RESOURCE_FILENAMES, retained as a defensive invariant
         raise ResourceReuseContractError("resource_unknown")
     return {
@@ -584,6 +586,8 @@ def _resource_semantics(request: Mapping[str, Any], resource: str) -> dict[str, 
         "timestamps": timestamps,
         "early_stop": None,
         "deduplication": dedupe,
+        **({"pagination": "single_response_snapshot"}
+           if platform == "gitee" and resource == "contributors" else {}),
     }
 
 

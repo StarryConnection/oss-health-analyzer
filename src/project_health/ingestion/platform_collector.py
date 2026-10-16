@@ -263,6 +263,14 @@ class PlatformRestClient:
         per_page = int(params.get("per_page", 100))
         page_number = int(params.get("page", 1))
         url = self._build_url(path, {**params, "page": page_number})
+        snapshot = self.platform == "gitee" and re.fullmatch(
+            r"/repos/[^/]+/[^/]+/contributors", urlsplit(url).path[len(self.api_prefix):]
+        ) is not None
+        if snapshot:
+            # This native endpoint returns one whole contributor snapshot and
+            # does not implement page/per_page, even when the array exceeds 100.
+            url = self._build_url(path, {key: value for key, value in params.items()
+                                        if key not in {"page", "per_page"}})
         visited: set[str] = set()
 
         while url:
@@ -291,6 +299,13 @@ class PlatformRestClient:
 
             normalized_headers = {key.casefold(): value for key, value in headers.items()}
             next_url = self._next_url(normalized_headers.get("link"), url)
+            if snapshot:
+                if next_url is not None or normalized_headers.get("x-next-page", "").strip():
+                    raise PlatformApiError("contributor snapshot unexpectedly advertised pagination")
+                total = normalized_headers.get("total_count")
+                if total is not None and (not total.isdigit() or int(total) != len(payload)):
+                    raise PlatformApiError("contributor snapshot total count is inconsistent")
+                return
             if next_url is not None:
                 url = next_url
                 continue
@@ -942,7 +957,11 @@ def _deduplicate(
     for record in records:
         key = _record_id(resource, record, platform=platform)
         if key is None:
-            missing_id = True
+            # Gitee contributors are one native snapshot, not pages to merge.
+            # Keep anonymous rows separately; lack of account identity is not
+            # evidence that this complete response omitted snapshot entries.
+            if not (platform == "gitee" and resource == "contributors"):
+                missing_id = True
             unique.append(record)
         elif key in seen:
             duplicates += 1
@@ -961,7 +980,7 @@ def _record_id(resource: str, record: Mapping[str, Any], *, platform: str) -> st
         tag_name = record.get("tag_name")
         if isinstance(tag_name, str) and tag_name.strip():
             return f"tag:{tag_name.strip()}"
-    if platform == "gitlab" and resource == "contributors":
+    if platform in {"gitee", "gitlab"} and resource == "contributors":
         name, email = record.get("name"), record.get("email")
         if (
             isinstance(name, str)

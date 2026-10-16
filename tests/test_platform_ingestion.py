@@ -999,6 +999,63 @@ def test_pagination_uses_next_link_and_never_marks_a_capped_full_page_complete()
     assert len(capped_requests) == 1
 
 
+def test_gitee_contributors_are_one_native_snapshot_not_length_based_pages():
+    client = PlatformRestClient(platform="gitee", instance_url="https://gitee.com", token="session-token")
+    snapshot = [{"name": f"Person {i}", "email": f"p{i}@example.invalid", "contributions": i} for i in range(5)]
+    requested = []
+
+    def respond(request, timeout):
+        requested.append(request.full_url)
+        assert len(requested) == 1
+        return _JsonResponse(json.dumps(snapshot).encode(), {"total_count": "5"})
+
+    client._opener.open = respond
+    assert list(client.paginate("repos/acme/demo/contributors", params={"per_page": 2, "page": 1}, max_pages=1)) == snapshot
+    assert parse_qs(urlsplit(requested[0]).query) == {"access_token": ["session-token"]}
+
+
+@pytest.mark.parametrize("headers", [
+    {"Link": '<https://gitee.com/api/v5/repos/acme/demo/contributors?page=2>; rel="next"'},
+    {"X-Next-Page": "2"},
+    {"total_count": "3"},
+    {"total_count": "unknown"},
+])
+def test_gitee_snapshot_does_not_hide_unexpected_pagination_or_truncation(headers):
+    client = PlatformRestClient(platform="gitee", instance_url="https://gitee.com", token="session-token")
+    client._opener.open = lambda request, timeout: _JsonResponse(b'[{"id":1}]', headers)
+    with pytest.raises(PlatformApiError, match="snapshot"):
+        list(client.paginate("repos/acme/demo/contributors", params={"per_page": 100, "page": 1}, max_pages=20))
+
+
+def test_gitee_native_contributor_snapshot_key_does_not_require_account_id(tmp_path):
+    repo = "acme/snapshot"
+    FakeClient.details[f"repos/{repo}"] = {"id": 72, "full_name": repo, "visibility": "public", "default_branch": "main"}
+    first = {"name": "Snapshot Author", "email": "author@example.invalid", "contributions": 4}
+    second = {"name": "Other Author", "email": "other@example.invalid", "contributions": 2}
+    FakeClient.payloads[_payload_key(f"repos/{repo}/contributors", per_page=2, page=1)] = [first, dict(first), second]
+    run = collect_platform_repository(_config(tmp_path), platform="gitee", instance_url="https://gitee.com", repo=repo, token="test-token")
+    manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
+    snapshot = manifest["resources"]["contributors"]
+    assert snapshot["status"] == "complete"
+    assert snapshot["written"] == 2
+    assert snapshot["skipped"] == 1
+    assert _records(run, "contributors.jsonl") == [first, second]
+    processed = process_run(run, tmp_path / "processed")
+    assert all(row["actor_login"] is None for row in _records(processed, "contributors.jsonl"))
+
+
+def test_gitee_complete_snapshot_preserves_unidentified_native_rows(tmp_path):
+    repo = "acme/anonymous-snapshot"
+    FakeClient.details[f"repos/{repo}"] = {"id": 73, "full_name": repo, "visibility": "public", "default_branch": "main"}
+    anonymous = {"name": "", "email": "", "contributions": 3}
+    FakeClient.payloads[_payload_key(f"repos/{repo}/contributors", per_page=2, page=1)] = [anonymous, dict(anonymous)]
+    run = collect_platform_repository(_config(tmp_path), platform="gitee", instance_url="https://gitee.com", repo=repo, token="test-token")
+    manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["resources"]["contributors"]["status"] == "complete"
+    assert manifest["resources"]["contributors"]["written"] == 2
+    assert _records(run, "contributors.jsonl") == [anonymous, anonymous]
+
+
 def test_gitee_issue_next_link_repairs_observed_server_sort_alias():
     """Gitee emits created_at in Link but rejects it as an Issue sort value."""
     client = PlatformRestClient(platform="gitee", instance_url="https://gitee.com", token="session-token")
