@@ -1,3 +1,11 @@
+# 2026-10-16：非视觉逻辑发现
+
+- Python贡献先乘精确归一化权重再保留6位，JS原乘6位展示权重；如80×(0.4/0.7)正确45.714286，展示0.571429重乘成45.71432，会错误判component_set_unknown。c9a0dd3对齐后端计算顺序，容许1e-6贡献舍入误差，篡改2e-6仍拒绝。
+- 上轮真实API夹具仅有author.id无login，v1协作人数为0，不能触发此误差；本轮加合成login并检查已存双模型原值，先复现baseline事实丢失再修。没有给真实旧source或actor证据补值。
+- comparison/insights两个旧helper也先舍入权重后计算贡献，现修正夹具顺序且保留原组件变化/篡改断言；不是扩大容差掩盖失败。
+- verify_local此前只覆写用户npmrc，仍继承NPM_CONFIG_SCRIPT_SHELL/WORKSPACES/GLOBALCONFIG，合成无效shell可打坏实际前端阶段。06333fa清理全部该前缀，再设不同空user/global配置，测试证实宿主合成配置字节不变、父环境恢复和真实测试数>0。
+- 本轮按用户明确要求未做视觉/原生/重建，源码自动1111/5skip、前端220通过；旧EXE1a3aaa8不含c9a0dd3，不回填其新源码可视通过。1282保护文件0变，证据根nonvisual-20261016-01a14236。
+
 # 2026-10-16：续接发现
 
 - 真实source-v1三月新夹具3/2/1暴露事实规则只接受collectionStatus=complete，而v1合法值为success；新管线回归初次失败后按来源schema区分修复920fb66。旧两月夹具无法发现此问题，仍原样保留，未给空月补0。

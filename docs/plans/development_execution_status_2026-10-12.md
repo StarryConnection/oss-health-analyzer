@@ -8,6 +8,8 @@
 
 2026-10-16续接：`920fb66`修复source-v1事实完成状态误判，新增真实三月管线及缺月/unknown边界；最新默认完整1110 passed/5 skipped、frontend218与全部阶段0。R3 A c426最终源/正确dist浏览器主入口0，R4修复源148断言/17图/8下载；三月事实宽窄、Enter焦点和离线HTML已有主代理实际审阅。Luna/max工具前fetch failed不算独立复核。新R4修复候选来自clean1a3aaa8，正式包实际dist在r4-03-packaged-dist重跑148断言通过；最终1280项保护0变/0跳过、仅2声明包文件新增。额外EXE --help原生帮助框等待超时不算通过，所属子进程已正常关闭，现场无活性；业务原生/研究/联网仍pending。详见[最新验收](../experiments/offline_continuation_acceptance_2026-10-16.md)，上段及表内10月15数字保留其历史适用范围。
 
+2026-10-16后续用户明确排除视觉验收：`c9a0dd3`修复评分贡献精度导致的合法组件误判，`06333fa`隔离继承npm配置/全局npmrc；最新完整1111 passed/5 skipped、frontend220及全部阶段0，1282保护项无变化。只做纯逻辑/API/工具测试，未开浏览器/原生窗口、未重建EXE。旧1a3aaa8包与上段可视证据不覆盖本次源码，R2/R3/R4可视交付继续pending，条件联网/研究不变。见[非视觉验收](../experiments/nonvisual_improvements_2026-10-16.md)。
+
 | 小任务 | 状态 | 责任与当前证据/出口 |
 | --- | --- | --- |
 | R1-01 完整Retry-After | implemented / targeted_passed | 完整服务器等待、可取消及每请求累计预算；GitHub既有行为复用。34项离线定向测试通过，日志 `r1/ingestion/pytest-a02.log`；真实服务器仍待R1-07 |
@@ -33,12 +35,12 @@
 | R3-06 有界备份格式 | implemented / targeted_passed | 标准库ZIP、3必需+calibrated可选、v1/v2严格校验、摘要/容量/源复核；14项生成器测试及8f82851入口已纳入227项定向。原生文件窗口仍待C组验收 |
 | R3-07 校验恢复预览 | implemented / targeted_passed | 1e668c3；有界ZIP逐字节/摘要/身份校验、私有短期ticket、逐run原子/整批partial结果。主审补unchanged提交前重验与取消；备份/恢复/导入94 passed/exit0，无原生或接口交付声明 |
 | R3-08 C组原生/交付 | implemented / regression_cli_passed / package_built / native_pending | 8f82851入口，b95d7d2严格扩展及schema1/2、112项全0；本轮真实CLI六run/28文件SHA往返与旧目标保留通过，三个归档help等十命令均预期退出。新C包clean c426992/0.8.0已构建/核身份；无native桥的浏览器不伪造选择/保存，原生/CSV-HTML往返继续 |
-| R3-09 本地验证入口 | default_full_passed（当前冻结源） | f8dbc6b/cf56fdd入口及原失败保留。10月15在clean c426992/0.8.0实际默认完整运行：1107 passed/5 skipped、frontend217、PS5.1/7、compile/CLI/build/desktop boundaries全0，报告local-validation-rounds-20261015-01a129b9-01。五skip补存原始理由为Windows symlink不可用，未改权限 |
+| R3-09 本地验证入口 | default_full_passed（最新非视觉源码，1111/220） | f8dbc6b/cf56fdd入口及原失败保留。10月15在clean c426992/0.8.0实际默认完整运行：1107 passed/5 skipped、frontend217、PS5.1/7、compile/CLI/build/desktop boundaries全0，报告local-validation-rounds-20261015-01a129b9-01。五skip补存原始理由为Windows symlink不可用，未改权限 |
 | R3-10 CI | pending（托管条件） | 当前git remote为空；不假定GitHub托管、不自动push或发布 |
 | R3-11 第3轮汇总 | pending | A/C分组证据，B/D按实际适用，保护及限制交接 |
 | R4-01 事实规则 | contract_frozen | 2078544；同一严格快照、连续完整三月、固定规则/分母/历史参数，不称因果或平台校准 |
 | R4-02 事实纯计算 | implemented / targeted_passed | df0a86b；严格快照/原13指标/内嵌两模型推导三月事实，0/null/缺月/部分有明确边界；实际npm188包含其9项，UI另属R4-03 |
-| R4-03 事实UI/HTML | implemented / regression_passed / current_source_browser_passed / visual_partial / native_pending | d50aff0同一冻结摘要/HTML及逐月依据；本轮217前端/完整回归全0。最终c426与正确新包dist的execution06实存134项成功断言/10图/7下载，含0/null、v1/v2、迟到、逐月焦点、CSV/离线HTML；部分截图主审。全部事实卡/可见焦点视觉、退出/独立验收及新EXE未收口。旧dist/QA失败保留 |
+| R4-03 事实UI/HTML | implemented / current_logic_regression_passed / previous_source_browser_passed / current_visual_deferred / native_pending | d50aff0同一冻结摘要/HTML及逐月依据；本轮217前端/完整回归全0。最终c426与正确新包dist的execution06实存134项成功断言/10图/7下载，含0/null、v1/v2、迟到、逐月焦点、CSV/离线HTML；部分截图主审。全部事实卡/可见焦点视觉、退出/独立验收及新EXE未收口。旧dist/QA失败保留 |
 | R4-04 集中度 | implemented / targeted_passed | 534a6b2；正整数作者ID及明确非Bot子集Top1/Top3，GitLab原生作者未知，身份/窗口/资源完整性独立；主代理52项实际通过，尚未接可选成果链路 |
 | R4-05 月度留存 | implemented / targeted_passed | dfa35b3；相邻严格UTC月、同scope与可辨识非Bot账号集合，完整空当前可0、空基期/不完整null，分母/观察交集/身份局限独立输出且不持久个人ID。作者模块81项纳入主代理102项定向与默认986项全量，扩展链路另待R4-06 |
 | R4-06 可选成果链路 | implemented / compatibility_regression_passed / source_browser_passed / native_pending | 旧CLI/API/导入/面板/导出及合成v2浏览器证据保留。10月15 b95d7d2/a9684e3修扩展严校验/归档版本、v1受保护读取与投影、v2独立schema；112/77定向、当前1107/217完整全0。最终UI/新包继续验。显式CLI生成，不宣称普通新任务自动产出 |

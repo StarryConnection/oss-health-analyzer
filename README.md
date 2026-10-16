@@ -8,6 +8,8 @@
 
 ## 当前状态
 
+2026-10-16非视觉续接：`c9a0dd3`修复历史评分贡献的舍入精度误判，`06333fa`完善本地复验npm配置隔离；最新源码完整 **1111 passed / 5 skipped**、前端 **220 passed**，1282保护项不变。按用户要求本轮不做视觉/原生、不重新打包，现有EXE仍不含这两项更新。详见[非视觉完善记录](docs/experiments/nonvisual_improvements_2026-10-16.md)；以下为上一轮历史证据。
+
 2026-10-16续接：已修复source-v1完整三月提交事实漏报（`920fb66`）；最新源码完整回归 **1110 passed / 5 skipped**、前端 **218 passed**。R3 A最终源浏览器主入口通过，R4当前源148项断言/三月键盘证据与宽窄离线HTML已补；[含修复的新0.8.0候选](dist/windows-round4-20261016-01a14236-01/ProjectHealthStudio.exe)来自clean `1a3aaa8`，正式包前端148断言复验通过；1280项保护基线不变。原生/联网与四轮整体仍未完成。详见[本轮验收与下一步](docs/experiments/offline_continuation_acceptance_2026-10-16.md)。以下保留10月15日及更早基线。
 
 第3轮资源复用、有界备份恢复及第4轮事实摘要、可选贡献结构已接入，当前产品为 **0.8.0 候选**。2026-10-15已修复归档版本与v1/v2扩展兼容，clean c426992完整回归 **1107 passed / 5条件skip**、前端 **217 passed**，编译/CLI/生产构建及桌面边界通过；A/C/R4三个独立新包已构建并核身份。浏览器完整记录和逐包原生验收仍待收口，尚未宣称本轮交付通过；第2轮0.7.0旧包继续保留。使用见[比较指南](docs/comparison_reading.md)、[归档操作](docs/curated_archive_workflow.md)、[事实摘要](docs/dashboard_fact_summary.md)与[贡献扩展契约](docs/contributor_extensions_contract.md)，当前证据及剩余动作见[完整项目交接](docs/PROJECT_HANDOFF_2026-10-15.md)、[独立进度交接](docs/plans/development_progress_handoff_2026-10-15.md)和[37项实施状态](docs/plans/development_execution_status_2026-10-12.md)；真实联网按用户选择待验收。
