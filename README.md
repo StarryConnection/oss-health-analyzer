@@ -8,6 +8,8 @@
 
 ## 当前状态
 
+2026-10-16联网测试启动：三平台官方DNS/TLS及无凭据HTTP已实测可达，采集安全逻辑定向 **57 passed**，1282保护项不变。尚未提供具体仓库/私有及自建条件，六类真实采集仍待验收，基础网络可达不代表在线端到端通过。详见[联网检查与续验条件](docs/experiments/platform_online_connectivity_2026-10-16.md)。
+
 2026-10-16非视觉续接：`c9a0dd3`修复历史评分贡献的舍入精度误判，`06333fa`完善本地复验npm配置隔离；最新源码完整 **1111 passed / 5 skipped**、前端 **220 passed**，1282保护项不变。按用户要求本轮不做视觉/原生、不重新打包，现有EXE仍不含这两项更新。详见[非视觉完善记录](docs/experiments/nonvisual_improvements_2026-10-16.md)；以下为上一轮历史证据。
 
 2026-10-16续接：已修复source-v1完整三月提交事实漏报（`920fb66`）；最新源码完整回归 **1110 passed / 5 skipped**、前端 **218 passed**。R3 A最终源浏览器主入口通过，R4当前源148项断言/三月键盘证据与宽窄离线HTML已补；[含修复的新0.8.0候选](dist/windows-round4-20261016-01a14236-01/ProjectHealthStudio.exe)来自clean `1a3aaa8`，正式包前端148断言复验通过；1280项保护基线不变。原生/联网与四轮整体仍未完成。详见[本轮验收与下一步](docs/experiments/offline_continuation_acceptance_2026-10-16.md)。以下保留10月15日及更早基线。
