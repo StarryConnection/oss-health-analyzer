@@ -528,7 +528,8 @@ function scoreCell(snapshot, modelKey, period) {
     return finiteNumber(detail.effective_weight) &&
       Math.abs(detail.effective_weight - expectedWeight) <= 0.000002 &&
       finiteNumber(detail.contribution) &&
-      Math.abs(detail.contribution - value * detail.effective_weight) <= 0.00001;
+      // Python computes contributions before rounding the displayed weight.
+      Math.abs(detail.contribution - value * expectedWeight) <= 0.000001;
   });
   const componentSetKnown = Boolean(detailsKnown);
   const availableComponents = componentSetKnown

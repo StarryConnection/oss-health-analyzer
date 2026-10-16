@@ -199,14 +199,14 @@ function makeSnapshot({
       explanation.components = explanation.components.map(item => {
         const available = active.includes(item.key);
         const effectiveWeight = available
-          ? Number((model.health.model.component_weights[item.key] /
-            active.reduce((sum, key) => sum + model.health.model.component_weights[key], 0)).toFixed(6))
+          ? model.health.model.component_weights[item.key] /
+            active.reduce((sum, key) => sum + model.health.model.component_weights[key], 0)
           : null;
         return {
           ...item,
           score: available ? health.score : null,
           available,
-          effective_weight: effectiveWeight,
+          effective_weight: effectiveWeight === null ? null : Number(effectiveWeight.toFixed(6)),
           contribution: available ? Number((health.score * effectiveWeight).toFixed(6)) : null
         };
       });
@@ -527,6 +527,20 @@ test("legacy unknown source and incomplete actor identity do not become observed
   assert.equal(legacyResult.repositoryIdentity, null);
   assert.deepEqual(legacyResult.facts, []);
   assert.ok(legacyResult.limitations.some(item => item.code === "source_basis_unknown"));
+});
+
+test("stable partial component sets preserve both saved model trends at Python precision", () => {
+  const snapshot = makeSnapshot({
+    activeByPeriod: Object.fromEntries(PERIODS.map(period => [period, ["activity", "collaboration"]]))
+  });
+  const result = buildInsightSummary(snapshot);
+  const scoreFacts = result.facts.filter(fact => fact.ruleId === "health.saved_score.monotonic_3m.v1");
+  assert.deepEqual(scoreFacts.map(fact => [fact.subject.modelId, fact.values]), [
+    ["baseline-v1", [90, 80, 70]], ["calibrated-v1", [60, 70, 80]]
+  ]);
+  assert.ok(scoreFacts.every(fact => fact.evidence.months.every(month =>
+    month.availableComponentKeys.join(",") === "activity,collaboration")));
+  assert.equal(result.limitations.some(item => item.code === "component_set_unknown"), false);
 });
 
 test("different active component sets and invalid saved effective weights block score trends only", () => {

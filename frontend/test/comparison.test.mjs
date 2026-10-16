@@ -94,13 +94,13 @@ function modelPeriod(active = FULL_COMPONENTS, config = modelConfig("baseline-v1
     const configuredWeight = config.component_weights[key];
     const available = components[key] !== null;
     const effectiveWeight = available && totalWeight > 0
-      ? Number((configuredWeight / totalWeight).toFixed(6))
+      ? configuredWeight / totalWeight
       : null;
     return {
       key,
       score: components[key],
       configured_weight: configuredWeight,
-      effective_weight: effectiveWeight,
+      effective_weight: effectiveWeight === null ? null : Number(effectiveWeight.toFixed(6)),
       contribution: available && effectiveWeight !== null
         ? Number((components[key] * effectiveWeight).toFixed(6))
         : null,
@@ -461,9 +461,35 @@ test("different model IDs and different active component sets cannot be ranked",
   assert.ok(period.reasons.includes("component_set_mismatch"));
   const subset = period.items[1].components;
   assert.equal(subset.find(item => item.key === "activity").effectiveWeight, 0.571429);
-  assert.equal(subset.find(item => item.key === "activity").contribution, 45.71432);
+  assert.equal(subset.find(item => item.key === "activity").contribution, 45.714286);
   assert.equal(subset.find(item => item.key === "collaboration").effectiveWeight, null);
   assert.equal(subset.find(item => item.key === "responsiveness").effectiveWeight, 0.428571);
+});
+
+test("independently rounded Python weights and contributions remain comparable without accepting tampering", () => {
+  const first = v2Snapshot({ repo: "group/a", remoteId: "64", activeComponents: ["activity", "collaboration"] });
+  const second = v2Snapshot({ repo: "group/b", remoteId: "65", activeComponents: ["activity", "collaboration"] });
+  const before = structuredClone([first, second]);
+  const result = buildComparisonSnapshot({ mode: "repositories", snapshots: [first, second] });
+  const period = result.models.baseline.periods[0];
+  assert.equal(period.comparable, true);
+  assert.ok(period.items.every(item => item.componentSetKnown));
+  assert.deepEqual([first, second], before);
+  const activity = period.items[0].components.find(item => item.key === "activity");
+  assert.equal(activity.effectiveWeight, 0.571429);
+  assert.equal(activity.contribution, 45.714286);
+  assert.ok(Math.abs(activity.contribution - activity.score * activity.effectiveWeight) > 0.00001);
+
+  const changedContribution = structuredClone(first);
+  changedContribution.healthExplanation.periods[0].components[0].contribution += 0.000002;
+  assert.equal(buildRunEvidenceSnapshot(changedContribution).models.baseline.periods[0].items[0].componentSetKnown, false);
+  const contributionFromRoundedWeight = structuredClone(first);
+  const detail = contributionFromRoundedWeight.healthExplanation.periods[0].components[0];
+  detail.contribution = Number((detail.score * detail.effective_weight).toFixed(6));
+  assert.equal(buildRunEvidenceSnapshot(contributionFromRoundedWeight).models.baseline.periods[0].items[0].componentSetKnown, false);
+  const changedWeight = structuredClone(first);
+  changedWeight.healthExplanation.periods[0].components[0].effective_weight += 0.001;
+  assert.equal(buildRunEvidenceSnapshot(changedWeight).models.baseline.periods[0].items[0].componentSetKnown, false);
 });
 
 test("source-basis differences and unknown legacy evidence block ranking", () => {

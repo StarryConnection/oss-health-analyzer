@@ -180,7 +180,7 @@ def test_v1_collector_pipeline_three_month_fact_and_sparse_unknown_boundaries(
                 {
                     "sha": f"synthetic-{month}-{number}",
                     "commit": {"author": {"date": f"2026-{month:02d}-15T12:00:00Z"}},
-                    "author": {"id": 100 + number, "type": "User"},
+                    "author": {"id": 100 + number, "login": f"synthetic-{number}", "type": "User"},
                 }
                 for month, count in enumerate(counts, start=1)
                 for number in range(count)
@@ -249,6 +249,11 @@ def test_v1_collector_pipeline_three_month_fact_and_sparse_unknown_boundaries(
         assert commit_facts[0]["values"] == list(counts)
         assert commit_facts[0]["direction"] == "strict_decline"
         assert commit_facts[0]["ruleId"] in projection["html"]
+        score_facts = {fact["subject"]["modelId"]: fact for fact in facts if "modelId" in fact["subject"]}
+        for model_id, document in (("baseline-v1", snapshot["health"]), ("calibrated-v1", snapshot["calibratedHealth"])):
+            assert model_id in score_facts, projection["insights"]
+            assert score_facts[model_id]["values"] == [row["score"] for row in document["periods"]]
+            assert score_facts[model_id]["direction"] == "strict_decline"
         assert "贡献结构（可选扩展）" in projection["html"]
     else:
         assert projection["insights"]["limitations"]
