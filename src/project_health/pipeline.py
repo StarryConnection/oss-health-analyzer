@@ -14,6 +14,7 @@ from .analytics.health import calculate_health
 from .analytics.metrics import calculate_metrics
 from .processing.normalizer import process_run
 from .platforms import normalize_platform_repository, validate_repository_identity
+from .commit_time import COMMITTED_TIME, LEGACY_COMMIT_TIME
 
 
 class PipelineError(RuntimeError):
@@ -361,6 +362,8 @@ def _read_metrics_summary(
         "period_count": period_count,
         "totals": dict(document["totals"]),
         "snapshot": dict(document["snapshot"]),
+        **({"commit_time_basis": document["source"].get("commit_time_basis", LEGACY_COMMIT_TIME)}
+           if document["schema_version"] == 2 else {}),
     }
 
 
@@ -389,10 +392,22 @@ def _read_model_summary(
         "period_count": document.get("period_count"),
         "scored_period_count": document.get("scored_period_count"),
         "trend": trend["direction"],
+        **({"commit_time_basis": document["source"].get("commit_time_basis", LEGACY_COMMIT_TIME)}
+           if document["schema_version"] == 2 else {}),
     }
 
 
 def _build_comparison(items: list[dict[str, Any]]) -> dict[str, Any]:
+    bases = set()
+    for item in items:
+        if item["models"]:
+            basis = (item.get("metrics") or {}).get("commit_time_basis", LEGACY_COMMIT_TIME)
+            bases.add(basis)
+            bases.update(model.get("commit_time_basis", basis) for model in item["models"].values())
+    if len(bases) > 1 or bases - {LEGACY_COMMIT_TIME, COMMITTED_TIME}:
+        return {"models": [{"name": name, "available_count": 0, "ranking": []} for name in MODEL_NAMES],
+                "score_deltas": [], "comparable": False,
+                "reason": "commit_time_basis_mismatch" if len(bases) > 1 else "commit_time_basis_unknown"}
     model_comparisons = []
     for model_name in MODEL_NAMES:
         ranking = []
@@ -410,6 +425,7 @@ def _build_comparison(items: list[dict[str, Any]]) -> dict[str, Any]:
                     "latest_period": model["latest_period"],
                     "period_count": model["period_count"],
                     "trend": model["trend"],
+                    **({"commit_time_basis": model["commit_time_basis"]} if "commit_time_basis" in model else {}),
                 }
             )
         ranking.sort(key=_ranking_key)
@@ -439,6 +455,8 @@ def _build_comparison(items: list[dict[str, Any]]) -> dict[str, Any]:
                 "baseline_score": baseline_score,
                 "calibrated_score": calibrated_score,
                 "delta": delta,
+                **({"commit_time_basis": item["metrics"]["commit_time_basis"]}
+                   if item.get("metrics") and "commit_time_basis" in item["metrics"] else {}),
             }
         )
     return {"models": model_comparisons, "score_deltas": deltas}

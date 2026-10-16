@@ -95,7 +95,10 @@ def test_synthetic_collection_to_models_control_api_and_explanations(tmp_path, p
     result, run_dir = run_synthetic(tmp_path, platform)
     assert result.status == ("success" if platform == "gitee" else "partial_failure"), result.to_dict()
     summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
-    assert summary["totals"]["commit_count"] == 1
+    # The fixture's author is in January but committer is exactly February 1.
+    # New collected v2 runs use the explicitly declared committed-time window.
+    assert summary["totals"]["commit_count"] == 0
+    assert summary["source"]["commit_time_basis"] == "committed_at"
     assert summary["totals"]["issue_closed_count"] == 1
     assert summary["totals"]["pr_merged_count"] == 1
     assert summary["totals"]["release_count"] == 1
@@ -106,7 +109,9 @@ def test_synthetic_collection_to_models_control_api_and_explanations(tmp_path, p
         assert manifest["source_collection"]["releases"]["status"] == "complete"
         row = json.loads((run_dir / "metrics.jsonl").read_text(encoding="utf-8"))
         assert row["release_count"] == 1
-        assert row["active_contributor_count"] is None
+        # The only unidentified commit is outside this new committed window;
+        # the remaining Issue/MR/Release actors are two stable accounts.
+        assert row["active_contributor_count"] == 2
     assert (run_dir / "health.json").is_file() and (run_dir / "health-calibrated.json").is_file()
     client, runtime = client_for(tmp_path)
     with client:

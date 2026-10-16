@@ -28,6 +28,8 @@ from urllib.parse import (
 )
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from project_health.commit_time import COMMITTED_TIME, COMMITTED_TIME_FIELDS, LEGACY_COMMIT_TIME
+from .platform_window import window_parameters
 from .resource_reuse import (
     ResourceReuseContractError,
     build_request_descriptor,
@@ -257,6 +259,7 @@ class PlatformRestClient:
         max_pages: int,
         on_request: Callable[[int], None] | None = None,
         on_page: Callable[[int], None] | None = None,
+        created_since: datetime | None = None,
     ) -> Iterator[dict[str, Any]]:
         if max_pages <= 0:
             raise ValueError("max_pages must be greater than 0")
@@ -271,6 +274,15 @@ class PlatformRestClient:
             # does not implement page/per_page, even when the array exceeds 100.
             url = self._build_url(path, {key: value for key, value in params.items()
                                         if key not in {"page", "per_page"}})
+        windowed = created_since is not None or any(
+            key in params for key in ("since", "until", "created_after", "created_before")
+        )
+        if created_since is not None and (
+            params.get("sort") != "created" or params.get("direction") != "desc"
+        ):
+            raise ValueError("creation boundary requires explicit descending creation order")
+        base_url = url
+        previous_created: datetime | None = None
         visited: set[str] = set()
 
         while url:
@@ -292,9 +304,16 @@ class PlatformRestClient:
                 on_page(len(visited))
             if not isinstance(payload, list):
                 raise PlatformApiError("expected a JSON list from a paginated endpoint")
+            boundary_reached = False
             for item in payload:
                 if not isinstance(item, dict):
                     raise PlatformApiError("expected every paginated item to be a JSON object")
+                if created_since is not None:
+                    created = _parse_timestamp(item.get("created_at"))
+                    if created is None or (previous_created is not None and created > previous_created):
+                        raise PlatformApiError("creation-ordered window pagination has missing or out-of-order timestamps")
+                    previous_created = created
+                    boundary_reached = boundary_reached or created < created_since
                 yield item
 
             normalized_headers = {key.casefold(): value for key, value in headers.items()}
@@ -306,10 +325,23 @@ class PlatformRestClient:
                 if total is not None and (not total.isdigit() or int(total) != len(payload)):
                     raise PlatformApiError("contributor snapshot total count is inconsistent")
                 return
+            if next_url is not None and windowed:
+                if urlsplit(next_url).path != urlsplit(base_url).path:
+                    raise PlatformApiError("window pagination link changed the resource endpoint")
+                pages = [value for key, value in parse_qsl(urlsplit(next_url).query) if key == "page"]
+                if len(pages) != 1 or not pages[0].isdigit() or int(pages[0]) != self._current_page(url, page_number) + 1:
+                    raise PlatformApiError("window pagination link did not advance to the next consecutive page")
+                # Use only the page cursor, never a server Link that drops or
+                # changes the frozen branch, state, or window parameters.
+                next_url = self._page_url(base_url, int(pages[0]))
+            if boundary_reached:
+                return
             if next_url is not None:
                 url = next_url
                 continue
             next_page = normalized_headers.get("x-next-page")
+            if windowed and next_page and (not next_page.isdigit() or int(next_page) != self._current_page(url, page_number) + 1):
+                raise PlatformApiError("window pagination header did not advance to the next consecutive page")
             if next_page and next_page.isdigit():
                 url = self._page_url(url, int(next_page))
             elif len(payload) >= per_page:
@@ -604,6 +636,7 @@ def collect_platform_repository(
     resource_proofs: dict[str, dict[str, Any]] = {}
     manifest: dict[str, Any] = {
         "schema_version": 2,
+        "commit_time_basis": COMMITTED_TIME,
         "status": "running",
         "repo": identity["path"],
         "since": since.isoformat(),
@@ -657,7 +690,7 @@ def collect_platform_repository(
                 "skipped": 0,
                 "status": "running",
                 "end_reached": True,
-                "time_field": _TIMESTAMP_FIELDS[resource],
+                "time_field": COMMITTED_TIME_FIELDS[platform] if resource == "commits" else _TIMESTAMP_FIELDS[resource],
                 "snapshot_at": _format_timestamp(datetime.now(timezone.utc)),
             }
             unavailable = adapter.unavailable_reason(resource, repository_detail)
@@ -793,6 +826,8 @@ def collect_platform_repository(
             manifest["resource_provenance"]["resources"][resource] = provenance
 
             requests = adapter.resource_requests(resource, normalized_repo, repository_detail, per_page)
+            for request_spec in requests:
+                request_spec.params.update(window_parameters(platform, resource, since, until))
             for request_index, request_spec in enumerate(requests):
                 _check_cancelled(cancel_requested)
                 remaining_pages = max_pages - stats["requests"]
@@ -841,6 +876,8 @@ def collect_platform_repository(
                         params=request_spec.params,
                         max_pages=remaining_pages,
                         on_request=on_request,
+                        **({"created_since": datetime.combine(since, time.min, tzinfo=timezone.utc)}
+                           if platform == "gitee" and resource in {"issues", "pull_requests"} else {}),
                     ):
                         records.append(record)
                         state_fetched += 1
@@ -866,7 +903,7 @@ def collect_platform_repository(
 
             stats["state_requests"] = state_requests
             filtered, skipped, timestamp_unknown, dedupe_unknown = _filter_window(
-                resource, records, since, until, platform=platform
+                resource, records, since, until, platform=platform, commit_time_basis=COMMITTED_TIME
             )
             stats["skipped"] += skipped
             if timestamp_unknown:
@@ -925,6 +962,7 @@ def _filter_window(
     until: date,
     *,
     platform: str,
+    commit_time_basis: str = LEGACY_COMMIT_TIME,
 ) -> tuple[list[dict[str, Any]], int, bool, bool]:
     if resource == "contributors":
         unique, duplicate_count, missing_id = _deduplicate(resource, records, platform=platform)
@@ -936,7 +974,7 @@ def _filter_window(
     skipped = duplicate_count
     timestamp_unknown = False
     for record in unique:
-        timestamp = _record_datetime(resource, record)
+        timestamp = _record_datetime(resource, record, commit_time_basis=commit_time_basis)
         if timestamp is None:
             skipped += 1
             timestamp_unknown = True
@@ -997,7 +1035,9 @@ def _record_id(resource: str, record: Mapping[str, Any], *, platform: str) -> st
     return None
 
 
-def _record_datetime(resource: str, record: Mapping[str, Any]) -> datetime | None:
+def _record_datetime(
+    resource: str, record: Mapping[str, Any], *, commit_time_basis: str = LEGACY_COMMIT_TIME
+) -> datetime | None:
     values: list[Any] = []
     if resource == "commits":
         commit = record.get("commit")
@@ -1011,12 +1051,9 @@ def _record_datetime(resource: str, record: Mapping[str, Any]) -> datetime | Non
             if isinstance(committer, Mapping):
                 nested_committer_date = committer.get("date")
         values.extend(
-            (
-                nested_author_date,
-                record.get("authored_date"),
-                nested_committer_date,
-                record.get("committed_date"),
-            )
+            (nested_committer_date, record.get("committed_date"))
+            if commit_time_basis == COMMITTED_TIME else
+            (nested_author_date, record.get("authored_date"), nested_committer_date, record.get("committed_date"))
         )
     elif resource in {"issues", "pull_requests"}:
         values.append(record.get("created_at"))

@@ -134,7 +134,7 @@ def _partialize_resources(run_dir: Path, resources: tuple[str, ...]) -> None:
 def _seed_records() -> None:
     FakePlatformClient.records = {
         "commits": [
-            {"id": "commit-1", "authored_date": "2026-01-08T10:00:00Z", "message": "commit"}
+            {"id": "commit-1", "authored_date": "2026-01-08T10:00:00Z", "committed_date": "2026-01-08T10:00:00Z", "message": "commit"}
         ],
         "issues": [{"id": 1, "created_at": "2026-01-09T10:00:00Z", "title": "issue"}],
         "merge_requests": [

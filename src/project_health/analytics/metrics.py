@@ -12,6 +12,7 @@ from statistics import median
 from typing import Any
 
 from .coverage import RESOURCE_NAMES, validate_source
+from project_health.commit_time import validate_commit_time_basis
 from project_health.platforms import validate_repository_identity
 
 
@@ -458,6 +459,7 @@ def _build_source_metadata(
 
     resources: dict[str, dict[str, Any]] = {}
     if schema_version == 2:
+        validate_commit_time_basis(manifest, collection["commits"], manifest["repository_identity"]["platform"])
         for name in RESOURCE_NAMES:
             collection_stats = collection.get(name)
             processing_stats = processing.get(name)
@@ -484,6 +486,8 @@ def _build_source_metadata(
         }
         if "resource_provenance" in manifest:
             source["resource_provenance"] = manifest["resource_provenance"]
+        if "commit_time_basis" in manifest:
+            source["commit_time_basis"] = manifest["commit_time_basis"]
         return validate_source(source, repository_identity=manifest.get("repository_identity"), repo=manifest.get("repo"))
 
     for name in RESOURCE_NAMES:

@@ -69,7 +69,11 @@ kind 固定为 summary、metrics、coverage、health、health-explanation；月�
 
 ## 指标、缺失与评分
 
-13 项指标、UTC 半开窗口和两模型公式保持。commit 使用作者日期优先；Gitee Issue 号可为字符串，closed/rejected 的完成时间取 finished_at；GitLab MR 用原生 merged_at/closed_at，仅 merged 状态缺 closed_at 时回退 merged_at。未来 Release 不计入已发布活动。GitLab contributor name/email 是全历史快照，不能拼成平台账号或月活人数。
+13 项指标、UTC 半开窗口和两模型公式保持。**新Gitee/GitLab v2采集按提交者提交时间计算Commit**，仅使用GitLab `committed_date` / Gitee `commit.committer.date`，缺失时标不完整，不回退作者日期。旧v1、旧v2缺省成果仍是“作者时间优先，缺失回退提交时间”，不改原文件/分数，也不把旧“9月提交数”重命名成新口径。Gitee Issue号可为字符串，closed/rejected完成时间取finished_at；GitLab MR用原生merged_at/closed_at，仅merged状态缺closed_at时回退merged_at。未来Release不计入已发布活动。Contributor是全历史快照，不能拼成历史平台账号或月活人数。
+
+新raw/processed及summary/health的source显式标记`commit_time_basis: "committed_at"`，并与`source.resources.commits.collection.time_field`平台原生字段强一致。旧成果缺省不补标记；未知/矛盾标记拒绝。新source标记须有仓库平台身份校验，不能仅凭字段名猜平台；旧严格应用会拒绝该新增字段，应使用更新后的程序读取，不会悄悄按旧口径比较。新旧口径的直接比较、批次排名/差值和冻结比较导出受限，工作台与CSV/HTML标明口径；相同月份名称不代表口径相同。
+
+新采集Commit使用服务端since/until，GitLab Issue/MR使用created_after/created_before；UTC窗口末端仍由本地半开过滤剔除。Gitee Issue的since仅为更新时间下限，不改变created_at统计语义；Issue/PR显式创建时间降序并在严格早于窗口起点时停止，等于起点会继续。遇缺时间/乱序、跳页、换资源端点或页限未完备，明确incomplete，不补0。窗口分页只使用下一页页码，始终保留原窗口、分支、状态等查询参数，不能让服务器Link悄悄缩小范围。每资源20页等用户预算不变；真实窗口本身超过预算时仍需单独处理。
 
 GitLab 原生 Release 和 contributor 响应可以没有 `id`。采集优先使用准确 ID；无 ID 时，Release 用 `tag_name`，contributor 用规范化的 name/email 组合进行快照分页去重。GitLab分页快照缺少可用键仍标记不完整；快照去重键不用于月活身份归因。字段依据为 [GitLab Releases API](https://docs.gitlab.com/api/releases/#list-releases) 与 [Repository contributors API](https://docs.gitlab.com/api/repositories/#get-contributor-list)。
 

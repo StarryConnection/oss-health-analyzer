@@ -125,6 +125,9 @@ def _manifest(
         }
         detail["full_name" if platform == "gitee" else "path_with_namespace"] = identity["path"]
         result["repository_detail"] = detail
+        if resource == "commits":
+            result["commit_time_basis"] = "committed_at"
+            resource_entry["time_field"] = "committed_date" if platform == "gitlab" else "commit.committer.date"
     if include_contract:
         result["resource_reuse"] = contract
     return result

@@ -50,9 +50,14 @@ class FakeClient:
         self.requests.append((path, dict(params or {})))
         return self.details[path]
 
-    def paginate(self, path, *, params, max_pages, on_request=None, on_page=None):
+    def paginate(self, path, *, params, max_pages, on_request=None, on_page=None, created_since=None):
         self.requests.append((path, dict(params)))
-        spec = (path, tuple(sorted((str(k), str(v)) for k, v in params.items())))
+        # Existing payload fixtures model endpoint content, not the new server
+        # optimization. Keep full params in requests for contract assertions.
+        fixture_params = {k: v for k, v in params.items() if k not in {
+            "since", "until", "created_after", "created_before", "order_by", "sort", "direction"
+        }}
+        spec = (path, tuple(sorted((str(k), str(v)) for k, v in fixture_params.items())))
         state = str(params.get("state")) if "state" in params else None
         if (path, state) in self.failures:
             if on_request:
@@ -283,7 +288,7 @@ def test_retry_wait_budget_tracks_cumulative_delay_for_each_request():
     assert delays == [30.0]
 
 
-def test_gitee_collects_all_states_and_filters_authored_dates_without_server_window(tmp_path):
+def test_gitee_collects_all_states_and_filters_committed_dates_with_window(tmp_path):
     repo = "acme/demo"
     root = "repos/acme/demo"
     detail = {
@@ -326,7 +331,9 @@ def test_gitee_collects_all_states_and_filters_authored_dates_without_server_win
     assert manifest["schema_version"] == 2
     assert manifest["status"] == "success"
     assert manifest["repository_identity"]["remote_id"] == "27"
-    assert [row["sha"] for row in _records(run_dir, "commits.jsonl")] == ["inside"]
+    assert [row["sha"] for row in _records(run_dir, "commits.jsonl")] == ["outside"]
+    assert manifest["commit_time_basis"] == "committed_at"
+    assert manifest["resources"]["commits"]["time_field"] == "commit.committer.date"
     assert len(_records(run_dir, "issues.jsonl")) == 4
     assert len(_records(run_dir, "pull_requests.jsonl")) == 3
     assert len(_records(run_dir, "contributors.jsonl")) == 1
@@ -335,7 +342,11 @@ def test_gitee_collects_all_states_and_filters_authored_dates_without_server_win
     assert manifest["resources"]["pull_requests"]["state_requests"].keys() == {"open", "closed", "merged"}
     assert manifest["resources"]["issues"]["requests"] == 4
     assert manifest["resources"]["issues"]["pages"] == 4
-    assert all("since" not in params and "until" not in params for path, params in FakeClient.requests)
+    commit_params = next(params for path, params in FakeClient.requests if path.endswith("/commits"))
+    assert commit_params["since"] == "2026-10-11T00:00:00Z"
+    assert commit_params["until"] == "2026-10-12T00:00:00Z"
+    assert all(params["sort"] == "created" and params["direction"] == "desc"
+               for path, params in FakeClient.requests if path.endswith(("/issues", "/pulls")))
 
 
 def test_gitlab_encodes_full_group_path_then_uses_numeric_project_id(tmp_path):
@@ -372,7 +383,9 @@ def test_gitlab_encodes_full_group_path_then_uses_numeric_project_id(tmp_path):
     assert f"{project_root}/issues" not in resource_paths
     assert f"{project_root}/merge_requests" in resource_paths
     assert f"{project_root}/releases" not in resource_paths
-    assert [record["id"] for record in _records(run_dir, "commits.jsonl")] == ["authored-in-window"]
+    assert [record["id"] for record in _records(run_dir, "commits.jsonl")] == ["committed-in-window"]
+    assert manifest["commit_time_basis"] == "committed_at"
+    assert manifest["resources"]["commits"]["time_field"] == "committed_date"
     assert manifest["resources"]["issues"]["status"] == "unavailable"
     assert manifest["resources"]["releases"]["status"] == "unavailable"
     assert manifest["resources"]["pull_requests"]["state_requests"]["all"]["status"] == "complete"

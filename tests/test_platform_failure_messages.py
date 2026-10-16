@@ -126,8 +126,8 @@ def _install_batch(monkeypatch, *, scenario: str, credential: str | None):
             if scenario == "page_limit" and is_open_issues:
                 return _json_response(
                     [
-                        {"id": 100, "state": "open", "created_at": "2026-10-11T01:00:00Z"},
                         {"id": 101, "state": "open", "created_at": "2026-10-11T02:00:00Z"},
+                        {"id": 100, "state": "open", "created_at": "2026-10-11T01:00:00Z"},
                     ]
                 )
             return _json_response([])

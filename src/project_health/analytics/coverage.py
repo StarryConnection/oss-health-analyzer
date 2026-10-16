@@ -8,6 +8,7 @@ import re
 from typing import Any
 
 from project_health.platforms import validate_repository_identity
+from project_health.commit_time import validate_commit_time_basis
 from project_health.analytics.resource_provenance import (
     ResourceProvenanceError,
     validate_resource_provenance_extension,
@@ -96,6 +97,8 @@ def validate_source(
     if isinstance(version, bool) or not isinstance(version, int) or version not in {1, 2}:
         raise ValueError("summary source schema_version is unsupported")
     allowed_source_fields = _SOURCE_FIELDS | frozenset({"resource_provenance"})
+    if version == 2:
+        allowed_source_fields |= frozenset({"commit_time_basis"})
     if not _SOURCE_FIELDS <= set(source) or set(source) - allowed_source_fields:
         raise ValueError("summary source fields are invalid")
 
@@ -148,7 +151,10 @@ def validate_source(
     if not isinstance(resources, Mapping) or set(resources) != set(RESOURCE_NAMES):
         raise ValueError("summary source resources are invalid")
     if version == 2:
-        return _validate_v2_source_resources(canonical_source, resources)
+        result = _validate_v2_source_resources(canonical_source, resources)
+        validate_commit_time_basis(result, resources["commits"]["collection"],
+                                   repository_identity.get("platform") if repository_identity is not None else None)
+        return result
 
     for name in RESOURCE_NAMES:
         entry = resources.get(name)

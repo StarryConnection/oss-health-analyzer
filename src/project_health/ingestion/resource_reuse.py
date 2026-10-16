@@ -15,6 +15,8 @@ import re
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+from project_health.commit_time import COMMITTED_TIME, COMMITTED_TIME_FIELDS
+from .platform_window import window_parameters
 from project_health.platforms import (
     PLATFORMS,
     normalize_instance_url,
@@ -326,6 +328,11 @@ def evaluate_resource_reuse(
     resource_entry = source_resources.get(resource)
     if not isinstance(resource_entry, Mapping):
         return _decision(False, "resource_not_complete")
+    if target["format_version"] == 2 and resource == "commits" and (
+        source_manifest.get("commit_time_basis") != COMMITTED_TIME
+        or resource_entry.get("time_field") != COMMITTED_TIME_FIELDS.get(target["platform"])
+    ):
+        return _decision(False, "request_parameters_mismatch")
     required_status = "success" if source_request["platform"] == "github" else "complete"
     if resource_entry.get("status") != required_status:
         return _decision(False, "resource_not_complete")
@@ -564,7 +571,7 @@ def _resource_semantics(request: Mapping[str, Any], resource: str) -> dict[str, 
         requests = [{"label": "all", "params": params}]
 
     if resource == "commits":
-        timestamps = ["commit.author.date", "authored_date", "commit.committer.date", "committed_date"]
+        timestamps = [COMMITTED_TIME_FIELDS[platform]]
         dedupe = "sha-or-id"
     elif resource in {"issues", "pull_requests"}:
         timestamps = ["created_at"]
@@ -579,15 +586,19 @@ def _resource_semantics(request: Mapping[str, Any], resource: str) -> dict[str, 
             requests = [{"label": "all", "params": {}}]
     else:  # guarded by RESOURCE_FILENAMES, retained as a defensive invariant
         raise ResourceReuseContractError("resource_unknown")
+    query = window_parameters(platform, resource, date.fromisoformat(request["since"]), date.fromisoformat(request["until"]))
+    for item in requests:
+        item["params"].update(query)
     return {
         "endpoint": endpoint,
         "requests": requests,
         "window": {"start": start, "end_exclusive": end, "timezone": "UTC"},
         "timestamps": timestamps,
-        "early_stop": None,
+        "early_stop": "created_at<start;descending-created-order" if platform == "gitee" and resource in {"issues", "pull_requests"} else None,
         "deduplication": dedupe,
-        **({"pagination": "single_response_snapshot"}
-           if platform == "gitee" and resource == "contributors" else {}),
+        **({"commit_time_basis": COMMITTED_TIME} if resource == "commits" else {}),
+        **({"pagination": "single_response_snapshot"} if platform == "gitee" and resource == "contributors" else
+           {"pagination": "window_query_preserved_v1"} if query else {}),
     }
 
 

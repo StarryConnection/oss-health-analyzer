@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from project_health.commit_time import LEGACY_COMMIT_TIME
+
 import math
 from collections.abc import Iterable, Mapping
 from typing import Any
@@ -145,6 +147,7 @@ def explain_health(
             "repository_identity": identity,
             "repo": health_document.get("repo"),
             "source_run_id": health_document.get("source_run_id"),
+            "commit_time_basis": source.get("commit_time_basis", LEGACY_COMMIT_TIME),
         })
     return result
 

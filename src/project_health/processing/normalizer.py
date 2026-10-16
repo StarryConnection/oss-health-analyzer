@@ -15,6 +15,7 @@ from project_health.analytics.resource_provenance import (
     validate_raw_resource_provenance,
 )
 from project_health.platforms import validate_repository_identity
+from project_health.commit_time import COMMITTED_TIME, validate_commit_time_basis
 
 
 RESOURCE_FILES = {
@@ -54,6 +55,7 @@ class SourceMetadata:
     repository_identity: dict[str, str] | None = None
     source_status: str = "success"
     resource_provenance: dict[str, Any] | None = None
+    commit_time_basis: str | None = None
 
 
 def process_run(
@@ -110,6 +112,8 @@ def process_run(
         manifest["source_collection"] = metadata.collection_evidence
     if metadata.resource_provenance is not None:
         manifest["resource_provenance"] = metadata.resource_provenance
+    if metadata.commit_time_basis is not None:
+        manifest["commit_time_basis"] = metadata.commit_time_basis
     _write_manifest(destination_dir, manifest)
 
     current_resource: str | None = None
@@ -199,6 +203,14 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
             raise ProcessingError("source manifest repo does not match repository identity")
         collection_evidence = _platform_collection_evidence(manifest)
 
+    try:
+        if schema_version == 2:
+            validate_commit_time_basis(manifest, collection_evidence["commits"], repository_identity["platform"])
+        elif "commit_time_basis" in manifest:
+            raise ValueError("explicit Commit time basis requires v2")
+    except ValueError as exc:
+        raise ProcessingError("source Commit time basis is invalid") from exc
+
     window = manifest.get("window")
     if not isinstance(window, Mapping):
         raise ProcessingError("source manifest window is missing")
@@ -239,6 +251,7 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
         repository_identity=repository_identity,
         source_status=source_status,
         resource_provenance=resource_provenance,
+        commit_time_basis=manifest.get("commit_time_basis") if schema_version == 2 else None,
     )
 
 
@@ -514,13 +527,12 @@ def _normalize_platform_commit(
 ) -> dict[str, Any]:
     platform = metadata.repository_identity["platform"]
     if platform == "gitlab":
-        event_time = _first_valid_time(raw.get("authored_date"), raw.get("committed_date"))
+        event_time = _first_valid_time(raw.get("committed_date")) if metadata.commit_time_basis == COMMITTED_TIME else _first_valid_time(raw.get("authored_date"), raw.get("committed_date"))
         author_user = None
         committer_user = None
         author_date_basis = (
-            "authored_date"
-            if _valid_timestamp(raw.get("authored_date")) is not None
-            else "committed_date"
+            "committed_date" if metadata.commit_time_basis == COMMITTED_TIME else
+            "authored_date" if _valid_timestamp(raw.get("authored_date")) is not None else "committed_date"
         )
         author_name = _optional_text(raw.get("author_name"))
         committer_name = _optional_text(raw.get("committer_name"))
@@ -530,10 +542,10 @@ def _normalize_platform_commit(
         committer = commit.get("committer") if isinstance(commit, Mapping) else None
         authored_date = author.get("date") if isinstance(author, Mapping) else None
         committed_date = committer.get("date") if isinstance(committer, Mapping) else None
-        event_time = _first_valid_time(authored_date, committed_date)
+        event_time = _first_valid_time(committed_date) if metadata.commit_time_basis == COMMITTED_TIME else _first_valid_time(authored_date, committed_date)
         author_user = raw.get("author")
         committer_user = raw.get("committer")
-        author_date_basis = "commit.author.date" if _valid_timestamp(authored_date) else "commit.committer.date"
+        author_date_basis = "commit.committer.date" if metadata.commit_time_basis == COMMITTED_TIME else ("commit.author.date" if _valid_timestamp(authored_date) else "commit.committer.date")
         author_name = _optional_text(author.get("name")) if isinstance(author, Mapping) else None
         committer_name = _optional_text(committer.get("name")) if isinstance(committer, Mapping) else None
 
