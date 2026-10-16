@@ -327,6 +327,17 @@ class PlatformRestClient:
             candidate = urljoin(current_url, link)
             if not self._valid_api_url(candidate):
                 raise PlatformApiError("pagination link left the configured API origin or prefix")
+            parsed = urlsplit(candidate)
+            if self.platform == "gitee" and re.fullmatch(
+                r"/repos/[^/]+/[^/]+/issues", parsed.path[len(self.api_prefix):]
+            ):
+                # Gitee emits its internal created_at sort in Issue Link headers,
+                # but the same API accepts only the public spelling created.
+                query = parse_qsl(parsed.query, keep_blank_values=True)
+                if ("sort", "created_at") in query:
+                    query = [(key, "created" if key == "sort" and value == "created_at" else value)
+                             for key, value in query]
+                    candidate = urlunsplit(parsed._replace(query=urlencode(query)))
             return candidate
         return None
 

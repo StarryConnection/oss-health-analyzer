@@ -999,6 +999,49 @@ def test_pagination_uses_next_link_and_never_marks_a_capped_full_page_complete()
     assert len(capped_requests) == 1
 
 
+def test_gitee_issue_next_link_repairs_observed_server_sort_alias():
+    """Gitee emits created_at in Link but rejects it as an Issue sort value."""
+    client = PlatformRestClient(platform="gitee", instance_url="https://gitee.com", token="session-token")
+    responses = [
+        _JsonResponse(
+            b'[{"id":1}]',
+            {"Link": '</api/v5/repos/acme/demo/issues?direction=desc&owner=acme&page=2&per_page=1&repo=demo&sort=created_at&state=closed&access_token=stale>; rel=next'},
+        ),
+        _JsonResponse(b"[]"),
+    ]
+    requested = []
+
+    def respond(request, timeout):
+        requested.append(request.full_url)
+        params = parse_qs(urlsplit(request.full_url).query)
+        if params["page"] == ["2"] and params.get("sort") != ["created"]:
+            raise HTTPError(request.full_url, 400, "invalid sort", {}, BytesIO())
+        return responses.pop(0)
+
+    client._opener.open = respond
+    assert list(client.paginate("repos/acme/demo/issues", params={"per_page": 1, "page": 1, "state": "closed"}, max_pages=2)) == [{"id": 1}]
+    assert len(requested) == 2
+    params = parse_qs(urlsplit(requested[1]).query)
+    assert params == {"direction": ["desc"], "owner": ["acme"], "page": ["2"], "per_page": ["1"], "repo": ["demo"], "sort": ["created"], "state": ["closed"], "access_token": ["session-token"]}
+
+
+@pytest.mark.parametrize("platform,path,sort", [
+    ("gitlab", "projects/1/issues", "created_at"),
+    ("gitee", "repos/acme/demo/commits", "created_at"),
+    ("gitee", "repos/acme/demo/issues/1", "created_at"),
+    ("gitee", "repos/acme/demo/issues", "created"),
+    ("gitee", "repos/acme/demo/issues", "updated_at"),
+    ("gitee", "repos/acme/demo/issues", "unknown"),
+])
+def test_gitee_issue_sort_workaround_does_not_rewrite_other_links(platform, path, sort):
+    client = PlatformRestClient(platform=platform, instance_url="https://example.org/prefix", token="token")
+    current = client._build_url(path, {"page": 1})
+    next_url = client._build_url(path, {"page": 2, "sort": sort})
+    assert client._next_url(f'<{next_url}>; rel="next"', current) == next_url
+    with pytest.raises(PlatformApiError, match="origin or prefix"):
+        client._next_url('<https://elsewhere.invalid/api/v5/repos/acme/demo/issues?sort=created_at>; rel=next', current)
+
+
 def test_repeated_page_url_and_encoded_token_redaction():
     client = PlatformRestClient(
         platform="gitlab",

@@ -31,6 +31,8 @@ python -m project_health batch --config batch-v2.json --dry-run --json
 
 v2 批次配置必须包含以下全部字段，不接受 token 或其他字段；实例须已在当前工作区登记，URL 必须与登记值一致。一批最多50个仓库，同一资源的 `max_pages` 为累计上限，Gitee 多状态请求共享额度。页数截断产出不完整来源及部分失败状态。
 
+Gitee Issue 的服务器下一页链接可能带内部排序值 `sort=created_at`，同一API却拒绝该值（HTTP400）。采集器在同源/API前缀验证后，仅对此资源的该确切值使用合法拼写 `created`；保留状态、页码、其他参数和凭据绑定。其他平台、资源或排序值不作改写，不通过跳过失败页或放宽页限制造完整状态。
+
 ```json
 {
   "schema_version": 2,
