@@ -1,3 +1,12 @@
+# 2026-10-16：续接发现
+
+- 真实source-v1三月新夹具3/2/1暴露事实规则只接受collectionStatus=complete，而v1合法值为success；新管线回归初次失败后按来源schema区分修复920fb66。旧两月夹具无法发现此问题，仍原样保留，未给空月补0。
+- 首轮新增回归还有测试端显式Jan-Feb范围与默认Jan-Mar coverage不一致，已改为与UI默认相同的空筛选范围；修正后单独保留产品缺陷失败，避免把QA错误算产品故障。
+- R3历史harness在loading时取消勾选属于非法动作；本轮改为真实离开/重挂载并释放原受保护响应，完整主入口0。资源模式独立补核：五项完整复用、页限仅commits复用、unavailable全部fresh，原源/任务不覆盖；不是联网请求节省证明。
+- R4首构建QA把相同空npmrc设作user/global导致double-loading，已保留r4失败，用新r4-02两个独立空配置通过。源码浏览器使用新生产dist，不复用旧root dist。
+- Luna/max运行20119f52工具前fetch failed，主代理未切换模型；主代理审阅不能算独立子代理通过。GUI/Browser插件与MCP未提供，Playwright只补浏览器，系统对话框原生项仍pending。
+- 当前默认完整入口实用PowerShell7.5.7，不沿用旧7.6.5；日志中文终端解码异常未损坏validation.json，仓库路径实际Unicode/存在性核对正确。浏览器没有OS句柄则exit unknown，service/driver由Popen实际保留0。
+
 # 2026-10-15：续接审计
 
 - 完整交接只读核对补充：当前PATH为Node24.15.0/npm11.12.1，不把浏览器工具捆绑Node版本当系统开发环境；两处真实curated同7/15/230但附加baseline-v2数量不同。旧包0.3–0.7实际哈希/资源匹配sidecar。

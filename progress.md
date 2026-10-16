@@ -1,3 +1,11 @@
+# 2026-10-16：离线续接与事实兼容修复
+
+- 从clean f29d0cb接手，P0新保护before1280文件/0跳过，未操作真实成果、凭据或未知实例；证据根`build/acceptance/continuation-20261016-01a14236/`。
+- `920fb66`修复source-v1的success状态被事实规则误按v2 complete拒绝；原状态仍进入证据，不提升unknown/缺月/actor身份。新增真实合成collector至API/JS/CSV/HTML的三种v1全链路回归和前端状态反向拒绝。
+- 修复后定向5通过；实际默认完整Python1110 passed/5 skipped、frontend218及编译/CLI/PS5.1/7/生产构建/桌面边界全0。R3最终c426源浏览器主入口0、资源逐项与旧源不变补查通过；R4当前源148断言全true、17图8下载、页面异常0，宽窄事实/三月Enter焦点/离线HTML实际审阅。
+- R3与R4 driver/service实际均0/0，19305/19306独占bind确认释放；浏览器OS退出码unknown。Luna/max只读审阅fetch failed，未换模型/未算独立复核。
+- [本轮验收](docs/experiments/offline_continuation_acceptance_2026-10-16.md)记录失败轮次与限制；新修复候选包/保护after继续收尾，R2剩余原生、R3 A/C/R4原生及条件联网/研究仍pending，不标四轮完成。
+
 # 2026-10-15：恢复推进
 
 - 最新用户要求完整项目交接：新增docs/PROJECT_HANDOFF_2026-10-15.md，含全系统而非仅R3/R4，README/docs索引已导航。两处curated只读核对均7仓库/15运行/230月、全部v1无source；仓库另有15个离线baseline-v2，旧workspace无。0.3–0.7五个旧EXE实际SHA/资源与sidecar全部一致。

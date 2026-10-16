@@ -8,6 +8,8 @@
 
 ## 当前状态
 
+2026-10-16续接：已修复source-v1完整三月提交事实漏报（`920fb66`）；最新源码完整回归 **1110 passed / 5 skipped**、前端 **218 passed**。R3 A最终源浏览器主入口通过，R4当前源148项断言/三月键盘证据与宽窄离线HTML已补；最新修复候选包正收尾，原生/联网与四轮整体仍未完成。详见[本轮验收与下一步](docs/experiments/offline_continuation_acceptance_2026-10-16.md)。以下保留10月15日及更早基线。
+
 第3轮资源复用、有界备份恢复及第4轮事实摘要、可选贡献结构已接入，当前产品为 **0.8.0 候选**。2026-10-15已修复归档版本与v1/v2扩展兼容，clean c426992完整回归 **1107 passed / 5条件skip**、前端 **217 passed**，编译/CLI/生产构建及桌面边界通过；A/C/R4三个独立新包已构建并核身份。浏览器完整记录和逐包原生验收仍待收口，尚未宣称本轮交付通过；第2轮0.7.0旧包继续保留。使用见[比较指南](docs/comparison_reading.md)、[归档操作](docs/curated_archive_workflow.md)、[事实摘要](docs/dashboard_fact_summary.md)与[贡献扩展契约](docs/contributor_extensions_contract.md)，当前证据及剩余动作见[完整项目交接](docs/PROJECT_HANDOFF_2026-10-15.md)、[独立进度交接](docs/plans/development_progress_handoff_2026-10-15.md)和[37项实施状态](docs/plans/development_execution_status_2026-10-12.md)；真实联网按用户选择待验收。
 
 四轮推进的第1轮离线功能已交付，当轮源码 **0.6.0**；[首轮新包](dist/windows-round1-20261012-01a129b9-03/ProjectHealthStudio.exe)来自clean `d87e624`。完整服务器等待、工作区查看恢复和冻结诊断预览/保存已实现，实际浏览器及同源EXE保存、取消、失败保留、跨工作区重开/重置和离线HTML通过。详见[首轮验收](docs/experiments/development_round1_acceptance_2026-10-12.md)、[交接](docs/plans/development_round1_handoff_2026-10-12.md)和[37项实施状态](docs/plans/development_execution_status_2026-10-12.md)。第三至四轮继续实施；以下0.5.0及更早记录为各轮当时的历史交付。

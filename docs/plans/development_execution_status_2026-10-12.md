@@ -6,6 +6,8 @@
 
 2026-10-15恢复推进：用户明确恢复，目标active；本轮实际起点clean60c5d57/0.7.0。原8个R4候选已提交，N3两项既有失败已修。当前clean产品冻结c426992/0.8.0，实际完整入口1107 passed/5条件skip、前端217及全部阶段exit0；A/C/R4已分别构建新目录包并核身份，原生仍待验收。用户随后要求[完整项目交接](../PROJECT_HANDOFF_2026-10-15.md)，现未新开验收，三个pending_init子代理回合已中断；保护after1274项无变化/0跳过，15:08宿主专用端口无监听。旧10月13状态及[本轮推进快照](development_progress_handoff_2026-10-15.md)保留作历史，最新现场以完整交接第14节为准。真实联网仍pending，完整离线交付尚未收口。
 
+2026-10-16续接：`920fb66`修复source-v1事实完成状态误判，新增真实三月管线及缺月/unknown边界；最新默认完整1110 passed/5 skipped、frontend218与全部阶段0。R3 A c426最终源/正确dist浏览器主入口0，R4修复源148断言/17图/8下载；三月事实宽窄、Enter焦点和离线HTML已有主代理实际审阅。Luna/max工具前fetch failed不算独立复核，新修复包与保护after继续收尾，原生/研究/联网仍pending。详见[最新验收](../experiments/offline_continuation_acceptance_2026-10-16.md)，上段及表内10月15数字保留其历史适用范围。
+
 | 小任务 | 状态 | 责任与当前证据/出口 |
 | --- | --- | --- |
 | R1-01 完整Retry-After | implemented / targeted_passed | 完整服务器等待、可取消及每请求累计预算；GitHub既有行为复用。34项离线定向测试通过，日志 `r1/ingestion/pytest-a02.log`；真实服务器仍待R1-07 |
@@ -25,7 +27,7 @@
 | R2-07 第2轮交付 | evidence_recorded / native_followup | 60c5d57等已补验收文档、after（1256未变/1有意模型配置变更）、宽窄及A/B/导出核对。旧报告收口但仍有退出unknown/未同步结论；10月15新独占worker复核原生07/08两模式与03/04v2导航既有图，不重复已足项，补必要重开/键盘/离线读取/可靠句柄 |
 | R3-01 复用资格来源 | implemented / targeted_passed | d644934；严格请求指纹、稳定身份、完整资源证明、原快照与当前权限门禁；纳入主代理103项实际定向测试 |
 | R3-02 采集资源复用 | implemented / targeted_passed | a22e2c5；GitHub/Gitee/GitLab新run、流式校验复制、部分资源第一页重采及原身份/快照来源。主审补GitHub异常导入与重复JSON拒绝；103 passed/exit0（resource-reuse-root04），真实请求节省pending |
-| R3-03 A组任务/交付 | implemented / regression_passed / browser_in_progress / package_built | 13d2073/c5ea1db来源/显式复用/CLI/UI；原141/194项是对应旧源结果。10月15冻结60c5实际UI完整fresh/reuse/fallback主路径已跑，QA误匹配/轮询失败保留，限定场景复验继续。新A包来自clean c426992/0.8.0、exit0/身份已核，原生仍待验收 |
+| R3-03 A组任务/交付 | implemented / regression_passed / source_browser_passed / package_built / native_pending | 13d2073/c5ea1db来源/显式复用/CLI/UI；原141/194项是对应旧源结果。10月15冻结60c5实际UI完整fresh/reuse/fallback主路径已跑，QA误匹配/轮询失败保留，限定场景复验继续。新A包来自clean c426992/0.8.0、exit0/身份已核，原生仍待验收 |
 | R3-04 10/100/1000基准 | server_ui_measured / acceptance_limits | 270观察/30组/60实际HTTP worker均exit0，n=3新进程及n=15热读；1000项runs热p50约10.89秒。独立派生UI矩阵每规模3样本，1000页面就绪p50 12.36秒、四仓3.77秒；未清OS缓存，不称磁盘冷读或即时加载 |
 | R3-05 实证优化 | server_ui_measured / native_pending | 2e3a5c1；control/library一次严格枚举，无持久缓存。108实际HTTP观察/24worker全0，读取减半；1000热p50 19.68→11.39秒。3070a97更新[测量记录](../experiments/development_round3_performance_acceptance_2026-10-12.md)，12图主审、100/1000资料库loading及10项服务1/1/浏览器退出unknown保留，不代替原生 |
 | R3-06 有界备份格式 | implemented / targeted_passed | 标准库ZIP、3必需+calibrated可选、v1/v2严格校验、摘要/容量/源复核；14项生成器测试及8f82851入口已纳入227项定向。原生文件窗口仍待C组验收 |
@@ -36,10 +38,10 @@
 | R3-11 第3轮汇总 | pending | A/C分组证据，B/D按实际适用，保护及限制交接 |
 | R4-01 事实规则 | contract_frozen | 2078544；同一严格快照、连续完整三月、固定规则/分母/历史参数，不称因果或平台校准 |
 | R4-02 事实纯计算 | implemented / targeted_passed | df0a86b；严格快照/原13指标/内嵌两模型推导三月事实，0/null/缺月/部分有明确边界；实际npm188包含其9项，UI另属R4-03 |
-| R4-03 事实UI/HTML | implemented / regression_passed / browser_script_completed / visual_partial / native_pending | d50aff0同一冻结摘要/HTML及逐月依据；本轮217前端/完整回归全0。最终c426与正确新包dist的execution06实存134项成功断言/10图/7下载，含0/null、v1/v2、迟到、逐月焦点、CSV/离线HTML；部分截图主审。全部事实卡/可见焦点视觉、退出/独立验收及新EXE未收口。旧dist/QA失败保留 |
+| R4-03 事实UI/HTML | implemented / regression_passed / current_source_browser_passed / visual_partial / native_pending | d50aff0同一冻结摘要/HTML及逐月依据；本轮217前端/完整回归全0。最终c426与正确新包dist的execution06实存134项成功断言/10图/7下载，含0/null、v1/v2、迟到、逐月焦点、CSV/离线HTML；部分截图主审。全部事实卡/可见焦点视觉、退出/独立验收及新EXE未收口。旧dist/QA失败保留 |
 | R4-04 集中度 | implemented / targeted_passed | 534a6b2；正整数作者ID及明确非Bot子集Top1/Top3，GitLab原生作者未知，身份/窗口/资源完整性独立；主代理52项实际通过，尚未接可选成果链路 |
 | R4-05 月度留存 | implemented / targeted_passed | dfa35b3；相邻严格UTC月、同scope与可辨识非Bot账号集合，完整空当前可0、空基期/不完整null，分母/观察交集/身份局限独立输出且不持久个人ID。作者模块81项纳入主代理102项定向与默认986项全量，扩展链路另待R4-06 |
-| R4-06 可选成果链路 | implemented / compatibility_regression_passed / browser_in_progress | 旧CLI/API/导入/面板/导出及合成v2浏览器证据保留。10月15 b95d7d2/a9684e3修扩展严校验/归档版本、v1受保护读取与投影、v2独立schema；112/77定向、当前1107/217完整全0。最终UI/新包继续验。显式CLI生成，不宣称普通新任务自动产出 |
+| R4-06 可选成果链路 | implemented / compatibility_regression_passed / source_browser_passed / native_pending | 旧CLI/API/导入/面板/导出及合成v2浏览器证据保留。10月15 b95d7d2/a9684e3修扩展严校验/归档版本、v1受保护读取与投影、v2独立schema；112/77定向、当前1107/217完整全0。最终UI/新包继续验。显式CLI生成，不宣称普通新任务自动产出 |
 | R4-07 验证协议 | tool_protocol_committed / research_pending | 678aa8f已提交协议与工具；真实最低样本/分层/接受标准及独立参考条件仍未冻结，软件协议不等于研究接受方案完成 |
 | R4-08 v2验证工具 | implemented / targeted_recorded / delivery_pending | 678aa8f已审阅提交，29项相关定向及后续全量有记录；同path/remote ID跨实例、时间泄漏、AI-only insufficient、pending/缺参考/隐私及CLI边界。只draft/insufficient、不产生passed或校准结论；当轮新包与实际交接待补 |
 | R4-09 真实评价/模型 | pending（条件不足） | 未提供真实样本/独立标签/验证集；不改旧模型 |
