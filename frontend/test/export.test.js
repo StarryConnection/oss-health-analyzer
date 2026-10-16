@@ -41,8 +41,10 @@ test("CSV round trip retains 13 metrics, UTF-8, zero, null and quoted reasons", 
   assert.equal(data.commit_count, "0");
   assert.equal(data.pr_merge_rate, "");
   assert.equal(data.baseline_v1_score, "");
-  assert.deepEqual(headers.slice(0, 6), ["export_schema_version", "repo", "source_run_id",
-    "generated_at_utc", "selected_start_period", "selected_end_period"]);
+  assert.deepEqual(headers.slice(0, 8), ["export_schema_version", "repo", "source_run_id",
+    "generated_at_utc", "selected_start_period", "selected_end_period", "period", "period_start_utc"]);
+  assert.equal(headers.includes("commit_time_basis"), false);
+  assert.ok(JSON.parse(data.statistical_limitations_json).some(value => value.includes("v1 导出保持原 CSV 列顺序")));
   assert.deepEqual(JSON.parse(data.coverage_reasons_json), ['缺少"来源",信息\n请核对']);
   assert.ok(!artifact.content.includes("SHOULD_NOT_EXPORT"));
 });
@@ -58,7 +60,13 @@ function v2Snapshot(platform = "gitee", repositoryId = "repo-identity-a") {
   state.summary.schema_version = 2;
   state.summary.repository_identity = repositoryIdentity;
   state.summary.generated_at = "2026-10-11T00:00:00Z";
-  state.summary.source = { api: "v5", fetched_at: "2026-10-11T00:00:00Z" };
+  state.summary.source = {
+    api: "v5",
+    fetched_at: "2026-10-11T00:00:00Z",
+    commit_time_basis: "committed_at",
+    resources: { commits: { collection: { time_field: platform === "gitlab"
+      ? "committed_date" : "commit.committer.date" } } }
+  };
   state.metrics.schema_version = 2;
   state.metrics.repository_identity = repositoryIdentity;
   state.metrics.items[0].schema_version = 2;
@@ -82,11 +90,13 @@ test("v2 CSV prefixes the full identity and source evidence while retaining miss
     "instance_url", "remote_id", "repository_path", "visibility", "repository_id", "repo",
     "source_run_id", "generated_at_utc", "selected_start_period", "selected_end_period",
     "source_evidence_json"]);
+  assert.equal(headers[14], "commit_time_basis");
   const data = Object.fromEntries(headers.map((key, index) => [key, values[index]]));
   assert.equal(data.export_schema_version, "2");
   assert.equal(data.schema_version, "2");
   assert.equal(data.platform, "gitee");
   assert.equal(data.repository_id, "repo-identity-a");
+  assert.equal(data.commit_time_basis, "committed_at");
   assert.deepEqual(JSON.parse(data.coverage_reasons_json), ["issues_incomplete", "missing_month"]);
   assert.deepEqual(JSON.parse(data.statistical_limitations_json).slice(-1), ["健康度模型为迁移应用，尚未针对该平台校准。"]);
   assert.ok(JSON.parse(data.source_evidence_json).resources);
@@ -94,6 +104,17 @@ test("v2 CSV prefixes the full identity and source evidence while retaining miss
   assert.match(generateDashboardExport("html", state).content, /issues_incomplete/);
   assert.match(generateDashboardExport("html", state).content, /<h3>逐月覆盖原因<\/h3>/);
   assert.match(generateDashboardExport("html", state).content, /source_evidence/);
+});
+
+test("dashboard export surfaces Commit time basis and fails on contradictory source declarations", () => {
+  const state = v2Snapshot("gitee");
+  const [headers, values] = parseCsv(generateDashboardExport("csv", state).content);
+  assert.equal(values[headers.indexOf("commit_time_basis")], "committed_at");
+  assert.match(generateDashboardExport("html", state).content,
+    /Commit 时间口径：提交时间（按提交者提交时间归月）/);
+
+  state.coverage.resources.push({ resource: "commits", collection: { time_field: "authored_date" } });
+  assert.throws(() => generateDashboardExport("csv", state), /Commit 时间口径声明不一致/);
 });
 
 test("dashboard CSV and HTML preserve resource origin for legacy and platform runs", () => {
@@ -140,6 +161,7 @@ test("v2 GitLab exports expose MR wording and filenames distinguish identical pa
   const first = generateDashboardExport("html", v2Snapshot("gitlab", "gitlab-com-1042"));
   const second = generateDashboardExport("html", v2Snapshot("gitlab", "self-hosted-1042"));
   assert.match(first.content, /对应 MR/);
+  assert.match(first.content, /Commit 时间口径：提交时间（按提交者提交时间归月）/);
   assert.notEqual(first.filename, second.filename);
   assert.match(first.content, /https:\/\/gitlab\.example\.edu\/gitlab/);
 });

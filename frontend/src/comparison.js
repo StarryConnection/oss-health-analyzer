@@ -7,6 +7,7 @@ import {
   runIdentity,
   sameRepositoryIdentity
 } from "./workspace.js";
+import { commitTimeBasisEvidence, resolveSnapshotCommitTimeBasis } from "./commitTimeBasis.js";
 
 export const COMPARISON_METRICS = Object.freeze([
   "commit_count",
@@ -238,9 +239,10 @@ function sourceBasis(snapshot) {
       return { status: "unknown", reason: "source_basis_unknown", signature: null, resources: [] };
     }
     const actorStatus = evidence.actor_identity?.status ?? "not_applicable";
-    const timeField = declared.time_field ?? null;
+    const timeField = declared.collection?.time_field ?? declared.time_field ?? null;
+    const legacyCompositeTimeField = timeField === "commit.author.date|authored_date|commit.committer.date|committed_date";
     if ((typeof timeField !== "string" && timeField !== null) ||
-        (timeField !== null && !/^[a-z][a-z0-9_.]{0,79}$/.test(timeField)) ||
+        (timeField !== null && !/^[a-z][a-z0-9_.]{0,79}$/.test(timeField) && !legacyCompositeTimeField) ||
         (actorStatus !== "not_applicable" && !["complete", "incomplete", "unknown"].includes(actorStatus))) {
       return { status: "unknown", reason: "source_basis_unknown", signature: null, resources: [] };
     }
@@ -377,12 +379,16 @@ function prepareSnapshot(input) {
     summary: input.summary ?? null,
     metricsAvailable: input.metrics != null,
     coverage: input.coverage ?? null,
+    health: input.health ?? null,
+    calibratedHealth: input.calibratedHealth ?? null,
     metricRows,
     coveragePeriods,
     models
   };
   prepared.periods = periodsFor(prepared);
   prepared.sourceBasis = sourceBasis(prepared);
+  prepared.commitTimeBasis = resolveSnapshotCommitTimeBasis(prepared);
+  prepared.commitTimeBasisEvidence = commitTimeBasisEvidence(prepared);
   return prepared;
 }
 
@@ -418,6 +424,15 @@ function validateSelections(mode, inputs) {
       : first.repo === second.repo;
     if (!sameRepository) fail("different_repositories");
     if (first.runId === second.runId) fail("duplicate_run");
+  }
+  if (snapshots.some(item => item.commitTimeBasis.status === "mismatch")) {
+    fail("commit_time_basis_mismatch");
+  }
+  if (snapshots.some(item => item.commitTimeBasis.status !== "known")) {
+    fail("commit_time_basis_unknown");
+  }
+  if (new Set(snapshots.map(item => item.commitTimeBasis.basis)).size > 1) {
+    fail("commit_time_basis_mismatch");
   }
   return snapshots;
 }
@@ -585,7 +600,8 @@ function compareModel(modelKey, snapshots, monthData) {
         platform: source.platform ?? null,
         instanceUrl: source.instanceUrl ?? null,
         identityBasis: source.identityBasis ?? "unknown",
-        resources: source.resources ?? []
+        resources: source.resources ?? [],
+        commitTimeBasis: snapshot.commitTimeBasis
       }
     };
   });
@@ -667,8 +683,11 @@ function selectionProjection(snapshot) {
       platform: snapshot.sourceBasis.platform ?? null,
       instanceUrl: snapshot.sourceBasis.instanceUrl ?? null,
       identityBasis: snapshot.sourceBasis.identityBasis ?? "unknown",
-      resources: snapshot.sourceBasis.resources ?? []
-    }
+      resources: snapshot.sourceBasis.resources ?? [],
+      commitTimeBasis: snapshot.commitTimeBasis
+    },
+    commitTimeBasis: snapshot.commitTimeBasis,
+    commitTimeBasisEvidence: snapshot.commitTimeBasisEvidence
   };
 }
 

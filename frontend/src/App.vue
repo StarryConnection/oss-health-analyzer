@@ -218,6 +218,7 @@
           <span>{{ formatRunPeriodRange(selectedRun) }}</span>
           <span class="dot-separator">·</span>
           <span>{{ selectedRun.period_count }} 个月</span>
+          <span class="commit-time-basis-label">Commit 时间口径：{{ commitTimeBasis.label }}</span>
           <span class="health-availability" :class="{ available: selectedRun.health_available }">
             <i></i>{{ selectedRun.health_available ? "健康度结果可用" : "暂无健康度结果" }}
           </span>
@@ -661,6 +662,7 @@ import { readRunSnapshot } from "./comparisonApi.js";
 import { buildComparisonExportSnapshot, comparisonRowsAsCsv, comparisonHtmlReport,
   comparisonExportFilename } from "./comparisonExport.js";
 import { generateDashboardExport, saveDashboardExport } from "./export.js";
+import { resolveCommitTimeBasis, resolveSnapshotCommitTimeBasis } from "./commitTimeBasis.js";
 import { defaultViewPreferences } from "./viewPreferences.js";
 import { createNativeViewPreferences } from "./nativeViewPreferences.js";
 import { createNativeLibraryMetadata } from "./nativeLibraryMetadata.js";
@@ -833,6 +835,21 @@ const calibrationNotice = computed(() => {
 const dashboardIdentity = computed(() =>
   [selectedKey.value, startPeriod.value, endPeriod.value].join("\u0000")
 );
+const commitTimeBasis = computed(() => {
+  const schemaVersion = selectedRun.value?.schema_version === 2 ? 2 : 1;
+  const platform = selectedRun.value?.repository_identity?.platform ?? "github";
+  if (!selectedRun.value || loadedDashboardIdentity.value !== dashboardIdentity.value) {
+    return resolveCommitTimeBasis({ schemaVersion, platform, timeField: null, hasTimeField: true });
+  }
+  return resolveSnapshotCommitTimeBasis({
+    schemaVersion,
+    repositoryIdentity: selectedRun.value.repository_identity,
+    summary: summary.value,
+    health: health.value,
+    calibratedHealth: calibratedHealth.value,
+    coverage: coverage.value
+  });
+});
 const diagnosticCoverage = computed(() =>
   !loading.value && !coverageReadFailed.value &&
   loadedDashboardIdentity.value === dashboardIdentity.value ? coverage.value : null

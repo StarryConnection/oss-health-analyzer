@@ -171,6 +171,7 @@
             <div class="comparison-load-meta">
               <span>覆盖：{{ coverageLabel(item.snapshot.coverage?.status) }}</span>
               <span>健康结果：{{ healthAvailability(item.snapshot) }}</span>
+              <span>Commit 时间口径：{{ commitTimeBasisFor(item.snapshot).label }}</span>
               <span>来源口径：{{ sourceBasisLabel(sourceBasisFor(item.runIdentity)) }}</span>
             </div>
             <div v-if="resourceRows(item.snapshot).length" class="comparison-resource-list">
@@ -387,6 +388,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import ChartPanel from "./ChartPanel.vue";
 import { buildComparisonSnapshot } from "../comparison.js";
+import { commitTimeBasisLabel, resolveSnapshotCommitTimeBasis } from "../commitTimeBasis.js";
 import { createComparisonLoader, COMPARISON_ITEM_LIMIT } from "../comparisonLoader.js";
 import { filterAndSortRuns } from "../runLibrary.js";
 import {
@@ -683,7 +685,7 @@ const comparisonResult = computed(() => {
 const comparisonSnapshot = computed(() => comparisonResult.value.snapshot);
 const comparison = computed(() => comparisonSnapshot.value || null);
 const canExport = computed(() => props.exportAvailable && trustedWorkspaceId.value &&
-  !windowError.value && !selectionConflict.value && selectionValid.value &&
+  !windowError.value && !selectionConflict.value && !comparisonResult.value.error && selectionValid.value &&
   loaderState.value.items.length === selectedRunCount.value &&
   loaderState.value.items.every((item) => item.status === "success" || item.status === "error"));
 const selectedMetricDefinition = computed(() =>
@@ -948,7 +950,21 @@ function loadStatusLabel(value) {
 
 function sourceBasisLabel(source) {
   if (!source || source.status !== "known") return "未知来源口径";
-  return `${source.platform || "未知平台"} · ${source.instanceUrl || "未知实例"} · ${source.identityBasis === "repository_identity" ? "稳定仓库身份" : "旧版仓库路径"}`;
+  return `${source.platform || "未知平台"} · ${source.instanceUrl || "未知实例"} · ${source.identityBasis === "repository_identity" ? "稳定仓库身份" : "旧版仓库路径"} · ${commitTimeBasisLabel(source.commitTimeBasis)}`;
+}
+
+function commitTimeBasisFor(snapshot) {
+  return resolveSnapshotCommitTimeBasis(snapshot);
+}
+
+function comparisonErrorMessage(code) {
+  if (code === "commit_time_basis_mismatch") {
+    return "所选运行的 Commit 时间口径不一致，已阻止整份直接比较；请只选择同为旧口径或同为提交时间口径的运行。";
+  }
+  if (code === "commit_time_basis_unknown") {
+    return "至少一个运行的 Commit 时间口径未知，已阻止整份直接比较；不会默认按新提交时间解释。";
+  }
+  return "所选运行的比较依据无效，无法生成直接比较结果。";
 }
 
 function sourceStageLabel(status) {

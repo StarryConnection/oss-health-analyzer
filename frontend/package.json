@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test test/analysisWizard.test.js test/api.test.js test/workspace.test.js test/export.test.js test/dashboardExport.test.js test/viewPreferences.test.js test/viewPreferenceLifecycle.test.js test/nativeViewPreferences.test.js test/nativeLibraryMetadata.test.mjs test/diagnostics.test.js test/diagnosticReportAction.test.js test/runLibrary.test.mjs test/libraryMetadata.test.mjs test/comparisonLoader.test.mjs test/comparisonApi.test.mjs test/comparison.test.mjs test/insights.test.mjs test/comparisonExport.test.mjs test/contributorStructure.test.mjs test/dashboardDataLoading.test.mjs"
+    "test": "node --test test/analysisWizard.test.js test/api.test.js test/workspace.test.js test/export.test.js test/dashboardExport.test.js test/viewPreferences.test.js test/viewPreferenceLifecycle.test.js test/nativeViewPreferences.test.js test/nativeLibraryMetadata.test.mjs test/diagnostics.test.js test/diagnosticReportAction.test.js test/runLibrary.test.mjs test/libraryMetadata.test.mjs test/comparisonLoader.test.mjs test/comparisonApi.test.mjs test/comparison.test.mjs test/commitTimeBasis.test.mjs test/insights.test.mjs test/comparisonExport.test.mjs test/contributorStructure.test.mjs test/dashboardDataLoading.test.mjs"
   },
   "dependencies": {
     "echarts": "^5.6.0",

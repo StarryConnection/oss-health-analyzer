@@ -68,10 +68,12 @@ function metricValues(overrides = {}) {
 
 function resourceEvidence() {
   return Object.fromEntries(RESOURCES.map(name => [name, {
-    collection: { status: "complete" },
+    collection: {
+      status: "complete",
+      time_field: name === "commits" ? "authored_date" : "created_at"
+    },
     processing: { status: "success" },
-    actor_identity: { status: "complete" },
-    time_field: name === "commits" ? "authored_date" : "created_at"
+    actor_identity: { status: "complete" }
   }]));
 }
 
@@ -319,6 +321,56 @@ test("comparison exports retain old resource snapshots and reject cross-instance
   alpha.summary.source.resource_provenance.resources.commits.source_repository_identity = beta.repositoryIdentity;
   assert.throws(() => build("repositories", [successItem(alpha), successItem(beta)]),
     error => error.code === "invalid_resource_provenance");
+});
+
+test("comparison export freezes, labels and verifies the Commit time basis", () => {
+  const first = successItem(v2Snapshot({ repo: "group/time-a", remoteId: "15" }));
+  const second = successItem(v2Snapshot({ repo: "group/time-b", remoteId: "16" }));
+  for (const item of [first, second]) {
+    item.snapshot.summary.source.commit_time_basis = "committed_at";
+    item.snapshot.summary.source.resources.commits.collection.time_field = "committed_date";
+    item.snapshot.health.source = structuredClone(item.snapshot.summary.source);
+  }
+  const output = build("repositories", [first, second]);
+  assert.equal(output.selections[0].commitTimeBasis.basis, "committed_at");
+  assert.equal(output.selections[0].sourceEvidence.commitTimeBasis.basis, "committed_at");
+  const csv = comparisonRowsAsCsv(output);
+  assert.equal(parseCsv(csv).find(row => row.record_type === "selection").commit_time_basis, "committed_at");
+  assert.match(comparisonHtmlReport(output), /Commit 时间口径/);
+  assert.match(comparisonHtmlReport(output), /提交时间（按提交者提交时间归月）/);
+
+  const changed = structuredClone(output);
+  changed.selections[0].commitTimeBasis = {
+    status: "known", basis: "authored_with_committer_fallback",
+    label: "作者时间优先，缺失时回退提交时间（旧口径）"
+  };
+  assert.throws(() => comparisonRowsAsCsv(changed),
+    error => error.code === "commit_time_basis_metadata_mismatch");
+  assert.throws(() => comparisonHtmlReport(changed),
+    error => error.code === "commit_time_basis_metadata_mismatch");
+  const changedFrozenBasis = structuredClone(output);
+  changedFrozenBasis.selections[0].sourceBasis.commitTimeBasis = {
+    status: "known", basis: "authored_with_committer_fallback",
+    label: "作者时间优先，缺失时回退提交时间（旧口径）"
+  };
+  assert.throws(() => comparisonRowsAsCsv(changedFrozenBasis),
+    error => error.code === "commit_time_basis_metadata_mismatch");
+});
+
+test("comparison export cannot bypass mixed or unknown commit time basis", () => {
+  const old = successItem(v2Snapshot({ repo: "group/time-old", remoteId: "17" }));
+  const current = successItem(v2Snapshot({ repo: "group/time-new", remoteId: "18" }));
+  current.snapshot.summary.source.commit_time_basis = "committed_at";
+  current.snapshot.summary.source.resources.commits.collection.time_field = "committed_date";
+  for (const items of [[old, current]]) {
+    assert.throws(() => buildComparisonExportSnapshot({
+      mode: "repositories", startPeriod: "2025-01", endPeriod: "2025-01", items
+    }), error => error.code === "commit_time_basis_mismatch");
+  }
+  current.snapshot.summary.source.resources.commits.collection.time_field = "future_timestamp";
+  assert.throws(() => buildComparisonExportSnapshot({
+    mode: "repositories", startPeriod: "2025-01", endPeriod: "2025-01", items: [current, old]
+  }), error => error.code === "commit_time_basis_unknown");
 });
 
 test("repository-mode export preserves 13 metric units, zero/null/missing rows and model evidence", () => {

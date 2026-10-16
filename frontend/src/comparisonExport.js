@@ -1,4 +1,6 @@
 import { buildComparisonSnapshot, COMPARISON_METRICS } from "./comparison.js";
+import { commitTimeBasisEvidence, commitTimeBasisLabel, resolveCommitTimeBasisFromEvidence,
+  resolveSnapshotCommitTimeBasis } from "./commitTimeBasis.js";
 import { METRIC_COLUMNS } from "./export.js";
 import {
   isCoverageDocumentFor,
@@ -277,6 +279,9 @@ function validateSnapshot(snapshot, run, window) {
         : summary.schema_version === 2)) {
     fail("artifact_identity_mismatch");
   }
+  if (resolveSnapshotCommitTimeBasis(snapshot).status === "mismatch") {
+    fail("commit_time_basis_mismatch");
+  }
   if (!isMetricsDocumentFor(snapshot.metrics, options) || !isCoverageDocumentFor(snapshot.coverage, options)) {
     fail("invalid_success_snapshot");
   }
@@ -396,10 +401,13 @@ function projectSourceEvidence(snapshot) {
       start: safeUtcInstant(coverage.requested_window.start),
       endExclusive: safeUtcInstant(coverage.requested_window.end_exclusive)
     } : null,
+    commitTimeBasis: resolveSnapshotCommitTimeBasis(snapshot),
+    commitTimeBasisEvidence: commitTimeBasisEvidence(snapshot),
     resources: RESOURCE_KEYS.map(name => {
       const source = sourceResources?.[name] ?? {};
       const evidence = coverageResources?.[name] ?? {};
-      const timeField = source.time_field;
+      const timeField = source.collection?.time_field ?? source.time_field;
+      const legacyCompositeTimeField = timeField === "commit.author.date|authored_date|commit.committer.date|committed_date";
       return {
         name,
         coverageStatus: statusValue(evidence.status, ["full", "partial", "missing", "unknown", "unavailable"]),
@@ -409,7 +417,8 @@ function projectSourceEvidence(snapshot) {
           ["complete", "incomplete", "unavailable", "success", "partial", "unknown"]),
         actorIdentityStatus: statusValue(source.actor_identity?.status,
           ["complete", "incomplete", "unavailable", "unknown", "not_applicable"]),
-        timeField: typeof timeField === "string" && /^[a-z][a-z0-9_.]{0,79}$/.test(timeField)
+        timeField: typeof timeField === "string" &&
+          (/^[a-z][a-z0-9_.]{0,79}$/.test(timeField) || legacyCompositeTimeField)
           ? timeField
           : null,
         reasons: [...new Set((Array.isArray(evidence.reasons) ? evidence.reasons : [])
@@ -722,8 +731,10 @@ export function buildComparisonExportSnapshot({
       fail("unverified_comparison");
     }
     verifiedComparison = expected;
-  } else if (validatedItems.length === successfulIndices.length && enoughSuccessful) {
-    fail("comparison_required");
+  } else if (enoughSuccessful) {
+    // A raw partial export may omit cross-run results, but cannot bypass their basis guard.
+    buildComparisonSnapshot({ mode, snapshots: successfulSnapshots });
+    if (validatedItems.length === successfulIndices.length) fail("comparison_required");
   }
 
   const minimumCount = mode === "runs" ? 2 : 2;
@@ -761,6 +772,12 @@ export function buildComparisonExportSnapshot({
     const sourceBasis = comparisonSelection
       ? jsonCopy(comparisonSelection.selection.sourceBasis)
       : null;
+    const basis = comparisonSelection
+      ? jsonCopy(comparisonSelection.selection.commitTimeBasis)
+      : snapshot ? resolveSnapshotCommitTimeBasis(snapshot) : null;
+    const basisEvidence = comparisonSelection
+      ? jsonCopy(comparisonSelection.selection.commitTimeBasisEvidence)
+      : snapshot ? commitTimeBasisEvidence(snapshot) : null;
     return {
       itemIndex,
       status: item.status,
@@ -775,6 +792,8 @@ export function buildComparisonExportSnapshot({
           : null,
       metadata: metadataFor(validatedMetadata, run),
       sourceBasis,
+      commitTimeBasis: basis,
+      commitTimeBasisEvidence: basisEvidence,
       sourceEvidence: projectSourceEvidence(snapshot),
       models: snapshot ? projectRawModels(snapshot) : { baseline: null, calibrated: null },
       months,
@@ -847,6 +866,44 @@ function checkedProjection(value) {
   } catch {
     fail("invalid_export_projection");
   }
+  const successful = value.selections.filter(selection => selection?.status === "success");
+  for (const selection of successful) {
+    const schemaVersion = selection.identity?.schemaVersion;
+    const platform = selection.identity?.platform ?? "github";
+    let metadataMatches = false;
+    try {
+      const expected = resolveCommitTimeBasisFromEvidence({
+        schemaVersion,
+        platform,
+        evidence: selection.commitTimeBasisEvidence
+      });
+      metadataMatches = isRecord(selection.sourceEvidence) &&
+        canonicalJson(expected) === canonicalJson(selection.commitTimeBasis) &&
+        canonicalJson(expected) === canonicalJson(selection.sourceEvidence.commitTimeBasis) &&
+        canonicalJson(selection.commitTimeBasisEvidence) ===
+          canonicalJson(selection.sourceEvidence.commitTimeBasisEvidence) &&
+        (selection.sourceBasis == null ||
+          canonicalJson(expected) === canonicalJson(selection.sourceBasis.commitTimeBasis));
+    } catch {
+      metadataMatches = false;
+    }
+    if (!metadataMatches) fail("commit_time_basis_metadata_mismatch");
+  }
+  const hasDirectComparison = value.comparison.status !== "unavailable" ||
+    value.comparison.comparedCount > 0 || value.comparison.rankingEnabled === true ||
+    value.comparison.months?.union?.length > 0 || value.comparison.months?.intersection?.length > 0 ||
+    value.comparison.models?.baseline != null || value.comparison.models?.calibrated != null;
+  if (hasDirectComparison) {
+    if (successful.some(selection => selection.commitTimeBasis.status === "mismatch")) {
+      fail("commit_time_basis_mismatch");
+    }
+    if (successful.some(selection => selection.commitTimeBasis.status !== "known")) {
+      fail("commit_time_basis_unknown");
+    }
+    if (new Set(successful.map(selection => selection.commitTimeBasis.basis)).size > 1) {
+      fail("commit_time_basis_mismatch");
+    }
+  }
   return value;
 }
 
@@ -868,7 +925,7 @@ const CSV_HEADERS = Object.freeze([
   "item_index", "item_status", "failure_category", "http_status", "identity_schema_version",
   "identity_basis", "platform", "instance_url", "remote_id", "repository_path", "visibility",
   "repository_id", "repo", "source_run_id", "alias", "note", "source_basis_status",
-  "source_basis_json", "source_evidence_json", "period", "period_status", "coverage_status",
+  "commit_time_basis", "source_basis_json", "source_evidence_json", "period", "period_status", "coverage_status",
   "window_status", "metrics_row_present", "metric", "unit", "value", "value_state",
   "value_reason", "period_reasons_json", "model_key", "model_id", "model_parameters_json",
   "configured_components_json", "model_status", "model_definition_comparable",
@@ -919,6 +976,7 @@ function csvIdentityFields(selection) {
     alias: selection.metadata.alias,
     note: selection.metadata.note,
     source_basis_status: selection.sourceBasis?.status ?? "unknown",
+    commit_time_basis: selection.commitTimeBasis?.basis ?? selection.commitTimeBasis?.status ?? "unknown",
     source_basis_json: selection.sourceBasis,
     source_evidence_json: selection.sourceEvidence
   };
@@ -1098,6 +1156,7 @@ export function comparisonHtmlReport(snapshot) {
       ["身份版本", identity.schemaVersion], ["平台", identity.platform],
       ["实例", identity.instanceUrl], ["远端编号", identity.remoteId],
       ["路径", identity.path], ["可见性", identity.visibility], ["仓库身份 ID", identity.repositoryId],
+      ["Commit 时间口径", commitTimeBasisLabel(selection.commitTimeBasis)],
       ["别名", selection.metadata.alias], ["备注", selection.metadata.note],
       ["状态", selection.status], ["失败分类", selection.failure?.category]
     ].filter(([, value]) => value !== undefined && value !== null && value !== "");

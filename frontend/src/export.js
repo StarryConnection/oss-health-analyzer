@@ -9,6 +9,7 @@ import {
 import { buildInsightSummary } from "./insights.js";
 import { insightSummaryHtml } from "./insightPresentation.js";
 import { contributorStructureExportRows } from "./contributorStructure.js";
+import { resolveSnapshotCommitTimeBasis } from "./commitTimeBasis.js";
 export const METRIC_COLUMNS = [
   ["commit_count", "count"], ["issue_opened_count", "count"],
   ["issue_closed_count", "count"], ["pr_opened_count", "count"],
@@ -45,6 +46,9 @@ function matchesSnapshotIdentity(document, identity) {
 
 function snapshotLimitations(snapshot, coverage) {
   const warnings = [...LIMITATIONS, ...(coverage.limitations ?? [])];
+  if (snapshot.schemaVersion !== 2) {
+    warnings.push("v1 导出保持原 CSV 列顺序；Commit 时间口径按旧版作者时间优先、缺失时回退提交时间解释。");
+  }
   const platform = v2Identity(snapshot)?.platform;
   if (platform === "gitee" || platform === "gitlab") {
     warnings.push("健康度模型为迁移应用，尚未针对该平台校准。");
@@ -89,6 +93,10 @@ function exportRows(snapshot) {
   const { repo, runId, startPeriod = "", endPeriod = "", metrics } = snapshot;
   const identity = v2Identity(snapshot);
   const isV2 = snapshot?.schemaVersion === 2;
+  const commitTimeBasis = resolveSnapshotCommitTimeBasis(snapshot);
+  if (commitTimeBasis.status === "mismatch") {
+    throw new Error("Commit 时间口径声明不一致，请重新读取成果后再导出。");
+  }
   if (!repo || !runId || !Array.isArray(metrics?.items) || !metrics.items.length) {
     throw new Error("当前没有可导出的月度成果。");
   }
@@ -218,11 +226,13 @@ function renderCsv(snapshot, rows) {
   const coverage = snapshot.coverage ?? {};
   const identity = v2Identity(snapshot);
   const isV2 = snapshot.schemaVersion === 2;
+  const commitTimeBasis = resolveSnapshotCommitTimeBasis(snapshot);
   const hasLegacyProvenance = !isV2 && snapshot.summary?.source?.resource_provenance != null;
   const prefixHeaders = isV2 ? [
     "export_schema_version", "schema_version", "platform", "instance_url", "remote_id",
     "repository_path", "visibility", "repository_id", "repo", "source_run_id",
-    "generated_at_utc", "selected_start_period", "selected_end_period", "source_evidence_json"
+    "generated_at_utc", "selected_start_period", "selected_end_period", "source_evidence_json",
+    "commit_time_basis"
   ] : [
     "export_schema_version", "repo", "source_run_id", "generated_at_utc", "selected_start_period", "selected_end_period",
     ...(hasLegacyProvenance ? ["source_evidence_json"] : [])
@@ -254,7 +264,8 @@ function renderCsv(snapshot, rows) {
       2, 2, identity.platform, identity.instance_url, identity.remote_id, identity.path,
       identity.visibility, identity.repository_id, snapshot.repo, snapshot.runId,
       snapshot.summary.generated_at, snapshot.startPeriod || rows[0].period,
-      snapshot.endPeriod || rows.at(-1).period, evidence
+      snapshot.endPeriod || rows.at(-1).period, evidence,
+      commitTimeBasis.basis ?? commitTimeBasis.status
     ] : [
       1, snapshot.repo, snapshot.runId, snapshot.summary.generated_at,
       snapshot.startPeriod || rows[0].period, snapshot.endPeriod || rows.at(-1).period,
@@ -302,6 +313,7 @@ function renderHtml(snapshot, rows) {
   const identity = v2Identity(snapshot);
   const isV2 = snapshot.schemaVersion === 2;
   const isGitLab = identity?.platform === "gitlab";
+  const commitTimeBasis = resolveSnapshotCommitTimeBasis(snapshot);
   let insightSummary = null;
   try {
     insightSummary = buildInsightSummary({ ...snapshot, schemaVersion: isV2 ? 2 : 1 });
@@ -379,6 +391,7 @@ function renderHtml(snapshot, rows) {
     ].map(([key, value]) => "<dt>" + escapeHtml(key) + "</dt><dd>" + escapeHtml(value) + "</dd>").join("") +
       "</dl>" : "") +
     (isGitLab ? "<p>合并请求指标沿用 PR 字段名，在 GitLab 中对应 MR。</p>" : "") +
+    "<p>Commit 时间口径：" + escapeHtml(commitTimeBasis.label) + "。</p>" +
     "<p>选择范围：" + escapeHtml(snapshot.startPeriod || rows[0].period) + " 至 " +
     escapeHtml(snapshot.endPeriod || rows.at(-1).period) + "；实际成果 " + rows.length + " 月。</p>" +
     (snapshot.summary?.generated_at
