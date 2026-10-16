@@ -1,3 +1,10 @@
+# 2026-10-17：快照适配与身份质量发现
+
+- Gitee native contributors单响应Hutool446条、Sa-Token81条，无page/per_page；旧通用分页重复20次不是历史完整性证据。真实Hutool另有1条完全无快照键的合法贡献行，不能只改name/email去重就声称全部修好。
+- 3893545按原生单数组保留无键行，并在v2Gitee标准化用snapshot-row:<物理行号>作局部记录键；raw不改，不把位置键/姓名/email/login当账号。GitLab分页无键仍保守拒绝。完整源快照计数/贡献总量不受账号身份不足牵连。
+- 原contributors未累计actor_events使0/0恒报complete；现三档status/reason与事件计数解耦，严格source schema不扩字段、旧v1不变。审查发现17与017别名可能重复计数，主代理统一数值record/user/actor键，两个平台新增回归并复查解决。
+- 最终source1150/5skip/2warning、定向187及真实子资源下游28检查通过，1282保护不变。真实验证其他资源明确not_requested，不能写成四仓完整重采；Commit时间口径未获决定，窗口过滤这一项仍未实施。见[快照修复记录](docs/experiments/contributor_snapshot_acceptance_2026-10-17.md)。
+
 # 2026-10-16：四仓真实联网发现
 
 - Gitee Issue Link含内部sort=created_at，实发第2页400，messages明确sort does not have a valid value；同请求仅改created后200/80条。直接不带sort单页可成功，不能据此归为偶发网络失败。2b88487仅校验同源后正规该精确值，7新测试/真实Sa-Token180条全open队列及Hutool两页200条通过，独立只读审查无发现。

@@ -1,3 +1,12 @@
+# 2026-10-17：贡献者快照与身份质量修复
+
+- 用户截图要求安全窗口分页与快照/身份分级。起点clean c3c3574；Commit现作者时间与API过滤时间可能不同，主代理已请求口径决定尚未获批，不改窗口/时间、不提高20页预算。先完成已授权且独立的第2项。
+- 3893545对Gitee原生contributors单次数组不套page/per_page；next/total_count矛盾仍incomplete；name/email仅快照键，无键原生行各自保留。复用仅该资源语义指纹变更，旧proof拒绝，GitLab保守分页不变。
+- worker按既有actor_identity/status/reason分完整/混合/不可用，保留快照条目数及贡献总量；Gitee无身份行只用JSONL行号局部记录键，绝不变账号。主代理采纳reviewer的P2数值ID别名去重并复核，无遗留；v1不改。
+- 最终真实Hutool446条/6224贡献、Sa-Token81条/2999贡献各一次快照请求，均无稳定账号。元数据+快照经真实下游两仓28检查通过；其余资源明确unavailable/not_requested，未假装全仓空或验收完成。
+- 定向187、全量1150 passed/5符号链接skip/2既有警告、compile0；1282保护0变/0跳过/0增删、宿主不变。首6红灯、原因码测试预期修正、首次匿名行检查失败及worker早期夹具失败均保留。
+- [本轮报告](docs/experiments/contributor_snapshot_acceptance_2026-10-17.md)，证据根window-snapshot-20261017-0124；未前端/视觉/原生/新包，无后台业务实例需关闭。第1项与旧四仓全资源/私有自建仍未完成。
+
 # 2026-10-16：四个公开仓库真实联网测试
 
 - 用户明确指定GitLab runner/cli与Gitee hutool/sa-token；clean2505a03开工，新证据根online-samples-20261016-1020。实际本地.env已有对应Token，仅进程读取，不复制/输出；CLI含尾日09-01～09-30等价UTC结束不含10-01，100条/20页预算不扩大。

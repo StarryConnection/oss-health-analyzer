@@ -8,6 +8,8 @@
 
 ## 当前状态
 
+2026-10-17贡献者快照修复：`3893545`对Gitee原生快照单次读取、身份质量三档及匿名行计数隔离；真实Hutool446条与Sa-Token81条经下游28检查通过，最新Python **1150 passed / 5环境skip**、定向187，1282保护项不变。截图第2项已完成；第1项窗口过滤/Commit时间口径仍待确认，未实施。未做前端/视觉/原生或新包，旧EXE不含修复。详见[快照修复与待决条件](docs/experiments/contributor_snapshot_acceptance_2026-10-17.md)。
+
 2026-10-16四仓真实联网：用户指定的GitLab runner/cli、Gitee hutool/sa-token均取得真实成果并完成双模型，但受历史分页与快照限制均为**部分采集，完整验收未通过**。`2b88487`修复Gitee Issue下一页排序400并真实复验；当前Python **1118 passed / 5环境skip**、raw/API独立181检查通过、1282保护项不变。本轮未做前端/视觉/原生或打包，旧EXE不含修复。详见[四仓联网测试、产物与限制](docs/experiments/public_repository_online_acceptance_2026-10-16.md)。以下保留同日早期基础网络检查及更早历史。
 
 2026-10-16联网测试启动：三平台官方DNS/TLS及无凭据HTTP已实测可达，采集安全逻辑定向 **57 passed**，1282保护项不变。尚未提供具体仓库/私有及自建条件，六类真实采集仍待验收，基础网络可达不代表在线端到端通过。详见[联网检查与续验条件](docs/experiments/platform_online_connectivity_2026-10-16.md)。

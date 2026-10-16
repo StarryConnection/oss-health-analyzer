@@ -12,6 +12,8 @@
 
 2026-10-16联网续接：用户授权GitLab runner/cli及Gitee hutool/sa-token，四仓已执行真实采集/标准化/指标/双模型，均partial；Gitee Issue Link400由2b88487限定修复且真实子资源通过。最新完整Python1118/5环境skip/2既有警告、独立raw/API181通过、1282保护项不变；A/C从未执行更新为已实测partial，B/D/E/F无样本仍pending，GitLab版本403/unknown。没有扩大额外评论、私有、自建、模型研究或视觉/原生。详见[真实联网报告](../experiments/public_repository_online_acceptance_2026-10-16.md)，上述旧条件状态保留其历史适用范围。
 
+2026-10-17贡献者快照续接：3893545修Gitee原生数组重复分页、快照身份质量和数值ID别名去重，真实两快照经下游28检查通过，完整Python1150/5环境skip/2既有警告、定向187、保护1282项不变。本轮仅完成用户截图第2项；第1项窗口过滤涉及Commit作者/提交时间口径，已询问未获批准，未实施。不把贡献者子资源通过当作四仓全资源通过，仍无新包/视觉/原生。详见[快照修复报告](../experiments/contributor_snapshot_acceptance_2026-10-17.md)。
+
 | 小任务 | 状态 | 责任与当前证据/出口 |
 | --- | --- | --- |
 | R1-01 完整Retry-After | implemented / targeted_passed | 完整服务器等待、可取消及每请求累计预算；GitHub既有行为复用。34项离线定向测试通过，日志 `r1/ingestion/pytest-a02.log`；真实服务器仍待R1-07 |
