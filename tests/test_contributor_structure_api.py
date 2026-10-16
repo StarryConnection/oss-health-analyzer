@@ -6,9 +6,14 @@ import json
 from pathlib import Path
 import subprocess
 
+import pytest
 from fastapi.testclient import TestClient
 
 from project_health.analytics import cli as analytics_cli
+from project_health.analytics.health import calculate_health
+from project_health.analytics.metrics import calculate_metrics
+from project_health.ingestion.collector import CollectionRequest, RepositoryCollector
+from project_health.processing.normalizer import process_run
 from project_health.api.control import ControlRuntime, SESSION_HEADER
 from project_health.api.main import create_app
 from project_health.api.context import ProjectRootMiddleware
@@ -61,15 +66,18 @@ def _client_for(root: Path) -> TestClient:
     return TestClient(app, base_url=BASE)
 
 
-def _read_export_projection(snapshot: dict[str, object]) -> dict[str, str]:
-    module = (Path(__file__).resolve().parents[1] / "frontend/src/export.js").as_uri()
+def _read_export_projection(snapshot: dict[str, object]) -> dict[str, object]:
+    frontend = Path(__file__).resolve().parents[1] / "frontend/src"
+    module = (frontend / "export.js").as_uri()
+    insights_module = (frontend / "insights.js").as_uri()
     script = f'''import {{ generateDashboardExport }} from {json.dumps(module)};
+import {{ buildInsightSummary }} from {json.dumps(insights_module)};
 let input = "";
 for await (const chunk of process.stdin) input += chunk;
 const snapshot = JSON.parse(input);
 const csv = generateDashboardExport("csv", snapshot).content;
 const html = generateDashboardExport("html", snapshot).content;
-process.stdout.write(JSON.stringify({{ csv, html }}));
+process.stdout.write(JSON.stringify({{ csv, html, insights: buildInsightSummary(snapshot) }}));
 '''
     result = subprocess.run(
         ["node", "--input-type=module", "-e", script],
@@ -140,6 +148,116 @@ def test_v1_extension_survives_import_protected_read_and_csv_html_projection(tmp
     assert rows[0][headers.index("contributor_structure_top1_share")] == "1"
     assert "贡献结构（可选扩展）" in projection["html"]
     assert "100.0%" in projection["html"]
+
+
+@pytest.mark.parametrize(
+    ("counts", "known_source", "expected_periods", "expected_fact"),
+    [
+        ((3, 2, 1), True, ["2026-01", "2026-02", "2026-03"], True),
+        ((3, 1, 0), True, ["2026-01", "2026-02"], False),
+        ((3, 2, 1), False, ["2026-01", "2026-02", "2026-03"], False),
+    ],
+)
+def test_v1_collector_pipeline_three_month_fact_and_sparse_unknown_boundaries(
+    tmp_path: Path, monkeypatch, counts, known_source, expected_periods, expected_fact,
+) -> None:
+    """Use real v1 artifacts, not hand-filled missing months, for the JS rules/export."""
+    monkeypatch.setenv("API_DATA_BACKEND", "files")
+
+    class SyntheticClient:
+        base_url = "https://api.github.com"
+        token = None
+
+        def get_json(self, path):
+            return {"id": 42, "full_name": "acceptance/three-month", "private": False}
+
+        def paginate(self, path, *, params, max_pages, on_page=None):
+            if on_page:
+                on_page(1)
+            if not path.endswith("/commits"):
+                return iter(())
+            return iter(
+                {
+                    "sha": f"synthetic-{month}-{number}",
+                    "commit": {"author": {"date": f"2026-{month:02d}-15T12:00:00Z"}},
+                    "author": {"id": 100 + number, "type": "User"},
+                }
+                for month, count in enumerate(counts, start=1)
+                for number in range(count)
+            )
+
+    raw = RepositoryCollector(SyntheticClient()).collect(CollectionRequest.from_strings(
+        repo="acceptance/three-month", since="2026-01-01", until="2026-03-31",
+        output_dir=tmp_path / "raw", per_page=100, max_pages=4,
+    ))
+    processed = process_run(raw, tmp_path / "processed")
+    curated = calculate_metrics(processed, tmp_path / "curated")
+    summary_path = curated / "summary.json"
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    if not known_source:
+        del summary["source"]
+        summary_path.write_text(json.dumps(summary), encoding="utf-8")
+    config = Path(__file__).resolve().parents[1] / "config/health_models.json"
+    for model in ("baseline-v1", "calibrated-v1"):
+        calculate_health(curated, model_name=model, config_file=config)
+    if known_source:
+        analytics_cli.calculate_contributor_structure(processed, curated)
+    original_files = {path.name: path.read_bytes() for path in curated.iterdir() if path.is_file()}
+
+    workspace = tmp_path / "workspace"
+    importer = CuratedImportService(workspace)
+    preview = importer.preview(tmp_path / "curated")
+    assert preview["can_import"] is True, preview
+    assert importer.commit(preview["preview_id"])["summary"]["imported_run_count"] == 1
+    restored = workspace / "data/curated/acceptance__three-month" / curated.name
+    assert {path.name: path.read_bytes() for path in restored.iterdir() if path.is_file()} == original_files
+
+    with _client_for(workspace) as client:
+        base = f"/api/v1/projects/acceptance/three-month/runs/{curated.name}"
+
+        def read(suffix):
+            response = client.get(base + suffix)
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        metrics = read("/metrics")
+        assert [row["period"] for row in metrics["items"]] == expected_periods
+        assert [row["commit_count"] for row in metrics["items"]] == [n for n in counts if n]
+        extension_path = f"/api/v1/control/projects/acceptance/three-month/runs/{curated.name}/contributor-structure"
+        assert client.get(extension_path).status_code == 401
+        extension_response = client.get(extension_path, headers=READ)
+        assert extension_response.status_code == (200 if known_source else 404)
+        extension = extension_response.json() if known_source else None
+        if extension is not None:
+            assert [row["period"] for row in extension["periods"]] == expected_periods
+        snapshot = {
+            "schemaVersion": 1, "repo": "acceptance/three-month", "runId": curated.name,
+            "startPeriod": "", "endPeriod": "",
+            "summary": read("/summary"), "metrics": metrics, "coverage": read("/coverage"),
+            "health": read("/health"), "calibratedHealth": read("/health?model=calibrated-v1"),
+            "healthExplanation": read("/health-explanation"),
+            "calibratedExplanation": read("/health-explanation?model=calibrated-v1"),
+            "contributorStructure": extension,
+        }
+        projection = _read_export_projection(snapshot)
+
+    facts = projection["insights"]["facts"]
+    commit_facts = [fact for fact in facts if fact["subject"].get("metric") == "commit_count"]
+    assert bool(commit_facts) is expected_fact, projection["insights"]
+    if expected_fact:
+        assert commit_facts[0]["periods"] == expected_periods
+        assert commit_facts[0]["values"] == list(counts)
+        assert commit_facts[0]["direction"] == "strict_decline"
+        assert commit_facts[0]["ruleId"] in projection["html"]
+        assert "贡献结构（可选扩展）" in projection["html"]
+    else:
+        assert projection["insights"]["limitations"]
+    if not known_source:
+        assert not facts
+        assert "贡献结构（可选扩展）" not in projection["html"]
+    csv_rows = list(csv.reader(io.StringIO(projection["csv"].lstrip("\ufeff"))))
+    assert len(csv_rows) == len(expected_periods) + 1
+    assert {path.name: path.read_bytes() for path in curated.iterdir() if path.is_file()} == original_files
 
 
 def test_v1_extension_reader_rejects_cross_scope_and_malformed_known_extension(tmp_path: Path, monkeypatch) -> None:

@@ -135,8 +135,9 @@ function normalizeSourceResources(selection) {
   return resources;
 }
 
-function resourceLimitations(sourceResources, resourceNames, requireActorIdentity) {
+function resourceLimitations(sourceResources, resourceNames, requireActorIdentity, sourceSchemaVersion) {
   if (!sourceResources) return ["source_basis_unknown"];
+  const completeCollectionStatus = sourceSchemaVersion === 1 ? "success" : "complete";
   const limitations = [];
   for (const name of resourceNames) {
     const resource = sourceResources.get(name);
@@ -148,7 +149,7 @@ function resourceLimitations(sourceResources, resourceNames, requireActorIdentit
       limitations.push("resource_unavailable");
       continue;
     }
-    if (resource.status !== "full" || resource.collectionStatus !== "complete" ||
+    if (resource.status !== "full" || resource.collectionStatus !== completeCollectionStatus ||
         resource.processingStatus !== "success" ||
         (requireActorIdentity && resource.actorIdentityStatus !== "complete")) {
       limitations.push("resource_incomplete");
@@ -158,7 +159,7 @@ function resourceLimitations(sourceResources, resourceNames, requireActorIdentit
 }
 
 function metricEvidence(month, period, field, sourceResources, resourceNames, requireActorIdentity,
-  coveragePeriods) {
+  coveragePeriods, sourceSchemaVersion) {
   const evidence = {
     period,
     coverageStatus: month?.coverageStatus ?? "unknown",
@@ -199,7 +200,7 @@ function metricEvidence(month, period, field, sourceResources, resourceNames, re
       codes.push("metric_value_invalid");
     }
   }
-  codes.push(...resourceLimitations(sourceResources, resourceNames, requireActorIdentity));
+  codes.push(...resourceLimitations(sourceResources, resourceNames, requireActorIdentity, sourceSchemaVersion));
   evidence.value = typeof value === "number" && Number.isFinite(value) ? value : null;
   return {
     evidence,
@@ -484,7 +485,7 @@ export function buildInsightSummary(validatedSnapshot) {
       const month = monthByPeriod.get(period);
       const result = metricEvidence(
         month, period, rule.field, sourceResources, rule.resources,
-        rule.requireActorIdentity === true, coveragePeriods
+        rule.requireActorIdentity === true, coveragePeriods, selection.sourceBasis?.schemaVersion
       );
       if (result.codes.length) {
         complete = false;

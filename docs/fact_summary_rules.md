@@ -40,7 +40,7 @@
 ### `metric.commit_count.monotonic_3m.v1`
 
 - 从每月唯一指标行读取 `commit_count`，单位 `count`；三个值必须均为有限非负整数。0是可观察值，例如 `2, 1, 0` 是严格下降。
-- 所属资源 `commits` 的来源元数据/资源覆盖必须来自该快照且可核验；来源schema与coverage版本一致。每目标月都必须有唯一覆盖证据、`has_metrics: true`、`status: full`、`window_status: full`，资源状态为full，且采集和处理状态为complete/success。来源缺失/未知、资源不可用/不完整、窗口部分或请求外都不触发事实。
+- 所属资源 `commits` 的来源元数据/资源覆盖必须来自该快照且可核验；来源schema与coverage版本一致。每目标月都必须有唯一覆盖证据、`has_metrics: true`、`status: full`、`window_status: full`，资源状态为full。采集完成状态按来源版本严格识别：source-v1为`success`，source-v2为`complete`；处理均为`success`，输出证据保留原状态，不相互冒用。来源缺失/未知、资源不可用/不完整、窗口部分或请求外都不触发事实。旧v1缺月不补0，未提供actor identity证明也不提升为可靠月活趋势。
 
 ### `metric.active_contributor_count.monotonic_3m.v1`
 

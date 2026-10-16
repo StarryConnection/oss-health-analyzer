@@ -464,6 +464,43 @@ test("count facts reject fractional and negative values; short windows remain in
   assert.ok(shortResult.limitations.every(item => item.code === "window_too_short"));
 });
 
+test("source-v1 successful collection supports commit facts without promoting unknown actor evidence", () => {
+  const legacy = makeSnapshot({ platform: "github" });
+  legacy.schemaVersion = 1;
+  delete legacy.repositoryIdentity;
+  for (const document of [legacy.summary, legacy.metrics, legacy.coverage,
+    legacy.health, legacy.healthExplanation, legacy.calibratedHealth, legacy.calibratedExplanation]) {
+    delete document.schema_version;
+    delete document.repository_identity;
+  }
+  legacy.healthExplanation.version = 1;
+  legacy.calibratedExplanation.version = 1;
+  legacy.coverage.version = 1;
+  legacy.summary.source.schema_version = 1;
+  legacy.metrics.items = legacy.metrics.items.map(({ schema_version, repository_id, ...row }) => row);
+  for (const name of RESOURCE_NAMES) {
+    legacy.summary.source.resources[name].collection.status = "success";
+    legacy.coverage.resources[name].collection.status = "success";
+    delete legacy.summary.source.resources[name].actor_identity;
+    delete legacy.coverage.resources[name].actor_identity;
+  }
+
+  const result = buildInsightSummary(legacy);
+  const commitFact = result.facts.find(fact => fact.subject.metric === "commit_count");
+  assert.deepEqual(commitFact.values, [3, 2, 1]);
+  assert.equal(commitFact.direction, "strict_decline");
+  assert.equal(commitFact.evidence.months[0].resources[0].collectionStatus, "success");
+  assert.equal(result.facts.some(fact => fact.subject.metric === "active_contributor_count"), false);
+  assert.ok(result.limitations.some(item => item.subject === "active_contributor_count" && item.code === "resource_incomplete"));
+
+  // Accept only the status defined by the actual source version, not either status for both.
+  legacy.coverage.resources.commits.collection.status = "complete";
+  assert.equal(buildInsightSummary(legacy).facts.some(fact => fact.subject.metric === "commit_count"), false);
+  const v2 = makeSnapshot();
+  v2.coverage.resources.commits.collection.status = "success";
+  assert.equal(buildInsightSummary(v2).facts.some(fact => fact.subject.metric === "commit_count"), false);
+});
+
 test("legacy unknown source and incomplete actor identity do not become observed metric trends", () => {
   const legacy = makeSnapshot({ platform: "github" });
   legacy.schemaVersion = 1;
