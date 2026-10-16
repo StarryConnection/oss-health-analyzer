@@ -6,7 +6,7 @@
 
 2026-10-15恢复推进：用户明确恢复，目标active；本轮实际起点clean60c5d57/0.7.0。原8个R4候选已提交，N3两项既有失败已修。当前clean产品冻结c426992/0.8.0，实际完整入口1107 passed/5条件skip、前端217及全部阶段exit0；A/C/R4已分别构建新目录包并核身份，原生仍待验收。用户随后要求[完整项目交接](../PROJECT_HANDOFF_2026-10-15.md)，现未新开验收，三个pending_init子代理回合已中断；保护after1274项无变化/0跳过，15:08宿主专用端口无监听。旧10月13状态及[本轮推进快照](development_progress_handoff_2026-10-15.md)保留作历史，最新现场以完整交接第14节为准。真实联网仍pending，完整离线交付尚未收口。
 
-2026-10-16续接：`920fb66`修复source-v1事实完成状态误判，新增真实三月管线及缺月/unknown边界；最新默认完整1110 passed/5 skipped、frontend218与全部阶段0。R3 A c426最终源/正确dist浏览器主入口0，R4修复源148断言/17图/8下载；三月事实宽窄、Enter焦点和离线HTML已有主代理实际审阅。Luna/max工具前fetch failed不算独立复核，新修复包与保护after继续收尾，原生/研究/联网仍pending。详见[最新验收](../experiments/offline_continuation_acceptance_2026-10-16.md)，上段及表内10月15数字保留其历史适用范围。
+2026-10-16续接：`920fb66`修复source-v1事实完成状态误判，新增真实三月管线及缺月/unknown边界；最新默认完整1110 passed/5 skipped、frontend218与全部阶段0。R3 A c426最终源/正确dist浏览器主入口0，R4修复源148断言/17图/8下载；三月事实宽窄、Enter焦点和离线HTML已有主代理实际审阅。Luna/max工具前fetch failed不算独立复核。新R4修复候选来自clean1a3aaa8，正式包实际dist在r4-03-packaged-dist重跑148断言通过；最终1280项保护0变/0跳过、仅2声明包文件新增。额外EXE --help原生帮助框等待超时不算通过，所属子进程已正常关闭，现场无活性；业务原生/研究/联网仍pending。详见[最新验收](../experiments/offline_continuation_acceptance_2026-10-16.md)，上段及表内10月15数字保留其历史适用范围。
 
 | 小任务 | 状态 | 责任与当前证据/出口 |
 | --- | --- | --- |

@@ -14,7 +14,8 @@
 | 修复后定向 | Python 5 passed；事实摘要Node测试通过 | `targeted03/pytest.log`、`insights-unit01.log` |
 | 默认完整入口 | Python **1110 passed / 5 skipped**，前端 **218 passed**；PS5.1/7解析、compile、CLI、生产构建与桌面边界均exit0 | 独立`build/acceptance/continuation-20261016-01a14236-full01/validation.json` |
 | R3 A最终产品源 | `c426992`未变Python及同源R3A生产dist；完整浏览器主入口exit0 | `r3/logs/browser-a-flow.json`、`process-results.json` |
-| R4当前修复源 | 真实Vue/文件API，**148项断言全通过**、17图、8下载、页面异常0 | `r4-02/logs/browser-acceptance.json` |
+| R4当前修复源/正式包前端 | `r4-02`当前源先通过；随后使用正式包的实际前端dist在`r4-03-packaged-dist`重跑，均**148项断言全通过**、17图、8下载、页面异常0 | 两轮各自`logs/browser-acceptance.json`、`process-results.json` |
+| 新0.8.0候选构建 | clean `1a3aaa8`（含920fb66），npm/PyInstaller退出0，EXE哈希/资源/sidecar核对通过；原生仍pending | `artifact-verification.json`、`build-round4.log` |
 | 证据独立语义核对 | 主代理112项核对通过：逐资源复用、旧run不变、双击仅建一任务、源文件Git blob及R3 dist身份等 | `results-audit.json` |
 
 除另注完整入口，证据根均为`build/acceptance/continuation-20261016-01a14236/`。默认入口只留安全摘要，5项skip不是通过；未修改ACL或删测试。PowerShell实际版本为5.1.26100.9444与7.5.7，不能沿用旧交接的7.6.5。终端日志中文解码显示异常，但validation.json中仓库路径已以Unicode码点/实际存在性核对正确。
@@ -42,14 +43,23 @@
 - 已下载v1/v2 HTML以`file:`断网重开，宽/窄无整页横溢；未验证系统打印对话框。
 - 主代理实际查看本轮图11/12（三月事实宽窄）、13三图（逐月焦点）、14两图（v1离线HTML宽窄）、02首页、04/05贡献结构宽窄。可辨读的提交0、集中度“—”和留存0.0%彼此独立；其他截图存在且断言通过，但不扩大为逐图独立视觉验收完成。
 
-R4首个`r4/`构建因QA将同一空npm配置同时作为user/global，npm拒绝double-loading，未进入产品测试；修正仅QA为两个新配置并开`r4-02/`，首次日志保留。旧10月15日失败/截图/数据均未覆盖。
+R4首个`r4/`构建因QA将同一空npm配置同时作为user/global，npm拒绝double-loading，未进入产品测试；修正仅QA为两个新配置并开`r4-02/`，首次日志保留。正式构建显式设置空`VITE_API_BASE_URL`、QA先前未设置，导致import.meta.env/minify产物字节不同，首个哈希一致断言失败保留在`artifact-verification-attempt01.json`。未硬称两者相同；新`r4-03-packaged-dist`服务直接读取正式构建的dist，重跑148断言，并实际再看图11/12、13三图、14窄图，结果一致。该轮复用本轮已生成合成curated的副本，不声称重新采集。旧10月15日失败/截图/数据均未覆盖。
 
 ## 进程、保护与构建收尾
 
-- R3 driver/service实际exit0/0；R4同为0/0，持有Popen句柄，两个服务均由本轮marker正常关闭，无强停。19305/19306各自独占bind/listen后释放。
+- R3 driver/service实际exit0/0；R4两轮各为0/0，持有Popen句柄，服务由本轮marker正常关闭，无强停。19305/19306各自独占bind/listen后释放。
 - Playwright close API已完成；未保留浏览器OS进程句柄，**浏览器OS退出码unknown**，不由进程消失补0。与旧历史unknown无关。
 - 起始端口19295–19297、19305/19306无监听。保护before1280文件、0跳过，覆盖config/data/全部旧dist和宿主偏好，不复制秘密值。
-- **保护after和新修复包：待本轮收尾。** 将用新的dist/build目录从clean冻结源构建，不覆盖10月15日三包；构建成功也不等于原生验收。
+- 最终`protection/protection-final-after.json`：**1280项基线哈希0变、before/after均0跳过、宿主偏好存在性/文件清单不变**，0意外增删；仅预先声明的新包EXE/sidecar共2文件新增。复制的保护脚本旧输出声明已另由构建前`build-declaration.json`精确限定为本次新目录；不追改before原件。
+- `runtime-final-after.json`确认19295–19297、19305/19306无监听、新候选EXE进程为空；不回填历史未知退出码。
+
+### 新修复候选包身份
+
+- EXE：`D:\作业\毕设\项目\dist\windows-round4-20261016-01a14236-01\ProjectHealthStudio.exe`，同目录`ProjectHealthStudio.build-info.json`。
+- 冻结源：`1a3aaa8ab92263c756841314b2b38306a14a2374`，dirty=false，含修复`920fb66`；构建期间无其他写入者。版本资源/sidecar均0.8.0，build ID `plan61-20261016T011447Z-cf5a2056`。
+- EXE：17,505,642字节；SHA-256 `bf815b833798ac72002e68449337ab9b95adee6f3f3ed0643d47d943e2598cfc`。中间目录`build/pyinstaller-round4-20261016-01a14236-01/`，正式dist前端已进入上述真实浏览器复验。
+- 打包保留203条警告记录，缺失hidden import为既有可选`pycparser.lextab / pycparser.yacctab`；不把构建exit0说成“无警告”或原生通过。
+- 额外`EXE --help`尝试因冻结模式显示原生帮助对话框，35秒等待超时；`subprocess.run`自动终止了本轮launcher，该冒烟检查**未通过**。按实时精确路径/命令/创建时间确认其帮助子进程，保留句柄后`CloseMainWindow`正常关闭，实际子exit0；父退出码未采得，不称全部自然0。详情`exe-help-process-snapshot.json / exe-help-close.json`。没有将此帮助框当业务看板原生验收。
 
 已按项目配置尝试Luna/max只读截图审阅，run`20119f52-0347-426d-bbcc-9eacae319932`在工具执行前`fetch failed`，无审阅成果；主代理接续并实际审阅上述图片，未静默换模型。独立子代理视觉复核仍未完成。
 

@@ -6,6 +6,9 @@
 - R4首构建QA把相同空npmrc设作user/global导致double-loading，已保留r4失败，用新r4-02两个独立空配置通过。源码浏览器使用新生产dist，不复用旧root dist。
 - Luna/max运行20119f52工具前fetch failed，主代理未切换模型；主代理审阅不能算独立子代理通过。GUI/Browser插件与MCP未提供，Playwright只补浏览器，系统对话框原生项仍pending。
 - 当前默认完整入口实用PowerShell7.5.7，不沿用旧7.6.5；日志中文终端解码异常未损坏validation.json，仓库路径实际Unicode/存在性核对正确。浏览器没有OS句柄则exit unknown，service/driver由Popen实际保留0。
+- 正式构建显式VITE_API_BASE_URL为空、QA原未设，导致env对象/minifier产物不同；首哈希断言失败保留，后用新r4-03-packaged-dist直接服务正式包dist，完整148断言通过并实际复看关键6图，未伪称原QA字节相同。
+- 冻结EXE --help在desktop_app.main中显式弹native notifier，不是console立即返回；误作无交互冒烟35s超时，subprocess自动终止launcher。仅对本次精确EXE/--help/创建时间匹配子进程保留句柄并正常关闭，子0、父unknown；不算冒烟/业务原生通过。后续不要再用无人值守--help验收windowed包。
+- 新包clean1a3aaa8/0.8.0、SHA bf815b83…已核身份，最终保护1280基线0变、宿主不变、仅2声明新包文件增加；旧包与失败轮次保留。
 
 # 2026-10-15：续接审计
 

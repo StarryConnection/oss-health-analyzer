@@ -4,7 +4,9 @@
 - `920fb66`修复source-v1的success状态被事实规则误按v2 complete拒绝；原状态仍进入证据，不提升unknown/缺月/actor身份。新增真实合成collector至API/JS/CSV/HTML的三种v1全链路回归和前端状态反向拒绝。
 - 修复后定向5通过；实际默认完整Python1110 passed/5 skipped、frontend218及编译/CLI/PS5.1/7/生产构建/桌面边界全0。R3最终c426源浏览器主入口0、资源逐项与旧源不变补查通过；R4当前源148断言全true、17图8下载、页面异常0，宽窄事实/三月Enter焦点/离线HTML实际审阅。
 - R3与R4 driver/service实际均0/0，19305/19306独占bind确认释放；浏览器OS退出码unknown。Luna/max只读审阅fetch failed，未换模型/未算独立复核。
-- [本轮验收](docs/experiments/offline_continuation_acceptance_2026-10-16.md)记录失败轮次与限制；新修复候选包/保护after继续收尾，R2剩余原生、R3 A/C/R4原生及条件联网/研究仍pending，不标四轮完成。
+- clean1a3aaa8新R4修复候选已构建，`dist/windows-round4-20261016-01a14236-01`，build ID plan61-20261016T011447Z-cf5a2056，EXE SHA bf815b83…，资源0.8.0/sidecar一致。QA与正式构建env产生字节差异，未硬称相同；改用正式包实际dist在r4-03-packaged-dist完整重跑148断言/17图/8下载及关键截图复看，driver/service0/0。
+- 最终保护1280基线0变/0跳过、宿主0增删，只有预声明2包文件新增；专用端口/所属EXE无活性。额外--help是原生帮助框，35s超时后launcher被subprocess自动终止；子进程实时精确核验、正常关闭/句柄实测0，不算冒烟通过或业务原生验收。
+- [本轮验收](docs/experiments/offline_continuation_acceptance_2026-10-16.md)记录全部失败与限制；本轮修复/自动/浏览器/新候选收尾完成，R2剩余原生、R3 A/C/R4原生及条件联网/研究仍pending，不标四轮完成。
 
 # 2026-10-15：恢复推进
 

@@ -4,12 +4,12 @@
 
 | 步骤 | 状态 | 责任/边界及验收 |
 | --- | --- | --- |
-| P0保护与实时现场 | before_complete / after_pending | 新根continuation-20261016-01a14236；1280文件/0跳过，专用端口起始无监听；收尾after继续 |
+| P0保护与实时现场 | complete（本轮范围） | 新根continuation-20261016-01a14236；1280基线哈希0变/0跳过，宿主不变，只有声明的2新包文件增加；专用端口/所属EXE均无活性 |
 | R4既有截图独立复核 | blocked | 已授权Luna/max运行fetch failed、无成果；未换模型，主代理接续新轮实际截图审阅，不算独立复核 |
 | 最终源码离线浏览器缺口 | passed（限定范围） | R3 c426源及正确dist主入口0，fresh/reuse/fallback/取消重试/迟到；R4修复920fb66 source-v1状态兼容，148断言/17图/8下载，三月实际键盘焦点及宽窄/HTML已看 |
-| 定向验证、状态与限定提交 | regression_passed / packaging_pending | 定向5通过，完整1110/5skip、frontend218及全部阶段0；920fb66已限定提交，准备clean新R4包及保护after，原生/联网仍pending |
+| 定向验证、状态与限定提交 | complete（本轮修复/自动/候选构建） | 定向5通过，完整1110/5skip、frontend218及全部阶段0；clean1a3aaa8新R4候选构建/身份通过，正式包dist浏览器再跑148断言通过；原生/联网和四轮整体仍pending |
 
-本轮验收入口：[离线续接记录](docs/experiments/offline_continuation_acceptance_2026-10-16.md)。源码单写已冻结，后续新包输出拟用`dist/windows-round4-20261016-01a14236-01`、`build/pyinstaller-round4-20261016-01a14236-01`；本阶段只构建候选，不伪造原生交付通过。
+本轮验收入口：[离线续接记录](docs/experiments/offline_continuation_acceptance_2026-10-16.md)。新包`dist/windows-round4-20261016-01a14236-01`来自clean1a3aaa8，build ID plan61-20261016T011447Z-cf5a2056；正式包dist在r4-03-packaged-dist实测148断言和关键截图复看。额外EXE --help是帮助对话框，35s超时触发launcher自动终止，所属帮助子进程随后正常关闭/实测0，冒烟未通过。保留全部失败，不伪造原生交付通过；下一步用该修复包补R4原生，并接续R3 A/C及R2余项。
 
 以下完整保留历史交接记录。
 
