@@ -53,11 +53,12 @@ function Invoke-WithIsolatedEnvironment {
         foreach ($name in @($childEnvironment.Keys)) {
             $textName = [string]$name
             $prefixIsolated = $textName.StartsWith('VITE_', [StringComparison]::OrdinalIgnoreCase)
+            $npmConfig = $textName.StartsWith('NPM_CONFIG_', [StringComparison]::OrdinalIgnoreCase)
             $projectState = $textName.StartsWith('PROJECT_HEALTH_', [StringComparison]::OrdinalIgnoreCase)
             $sensitive = Test-SensitiveEnvironmentName $textName
             $serviceConfig = $textName -match '^(?i:MYSQL_|POSTGRES_|DATABASE_|DB_|HIVE_|GIT_CONFIG_)'
             $knownRuntimeState = $textName -match '^(?i:CURATED_DATA_ROOT|REPORTS_ROOT|API_DATA_BACKEND|GITHUB_API_URL|GITEE_API_URL|GITLAB_API_URL|PYTEST_ADDOPTS|NODE_OPTIONS|NODE_PATH|PYTHONHOME|PYTHONSTARTUP|VIRTUAL_ENV|CONDA_PREFIX|CONDA_DEFAULT_ENV|DESKTOP_BUILD_TEST_POWERSHELL|GIT_ASKPASS|SSH_ASKPASS|SSH_AUTH_SOCK|HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|NO_PROXY)$'
-            if ($prefixIsolated -or $projectState -or $sensitive -or $serviceConfig -or $knownRuntimeState) {
+            if ($prefixIsolated -or $npmConfig -or $projectState -or $sensitive -or $serviceConfig -or $knownRuntimeState) {
                 $childEnvironment.Remove($textName)
                 $clearedNames.Add($textName)
             }
@@ -510,7 +511,9 @@ function Invoke-LocalVerification {
         New-Item -ItemType Directory -Path $path -ErrorAction Stop | Out-Null
     }
     $temporaryNpmConfig = Join-Path $shortTemporaryRoot 'npmrc'
+    $temporaryNpmGlobalConfig = Join-Path $shortTemporaryRoot 'npm-globalrc'
     Set-Content -LiteralPath $temporaryNpmConfig -Value '' -Encoding ASCII
+    Set-Content -LiteralPath $temporaryNpmGlobalConfig -Value '' -Encoding ASCII
     $parserHelper = Join-Path $shortTemporaryRoot 'p.ps1'
     $parserSource = @'
 param([string]$TargetPath)
@@ -623,6 +626,7 @@ exit 0
         'LOCALAPPDATA' = $temporaryLocalAppData
         'NPM_CONFIG_CACHE' = $temporaryNpmCache
         'NPM_CONFIG_USERCONFIG' = $temporaryNpmConfig
+        'NPM_CONFIG_GLOBALCONFIG' = $temporaryNpmGlobalConfig
         'NPM_CONFIG_OFFLINE' = 'true'
         'NPM_CONFIG_AUDIT' = 'false'
         'NPM_CONFIG_FUND' = 'false'

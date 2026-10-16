@@ -86,7 +86,8 @@ def test_script_parses_with_each_installed_powershell(
     assert completed.returncode == 0, completed.stderr
 
 
-def test_isolated_cli_entry_from_chinese_empty_working_directory(validation_scratch: Path) -> None:
+@pytest.mark.parametrize("stage", ["cli-main-help", "frontend-test"])
+def test_isolated_entry_from_chinese_empty_working_directory(validation_scratch: Path, stage: str) -> None:
     engines = _powershell_executables()
     if not engines:
         pytest.skip("No Windows PowerShell 5.1 or PowerShell 7 executable is installed.")
@@ -99,6 +100,12 @@ def test_isolated_cli_entry_from_chinese_empty_working_directory(validation_scra
     environment["GITHUB_TOKEN"] = "synthetic-verify-local-must-not-leak"
     environment["API_DATA_BACKEND"] = "mysql"
     environment["PROJECT_HEALTH_HOME"] = str(validation_scratch / "should-not-be-used")
+    host_npm_config = validation_scratch / "host-global.npmrc"
+    host_npm_content = b"script-shell=verify-local-no-such-shell-abc123\n"
+    host_npm_config.write_bytes(host_npm_content)
+    environment["NPM_CONFIG_GLOBALCONFIG"] = str(host_npm_config)
+    environment["NPM_CONFIG_SCRIPT_SHELL"] = "verify-local-no-such-shell-abc123"
+    environment["NPM_CONFIG_WORKSPACES"] = "true"
 
     completed = subprocess.run(
         [
@@ -111,7 +118,7 @@ def test_isolated_cli_entry_from_chinese_empty_working_directory(validation_scra
             "-File",
             str(SCRIPT_PATH),
             "-Stage",
-            "cli-main-help",
+            stage,
             "-EvidenceName",
             evidence_name,
         ],
@@ -148,11 +155,19 @@ def test_isolated_cli_entry_from_chinese_empty_working_directory(validation_scra
     assert not temporary_root.exists()
     assert "GITHUB_TOKEN" in report["isolation"]["scrubbedVariableNames"]
     assert "API_DATA_BACKEND" in report["isolation"]["scrubbedVariableNames"]
+    for name in ("NPM_CONFIG_GLOBALCONFIG", "NPM_CONFIG_SCRIPT_SHELL", "NPM_CONFIG_WORKSPACES"):
+        assert name in report["isolation"]["scrubbedVariableNames"]
+    assert "NPM_CONFIG_GLOBALCONFIG" in report["isolation"]["assignedVariableNames"]
+    assert host_npm_config.read_bytes() == host_npm_content
+    if stage == "frontend-test":
+        counts = report["stages"][0]["testCounts"]
+        assert counts["tests"] == counts["pass"] > 0
+        assert counts["fail"] == 0
     assert all(
         stage["status"] == "passed" and stage["exitCode"] == 0
         for stage in report["stages"]
     )
-    assert report["stages"][0]["name"] == "cli-main-help"
+    assert report["stages"][0]["name"] == stage
     assert "synthetic-verify-local-must-not-leak" not in report_path.read_text(
         encoding="utf-8-sig"
     )
@@ -185,6 +200,7 @@ try {{
         if ($context.environment.ContainsKey('GITLAB_PAT')) {{ throw 'PAT was not scrubbed from child environment' }}
         if ($context.environment.ContainsKey('PAT')) {{ throw 'bare PAT was not scrubbed from child environment' }}
         if (-not $context.environment.ContainsKey('PATH')) {{ throw 'PATH was wrongly scrubbed' }}
+        if ($context.environment.Keys | Where-Object {{ $_ -like 'NPM_CONFIG_*' }}) {{ throw 'inherited npm configuration was not scrubbed' }}
         if ($context.environment['PYTHONPATH'] -ne 'isolated') {{ throw 'override missing' }}
         if ($context.environment['API_DATA_BACKEND'] -ne 'files') {{ throw 'backend was not isolated' }}
         if ($context.clearedNames -notcontains 'GITHUB_TOKEN') {{ throw 'scrub list missing token variable name' }}
@@ -198,6 +214,7 @@ if (-not $cancelCaught) {{ throw 'cancellation did not propagate' }}
 $afterEnvironment = [Environment]::GetEnvironmentVariables('Process')
 if ($afterEnvironment['VERIFY_LOCAL_KEEP'] -ne 'original-value') {{ throw 'set value changed' }}
 if ($afterEnvironment['GITHUB_TOKEN'] -ne 'synthetic-restoration-sentinel') {{ throw 'parent secret environment changed' }}
+if ($afterEnvironment['NPM_CONFIG_SCRIPT_SHELL'] -ne 'synthetic-npm-shell-sentinel') {{ throw 'parent npm configuration changed' }}
 if (-not $afterEnvironment.Contains('VERIFY_LOCAL_EMPTY') -or $afterEnvironment['VERIFY_LOCAL_EMPTY'] -ne '') {{ throw 'empty value changed' }}
 if ($afterEnvironment.Contains('VERIFY_LOCAL_UNSET')) {{ throw 'unset value changed' }}
 
@@ -209,6 +226,7 @@ $childCheck = @'
 if ([Environment]::GetEnvironmentVariable('GITHUB_TOKEN', 'Process')) {{ exit 41 }}
 if ([Environment]::GetEnvironmentVariable('API_DATA_BACKEND', 'Process') -ne 'files') {{ exit 42 }}
 if ([Environment]::GetEnvironmentVariable('PYTHONPATH', 'Process') -ne 'isolated') {{ exit 43 }}
+if (Get-ChildItem Env: | Where-Object {{ $_.Name -like 'NPM_CONFIG_*' }}) {{ exit 44 }}
 exit 0
 '@
 $childShell = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
@@ -264,6 +282,7 @@ if ($missing.status -ne 'tool-missing' -or $missing.exitCode -ne 127) {{ throw '
             "GITLAB_PAT": "synthetic-pat-sentinel",
             "PAT": "synthetic-bare-pat-sentinel",
             "API_DATA_BACKEND": "mysql",
+            "NPM_CONFIG_SCRIPT_SHELL": "synthetic-npm-shell-sentinel",
         }
     )
     helper_environment.pop("VERIFY_LOCAL_UNSET", None)
