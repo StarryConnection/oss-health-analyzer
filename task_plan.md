@@ -1,3 +1,17 @@
+# 四个获准公开仓库联网续验（2026-10-16）
+
+用户指定GitLab `gitlab-org/gitlab-runner`、`gitlab-org/cli`与Gitee `dromara/hutool`、`dromara/sa-token`。起点`master / clean 2505a03`、单worktree；新证据根`build/acceptance/online-samples-20261016-1020/`。只读五类既有资源，CLI含首尾日2026-09-01～09-30（UTC结束不含10-01），100条/页、20页/资源；不扩为私有、自建、额外评论或研究验证。
+
+| 步骤 | 状态 | 出口 |
+| --- | --- | --- |
+| 样本/凭据及保护before | complete | 四公开元数据200，平台凭据在本地.env仅存在性核验；两平台真实CLI dry-run均0；Hutool当前规范路径chinabugotech/hutool、远端164748，保留请求别名 |
+| 真实采集及本地管线 | executed / partial_failure | 四仓均有真实成果及双模型；首轮12min边界取消Sa-Token，新run独立完成，Hutool已完成raw用真实阶段函数处理；历史页限/身份限制保留 |
+| Gitee分页400限定修复 | complete（实现/自动/真实子资源） | 2b88487将Issue Link精确sort=created_at正规为created，7新回归；真实Sa-Token open180条末页、Hutool closed两页200条通过，未重采全部五资源 |
+| 来源/指标/模型/API独立核对 | passed（限定范围） | raw独立计算及真实进程内受保护API181项通过；CLI双模型84.57仅响应组件，其他三仓null；非视觉/原生 |
+| 自动、保护after与交付 | complete（本轮测试/修复范围） | 定向101、完整1118 passed/5环境skip/2既有警告、compile0；Luna/max独立只读无发现；1282保护0变/0跳过/0增删，文档单独提交 |
+
+[四仓真实联网测试与证据](docs/experiments/public_repository_online_acceptance_2026-10-16.md)。A/C已获准并实测partial，完整采集未通过；B/D私有、E/F自建无样本仍pending。未改真实配置、未启停业务服务、未做前端/视觉/原生或新包；四轮整体未完成。后续先核实时间过滤及Gitee快照契约，不自动扩页限或补造身份。以下保留上一轮网络层检查，不以其替代当前端到端采集。
+
 # 联网测试启动（2026-10-16）
 
 用户要求开始联网测试并继续。起点`master / clean d027649`、单worktree；本轮只检查官方站点网络及现有采集安全逻辑，保护真实数据/凭据，不自行选取未提供的仓库。

@@ -1,3 +1,11 @@
+# 2026-10-16：四仓真实联网发现
+
+- Gitee Issue Link含内部sort=created_at，实发第2页400，messages明确sort does not have a valid value；同请求仅改created后200/80条。直接不带sort单页可成功，不能据此归为偶发网络失败。2b88487仅校验同源后正规该精确值，7新测试/真实Sa-Token180条全open队列及Hutool两页200条通过，独立只读审查无发现。
+- 四仓真实样本均公开，Hutool请求dromara/hutool现返回chinabugotech/hutool、ID164748；使用稳定身份而非自行换样本。两平台Token在真实.env存在，上一轮只查进程环境的false不说明.env缺配置。
+- 现有平台采集全历史后本地窗口筛选，20页经常不能证明完整，已有数百窗口记录仍将相应指标置null。Gitee贡献者原生条目缺稳定ID且Hutool分页返回过量快照，本轮不伪造账号或完整性。GitLab版本接口有凭据403，仅记unknown。
+- 首轮全局12min deadline导致Sa-Token取消且未发布Gitee批次manifest；保留raw失败与已完成Hutool，后者用实际阶段函数处理，新workspace重采Sa-Token。不是伪造批次成功，也不覆盖原数据。
+- basetemp过长造成扩展回归WinError206，保留100pass/1fail，换新短路径101通过；完整1118/5skip/2warning，raw与受保护API181通过，1282保护项不变。修前整仓partial成果与修后Issue子资源通过分别标记，不把后者外推为整仓通过。详见[真实联网报告](docs/experiments/public_repository_online_acceptance_2026-10-16.md)。
+
 # 2026-10-16：联网基础检查发现
 
 - 官方站点基础连接无阻碍：GitHub/Gitee/GitLab DNS及直接TLS1.3均验证通过；六次无凭据HTTP有200/301/401明确响应。Gitee用户及GitLab版本接口401只说明未认证，不能诊断已有Token无效或确认服务器版本；GitLab301未跟随。

@@ -10,16 +10,18 @@
 
 2026-10-16后续用户明确排除视觉验收：`c9a0dd3`修复评分贡献精度导致的合法组件误判，`06333fa`隔离继承npm配置/全局npmrc；最新完整1111 passed/5 skipped、frontend220及全部阶段0，1282保护项无变化。只做纯逻辑/API/工具测试，未开浏览器/原生窗口、未重建EXE。旧1a3aaa8包与上段可视证据不覆盖本次源码，R2/R3/R4可视交付继续pending，条件联网/研究不变。见[非视觉验收](../experiments/nonvisual_improvements_2026-10-16.md)。
 
+2026-10-16联网续接：用户授权GitLab runner/cli及Gitee hutool/sa-token，四仓已执行真实采集/标准化/指标/双模型，均partial；Gitee Issue Link400由2b88487限定修复且真实子资源通过。最新完整Python1118/5环境skip/2既有警告、独立raw/API181通过、1282保护项不变；A/C从未执行更新为已实测partial，B/D/E/F无样本仍pending，GitLab版本403/unknown。没有扩大额外评论、私有、自建、模型研究或视觉/原生。详见[真实联网报告](../experiments/public_repository_online_acceptance_2026-10-16.md)，上述旧条件状态保留其历史适用范围。
+
 | 小任务 | 状态 | 责任与当前证据/出口 |
 | --- | --- | --- |
 | R1-01 完整Retry-After | implemented / targeted_passed | 完整服务器等待、可取消及每请求累计预算；GitHub既有行为复用。34项离线定向测试通过，日志 `r1/ingestion/pytest-a02.log`；真实服务器仍待R1-07 |
-| R1-02 样本与失败清单 | implemented / targeted_passed | [六类授权预检](../experiments/platform_online_precheck_2026-10-12.md)均pending、真实版本未知。最小fix c63135d及五类合成/pipeline22项通过；partial资源原因已进入任务item.errors，未伪造鉴权细分原因 |
+| R1-02 样本与失败清单 | implemented / targeted_passed | [六类授权预检](../experiments/platform_online_precheck_2026-10-12.md)现A/C四公开样本已获准实测partial，其他四类无样本；真实版本unknown。c63135d五类合成及2b88487真实Issue分页修复分别保留，partial原因不伪造鉴权细分 |
 | R1-03 查看偏好辅助 | implemented / targeted_passed | v1白名单辅助8项及既有workspace33项通过；受保护稳定 `workspace.id` 的2项隔离API测试通过。[冻结契约](../workspace_view_preferences.md)，页面恢复另属R1-04 |
 | R1-04 查看恢复集成 | implemented / targeted_passed | 可信ID/清单/月份核验与竞态；原生首候选重开失败已修复为私密WebView白名单持久化。前端117/117、原生模块/桥77通过2条件skip，真实junction/hardlink通过；新包复验继续 |
 | R1-05 诊断生成器 | implemented / targeted_passed | 严格白名单冻结快照/HTML转义；4项测试通过并纳入实际npm入口。[契约](../diagnostic_reports.md)，预览和原生保存另属R1-06/08 |
 | R1-06 诊断预览保存 | implemented / targeted_passed | 受保护快照读取、冻结HTML预览/保存、失败保留和工作区取消；动作9项/API取消19项定向通过。浏览器与新EXE保存另属R1-08 |
-| R1-07 六类联网 | pending（用户选择） | Gitee公开/私有、GitLab官方公开/私有、自建公开/私有均待样本/实例/只读授权 |
-| R1-08 第1轮交付 | passed（离线范围） | clean d87e624 / 0.6.0候选03实际原生保存6995B、取消、锁失败保留、A/B恢复/重置/离线宽窄通过，实际进程0/端口释放；Python779 passed/5条件skip/2warning、前端153/153及浏览器7+2场景。[验收](../experiments/development_round1_acceptance_2026-10-12.md)与[交接](development_round1_handoff_2026-10-12.md)；六类联网仍pending |
+| R1-07 六类联网 | executed_partial（A/C） / pending（B/D/E/F） | [四公开样本实测](../experiments/public_repository_online_acceptance_2026-10-16.md)已有真实成果及181核对；历史页限/Gitee快照导致完整验收未通过。Issue400已修并真实子资源通过；私有/自建无获准样本，未外推 |
+| R1-08 第1轮交付 | passed（离线范围） | clean d87e624 / 0.6.0候选03实际原生保存6995B、取消、锁失败保留、A/B恢复/重置/离线宽窄通过，实际进程0/端口释放；Python779 passed/5条件skip/2warning、前端153/153及浏览器7+2场景。[验收](../experiments/development_round1_acceptance_2026-10-12.md)与[交接](development_round1_handoff_2026-10-12.md)；联网当前分项状态见R1-07 |
 | R2-01 结构筛选排序 | automated_browser_passed / native_pending | 88a847c；平台/实例/可见性/来源/模型/窗口筛选、unknown独立、窗口交集和稳定UTC排序已接页；npm188通过，build04七组Edge交互/25图实际审阅，390px长身份卡片修复复验通过；[契约](../run_library_organization.md) |
 | R2-02 收藏别名备注 | automated_browser_passed / native_pending | af8d955 / 183110b；可信工作区/稳定身份、纯文本、有界原子存储、原生白名单桥及页面队列已接入。桌面/偏好/元数据/验证入口联合117 passed、4符号链接条件skip；Edge收藏/备注/别名及字面HTML输入已验，EXE A/B重开待验收 |
 | R2-03 比较契约 | implemented / targeted_passed | fd21c77；同平台同实例2–4仓库或稳定同仓库双run，月份/参数/组件/来源可比性；12项手算/身份/纯度测试通过，实际合成API形状另已核对。[契约](../comparison_contract.md) |
@@ -47,7 +49,7 @@
 | R4-07 验证协议 | tool_protocol_committed / research_pending | 678aa8f已提交协议与工具；真实最低样本/分层/接受标准及独立参考条件仍未冻结，软件协议不等于研究接受方案完成 |
 | R4-08 v2验证工具 | implemented / targeted_recorded / delivery_pending | 678aa8f已审阅提交，29项相关定向及后续全量有记录；同path/remote ID跨实例、时间泄漏、AI-only insufficient、pending/缺参考/隐私及CLI边界。只draft/insufficient、不产生passed或校准结论；当轮新包与实际交接待补 |
 | R4-09 真实评价/模型 | pending（条件不足） | 未提供真实样本/独立标签/验证集；不改旧模型 |
-| R4-10 首响 | pending（条件不足） | 用户联网暂待验收；未授权额外评论范围，不扩大默认采集 |
+| R4-10 首响 | pending（条件不足） | 当前仅授权四公开仓库既有五类资源；未授权额外评论范围，不扩大默认采集 |
 | R4-11 第4轮交付 | regression_passed / package_built / acceptance_in_progress | 产品与研究状态分开；当前全量1107/217及CLI往返通过，clean c426992/0.8.0新R4包已构建并核真实SHA/资源。浏览器、原生、保护after与交接待收口，研究条件项仍pending |
 
 证据根：`build/acceptance/rounds-20261012-01a129b9/`。主代理拥有共享control/API、测试入口、App集成时序、原生桥、版本、文档与根三份记录；三个worker按当前明确文件独占，不暂存/提交/回滚他人变更。外部账户、自动发布、数据库/集群和论文正文不在当前范围。

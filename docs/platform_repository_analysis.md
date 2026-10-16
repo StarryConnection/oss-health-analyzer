@@ -89,4 +89,4 @@ GitLab 原生 Release 和 contributor 响应可以没有 `id`。采集优先使�
 
 旧 GitHub CSV v1 列顺序保持；新平台 CSV export_schema_version/schema_version 均为2，增加 platform、instance_url、remote_id、repository_path、visibility、repository_id、source_evidence_json；后续为运行、生成时间、选中窗口、13指标、覆盖/原因/资源证据和两模型解释。null 导出为空字段，0保持0，JSON证据列保留结构。HTML 包含完整身份、窗口、资源完成情况、缺失原因和“迁移应用，尚未针对本平台校准”，可离线打开、打印；不包含 PAT/会话值。桌面保存复用原生对话框和原子替换桥接，取消或写入失败不冒充成功。
 
-当前新平台只支持 Python 计算与 files 读取。MySQL 新平台预检/详情明确提示不支持，列表保留旧成果并显示限制；MySQL import/save 不接受 v2。Spark/Hive 的既有 v1 路线不承诺新平台 v2 支持，不启动数据库、集群或模型重训来绕过限制。真实公开/私有/自建实例联网仍须用明确授权样本分别验收，合成测试不证明真实联网通过。
+当前新平台只支持 Python 计算与 files 读取。MySQL 新平台预检/详情明确提示不支持，列表保留旧成果并显示限制；MySQL import/save 不接受 v2。Spark/Hive 的既有 v1 路线不承诺新平台 v2 支持，不启动数据库、集群或模型重训来绕过限制。真实公开/私有/自建实例联网须用明确授权样本分别验收，合成测试不证明真实联网通过。2026-10-16用户指定的四个公开仓库已有[真实联网记录](experiments/public_repository_online_acceptance_2026-10-16.md)，整体仍为部分采集；Issue分页400已修并做真实子资源复验，但不能外推为全资源完整或私有/自建通过。

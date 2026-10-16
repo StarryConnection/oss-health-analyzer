@@ -1,3 +1,12 @@
+# 2026-10-16：四个公开仓库真实联网测试
+
+- 用户明确指定GitLab runner/cli与Gitee hutool/sa-token；clean2505a03开工，新证据根online-samples-20261016-1020。实际本地.env已有对应Token，仅进程读取，不复制/输出；CLI含尾日09-01～09-30等价UTC结束不含10-01，100条/20页预算不扩大。
+- 四样本公开元数据200，两平台CLI dry-run0；Hutool当前chinabugotech/hutool、remote164748，按远端ID保存。四仓均完成真实raw→标准化→指标→双模型，但整体partial：历史队列20页未完，Gitee贡献者缺身份；GitLab版本403保持unknown。
+- 首轮12min安全取消Sa-Token，失败run不覆盖；Hutool已完成raw用产品阶段函数处理，Sa-Token独立新run完成。真实Gitee Link的sort=created_at导致Issue页2 HTTP400，精确改created实测200；2b88487限定修复，仅Gitee Issue合法同源Link，其他契约不变。
+- 新7回归先1失败/6通过；首次扩展100通过/1个harness长路径失败保留，改新短basetemp101通过。完整Python1118 passed/5符号链接skip/2既有警告、compile0；Luna/max只读无发现。修后Sa-Token open180唯一条到末页/Hutool closed前两页200条实际通过，不假称全五资源修后重跑。
+- raw独立计数/NULL-0/模型及进程内受保护API181检查通过；CLI84.57仅响应组件，其余三仓总分null。1282保护after0变/0跳过/0增删、宿主不变，无业务服务/端口/浏览器收尾对象；未前端/视觉/原生/打包。
+- [四仓报告](docs/experiments/public_repository_online_acceptance_2026-10-16.md)记录产物workspace/run、所有失败及下一步；A/C实测partial，私有/自建B/D/E/F仍pending，完整采集与四轮整体不标完成。
+
 # 2026-10-16：联网基础检查
 
 - 用户要求开始联网测试并继续；实际clean d027649、master单worktree。完成三平台官方DNS/TLS及六次无凭据HTTP检查，不采集具体仓库、不加载.env、不发PAT。
