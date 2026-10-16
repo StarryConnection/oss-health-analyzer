@@ -12,6 +12,11 @@ const LABELS = Object.freeze({
   mismatch: "口径不一致（来源成果声明相互矛盾）"
 });
 
+const DECLARATION_SOURCES = new Set([
+  "summary", "health", "calibrated_health", "health_explanation",
+  "calibrated_explanation", "coverage"
+]);
+
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -36,18 +41,20 @@ export function resolveCommitTimeBasis({
   nativeField = true
 } = {}) {
   if (![1, 2].includes(schemaVersion)) return result("unknown");
-  if (!hasTimeField) return result("known", "authored_with_committer_fallback");
+  if (!hasTimeField) {
+    return schemaVersion === 1
+      ? result("known", "authored_with_committer_fallback")
+      : result("unknown");
+  }
   if (typeof timeField !== "string" || !timeField.trim()) return result("unknown");
   if (OLD_COMMIT_TIME_FIELDS.has(timeField)) {
     return result("known", "authored_with_committer_fallback");
   }
   if (!nativeField) return result("unknown");
-  if (schemaVersion === 2 && platform === "gitlab" &&
-      ["committed_date", "committed_at"].includes(timeField)) {
+  if (schemaVersion === 2 && platform === "gitlab" && timeField === "committed_date") {
     return result("known", "committed_at");
   }
-  if (schemaVersion === 2 && platform === "gitee" &&
-      ["commit.committer.date", "committed_at"].includes(timeField)) {
+  if (schemaVersion === 2 && platform === "gitee" && timeField === "commit.committer.date") {
     return result("known", "committed_at");
   }
   return result("unknown");
@@ -69,11 +76,18 @@ function sourceFrom(document) {
 }
 
 function resolveDeclaredCommitTimeBasis({
-  schemaVersion, platform, timeField, hasTimeField, nativeField = true, marker, hasMarker
+  schemaVersion, platform, timeField, hasTimeField, nativeField = true, marker, hasMarker,
+  requireMarkerForCommitted = true
 }) {
   const fieldBasis = resolveCommitTimeBasis({ schemaVersion, platform, timeField, hasTimeField, nativeField });
-  if (!hasMarker) return fieldBasis;
-  if (!['committed_at', 'authored_with_committer_fallback'].includes(marker)) {
+  if (!hasMarker) {
+    if (requireMarkerForCommitted && schemaVersion === 2 &&
+        fieldBasis.status === "known" && fieldBasis.basis === "committed_at") {
+      return result("unknown");
+    }
+    return fieldBasis;
+  }
+  if (!["committed_at", "authored_with_committer_fallback"].includes(marker)) {
     return result("unknown");
   }
   const markerBasis = marker === "committed_at" ? "committed_at" : "authored_with_committer_fallback";
@@ -83,26 +97,53 @@ function resolveDeclaredCommitTimeBasis({
 }
 
 function sourceCommitTimeFieldDeclarations(document, sourceName, normalized, destination) {
+  if (document == null) {
+    if (sourceName === "summary") destination.push({ source: sourceName, ...result("unknown") });
+    return;
+  }
   const source = sourceFrom(document);
-  if (source == null) return;
+  if (source == null) {
+    if (normalized.schemaVersion === 2) {
+      destination.push({ source: sourceName, ...result("unknown") });
+    }
+    return;
+  }
   if (!isRecord(source)) {
     destination.push({ source: sourceName, ...result("unknown") });
     return;
   }
-  commitTimeFieldDeclarations({ ...normalized, ...source }, sourceName, destination);
+  const sourceCommits = resourcesFrom(source)?.commits;
+  const legacyV2SourceWithoutTimeField = normalized.schemaVersion === 2 &&
+    !Object.hasOwn(source, "commit_time_basis") && isRecord(sourceCommits) &&
+    isRecord(sourceCommits.collection) && !Object.hasOwn(sourceCommits.collection, "time_field") &&
+    !Object.hasOwn(sourceCommits, "time_field");
+  commitTimeFieldDeclarations({ ...source, ...normalized }, sourceName, destination, {
+    legacyV2SourceWithoutTimeField
+  });
 }
 
 function commitTimeFieldDeclarations(value, sourceName, destination, {
   checkMarker = true,
-  missingFieldIsLegacy = true
+  missingFieldIsLegacy = true,
+  legacyV2SourceWithoutTimeField = false
 } = {}) {
   const resources = resourcesFrom(value);
   const commits = resources?.commits;
   const hasMarker = checkMarker && Object.hasOwn(value, "commit_time_basis");
   if (!isRecord(commits)) {
-    if (hasMarker) destination.push({ source: sourceName, ...result("mismatch") });
-    else if (checkMarker && Object.hasOwn(value, "resources")) {
+    if (checkMarker && (hasMarker || Object.hasOwn(value, "resources") || value.schemaVersion === 2)) {
       destination.push({ source: sourceName, ...result("unknown") });
+    } else if (checkMarker && missingFieldIsLegacy && value.schemaVersion === 1) {
+      destination.push({
+        source: sourceName,
+        ...resolveDeclaredCommitTimeBasis({
+          schemaVersion: value.schemaVersion,
+          platform: value.platform,
+          hasTimeField: false,
+          marker: value.commit_time_basis,
+          hasMarker
+        })
+      });
     }
     return;
   }
@@ -110,12 +151,26 @@ function commitTimeFieldDeclarations(value, sourceName, destination, {
   if (isRecord(commits.collection) && Object.hasOwn(commits.collection, "time_field")) {
     fields.push({ timeField: commits.collection.time_field, nativeField: true });
   }
-  // Older artifacts placed time_field beside collection; retain legacy aliases but never infer new basis there.
+  // Old artifacts sometimes placed the alias beside collection; never infer a new basis there.
   if (Object.hasOwn(commits, "time_field")) {
     fields.push({ timeField: commits.time_field, nativeField: false });
   }
-  if (!fields.length && !missingFieldIsLegacy) return;
-  if (!fields.length) fields.push({ timeField: undefined, nativeField: true });
+  if (!fields.length) {
+    if (!checkMarker) return;
+    if (legacyV2SourceWithoutTimeField && !hasMarker) {
+      destination.push({
+        source: sourceName,
+        ...result("known", "authored_with_committer_fallback")
+      });
+      return;
+    }
+    if (missingFieldIsLegacy && value.schemaVersion === 1) {
+      fields.push({ timeField: undefined, nativeField: true });
+    } else {
+      destination.push({ source: sourceName, ...result("unknown") });
+      return;
+    }
+  }
   for (const { timeField, nativeField } of fields) {
     destination.push({
       source: sourceName,
@@ -126,9 +181,22 @@ function commitTimeFieldDeclarations(value, sourceName, destination, {
         hasTimeField: timeField !== undefined,
         nativeField,
         marker: value.commit_time_basis,
-        hasMarker
+        hasMarker,
+        requireMarkerForCommitted: checkMarker
       })
     });
+  }
+}
+
+function explanationMarkerDeclaration(document, sourceName, destination) {
+  if (!isRecord(document) || !Object.hasOwn(document, "commit_time_basis")) return;
+  const marker = document.commit_time_basis;
+  if (marker === "committed_at") {
+    destination.push({ source: sourceName, ...result("known", "committed_at") });
+  } else if (marker === "authored_with_committer_fallback") {
+    destination.push({ source: sourceName, ...result("known", "authored_with_committer_fallback") });
+  } else {
+    destination.push({ source: sourceName, ...result("unknown") });
   }
 }
 
@@ -141,13 +209,96 @@ export function commitTimeBasisEvidence(snapshot = {}) {
   for (const [key, sourceName] of [["health", "health"], ["calibratedHealth", "calibrated_health"]]) {
     sourceCommitTimeFieldDeclarations(snapshot[key], sourceName, normalized, declarations);
   }
+  explanationMarkerDeclaration(snapshot.healthExplanation, "health_explanation", declarations);
+  explanationMarkerDeclaration(snapshot.calibratedExplanation, "calibrated_explanation", declarations);
   if (isRecord(snapshot.coverage)) {
-    commitTimeFieldDeclarations({ ...normalized, ...snapshot.coverage }, "coverage", declarations, {
+    commitTimeFieldDeclarations({ ...snapshot.coverage, ...normalized }, "coverage", declarations, {
       checkMarker: false,
       missingFieldIsLegacy: false
     });
   }
   return declarations;
+}
+
+function projectCommits(value) {
+  if (!isRecord(value)) return value;
+  const projected = {};
+  if (Object.hasOwn(value, "collection")) {
+    const collection = value.collection;
+    if (isRecord(collection)) {
+      projected.collection = Object.hasOwn(collection, "time_field")
+        ? { time_field: collection.time_field }
+        : {};
+    } else {
+      projected.collection = collection;
+    }
+  }
+  if (Object.hasOwn(value, "time_field")) projected.time_field = value.time_field;
+  return projected;
+}
+
+function projectResources(resources) {
+  if (isRecord(resources)) {
+    return Object.hasOwn(resources, "commits")
+      ? { commits: projectCommits(resources.commits) }
+      : {};
+  }
+  if (Array.isArray(resources)) {
+    const commits = resources.find(item => item?.resource === "commits" || item?.name === "commits");
+    if (!commits) return [];
+    return [{
+      ...(Object.hasOwn(commits, "resource") ? { resource: commits.resource } : {}),
+      ...(Object.hasOwn(commits, "name") ? { name: commits.name } : {}),
+      ...projectCommits(commits)
+    }];
+  }
+  return resources;
+}
+
+function projectSourceDeclaration(document) {
+  if (document == null) return null;
+  if (!isRecord(document)) return document;
+  const sourceKey = document.source != null ? "source"
+    : document.source_metadata != null ? "source_metadata" : null;
+  if (!sourceKey) return {};
+  const source = document[sourceKey];
+  if (!isRecord(source)) return { [sourceKey]: source };
+  const projected = {};
+  if (Object.hasOwn(source, "commit_time_basis")) {
+    projected.commit_time_basis = source.commit_time_basis;
+  }
+  if (Object.hasOwn(source, "resources")) {
+    projected.resources = projectResources(source.resources);
+  }
+  return { [sourceKey]: projected };
+}
+
+function projectExplanationMarker(document) {
+  if (document == null) return null;
+  if (!isRecord(document)) return document;
+  return Object.hasOwn(document, "commit_time_basis")
+    ? { commit_time_basis: document.commit_time_basis }
+    : {};
+}
+
+function projectCoverageDeclaration(coverage) {
+  if (coverage == null) return null;
+  if (!isRecord(coverage)) return coverage;
+  return Object.hasOwn(coverage, "resources")
+    ? { resources: projectResources(coverage.resources) }
+    : {};
+}
+
+/** Keep only original Commit marker/native fields needed to re-derive an exported basis. */
+export function commitTimeBasisSourceEvidence(snapshot = {}) {
+  return {
+    summary: projectSourceDeclaration(snapshot.summary),
+    health: projectSourceDeclaration(snapshot.health),
+    calibratedHealth: projectSourceDeclaration(snapshot.calibratedHealth),
+    healthExplanation: projectExplanationMarker(snapshot.healthExplanation),
+    calibratedExplanation: projectExplanationMarker(snapshot.calibratedExplanation),
+    coverage: projectCoverageDeclaration(snapshot.coverage)
+  };
 }
 
 export function resolveCommitTimeBasisFromEvidence({
@@ -157,7 +308,7 @@ export function resolveCommitTimeBasisFromEvidence({
 } = {}) {
   if (!Array.isArray(evidence)) return result("unknown");
   if (!evidence.length) return resolveCommitTimeBasis({ schemaVersion, platform, hasTimeField: false });
-  if (evidence.some(item => !isRecord(item) || !["summary", "health", "calibrated_health", "coverage"].includes(item.source))) {
+  if (evidence.some(item => !isRecord(item) || !DECLARATION_SOURCES.has(item.source))) {
     return result("unknown");
   }
   if (evidence.some(item => item.status === "mismatch")) return result("mismatch");

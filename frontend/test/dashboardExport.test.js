@@ -10,6 +10,7 @@ import { isOptionalHealthNotFound } from "../src/workspace.js";
 
 function readyState(overrides = {}) {
   return {
+    commitTimeBasisKnown: true,
     selectedRun: { repo: "owner/repo", source_run_id: "run-001" },
     loadingRuns: false,
     loading: false,
@@ -63,6 +64,16 @@ test("a matching health and explanation 404 pair is a legal missing model", () =
     healthExplanationLoadMessage(missingHealth, "baseline-v1", { healthMissing: true }),
     "当前运行没有已保存的基线模型健康度成果及评分解释；其他可用成果仍可导出。"
   );
+});
+
+test("unknown commit-time basis blocks dashboard export independently of model availability", () => {
+  assert.equal(canExportDashboard(readyState({ commitTimeBasisKnown: false })), false);
+  assert.equal(canExportDashboard(readyState({
+    commitTimeBasisKnown: true,
+    health: null,
+    healthExplanation: null,
+    healthExplanationNotFound: true
+  })), true);
 });
 
 test("unmatched explanation 404 and health/explanation 404 disagreement block export", () => {

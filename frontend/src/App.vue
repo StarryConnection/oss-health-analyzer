@@ -282,6 +282,13 @@
             :loading="loading"
             :error="coverageError"
           />
+          <aside v-if="dashboardCommitTimeBasisNotice" class="health-notice" role="note">
+            <span class="notice-icon" aria-hidden="true">!</span>
+            <div>
+              <strong>指标与健康数据已暂时隐藏</strong>
+              <span>{{ dashboardCommitTimeBasisNotice }}</span>
+            </div>
+          </aside>
 
           <div class="summary-grid">
             <article class="summary-card primary-card">
@@ -402,7 +409,11 @@
         </section>
 
         <InsightPanel :summary="dashboardInsights" :loading="loading" @evidence="openInsightEvidence" />
-        <ContributorStructurePanel :structure="contributorStructure" :notice="contributorStructureMessage" :loading="loading" />
+        <ContributorStructurePanel
+          :structure="dashboardDataAllowed ? contributorStructure : null"
+          :notice="contributorStructureMessage"
+          :loading="loading"
+        />
 
         <section class="score-explanations-grid" aria-label="逐月评分解释">
           <ScoreExplanation
@@ -410,7 +421,7 @@
             tabindex="-1"
             model-label="baseline-v1"
             :pull-request-label="pullRequestLabel"
-            :explanation="healthExplanation"
+            :explanation="dashboardDataAllowed ? healthExplanation : null"
             :loading="loading"
             :error="healthExplanationError"
           />
@@ -419,7 +430,7 @@
             tabindex="-1"
             model-label="calibrated-v1"
             :pull-request-label="pullRequestLabel"
-            :explanation="calibratedHealthExplanation"
+            :explanation="dashboardDataAllowed ? calibratedHealthExplanation : null"
             :loading="loading"
             :error="calibratedExplanationError"
           />
@@ -846,9 +857,26 @@ const commitTimeBasis = computed(() => {
     repositoryIdentity: selectedRun.value.repository_identity,
     summary: summary.value,
     health: health.value,
+    healthExplanation: healthExplanation.value,
     calibratedHealth: calibratedHealth.value,
+    calibratedExplanation: calibratedHealthExplanation.value,
     coverage: coverage.value
   });
+});
+const dashboardDataAllowed = computed(() => Boolean(
+  selectedRun.value && !loading.value && !globalError.value &&
+  loadedDashboardIdentity.value === dashboardIdentity.value &&
+  commitTimeBasis.value.status === "known"
+));
+const dashboardCommitTimeBasisNotice = computed(() => {
+  if (!dashboardDataAllowed.value && !loading.value && !globalError.value &&
+      loadedDashboardIdentity.value === dashboardIdentity.value && selectedRun.value) {
+    const mismatch = commitTimeBasis.value.status === "mismatch";
+    return `Commit 时间口径${commitTimeBasis.value.label}。${mismatch
+      ? "摘要、健康度、评分解释或覆盖成果的声明相互冲突。"
+      : "摘要或现存健康成果缺少可确认的来源标记/原生时间字段。"}请核对来源成果后重试；缺失且读取失败的模型文档不会被当作旧口径证据。`;
+  }
+  return "";
 });
 const diagnosticCoverage = computed(() =>
   !loading.value && !coverageReadFailed.value &&
@@ -876,6 +904,7 @@ const rangeTotalsFootnote = computed(() => {
 });
 const canExport = computed(() =>
   canExportDashboard({
+    commitTimeBasisKnown: dashboardDataAllowed.value,
     selectedRun: selectedRun.value,
     loadingRuns: loadingRuns.value,
     loading: loading.value,
@@ -923,8 +952,7 @@ function currentDashboardSnapshot() {
   };
 }
 const dashboardInsights = computed(() => {
-  if (loading.value || loadingRuns.value || globalError.value ||
-      loadedDashboardIdentity.value !== dashboardIdentity.value || !summary.value || !metrics.value) return null;
+  if (!dashboardDataAllowed.value || loadingRuns.value || !summary.value || !metrics.value) return null;
   try { return buildInsightSummary(currentDashboardSnapshot()); } catch { return null; }
 });
 const dashboardExportAction = createDashboardExportAction({
@@ -1100,10 +1128,12 @@ watch(themePreference, (preference) => {
 
 watch(dashboardIdentity, () => dashboardExportAction.invalidate(), { flush: "sync" });
 
-const currentHealth = computed(() => (filterError.value ? null : health.value));
-const currentCalibratedHealth = computed(() => (filterError.value ? null : calibratedHealth.value));
+const currentHealth = computed(() =>
+  (!dashboardDataAllowed.value || filterError.value ? null : health.value));
+const currentCalibratedHealth = computed(() =>
+  (!dashboardDataAllowed.value || filterError.value ? null : calibratedHealth.value));
 const displayedMetrics = computed(() => {
-  if (filterError.value) {
+  if (!dashboardDataAllowed.value || filterError.value) {
     return { items: [] };
   }
   return metrics.value;
@@ -1168,7 +1198,9 @@ const rangeTotals = computed(() => {
   };
 });
 
-const snapshotContributorCount = computed(() => summary.value?.snapshot?.contributor_count ?? null);
+const snapshotContributorCount = computed(() => dashboardDataAllowed.value
+  ? summary.value?.snapshot?.contributor_count ?? null
+  : null);
 
 const rangeCaption = computed(() => {
   if (filterError.value) {

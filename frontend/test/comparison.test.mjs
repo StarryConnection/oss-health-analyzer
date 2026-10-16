@@ -180,6 +180,7 @@ function v2Snapshot({
       repository_identity: repositoryIdentity,
       repo,
       source_run_id: runId,
+      source: structuredClone(source),
       model: config,
       periods
     };
@@ -190,6 +191,7 @@ function v2Snapshot({
     repository_identity: repositoryIdentity,
     repo,
     source_run_id: runId,
+    ...(source.commit_time_basis ? { commit_time_basis: source.commit_time_basis } : {}),
     model_id: modelId,
     configuration_source: "embedded",
     periods: health.periods.map(period => {
@@ -220,6 +222,18 @@ function v2Snapshot({
     calibratedHealth,
     calibratedExplanation: makeExplanation(calibratedHealth, calibratedHealth.model.name)
   };
+}
+
+function setCommitTimeBasis(snapshot, basis, timeField) {
+  snapshot.summary.source.commit_time_basis = basis;
+  snapshot.summary.source.resources.commits.collection.time_field = timeField;
+  for (const key of ["health", "calibratedHealth"]) {
+    snapshot[key].source = structuredClone(snapshot.summary.source);
+  }
+  for (const key of ["healthExplanation", "calibratedExplanation"]) {
+    snapshot[key].commit_time_basis = basis;
+  }
+  return snapshot;
 }
 
 function legacySnapshot({ repo, runId, period = "2025-01" }) {
@@ -496,11 +510,11 @@ test("independently rounded Python weights and contributions remain comparable w
 
 test("source-basis differences and unknown legacy evidence block ranking", () => {
   const first = v2Snapshot({ repo: "group/a", remoteId: "71" });
-  const second = v2Snapshot({
+  const second = setCommitTimeBasis(v2Snapshot({
     repo: "group/b",
     remoteId: "72",
     sourceResourceOverrides: { commits: { collection: { time_field: "committed_date" } } }
-  });
+  }), "committed_at", "committed_date");
   assert.equal(errorCode(() => buildComparisonSnapshot({ mode: "repositories", snapshots: [first, second] })),
     "commit_time_basis_mismatch");
 
@@ -531,40 +545,33 @@ test("commit time bases allow old-old and new-new, but refuse mixed, unknown and
   assert.equal(buildComparisonSnapshot({ mode: "repositories", snapshots: [oldDefault, oldTwo] })
     .selections[0].commitTimeBasis.basis, "authored_with_committer_fallback");
 
-  const newOne = v2Snapshot({
+  const newOne = setCommitTimeBasis(v2Snapshot({
     repo: "group/new-one", remoteId: "76",
     sourceResourceOverrides: { commits: { collection: { time_field: "committed_date" } } }
-  });
-  const newTwo = v2Snapshot({
+  }), "committed_at", "committed_date");
+  const newTwo = setCommitTimeBasis(v2Snapshot({
     repo: "group/new-two", remoteId: "77",
     sourceResourceOverrides: { commits: { collection: { time_field: "committed_date" } } }
-  });
-  newOne.summary.source.commit_time_basis = "committed_at";
-  newTwo.summary.source.commit_time_basis = "committed_at";
-  newOne.health.source = structuredClone(newOne.summary.source);
-  newTwo.health.source = structuredClone(newTwo.summary.source);
+  }), "committed_at", "committed_date");
   const newResult = buildComparisonSnapshot({ mode: "repositories", snapshots: [newOne, newTwo] });
   assert.equal(newResult.selections[0].commitTimeBasis.basis, "committed_at");
-  const giteeOne = v2Snapshot({
+  const giteeOne = setCommitTimeBasis(v2Snapshot({
     repo: "group/gitee-one", remoteId: "771", platform: "gitee", host: "https://gitee.com",
     sourceResourceOverrides: { commits: { collection: { time_field: "commit.committer.date" } } }
-  });
-  const giteeTwo = v2Snapshot({
+  }), "committed_at", "commit.committer.date");
+  const giteeTwo = setCommitTimeBasis(v2Snapshot({
     repo: "group/gitee-two", remoteId: "772", platform: "gitee", host: "https://gitee.com",
     sourceResourceOverrides: { commits: { collection: { time_field: "commit.committer.date" } } }
-  });
-  giteeOne.summary.source.commit_time_basis = "committed_at";
-  giteeTwo.summary.source.commit_time_basis = "committed_at";
+  }), "committed_at", "commit.committer.date");
   assert.equal(buildComparisonSnapshot({ mode: "repositories", snapshots: [giteeOne, giteeTwo] })
     .selections[0].commitTimeBasis.basis, "committed_at");
 
-  const mismatchedMonth = v2Snapshot({
+  const mismatchedMonth = setCommitTimeBasis(v2Snapshot({
     repo: "group/new-three", remoteId: "78", startPeriod: "2025-03", endPeriod: "2025-03",
     metricPeriods: ["2025-03"], scorePeriods: ["2025-03"],
     coveragePeriods: [periodCoverage("2025-03")],
     sourceResourceOverrides: { commits: { collection: { time_field: "committed_date" } } }
-  });
-  mismatchedMonth.summary.source.commit_time_basis = "committed_at";
+  }), "committed_at", "committed_date");
   assert.equal(errorCode(() => buildComparisonSnapshot({
     mode: "repositories", snapshots: [oldOne, mismatchedMonth]
   })), "commit_time_basis_mismatch");
@@ -579,14 +586,11 @@ test("commit time bases allow old-old and new-new, but refuse mixed, unknown and
 });
 
 test("commit basis metadata conflicts across summary, health and coverage fail closed", () => {
-  const first = v2Snapshot({ repo: "group/a", remoteId: "80" });
-  first.summary.source.resources.commits.collection.time_field = "committed_date";
-  first.summary.source.commit_time_basis = "committed_at";
-  first.health.source = structuredClone(first.summary.source);
+  const first = setCommitTimeBasis(v2Snapshot({ repo: "group/a", remoteId: "80" }),
+    "committed_at", "committed_date");
   first.coverage.resources.commits.collection.time_field = "authored_date";
-  const second = v2Snapshot({ repo: "group/b", remoteId: "81" });
-  second.summary.source.resources.commits.collection.time_field = "committed_date";
-  second.summary.source.commit_time_basis = "committed_at";
+  const second = setCommitTimeBasis(v2Snapshot({ repo: "group/b", remoteId: "81" }),
+    "committed_at", "committed_date");
   assert.equal(errorCode(() => buildComparisonSnapshot({ mode: "repositories", snapshots: [first, second] })),
     "commit_time_basis_mismatch");
 });

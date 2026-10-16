@@ -173,6 +173,7 @@ function makeSnapshot({
       repository_identity: identity,
       repo,
       source_run_id: runId,
+      ...(source ? { source: structuredClone(source) } : {}),
       model: config,
       periods: periods.map((period, index) => healthPeriod(period, scores[index] ?? 70))
     };
@@ -274,10 +275,12 @@ test("evidence targets remain within the exact frozen run, fact and month", () =
   assert.equal(insightEvidenceTarget(summary, metric, "2024-12"), null);
 });
 
-test("missing evidence is an explained state and report text is always escaped", () => {
-  const summary = buildInsightSummary(makeSnapshot({ summarySource: false }));
+test("missing evidence is explained and unknown Commit basis blocks dashboard export", () => {
+  const input = makeSnapshot({ summarySource: false });
+  const summary = buildInsightSummary(input);
   assert.equal(summary.status, "insufficient_evidence");
-  const html = generateDashboardExport("html", { ...makeSnapshot({ summarySource: false }), insightSummary: summary }).content;
+  assert.throws(() => generateDashboardExport("html", { ...input, insightSummary: summary }), /口径未知/);
+  const html = insightSummaryHtml(summary);
   assert.ok(html.includes(insightStateMessage(summary)));
   assert.match(html, /资源来源依据未知/);
   const escaped = insightSummaryHtml({ ...summary, runId: '<img src=x onerror="bad">' });

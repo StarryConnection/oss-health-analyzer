@@ -380,7 +380,9 @@ function prepareSnapshot(input) {
     metricsAvailable: input.metrics != null,
     coverage: input.coverage ?? null,
     health: input.health ?? null,
+    healthExplanation: input.healthExplanation ?? null,
     calibratedHealth: input.calibratedHealth ?? null,
+    calibratedExplanation: input.calibratedExplanation ?? null,
     metricRows,
     coveragePeriods,
     models

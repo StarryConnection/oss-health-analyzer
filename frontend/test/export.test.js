@@ -117,6 +117,16 @@ test("dashboard export surfaces Commit time basis and fails on contradictory sou
   assert.throws(() => generateDashboardExport("csv", state), /Commit 时间口径声明不一致/);
 });
 
+test("dashboard exports refuse unknown v2 basis fields and the committed_at field alias", () => {
+  const missingMarker = v2Snapshot("gitlab");
+  delete missingMarker.summary.source.commit_time_basis;
+  assert.throws(() => generateDashboardExport("csv", missingMarker), /口径未知/);
+
+  const alias = v2Snapshot("gitlab");
+  alias.summary.source.resources.commits.collection.time_field = "committed_at";
+  assert.throws(() => generateDashboardExport("html", alias), /口径未知/);
+});
+
 test("dashboard CSV and HTML preserve resource origin for legacy and platform runs", () => {
   for (const state of [snapshot(), v2Snapshot("gitlab")]) {
     const provenance = { schema_version: 1, resources: { commits: {

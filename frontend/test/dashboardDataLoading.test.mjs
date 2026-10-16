@@ -98,3 +98,27 @@ test("多出一个变量的错位写法会被数量断言拦下", () => {
     requestNames(misaligned).length / 2
   );
 });
+
+test("all dashboard metric and health groups share the known-basis gate", () => {
+  const basisStart = APP_SOURCE.indexOf("const commitTimeBasis = computed");
+  const gateStart = APP_SOURCE.indexOf("const dashboardDataAllowed = computed");
+  const gateEnd = APP_SOURCE.indexOf("const diagnosticCoverage", gateStart);
+  assert.notEqual(basisStart, -1);
+  assert.notEqual(gateStart, -1);
+  const basis = APP_SOURCE.slice(basisStart, gateStart);
+  const gate = APP_SOURCE.slice(gateStart, gateEnd);
+  assert.match(basis, /summary: summary\.value/);
+  assert.match(basis, /health: health\.value/);
+  assert.match(basis, /healthExplanation: healthExplanation\.value/);
+  assert.match(basis, /calibratedHealth: calibratedHealth\.value/);
+  assert.match(basis, /calibratedExplanation: calibratedHealthExplanation\.value/);
+  assert.match(basis, /coverage: coverage\.value/);
+  assert.match(gate, /commitTimeBasis\.value\.status === "known"/);
+  assert.match(gate, /Commit 时间口径/);
+  assert.match(APP_SOURCE, /!dashboardDataAllowed\.value \|\| filterError\.value/);
+  assert.match(APP_SOURCE, /!dashboardDataAllowed\.value \|\| filterError\.value \? null : health\.value/);
+  assert.match(APP_SOURCE, /!dashboardDataAllowed\.value \|\| filterError\.value \? null : calibratedHealth\.value/);
+  assert.match(APP_SOURCE, /:explanation="dashboardDataAllowed \? healthExplanation : null"/);
+  assert.match(APP_SOURCE, /:empty="!periodRows\.length"/);
+  assert.match(APP_SOURCE, /dashboardDataAllowed\.value\s*\? summary\.value\?\.snapshot\?\.contributor_count/);
+});

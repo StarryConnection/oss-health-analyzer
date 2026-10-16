@@ -190,6 +190,7 @@ function v2Snapshot({
     repository_identity: repositoryIdentity,
     repo,
     source_run_id: runId,
+    source: structuredClone(source),
     model: config,
     periods: rows.map(row => row.health)
   });
@@ -218,6 +219,18 @@ function v2Snapshot({
     calibratedHealth: health(calibratedConfig, calibratedPeriodRows),
     calibratedExplanation: explanation(calibratedConfig, calibratedPeriodRows)
   };
+}
+
+function setCommitTimeBasis(snapshot, basis, timeField) {
+  snapshot.summary.source.commit_time_basis = basis;
+  snapshot.summary.source.resources.commits.collection.time_field = timeField;
+  for (const key of ["health", "calibratedHealth"]) {
+    snapshot[key].source = structuredClone(snapshot.summary.source);
+  }
+  for (const key of ["healthExplanation", "calibratedExplanation"]) {
+    snapshot[key].commit_time_basis = basis;
+  }
+  return snapshot;
 }
 
 function successItem(snapshot) {
@@ -324,16 +337,19 @@ test("comparison exports retain old resource snapshots and reject cross-instance
 });
 
 test("comparison export freezes, labels and verifies the Commit time basis", () => {
-  const first = successItem(v2Snapshot({ repo: "group/time-a", remoteId: "15" }));
-  const second = successItem(v2Snapshot({ repo: "group/time-b", remoteId: "16" }));
-  for (const item of [first, second]) {
-    item.snapshot.summary.source.commit_time_basis = "committed_at";
-    item.snapshot.summary.source.resources.commits.collection.time_field = "committed_date";
-    item.snapshot.health.source = structuredClone(item.snapshot.summary.source);
-  }
+  const first = successItem(setCommitTimeBasis(v2Snapshot({ repo: "group/time-a", remoteId: "15" }),
+    "committed_at", "committed_date"));
+  const second = successItem(setCommitTimeBasis(v2Snapshot({ repo: "group/time-b", remoteId: "16" }),
+    "committed_at", "committed_date"));
   const output = build("repositories", [first, second]);
   assert.equal(output.selections[0].commitTimeBasis.basis, "committed_at");
   assert.equal(output.selections[0].sourceEvidence.commitTimeBasis.basis, "committed_at");
+  assert.equal(output.selections[0].sourceEvidence.commitTimeBasisSourceEvidence.summary.source.commit_time_basis,
+    "committed_at");
+  assert.equal(output.selections[0].sourceEvidence.commitTimeBasisSourceEvidence.summary.source
+    .resources.commits.collection.time_field, "committed_date");
+  assert.equal(output.selections[0].sourceEvidence.commitTimeBasisSourceEvidence.healthExplanation
+    .commit_time_basis, "committed_at");
   const csv = comparisonRowsAsCsv(output);
   assert.equal(parseCsv(csv).find(row => row.record_type === "selection").commit_time_basis, "committed_at");
   assert.match(comparisonHtmlReport(output), /Commit 时间口径/);
@@ -355,22 +371,73 @@ test("comparison export freezes, labels and verifies the Commit time basis", () 
   };
   assert.throws(() => comparisonRowsAsCsv(changedFrozenBasis),
     error => error.code === "commit_time_basis_metadata_mismatch");
+
+  const changedNativeCopy = structuredClone(output);
+  changedNativeCopy.selections[0].sourceEvidence.resources.find(item => item.name === "commits").timeField = "authored_date";
+  assert.throws(() => comparisonRowsAsCsv(changedNativeCopy),
+    error => error.code === "commit_time_basis_metadata_mismatch");
+  const changedFrozenMarker = structuredClone(output);
+  changedFrozenMarker.selections[0].sourceEvidence.commitTimeBasisSourceEvidence.summary.source
+    .commit_time_basis = "authored_with_committer_fallback";
+  assert.throws(() => comparisonRowsAsCsv(changedFrozenMarker),
+    error => error.code === "commit_time_basis_metadata_mismatch");
+
+  const coordinatedDerivedBasis = structuredClone(output);
+  const selection = coordinatedDerivedBasis.selections[0];
+  const oldBasis = {
+    status: "known", basis: "authored_with_committer_fallback",
+    label: "作者时间优先，缺失时回退提交时间（旧口径）"
+  };
+  selection.commitTimeBasis = structuredClone(oldBasis);
+  selection.sourceEvidence.commitTimeBasis = structuredClone(oldBasis);
+  selection.sourceBasis.commitTimeBasis = structuredClone(oldBasis);
+  for (const evidence of selection.commitTimeBasisEvidence) {
+    evidence.status = "known";
+    evidence.basis = "authored_with_committer_fallback";
+    evidence.label = oldBasis.label;
+  }
+  selection.sourceEvidence.commitTimeBasisEvidence = structuredClone(selection.commitTimeBasisEvidence);
+  assert.throws(() => comparisonRowsAsCsv(coordinatedDerivedBasis),
+    error => error.code === "commit_time_basis_metadata_mismatch");
 });
 
 test("comparison export cannot bypass mixed or unknown commit time basis", () => {
   const old = successItem(v2Snapshot({ repo: "group/time-old", remoteId: "17" }));
-  const current = successItem(v2Snapshot({ repo: "group/time-new", remoteId: "18" }));
-  current.snapshot.summary.source.commit_time_basis = "committed_at";
-  current.snapshot.summary.source.resources.commits.collection.time_field = "committed_date";
+  const current = successItem(setCommitTimeBasis(v2Snapshot({ repo: "group/time-new", remoteId: "18" }),
+    "committed_at", "committed_date"));
   for (const items of [[old, current]]) {
     assert.throws(() => buildComparisonExportSnapshot({
       mode: "repositories", startPeriod: "2025-01", endPeriod: "2025-01", items
     }), error => error.code === "commit_time_basis_mismatch");
   }
   current.snapshot.summary.source.resources.commits.collection.time_field = "future_timestamp";
+  current.snapshot.health.source.resources.commits.collection.time_field = "future_timestamp";
+  current.snapshot.calibratedHealth.source.resources.commits.collection.time_field = "future_timestamp";
   assert.throws(() => buildComparisonExportSnapshot({
     mode: "repositories", startPeriod: "2025-01", endPeriod: "2025-01", items: [current, old]
   }), error => error.code === "commit_time_basis_unknown");
+});
+
+test("unknown single successful item cannot bypass the basis check alongside a failed item", () => {
+  const valid = successItem(v2Snapshot({ repo: "group/partial-known", remoteId: "31" }));
+  const failed = {
+    run: {
+      schema_version: 2,
+      repository_identity: identity({ repo: "group/partial-failed", remoteId: "32" }),
+      repo: "group/partial-failed",
+      source_run_id: "failed-run"
+    },
+    status: "error",
+    snapshot: null,
+    error: { status: 503 }
+  };
+  failed.runIdentity = runIdentity(failed.run);
+  assert.equal(build("repositories", [valid, failed]).comparison.status, "unavailable");
+
+  const unknown = successItem(v2Snapshot({ repo: "group/partial-unknown", remoteId: "33" }));
+  unknown.snapshot.summary.source.resources.commits.collection.time_field = "future_timestamp";
+  assert.throws(() => build("repositories", [unknown, failed]),
+    error => error.code === "commit_time_basis_unknown");
 });
 
 test("repository-mode export preserves 13 metric units, zero/null/missing rows and model evidence", () => {

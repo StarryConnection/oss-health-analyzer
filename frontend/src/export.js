@@ -97,6 +97,9 @@ function exportRows(snapshot) {
   if (commitTimeBasis.status === "mismatch") {
     throw new Error("Commit 时间口径声明不一致，请重新读取成果后再导出。");
   }
+  if (commitTimeBasis.status !== "known") {
+    throw new Error("Commit 时间口径未知，指标与健康度成果已阻止导出；请核对来源字段和口径标记。");
+  }
   if (!repo || !runId || !Array.isArray(metrics?.items) || !metrics.items.length) {
     throw new Error("当前没有可导出的月度成果。");
   }

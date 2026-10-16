@@ -1,5 +1,5 @@
 import { buildComparisonSnapshot, COMPARISON_METRICS } from "./comparison.js";
-import { commitTimeBasisEvidence, commitTimeBasisLabel, resolveCommitTimeBasisFromEvidence,
+import { commitTimeBasisEvidence, commitTimeBasisLabel, commitTimeBasisSourceEvidence,
   resolveSnapshotCommitTimeBasis } from "./commitTimeBasis.js";
 import { METRIC_COLUMNS } from "./export.js";
 import {
@@ -403,6 +403,7 @@ function projectSourceEvidence(snapshot) {
     } : null,
     commitTimeBasis: resolveSnapshotCommitTimeBasis(snapshot),
     commitTimeBasisEvidence: commitTimeBasisEvidence(snapshot),
+    commitTimeBasisSourceEvidence: commitTimeBasisSourceEvidence(snapshot),
     resources: RESOURCE_KEYS.map(name => {
       const source = sourceResources?.[name] ?? {};
       const evidence = coverageResources?.[name] ?? {};
@@ -716,6 +717,9 @@ export function buildComparisonExportSnapshot({
 
   const successfulIndices = validatedItems.flatMap((entry, index) => entry.item.status === "success" ? [index] : []);
   const successfulSnapshots = successfulIndices.map(index => validatedItems[index].item.snapshot);
+  const successfulBases = successfulSnapshots.map(resolveSnapshotCommitTimeBasis);
+  if (successfulBases.some(basis => basis.status === "mismatch")) fail("commit_time_basis_mismatch");
+  if (successfulBases.some(basis => basis.status !== "known")) fail("commit_time_basis_unknown");
   const enoughSuccessful = mode === "runs"
     ? successfulSnapshots.length === 2
     : successfulSnapshots.length >= 2;
@@ -855,6 +859,32 @@ export function buildComparisonExportSnapshot({
   return deepFreeze(projection);
 }
 
+function projectionBasisSnapshot(selection) {
+  const frozen = selection.sourceEvidence?.commitTimeBasisSourceEvidence;
+  if (!isRecord(frozen)) return null;
+  return {
+    schemaVersion: selection.identity?.schemaVersion,
+    platform: selection.identity?.platform ?? "github",
+    summary: frozen.summary,
+    health: frozen.health,
+    calibratedHealth: frozen.calibratedHealth,
+    healthExplanation: frozen.healthExplanation,
+    calibratedExplanation: frozen.calibratedExplanation,
+    coverage: frozen.coverage
+  };
+}
+
+function projectedSummaryCommitTimeField(snapshot) {
+  const source = snapshot?.summary?.source ?? snapshot?.summary?.source_metadata;
+  const commits = source?.resources?.commits;
+  const timeField = commits?.collection?.time_field ?? commits?.time_field;
+  const legacyCompositeTimeField = timeField === "commit.author.date|authored_date|commit.committer.date|committed_date";
+  return typeof timeField === "string" &&
+    (/^[a-z][a-z0-9_.]{0,79}$/.test(timeField) || legacyCompositeTimeField)
+    ? timeField
+    : null;
+}
+
 function checkedProjection(value) {
   if (!isRecord(value) || value.schemaVersion !== COMPARISON_EXPORT_SCHEMA_VERSION ||
       !["repositories", "runs"].includes(value.mode) || !Array.isArray(value.selections) ||
@@ -867,42 +897,45 @@ function checkedProjection(value) {
     fail("invalid_export_projection");
   }
   const successful = value.selections.filter(selection => selection?.status === "success");
+  const hasDirectComparison = value.comparison.status !== "unavailable" ||
+    value.comparison.comparedCount > 0 || value.comparison.rankingEnabled === true ||
+    value.comparison.months?.union?.length > 0 || value.comparison.months?.intersection?.length > 0 ||
+    value.comparison.models?.baseline != null || value.comparison.models?.calibrated != null;
   for (const selection of successful) {
-    const schemaVersion = selection.identity?.schemaVersion;
-    const platform = selection.identity?.platform ?? "github";
     let metadataMatches = false;
+    let expected = null;
     try {
-      const expected = resolveCommitTimeBasisFromEvidence({
-        schemaVersion,
-        platform,
-        evidence: selection.commitTimeBasisEvidence
-      });
-      metadataMatches = isRecord(selection.sourceEvidence) &&
-        canonicalJson(expected) === canonicalJson(selection.commitTimeBasis) &&
-        canonicalJson(expected) === canonicalJson(selection.sourceEvidence.commitTimeBasis) &&
-        canonicalJson(selection.commitTimeBasisEvidence) ===
-          canonicalJson(selection.sourceEvidence.commitTimeBasisEvidence) &&
-        (selection.sourceBasis == null ||
-          canonicalJson(expected) === canonicalJson(selection.sourceBasis.commitTimeBasis));
+      const basisSnapshot = projectionBasisSnapshot(selection);
+      if (basisSnapshot) {
+        expected = resolveSnapshotCommitTimeBasis(basisSnapshot);
+        const expectedEvidence = commitTimeBasisEvidence(basisSnapshot);
+        const expectedTimeField = projectedSummaryCommitTimeField(basisSnapshot);
+        const projectedCommit = selection.sourceEvidence?.resources?.find(item => item?.name === "commits");
+        const sourceBasisCommit = selection.sourceBasis?.resources?.find(item => item?.name === "commits");
+        const comparisonCopyExpected = hasDirectComparison;
+        metadataMatches = canonicalJson(expected) === canonicalJson(selection.commitTimeBasis) &&
+          canonicalJson(expected) === canonicalJson(selection.sourceEvidence.commitTimeBasis) &&
+          canonicalJson(expectedEvidence) === canonicalJson(selection.commitTimeBasisEvidence) &&
+          canonicalJson(expectedEvidence) === canonicalJson(selection.sourceEvidence.commitTimeBasisEvidence) &&
+          projectedCommit?.timeField === expectedTimeField &&
+          (!comparisonCopyExpected || (isRecord(selection.sourceBasis) &&
+            canonicalJson(expected) === canonicalJson(selection.sourceBasis.commitTimeBasis) &&
+            (selection.sourceBasis.status !== "known" ||
+              (sourceBasisCommit && sourceBasisCommit.timeField === expectedTimeField))));
+      }
     } catch {
       metadataMatches = false;
     }
     if (!metadataMatches) fail("commit_time_basis_metadata_mismatch");
   }
-  const hasDirectComparison = value.comparison.status !== "unavailable" ||
-    value.comparison.comparedCount > 0 || value.comparison.rankingEnabled === true ||
-    value.comparison.months?.union?.length > 0 || value.comparison.months?.intersection?.length > 0 ||
-    value.comparison.models?.baseline != null || value.comparison.models?.calibrated != null;
-  if (hasDirectComparison) {
-    if (successful.some(selection => selection.commitTimeBasis.status === "mismatch")) {
-      fail("commit_time_basis_mismatch");
-    }
-    if (successful.some(selection => selection.commitTimeBasis.status !== "known")) {
-      fail("commit_time_basis_unknown");
-    }
-    if (new Set(successful.map(selection => selection.commitTimeBasis.basis)).size > 1) {
-      fail("commit_time_basis_mismatch");
-    }
+  if (successful.some(selection => selection.commitTimeBasis.status === "mismatch")) {
+    fail("commit_time_basis_mismatch");
+  }
+  if (successful.some(selection => selection.commitTimeBasis.status !== "known")) {
+    fail("commit_time_basis_unknown");
+  }
+  if (hasDirectComparison && new Set(successful.map(selection => selection.commitTimeBasis.basis)).size > 1) {
+    fail("commit_time_basis_mismatch");
   }
   return value;
 }

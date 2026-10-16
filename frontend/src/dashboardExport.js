@@ -29,6 +29,7 @@ function modelExportReady({
 }
 
 export function canExportDashboard({
+  commitTimeBasisKnown = false,
   selectedRun,
   loadingRuns,
   loading,
@@ -54,6 +55,7 @@ export function canExportDashboard({
   pywebviewSaveAvailable
 } = {}) {
   return Boolean(
+    commitTimeBasisKnown &&
     selectedRun &&
     !loadingRuns &&
     !loading &&
