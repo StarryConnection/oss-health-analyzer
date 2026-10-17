@@ -12,6 +12,10 @@ Hive v1/v2 的本地一致性验证报告可通过 FastAPI 只读端点查看，
 - 模型：固定比较 `baseline-v1` 和候选 `calibrated-v1`；评估不会自动改写 `config/health_models.json`。
 - 状态：报告保持 `provisional: true`，只支持当前样本上的描述性比较。
 
+## 当前软件修复验收
+
+[三项来源／覆盖P2交付](source_coverage_p2_acceptance_2026-10-17.md)：覆盖原因／文案、合法身份状态及Release复合时间字段已修；1195／5skip、frontend238，四公开仓库既有成果离线与定向浏览器／原生、新EXE完成。本轮不重采、不扩模型研究，partial与排名限制保留；私有／自建仍未具备条件，未验证。
+
 ## 统计边界
 
 2026-10-17起新采集的Gitee/GitLab v2显式采用提交时间`committed_at`；旧成果、旧raw重放和GitHub v1仍为作者时间优先/提交时间回退，不改固定2024/2025研究集。相同月份不能忽略口径直接比较或合并实验。四公开样本的窗口、快照与非视觉验收见[本轮报告](commit_time_window_acceptance_2026-10-17.md)，不是新增模型校准研究。

@@ -2,6 +2,8 @@
 
 `frontend/` 是使用 Vue 3、Vite 和 ECharts 的本地单页应用。所有项目和实验数据都通过 FastAPI `/api/v1` 获取；浏览器不直接读取 `data/`，也不直接访问 GitHub。普通开发模式保持只读，单端口应用模式才启用受本机会话保护的任务操作。
 
+2026-10-17[来源／覆盖P2修复](../docs/experiments/source_coverage_p2_acceptance_2026-10-17.md)已完成：身份不足不再误称采集缺量；合法`unavailable`和资源限定的Release复合时间字段保留为已知来源。来源已知不放开模型排名，也不放宽Commit口径／冻结门禁；当前npm入口实际执行238项测试。
+
 ## 面向使用者：Windows 桌面版
 
 双击 `ProjectHealthStudio.exe` 即可打开工作台。默认只监听 `127.0.0.1:8766`；数据根依次取 `--project-root`、`PROJECT_HEALTH_HOME`、程序内记住的工作区和 `%LOCALAPPDATA%\ProjectHealth`。在“本地工作台 → 数据资料库”可通过原生目录选择器预览并导入已有 curated 成果，或选择新的工作区并确认关闭重开。普通浏览器没有原生目录权限，可按提示使用 CLI。WebView2 Runtime 不可用时可按[桌面版说明](../docs/windows_desktop.md)选择 `--browser`；浏览器模式的原生提示需保持打开，确认后程序才关闭服务。

@@ -8,9 +8,11 @@
 
 ## 当前状态
 
-当前验证范围按用户要求限定为已实测的四个公开仓库：Gitee hutool/sa-token、GitLab runner/cli；私有／自建仓库等场景明确记为**未具备条件，未验证**，不外推支持结论，也不作为本轮公开样本必须补采的待办。视觉、浏览器与原生验收已经完成，新EXE已构建；当前真正未修的是三项P2：身份限制误称采集不足、来源身份枚举漏接unavailable、合法Release复合时间字段被拒绝（第三项为本轮新增只读诊断）。详见[范围界定与剩余问题](docs/experiments/public_scope_remaining_issues_2026-10-17.md)。以下“两项P2”保留原视觉轮次当时的发现，不含后续新增项。
+2026-10-17三项来源／覆盖P2已修复：准确区分身份与采集限制、接纳合法unavailable、保留Release完整复合时间字段；Python **1195 passed／5环境skip**、前端 **238 passed**，四仓离线API60／生产JS41检查及定向浏览器、原生保存、离线HTML重开、EXE关闭重开均完成。新包：`dist/windows-source-coverage-p2-20261017-r1/ProjectHealthStudio.exe`，来自clean `38287a6`；1284保护文件0变化。详见[本轮交付与构建身份](docs/experiments/source_coverage_p2_acceptance_2026-10-17.md)。来源已知不等于允许排名，原partial／null／历史分数及Commit门禁保留。
 
-2026-10-17视觉/浏览器/原生续验：浏览器12项、原生10项明确检查通过，含桌面与390×844、新旧/未知/内部冲突Commit时间门禁、快速切换、503重试，以及同源0.8.0新EXE的CSV取消/CSV和HTML保存、正常关闭与重开恢复。两轮正常EXE父子均exit0，源码浏览器服务受控Ctrl+C实际exit1；本轮业务实例已关闭，18765/19876最终独占绑定释放通过。新包位于`dist/windows-timebasis-ui-20261017-r2/`，旧包和成果保留，1282保护文件0变化。发现两项P2：身份不足被逐月文案误称采集不足、比较页来源校验不接纳合法actor unavailable；均未修，完整产品验收未判通过。来源未知与Commit时间未知已分开记录，不能把前者的审查快照导出误报为后者门禁绕过。详见[视觉、浏览器与原生续验报告](docs/experiments/commit_time_window_ui_native_acceptance_2026-10-17.md)。
+本轮不重新联网采集，真实联网结论仍仅限已测Gitee hutool/sa-token、GitLab runner/cli四个公开仓库；私有／自建等场景为**未具备条件，未验证**，不外推、不作为必须补采的阻塞。以下“两项／三项P2未修”属于修复前历史，当前以本轮报告为准，不宣称整个项目或模型有效性全部验收。
+
+修复前历史轮次（2026-10-17视觉/浏览器/原生续验）：浏览器12项、原生10项明确检查通过，含桌面与390×844、新旧/未知/内部冲突Commit时间门禁、快速切换、503重试，以及同源0.8.0新EXE的CSV取消/CSV和HTML保存、正常关闭与重开恢复。两轮正常EXE父子均exit0，源码浏览器服务受控Ctrl+C实际exit1；本轮业务实例已关闭，18765/19876最终独占绑定释放通过。新包位于`dist/windows-timebasis-ui-20261017-r2/`，旧包和成果保留，1282保护文件0变化。发现两项P2：身份不足被逐月文案误称采集不足、比较页来源校验不接纳合法actor unavailable；均未修，完整产品验收未判通过。来源未知与Commit时间未知已分开记录，不能把前者的审查快照导出误报为后者门禁绕过。详见[视觉、浏览器与原生续验报告](docs/experiments/commit_time_window_ui_native_acceptance_2026-10-17.md)。
 
 以下保留各轮当时状态；其中“未视觉/原生/新EXE”等已由上述续验范围更新，不代表历史记录中的其他条件已补齐。
 

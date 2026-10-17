@@ -4,13 +4,15 @@
 
 | 边界 | 负责与写入范围 | 状态/出口 |
 | --- | --- | --- |
-| coverage | 主代理独占主树coverage.py、workspace.js及相应Python/文案测试 | 待建立当前保护基线，红灯后修复 |
-| comparison/export | Luna/max worker独占新隔离worktree的comparison.js、comparisonExport.js、sourceEvidence.js及对应测试 | 待启动；不改主树/共享记录，独立commit交接 |
-| integration/QA | 主代理独占集成与共享文档；只读reviewer不跑测试/扫描 | 组件交回后完整回归、四仓离线、新clean包及定向视觉/原生；工具阻塞如实记录 |
+| coverage | 主代理独占主树coverage.py、workspace.js及相应Python/文案测试 | 完成e77212d；原因组合与状态／数值不变断言加强，独立复查无遗留 |
+| comparison/export | Luna/max worker独占隔离组件，主代理集成与补强测试 | 完成a6d9363、38287a6；npm入口与真实source夹具缺口已修，独立复查无遗留 |
+| integration/QA | 主代理独占集成与共享文档；只读reviewer不跑测试/扫描 | 完整1195／5skip、frontend238；API60／JS41；clean38287a6新包与定向浏览器／原生完成，额度失败后主代理补缺 |
 
-新证据根build/acceptance/source-coverage-p2-20261017-1859；保护当前旧包含r2、原frontend/dist与真实数据/宿主偏好，不复用旧1282当穷尽清单。所有旧失败/旧worktree留存。以下是前轮记录，不代表当前尚未开始修复。
+新证据根build/acceptance/source-coverage-p2-20261017-1859；保护after1284文件0变化／0跳过／0非预期增删，旧r2与原frontend/dist保留。新包dist/windows-source-coverage-p2-20261017-r1；两轮父子0／0、18767／19878释放，24来源／72副本不变，末轮28检查通过。见[本轮验收](docs/experiments/source_coverage_p2_acceptance_2026-10-17.md)。浏览器worker额度失败原件保留，主代理已补剩余项，未换模型／重置额度。以下是修复前历史记录，其中待修P2已由顶部新轮完成。
 
-# 当前验证范围与问题复核（2026-10-17）
+- [x] 本轮11份文档UTF-8、14个新增本地链接、限定敏感特征与diff检查通过；按白名单提交验收文档，包源码身份仍为38287a6。
+
+# 历史：验证范围与问题复核（2026-10-17）
 
 用户明确：私有／自建仓库等条件验收记为**未具备条件，未验证**；本轮软件真实联网验证结论仅限已测四公开仓库，不把缺条件项作为本轮必须补采的阻塞。视觉/浏览器/原生相应范围已完成，不再暂停或待执行。
 
