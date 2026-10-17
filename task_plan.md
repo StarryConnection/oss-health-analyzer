@@ -2,7 +2,7 @@
 
 已批准[整轮计划](docs/plans/next_iteration_scope.md)，从master／75a5e8a开工。M1→M2先验证，门槛通过才进入产品接入；旧模型／历史成果保留，新模型candidate-v1保持候选。主代理独占共享源码与管理记录，后续按非重叠边界安排已确认Luna/max。
 
-- M1：6运行／28月／24白名单只读副本完成；72项保护SHA核对一致（24原件、24副本、18旧EXE与6旧前端文件）。开发组诊断和[冻结契约](docs/candidate_model_contract.md)已落盘；审计组尚未评价。
+- M1：6运行／28月／24白名单只读副本完成；72项保护SHA核对一致（24原件、24副本、21旧EXE与3旧前端文件）。开发组诊断和[冻结契约](docs/candidate_model_contract.md)已落盘；审计组尚未评价。
 - 证据根：build/acceptance/model-candidate-20261017-2348；不读取私人标注、不重新采集、不改真实配置／数据／旧包。
 - 下一步M2实现／验证；M3–M6尚未开始，不把历史回归当本轮通过。
 
