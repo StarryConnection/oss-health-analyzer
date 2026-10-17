@@ -8,6 +8,10 @@
 
 ## 当前状态
 
+2026-10-17新v2提交时间与窗口续验：已获准仅新Gitee/GitLab采集使用提交时间，显式标注口径、保留旧成果并阻止混合/未知口径比较与导出。`327a329`、`5c0e42b`、`8276f1f`、`f6e3f85`已完成；四公开仓库20资源collection complete，Commit各1–3页，但应用仍因身份/覆盖质量为partial_failure。完整Python **1187 passed / 5环境skip**、前端 **235 passed**，实际产物后端160/前端35/新旧构建ASGI15检查通过。独立新前端来自clean f6e3f85，原frontend/dist保留且新版启动器拒绝不支持口径门禁的旧构建，使用下方`--frontend-dist`显式选择新目录。1282保护文件不变，未视觉/原生/新EXE；详见[提交时间、窗口与实际验收](docs/experiments/commit_time_window_acceptance_2026-10-17.md)。
+
+以下保留各轮当时状态；“第1项待决/未实施”等旧结论已由上段新授权与验证替代。
+
 2026-10-17贡献者快照修复：`3893545`对Gitee原生快照单次读取、身份质量三档及匿名行计数隔离；真实Hutool446条与Sa-Token81条经下游28检查通过，最新Python **1150 passed / 5环境skip**、定向187，1282保护项不变。截图第2项已完成；第1项窗口过滤/Commit时间口径仍待确认，未实施。未做前端/视觉/原生或新包，旧EXE不含修复。详见[快照修复与待决条件](docs/experiments/contributor_snapshot_acceptance_2026-10-17.md)。
 
 2026-10-16四仓真实联网：用户指定的GitLab runner/cli、Gitee hutool/sa-token均取得真实成果并完成双模型，但受历史分页与快照限制均为**部分采集，完整验收未通过**。`2b88487`修复Gitee Issue下一页排序400并真实复验；当前Python **1118 passed / 5环境skip**、raw/API独立181检查通过、1282保护项不变。本轮未做前端/视觉/原生或打包，旧EXE不含修复。详见[四仓联网测试、产物与限制](docs/experiments/public_repository_online_acceptance_2026-10-16.md)。以下保留同日早期基础网络检查及更早历史。
@@ -130,7 +134,7 @@ Hive v2 月度活动面板是独立于 Python 主看板的可选只读入口：A
 
 ### 从源码启动本地应用
 
-在仓库根目录启动。源码模式以当前工作目录作为数据根目录，并从该目录的 `.env` 加载本地配置；没有 `--project-root` 或 `PROJECT_HEALTH_HOME` 覆盖选项。第一次使用先安装 Python 依赖；如果 `frontend/dist` 尚未生成，再构建前端：
+在仓库根目录启动。源码模式以当前工作目录作为数据根目录，并从该目录的 `.env` 加载本地配置；没有 `--project-root` 或 `PROJECT_HEALTH_HOME` 覆盖选项。第一次使用先安装 Python 依赖；前端源码更新后必须构建配套资源，不能因为旧 `frontend/dist` 已存在就继续使用。为保留旧构建，推荐生成独立目录（每轮可换新目录名）：
 
 ```powershell
 python -m venv .venv
@@ -138,7 +142,7 @@ python -m venv .venv
 python -m pip install -r requirements.txt
 Set-Location frontend
 npm ci
-npm run build
+npm run build -- --outDir ../build/frontend-current
 Set-Location ..
 ```
 
@@ -146,8 +150,10 @@ Set-Location ..
 
 ```powershell
 $env:PYTHONPATH = "src"
-python -m project_health app
+python -m project_health app --frontend-dist ./build/frontend-current
 ```
+
+`--frontend-dist`只改变静态资源目录，不改变当前工作区的数据/凭据根。默认仍查找`frontend/dist`，但缺少新时间口径能力标签的旧构建会在运行时初始化前拒绝，不自动覆盖或升级旧包。
 
 默认地址为 <http://127.0.0.1:8765>，服务就绪后会打开系统浏览器；可用 `--no-open` 禁止自动打开，或用 `--port 18766` 选择另一个本地端口。正常按 Ctrl+C 会完成 Uvicorn lifespan 收尾、释放端口，CLI 以 `130` 退出并在 stderr 写出 `Local application stopped by Ctrl+C.`；Uvicorn 正常 shutdown 日志也会写入 stderr。该行为已在源码应用的真实 Windows C3 复验中通过，详见[Plan53 Ctrl+C 验收](docs/experiments/plan53_ctrlc_2026-09-30.md)。源码模式必须从仓库根目录启动，并在该目录检查 `.env` 与写入 `data/`。桌面 EXE 默认端口为 `8766`，可用 `--project-root` 或 `PROJECT_HEALTH_HOME` 改变它的数据根目录；两种入口的参数与数据目录说明见[桌面版说明](docs/windows_desktop.md)。
 

@@ -1,3 +1,11 @@
+# 2026-10-17：新提交时间与窗口发现
+
+- Commit服务端过滤与原作者时间归月不能混用；用户已批准新Gitee/GitLab v2统一committer时间。以committed_at标记和平台原生字段强一致，旧成果不补字段，不以相同“9月提交数”名称掩盖变化。
+- GitLab创建下界/上界及Gitee有序创建窗口减少历史翻页；Gitee Issue since只是更新时间下限。遇起点相等继续、缺日期/乱序/跳页/端点变更不声明完整，窗口Link不改写原查询。四实际样本20资源complete、Commit1–3页，身份不足仍partial_application。
+- 前端原候选存在四P1：未知单成功项导出、冲突仍展示、协调篡改派生字段、committed_at原生别名/缺marker。8276f1f修复并独立复核无发现；真实新旧API产物接入35检查通过。
+- 原frontend/dist六文件同属保护基线。不能只升级后端却加载旧bundle绕过门禁；f6e3f85在创建运行时前解析首个文档head真实能力meta，拒绝注释/脚本/模板、重复及未知声明，--frontend-dist仅选独立构建不换工作区。标准库HTMLParser替代正则并经两P2复查。
+- 完整1187/5环境skip、frontend235，实际raw/API160与新静态资源ASGI15通过；CSV/HTML实际生成18份，但不是渲染/视觉或原生保存通过。GitLab原生快照返回合计2000不证明全历史贡献总量，不补造账号；旧GitHub固定研究集与模型配置不动。详见[验收](docs/experiments/commit_time_window_acceptance_2026-10-17.md)。
+
 # 2026-10-17：快照适配与身份质量发现
 
 - Gitee native contributors单响应Hutool446条、Sa-Token81条，无page/per_page；旧通用分页重复20次不是历史完整性证据。真实Hutool另有1条完全无快照键的合法贡献行，不能只改name/email去重就声称全部修好。

@@ -2,6 +2,8 @@
 
 本功能按 [Gitee 71–75](plans/gitee_repository_analysis_plan_2026-10-11.md) 与 [GitLab 76–80](plans/gitlab_repository_analysis_plan_2026-10-11.md) 实施。现有 GitHub v1 成果继续使用原目录、指标和模型；新平台使用统一 v2 身份。两模型是迁移应用，尚未针对本平台校准。65–69、模型重训及跨平台同屏比较不在本轮范围内。
 
+2026-10-17最新源码已显式区分新v2提交时间/旧作者优先口径，并限制混口径比较导出；四获准公开仓库20资源本次窗口完整，整体应用仍因身份质量partial_failure。完整1187/5环境skip、frontend235；本轮不做视觉/原生、不重建EXE，旧包不含新增门禁。报告与独立构建路径见[当前验收](experiments/commit_time_window_acceptance_2026-10-17.md)。
+
 2026-10-11已完成自动、合成、浏览器及原生验收：独立Gitee0.4.0/GitLab0.5.0包均从clean提交构建，保存、取消、占用失败保留和无PAT离线重开通过。实际证据和包身份见[Gitee验收](experiments/gitee_repository_analysis_acceptance_2026-10-11.md)、[GitLab验收](experiments/gitlab_repository_analysis_acceptance_2026-10-11.md)；后续获准真实样本分别按[Gitee交接](plans/gitee_repository_analysis_handoff_2026-10-11.md)、[GitLab交接](plans/gitlab_repository_analysis_handoff_2026-10-11.md)补做联网验收。
 
 ## 在界面中新建分析

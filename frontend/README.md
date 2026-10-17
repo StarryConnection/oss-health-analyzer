@@ -10,16 +10,18 @@
 
 ## 面向使用者：源码单端口应用
 
-从仓库根目录运行。若 `frontend/dist` 尚未构建，再生成生产构建；桌面与源码入口共用该前端：
+从仓库根目录运行。源码变更后生成配套生产构建，建议独立目录保留旧`frontend/dist`；桌面与源码入口共用该前端源码：
 
 ```powershell
 Set-Location frontend
 npm ci
-npm run build
+npm run build -- --outDir ../build/frontend-current
 Set-Location ..
 $env:PYTHONPATH = "src"
-python -m project_health app
+python -m project_health app --frontend-dist ./build/frontend-current
 ```
+
+新启动器要求文档head包含真实、唯一的`project-health-commit-time-basis=1`能力meta，拒绝陈旧构建，避免新版后端漏用旧前端的比较/导出门禁。不要手工补标签代替新源码构建。`--frontend-dist`只选资源，不改变工作区；新旧Gitee/GitLab Commit口径标签及门禁见[验收记录](../docs/experiments/commit_time_window_acceptance_2026-10-17.md)，旧成果与旧EXE不改写。
 
 默认打开 <http://127.0.0.1:8765>。可追加 `--no-open` 或 `--port 18766`。源码入口以当前目录为项目根，从该目录读取 `.env` 并将生成的 `data/` 写回该目录；它没有 `--project-root` 或 `PROJECT_HEALTH_HOME` 覆盖项。运行期由 FastAPI 同端口提供页面、查询 API 和控制 API，不需要另行启动 Node.js、Vite 或第二个后端服务。会话令牌只存在于当前进程和返回的 HTML meta 中，不写入构建文件、URL 或 localStorage。
 

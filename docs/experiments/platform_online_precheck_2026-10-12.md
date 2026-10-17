@@ -1,5 +1,7 @@
 # 平台真实联网验收预检清单（2026-10-12）
 
+2026-10-17当前续验：新运行提交时间已获用户批准并显式标注/限制混比，原四公开仓库20资源collection complete，Commit各1–3页；应用仍因身份质量partial_failure，不把采集完成当完整应用/原生通过。完整Python1187/5环境skip、frontend235，实际raw/API160、JS导出比较35及静态构建ASGI15通过，旧成果与构建保留。详见[最新报告](commit_time_window_acceptance_2026-10-17.md)。A/C已实测本次窗口资源完整，B/D/E/F仍pending；GitLab版本403/unknown，未扩大权限。以下各段及表格保留当时历史，旧“时间待决/历史页限”不代表最新状态。
+
 2026-10-16最新续接：用户已提供四个公开仓库，现有本地凭据用于对应实例；[四仓真实联网测试](public_repository_online_acceptance_2026-10-16.md)已执行，Gitee公开(A)与GitLab官方公开(C)均为partial，**不再是未授权/未执行，但完整采集验收仍未通过**。Issue Link400修复2b88487已真实子资源复验，完整Python1118/5skip、181独立核对通过；GitLab版本403保持unknown。B/D私有与E/F自建仍无样本，pending。此前[基础网络检查](platform_online_connectivity_2026-10-16.md)仅为早期结果；下表完整保留10月12日历史，当前状态以此段及新报告为准。
 
 对应R1-02/R1-07。用户明确选择“联网暂待验收，继续离线功能”。本轮没有真实请求、授权仓库或PAT；下表全部为pending，不把公开可访问性、mock或其他类别的结果当作授权/验收。实现基线为 `dd80478` 后的独立R1提交，原Gitee/GitLab交付复用。

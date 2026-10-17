@@ -14,6 +14,8 @@ Hive v1/v2 的本地一致性验证报告可通过 FastAPI 只读端点查看，
 
 ## 统计边界
 
+2026-10-17起新采集的Gitee/GitLab v2显式采用提交时间`committed_at`；旧成果、旧raw重放和GitHub v1仍为作者时间优先/提交时间回退，不改固定2024/2025研究集。相同月份不能忽略口径直接比较或合并实验。四公开样本的窗口、快照与非视觉验收见[本轮报告](commit_time_window_acceptance_2026-10-17.md)，不是新增模型校准研究。
+
 Issue 与 Pull Request 使用窗口内创建的队列；关闭和合并只统计发生在对应 UTC 窗口内的动作。Contributor 数据是采集时快照，不等于当年唯一贡献者总数。当前没有 Issue 关闭率、积压量、Star/Fork、首次响应时间等指标。
 
 完整定义见[实验数据字典](data_dictionary.md)；Spark/HDFS 的实际样例、结果和限制见[验证记录](spark_hdfs_validation.md)，Hive SQL 拓扑和验收状态见[Hive 验证记录](hive_validation.md)。

@@ -1,3 +1,12 @@
+# 2026-10-17：新v2提交时间、窗口与混口径门禁
+
+- 用户批准仅新运行按提交时间，显式口径、旧成果不改、混口径不得直接比较；从clean8ccca05开始，后端327a329、前端5c0e42b/8276f1f、启动保护f6e3f85已分别提交。旧raw重放/GitHub v1仍旧语义，不重算旧分数。
+- 四获准公开仓库真实五资源全部collection complete，Commit为Hutool51/Sa-Token152/runner296/cli238，各1–3页；窗口仍UTC09-01至10-01不含，100/20预算不变。应用仍因身份覆盖partial_failure，版本403未知；未扩私有/自建/评论或研究。
+- v2 marker严格匹配平台与原生字段；UI/CSV/HTML标签及新旧/未知/冲突门禁、冻结来源重推核验已接入，四P1/P2经Luna/max只读复核无遗留。原frontend/dist六文件受保护，新增能力检查与--frontend-dist，旧构建拒绝启动而不被覆盖。
+- 完整默认入口1187 passed/5环境skip，frontend235、compile/help/build/PS/桌面静态边界全0；独立真实产物raw/API160、前端JS比较导出35、新静态构建ASGI15均通过。保留160首验舍入顺序错误、完整首7失败及重现等证据；修脚本/HTML夹具/CRLF读取，不放宽业务断言。
+- 新独立前端来自clean f6e3f85，路径build/acceptance/timebasis-20261017-0156/frontend-build01/dist。未浏览器/视觉/原生/EXE；没有本轮常驻业务应用需停止，ASGI核验不绑定socket，自动测试临时资源由测试收尾；隔离worktree留存。保护after1282文件0变/0跳过/受保护根0增删，宿主偏好不变；最终文档/链接/已知Token扫描见delivery-check02.json。
+- [本轮报告](docs/experiments/commit_time_window_acceptance_2026-10-17.md)。以下是各轮历史，当时“时间口径待决/窗口未实施”已被本轮授权和实施替代。
+
 # 2026-10-17：贡献者快照与身份质量修复
 
 - 用户截图要求安全窗口分页与快照/身份分级。起点clean c3c3574；Commit现作者时间与API过滤时间可能不同，主代理已请求口径决定尚未获批，不改窗口/时间、不提高20页预算。先完成已授权且独立的第2项。

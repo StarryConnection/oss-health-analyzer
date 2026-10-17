@@ -9,9 +9,9 @@
 | backend | 主仓库D:/作业/毕设/项目 | 主代理独占Python、后端测试及共享文档 | complete；327a329：提交时间/窗口/分页/旧raw兼容/复用，严格来源平台身份P2复查已清 |
 | frontend | build/acceptance/timebasis-20261017-0156/frontend-wt（detached82bf6ad） | Luna/max worker已完成交接；不再写入 | complete；746e305/82bf6ad已核白名单并合为5c0e42b/8276f1f；四P1门禁修复经只读复核无遗留 |
 | stale-build guard | 主仓库 | 主代理；Luna/max只读审查 | complete（源码/自动）；首个文档head真实能力meta，拒绝注释/脚本/模板/重复/未知标签；显式--frontend-dist保留旧构建，复查无遗留 |
-| integration/review | 主仓库 | 主代理独占集成与证据；reviewer均完成 | 自动通过：Python1187/5环境skip、frontend235、compile/help/build/PS/桌面静态边界全0；真实raw/API160、前端实际API成果比较/导出35；独立静态新构建、保护after与最终文档收口pending；视觉/原生仍暂停 |
+| integration/review | 主仓库 | 主代理独占集成与证据；reviewer均完成 | complete（已授权非视觉范围）；Python1187/5环境skip、frontend235及全部入口阶段0；真实raw/API160、JS比较/导出35、clean f6e3f85独立构建ASGI15；保护after1282/0变/0跳过/0增删；最终文档与Token/链接检查见delivery-check02.json，视觉/原生与四轮整体仍pending |
 
-证据根timebasis-20261017-0156；保护before1282/0跳过，含原frontend/dist六文件（不覆盖）。沿用100条/页、20页/资源，只新workspace/run，不覆盖旧配置/成果/包，不改模型或补造账号。四仓20资源collection complete，Commit各1–3页；应用总状态仍因身份/覆盖限制partial_failure，不冒充完整产品/视觉/模型验收。default-full首轮7失败已保留：6个旧合法HTML测试构造缺能力标签，另1个源码注入回归受Git CRLF影响；补构造器/归一换行，不放宽数据隔离或错位断言，第二轮全通过。以下保留前轮快照修复记录；其中“口径待决”已被本轮新授权替代。
+证据根timebasis-20261017-0156；保护before1282/0跳过，含原frontend/dist六文件（不覆盖）。沿用100条/页、20页/资源，只新workspace/run，不覆盖旧配置/成果/包，不改模型或补造账号。四仓20资源collection complete，Commit各1–3页；应用总状态仍因身份/覆盖限制partial_failure，不冒充完整产品/视觉/模型验收。default-full首轮7失败已保留：6个旧合法HTML测试构造缺能力标签，另1个源码注入回归受Git CRLF影响；补构造器/归一换行，不放宽数据隔离或错位断言，第二轮全通过。[本轮验收报告](docs/experiments/commit_time_window_acceptance_2026-10-17.md)；独立新前端位于frontend-build01/dist，原前端构建与旧EXE均不覆盖。所有worker/reviewer已交回，隔离worktree只留存现场；未启动业务应用窗口或常驻服务；ASGI核验不绑定socket，自动测试临时资源由测试收尾。以下保留前轮快照修复记录；其中“口径待决”已被本轮新授权替代。
 
 # 窗口分页与贡献者快照修复（2026-10-17）
 

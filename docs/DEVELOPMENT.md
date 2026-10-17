@@ -45,8 +45,9 @@ npm run dev
 # 启动只读 API
 python -m uvicorn project_health.api.main:app --host 127.0.0.1 --port 8000
 
-# 启动已构建的单端口本地应用
-python -m project_health app --no-open
+# 独立构建并启动单端口应用，保留旧frontend/dist
+npm --prefix frontend run build -- --outDir ../build/frontend-current
+python -m project_health app --frontend-dist ./build/frontend-current --no-open
 
 # 测试与语法检查（根目录 pytest.ini 配置 tests 与 src 导入路径）
 python -m pytest -q
@@ -96,7 +97,7 @@ Copy-Item .env.example .env
 
 ## 本地任务调试
 
-任务只能由显式命令或受保护的应用控制请求创建。面向用户的入口为 `python -m project_health app`；它要求先在 `frontend/` 执行 `npm run build`，只绑定 `127.0.0.1`，运行时不需要 Vite。以下 CLI 查看操作不会自动联网：
+任务只能由显式命令或受保护的应用控制请求创建。面向用户的入口为 `python -m project_health app`；它要求先构建配套前端，可用上文独立输出目录和`--frontend-dist`保留旧资源，只绑定 `127.0.0.1`，运行时不需要 Vite。新后端会拒绝缺少文档head能力标签`project-health-commit-time-basis=1`的旧构建，避免绕过新口径门禁；该能力版本不是运行的时间口径。以下 CLI 查看操作不会自动联网：
 
 ```powershell
 # 纯本地入队
