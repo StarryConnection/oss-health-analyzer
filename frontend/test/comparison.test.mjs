@@ -526,11 +526,18 @@ test("source-basis differences and unknown legacy evidence block ranking", () =>
   assert.ok(legacy.models.calibrated.reasons.includes("source_basis_unknown"));
 
   const actorUnavailable = v2Snapshot({ repo: "group/c", remoteId: "73" });
-  actorUnavailable.coverage.resources.commits.actor_identity.status = "unavailable";
   const actorUnavailablePartial = v2Snapshot({ repo: "group/d", remoteId: "74" });
-  actorUnavailablePartial.coverage.resources.commits.actor_identity.status = "unavailable";
-  actorUnavailablePartial.coverage.status = "partial";
-  actorUnavailablePartial.coverage.periods[0].status = "partial";
+  for (const snapshot of [actorUnavailable, actorUnavailablePartial]) {
+    for (const document of [snapshot.summary, snapshot.health, snapshot.calibratedHealth]) {
+      document.source.resources.commits.actor_identity.status = "unavailable";
+    }
+    snapshot.coverage.resources.commits.actor_identity.status = "unavailable";
+    snapshot.coverage.resources.commits.status = "partial";
+    snapshot.coverage.resources.commits.reasons = ["actor_identity_incomplete"];
+    snapshot.coverage.status = "partial";
+    snapshot.coverage.periods[0].status = "partial";
+    snapshot.coverage.periods[0].reasons = ["actor_identity_incomplete", "source_incomplete"];
+  }
   const unavailableResult = buildComparisonSnapshot({ mode: "repositories",
     snapshots: [actorUnavailable, actorUnavailablePartial] });
   assert.equal(unavailableResult.selections[0].sourceBasis.status, "known");

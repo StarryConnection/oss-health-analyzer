@@ -342,6 +342,13 @@ test("comparison export preserves the exact Release source time composite", () =
   const second = v2Snapshot({ repo: "group/release-b", remoteId: "16" });
   for (const snapshot of [first, second]) {
     snapshot.summary.source.resources.releases.collection.time_field = releaseTimeField;
+    snapshot.summary.source.resources.commits.actor_identity.status = "unavailable";
+    snapshot.coverage.resources.commits.actor_identity.status = "unavailable";
+    snapshot.coverage.resources.commits.status = "partial";
+    snapshot.coverage.resources.commits.reasons = ["actor_identity_incomplete"];
+    snapshot.coverage.status = "partial";
+    snapshot.coverage.periods[0].status = "partial";
+    snapshot.coverage.periods[0].reasons = ["actor_identity_incomplete", "source_incomplete"];
     for (const key of ["health", "calibratedHealth"]) {
       snapshot[key].source = structuredClone(snapshot.summary.source);
     }
@@ -350,9 +357,14 @@ test("comparison export preserves the exact Release source time composite", () =
   const projectedRelease = output.selections[0].sourceEvidence.resources
     .find(resource => resource.name === "releases");
   assert.equal(projectedRelease.timeField, releaseTimeField);
+  assert.equal(output.selections[0].sourceEvidence.resources
+    .find(resource => resource.name === "commits").actorIdentityStatus, "unavailable");
+  assert.equal(output.comparison.models.baseline.comparable, false);
+  assert.deepEqual(output.comparison.models.baseline.rankablePeriods, []);
   const selection = parseCsv(comparisonRowsAsCsv(output)).find(row => row.record_type === "selection");
-  assert.equal(JSON.parse(selection.source_evidence_json).resources
-    .find(resource => resource.name === "releases").timeField, releaseTimeField);
+  const evidence = JSON.parse(selection.source_evidence_json);
+  assert.equal(evidence.resources.find(resource => resource.name === "releases").timeField, releaseTimeField);
+  assert.equal(evidence.resources.find(resource => resource.name === "commits").actorIdentityStatus, "unavailable");
   assert.match(comparisonHtmlReport(output), /published_at\|released_at\|created_at/);
 });
 
