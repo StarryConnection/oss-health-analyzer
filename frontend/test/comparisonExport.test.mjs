@@ -336,6 +336,26 @@ test("comparison exports retain old resource snapshots and reject cross-instance
     error => error.code === "invalid_resource_provenance");
 });
 
+test("comparison export preserves the exact Release source time composite", () => {
+  const releaseTimeField = "published_at|released_at|created_at";
+  const first = v2Snapshot({ repo: "group/release-a", remoteId: "15" });
+  const second = v2Snapshot({ repo: "group/release-b", remoteId: "16" });
+  for (const snapshot of [first, second]) {
+    snapshot.summary.source.resources.releases.collection.time_field = releaseTimeField;
+    for (const key of ["health", "calibratedHealth"]) {
+      snapshot[key].source = structuredClone(snapshot.summary.source);
+    }
+  }
+  const output = build("repositories", [successItem(first), successItem(second)]);
+  const projectedRelease = output.selections[0].sourceEvidence.resources
+    .find(resource => resource.name === "releases");
+  assert.equal(projectedRelease.timeField, releaseTimeField);
+  const selection = parseCsv(comparisonRowsAsCsv(output)).find(row => row.record_type === "selection");
+  assert.equal(JSON.parse(selection.source_evidence_json).resources
+    .find(resource => resource.name === "releases").timeField, releaseTimeField);
+  assert.match(comparisonHtmlReport(output), /published_at\|released_at\|created_at/);
+});
+
 test("comparison export freezes, labels and verifies the Commit time basis", () => {
   const first = successItem(setCommitTimeBasis(v2Snapshot({ repo: "group/time-a", remoteId: "15" }),
     "committed_at", "committed_date"));

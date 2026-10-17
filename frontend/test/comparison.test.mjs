@@ -525,11 +525,48 @@ test("source-basis differences and unknown legacy evidence block ranking", () =>
   assert.equal(legacy.models.calibrated.definitionComparable, false);
   assert.ok(legacy.models.calibrated.reasons.includes("source_basis_unknown"));
 
-  const actorUnknown = v2Snapshot({ repo: "group/c", remoteId: "73" });
-  actorUnknown.coverage.resources.commits.actor_identity.status = "unavailable";
-  const result = buildComparisonSnapshot({ mode: "repositories", snapshots: [first, actorUnknown] });
-  assert.deepEqual(result.models.baseline.rankablePeriods, []);
-  assert.ok(result.models.baseline.reasons.includes("source_basis_unknown"));
+  const actorUnavailable = v2Snapshot({ repo: "group/c", remoteId: "73" });
+  actorUnavailable.coverage.resources.commits.actor_identity.status = "unavailable";
+  const actorUnavailablePartial = v2Snapshot({ repo: "group/d", remoteId: "74" });
+  actorUnavailablePartial.coverage.resources.commits.actor_identity.status = "unavailable";
+  actorUnavailablePartial.coverage.status = "partial";
+  actorUnavailablePartial.coverage.periods[0].status = "partial";
+  const unavailableResult = buildComparisonSnapshot({ mode: "repositories",
+    snapshots: [actorUnavailable, actorUnavailablePartial] });
+  assert.equal(unavailableResult.selections[0].sourceBasis.status, "known");
+  assert.equal(unavailableResult.selections[0].sourceBasis.resources
+    .find(resource => resource.name === "commits").actorIdentityStatus, "unavailable");
+  assert.equal(unavailableResult.models.baseline.definitionComparable, true);
+  assert.deepEqual(unavailableResult.models.baseline.rankablePeriods, []);
+  assert.ok(unavailableResult.models.baseline.periods[0].reasons.includes("month_coverage_incomplete"));
+});
+
+test("release source time field accepts only the exact resource-specific composite", () => {
+  const releaseTimeField = "published_at|released_at|created_at";
+  const firstRelease = v2Snapshot({
+    repo: "group/release-a", remoteId: "75",
+    sourceResourceOverrides: { releases: { collection: { time_field: releaseTimeField } } }
+  });
+  const secondRelease = v2Snapshot({
+    repo: "group/release-b", remoteId: "76",
+    sourceResourceOverrides: { releases: { collection: { time_field: releaseTimeField } } }
+  });
+  const result = buildComparisonSnapshot({ mode: "repositories", snapshots: [firstRelease, secondRelease] });
+  assert.equal(result.selections[0].sourceBasis.status, "known");
+  assert.equal(result.selections[0].sourceBasis.resources
+    .find(resource => resource.name === "releases").timeField, releaseTimeField);
+  assert.deepEqual(result.models.baseline.rankablePeriods, ["2025-01"]);
+
+  const reordered = v2Snapshot({
+    repo: "group/release-reordered", remoteId: "77",
+    sourceResourceOverrides: { releases: { collection: { time_field: "created_at|released_at|published_at" } } }
+  });
+  assert.equal(buildRunEvidenceSnapshot(reordered).selection.sourceBasis.status, "unknown");
+  const crossResource = v2Snapshot({
+    repo: "group/release-cross-resource", remoteId: "78",
+    sourceResourceOverrides: { commits: { collection: { time_field: releaseTimeField } } }
+  });
+  assert.equal(buildRunEvidenceSnapshot(crossResource).selection.sourceBasis.status, "unknown");
 });
 
 test("commit time bases allow old-old and new-new, but refuse mixed, unknown and cross-month selections", () => {

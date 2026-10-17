@@ -8,6 +8,7 @@ import {
   sameRepositoryIdentity
 } from "./workspace.js";
 import { commitTimeBasisEvidence, resolveSnapshotCommitTimeBasis } from "./commitTimeBasis.js";
+import { isValidResourceTimeField } from "./sourceEvidence.js";
 
 export const COMPARISON_METRICS = Object.freeze([
   "commit_count",
@@ -240,10 +241,10 @@ function sourceBasis(snapshot) {
     }
     const actorStatus = evidence.actor_identity?.status ?? "not_applicable";
     const timeField = declared.collection?.time_field ?? declared.time_field ?? null;
-    const legacyCompositeTimeField = timeField === "commit.author.date|authored_date|commit.committer.date|committed_date";
     if ((typeof timeField !== "string" && timeField !== null) ||
-        (timeField !== null && !/^[a-z][a-z0-9_.]{0,79}$/.test(timeField) && !legacyCompositeTimeField) ||
-        (actorStatus !== "not_applicable" && !["complete", "incomplete", "unknown"].includes(actorStatus))) {
+        (timeField !== null && !isValidResourceTimeField(name, timeField)) ||
+        (actorStatus !== "not_applicable" &&
+          !["complete", "incomplete", "unavailable", "unknown"].includes(actorStatus))) {
       return { status: "unknown", reason: "source_basis_unknown", signature: null, resources: [] };
     }
     rows.push({

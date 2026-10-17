@@ -2,6 +2,7 @@ import { buildComparisonSnapshot, COMPARISON_METRICS } from "./comparison.js";
 import { commitTimeBasisEvidence, commitTimeBasisLabel, commitTimeBasisSourceEvidence,
   resolveSnapshotCommitTimeBasis } from "./commitTimeBasis.js";
 import { METRIC_COLUMNS } from "./export.js";
+import { isValidResourceTimeField } from "./sourceEvidence.js";
 import {
   isCoverageDocumentFor,
   isHealthDocumentFor,
@@ -408,7 +409,6 @@ function projectSourceEvidence(snapshot) {
       const source = sourceResources?.[name] ?? {};
       const evidence = coverageResources?.[name] ?? {};
       const timeField = source.collection?.time_field ?? source.time_field;
-      const legacyCompositeTimeField = timeField === "commit.author.date|authored_date|commit.committer.date|committed_date";
       return {
         name,
         coverageStatus: statusValue(evidence.status, ["full", "partial", "missing", "unknown", "unavailable"]),
@@ -418,10 +418,7 @@ function projectSourceEvidence(snapshot) {
           ["complete", "incomplete", "unavailable", "success", "partial", "unknown"]),
         actorIdentityStatus: statusValue(source.actor_identity?.status,
           ["complete", "incomplete", "unavailable", "unknown", "not_applicable"]),
-        timeField: typeof timeField === "string" &&
-          (/^[a-z][a-z0-9_.]{0,79}$/.test(timeField) || legacyCompositeTimeField)
-          ? timeField
-          : null,
+        timeField: isValidResourceTimeField(name, timeField) ? timeField : null,
         reasons: [...new Set((Array.isArray(evidence.reasons) ? evidence.reasons : [])
           .map(safeReason))]
       };
@@ -878,11 +875,7 @@ function projectedSummaryCommitTimeField(snapshot) {
   const source = snapshot?.summary?.source ?? snapshot?.summary?.source_metadata;
   const commits = source?.resources?.commits;
   const timeField = commits?.collection?.time_field ?? commits?.time_field;
-  const legacyCompositeTimeField = timeField === "commit.author.date|authored_date|commit.committer.date|committed_date";
-  return typeof timeField === "string" &&
-    (/^[a-z][a-z0-9_.]{0,79}$/.test(timeField) || legacyCompositeTimeField)
-    ? timeField
-    : null;
+  return isValidResourceTimeField("commits", timeField) ? timeField : null;
 }
 
 function checkedProjection(value) {
