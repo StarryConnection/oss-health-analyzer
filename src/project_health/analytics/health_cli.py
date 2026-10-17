@@ -24,7 +24,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_MODEL_NAME,
         help=(
             "health model name (default: baseline-v1; calibrated-v1 writes "
-            "health-calibrated.json by default)"
+            "health-calibrated.json; candidate-v1 writes health-candidate-v1.json. "
+            "Candidate input evidence may yield null scores; no platform calibration is implied.)"
         ),
     )
     parser.add_argument(

@@ -73,6 +73,106 @@ def evaluate_models(
     return target
 
 
+def evaluate_candidate_model(
+    input_dir: Path,
+    output_file: Path,
+    config_file: Path | None = None,
+) -> Path:
+    """Describe an explicit frozen run; never infer accuracy or modify inputs."""
+    from fractions import Fraction
+    import hashlib
+    import json
+    from project_health.application.curated_import import (
+        _parse_object, _read_source_file, _validate_health_document,
+    )
+
+    source_dir = Path(input_dir).resolve()
+    target = Path(output_file).resolve()
+    if target.exists():
+        raise HealthError(f"output file already exists: {target}")
+    if target.is_relative_to(source_dir):
+        raise HealthError("candidate evaluation output must be outside the input run")
+    for name in ("summary.json", "metrics.jsonl"):
+        _read_source_file(source_dir / name)
+    summary, rows = _read_input(source_dir)
+    config = load_model_config("candidate-v1", config_file)
+    candidate = _build_result(summary, rows, config)
+    historical = []
+    for name, filename in (("baseline-v1", "health.json"),
+                           ("calibrated-v1", "health-calibrated.json")):
+        path = source_dir / filename
+        if not path.exists():
+            continue
+        payload, _ = _read_source_file(path)
+        document = _parse_object(payload, filename)
+        _validate_health_document(document, summary, rows, name)
+        historical.append({
+            "name": name,
+            "configuration_source": "embedded",
+            "overall_score": document["overall_score"],
+            "periods": [{"period": p["period"], "score": p["score"]}
+                        for p in document["periods"]],
+        })
+    anchors = {**dict(config.activity_caps),
+               "active_contributor_count": config.active_contributor_cap}
+    count_diagnostics = {}
+    for field, anchor in anchors.items():
+        values = [row[field] for row in rows if row.get(field) is not None]
+        count_diagnostics[field] = {
+            "observed_count": len(values),
+            "null_count": len(rows) - len(values),
+            "old_saturation_count": sum(value >= anchor for value in values),
+            "old_distinct_scores": len({min(value, anchor) / anchor for value in values}),
+            "candidate_distinct_input_scores": len({round(100 * float(Fraction(3 * value, anchor + 3 * value)), 2)
+                                                     for value in values}),
+        }
+    sensitivity = []
+    for multiplier in (Fraction(4, 5), Fraction(1), Fraction(6, 5)):
+        # Frozen candidate-v1 does not accept retuned anchors. Diagnose the
+        # curve in isolation instead of manufacturing valid candidate results.
+        observed = {}
+        for field, anchor in anchors.items():
+            values = [row[field] for row in rows if row.get(field) is not None]
+            scores = [100 * float(Fraction(3 * value) / (anchor * multiplier + 3 * value))
+                      for value in values]
+            observed[field] = round(sum(scores) / len(scores), 2) if scores else None
+        sensitivity.append({"anchor_multiplier": float(multiplier),
+                            "purpose": "descriptive_sensitivity_only_not_parameter_selection",
+                            "observed_input_score_means": observed,
+                            "overall_score": None,
+                            "reason": "hypothetical_curve_not_a_supported_persisted_model"})
+    frozen = config.as_output()
+    signature = hashlib.sha256(json.dumps(frozen, sort_keys=True, ensure_ascii=False,
+                                         separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+    report = {
+        "schema_version": 2,
+        "kind": "candidate-health-descriptive-evaluation",
+        "repo": summary["repo"], "source_run_id": summary["source_run_id"],
+        "generated_at": _format_timestamp(datetime.now(timezone.utc)),
+        "method": "frozen_candidate_behavior_and_observed_count_diagnostics",
+        "provisional": True,
+        "status": "draft" if candidate["scored_period_count"] else "insufficient",
+        "decision": "not_assessed", "calibration_status": "unvalidated",
+        "parameter_signature": signature, "model": frozen,
+        "period_count": len(rows),
+        "scored_period_count": candidate["scored_period_count"],
+        "count_diagnostics": count_diagnostics,
+        "historical_models": historical,
+        "candidate_periods": candidate["periods"],
+        "sensitivity": sensitivity,
+        "accuracy": None, "macro_f1": None, "confidence_interval": None,
+        "reference_status": "unavailable_no_independent_reference",
+        "limitations": [
+            "Small explicitly selected frozen samples are descriptive, not an accuracy validation set.",
+            "No independent human references were read or manufactured.",
+            "Count diagnostics on unknown-source inputs do not establish scoring eligibility.",
+            "Sensitivity variants are not fitted parameters or persisted model results.",
+        ],
+    }
+    _write_json_atomic(target, report)
+    return target
+
+
 def _model_summary(
     result: Mapping[str, Any],
     config: HealthModelConfig,

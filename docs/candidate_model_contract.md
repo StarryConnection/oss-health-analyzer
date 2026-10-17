@@ -7,7 +7,7 @@
 - 保留baseline-v1、calibrated-v1及离线baseline-v2；新增candidate-v1，不改变默认模型。
 - 计数曲线 `100 * 3*x / (a + 3*x)`；参考量为Commit／Issue／PR各10、Release为1、月活人数为5。0→0，a→75，10a→96.77；不是封顶，也不是拟合后的最优参数。
 - 活动为四个有完整数量证据的计数分等权平均，缺任一项则组件不可用于总分。协作为月活分与合格PR合并率分的平均，月活缺失则协作不可用。PR关闭样本少于3则不使用合并率。
-- 响应保留 `max(0, 1-days/30)*100`，对Issue关闭／PR合并分别要求至少3个时长样本和相应完整数量资源；可用项平均。这是创建月份队列的完成耗时，不是首次响应。
+- 响应保留 `max(0, 1-days/30)*100`，对Issue关闭／PR合并分别要求至少3个时长样本和相应完整数量资源；可用项平均。这是采集的创建时间范围内已观察到的完成耗时，分别按关闭／合并月份归属，不是创建月队列评分，也不是首次响应；沿用metrics.py现有口径，不改历史指标。
 - 组件权重0.40／0.35／0.25；活动有效且原始可用权重和≥0.60才给归一化总分，否则null／unknown。等级80／60／40只是候选描述阈值，不表示已校准。
 - `model.candidate_scoring` 固定字段为version、curve、min_samples、minimum_weight、history_months，初值为1、rational-anchor75-v1、3、0.60、3；参数作为成果内嵌配置，曲线版本不能静默改变。
 - 候选参数签名为完整内嵌model对象的规范JSON（sort_keys、紧凑分隔符、ensure_ascii=False、禁止NaN）UTF-8 SHA256；旧模型忽略此专用块，新候选拒绝未知字段／曲线。
@@ -17,7 +17,7 @@
 - 只读已验证summary／metrics，不访问raw／processed。月份必须完整覆盖，所依赖collection／processing合法完整且无invalid；真实0保留，缺失不补0。
 - actor身份质量仅约束需要账号的月活，不抹掉可靠数量。不可由全局partial推断所有字段不可用；也不可由fetched=0推断平台不适用。
 - 无source旧成果仍可展示观测计数／归一化输入诊断，但候选总分证据不足；原健康分数不动。
-- 顶层增加候选专用provisional=true及candidate元数据（独立version、status、calibration_status、parameter_signature）；月份增加evidence，记录输入子项签名、组件原因、原始有效权重、总分限制及历史基期。只对候选允许这些字段。
+- 顶层增加候选专用provisional=true及candidate元数据（独立version、status、calibration_status、parameter_signature）；月份增加evidence，记录输入子项签名、组件原因、原始有效权重、总分限制及历史基期；comparison_basis记录真实前一期，period_signature覆盖月分及时间证据，历史基期保存活动签名。筛选保留自包含证据，解释仍须与完整metrics重建匹配；这些哈希用于一致性校验而非证明来源真实性。只对候选允许这些字段。
 - 月分不依赖窗口或未来行。历史证据仅使用此前连续3个完整且输入口径一致月份的活动分，中位数为基期；记录具体月份、值、差值。不足／断月／零基期不产生无限比值。不将趋势反向混入月分。
 - 邻月输入／组件签名不同，不给可比的score_change／drivers／trend；过滤保留已冻结月分和历史证据，只重建展示区间摘要，不重算参数。
 - 解释从完整冻结运行及内嵌参数复核，再筛选。精确归一化权重计贡献，六位展示及舍入差额，不用舍入权重重乘。

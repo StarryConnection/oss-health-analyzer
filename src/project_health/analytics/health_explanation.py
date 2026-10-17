@@ -57,6 +57,9 @@ def explain_health(
     """Explain selected health periods using only their embedded model config."""
 
     model = health_document.get("model")
+    if isinstance(model, Mapping) and model.get("name") == "candidate-v1":
+        from .candidate_health import explain_candidate_health
+        return explain_candidate_health(metrics_rows, health_document)
     model_id = model.get("name") if isinstance(model, Mapping) else None
     if not isinstance(model_id, str):
         model_id = None

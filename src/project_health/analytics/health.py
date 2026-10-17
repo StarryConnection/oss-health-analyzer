@@ -82,6 +82,7 @@ class HealthModelConfig:
     level_thresholds: Mapping[str, float]
     trend_threshold: float
     relative_scoring: Mapping[str, Any] | None = None
+    candidate_scoring: Mapping[str, Any] | None = None
 
     @classmethod
     def from_mapping(
@@ -149,6 +150,20 @@ class HealthModelConfig:
             value.get("relative_scoring"), name
         )
 
+        candidate_scoring = None
+        if name == "candidate-v1":
+            from .candidate_health import validate_candidate_config
+            try:
+                candidate_scoring = MappingProxyType(
+                    validate_candidate_config(value.get("candidate_scoring"))
+                )
+            except (TypeError, ValueError) as exc:
+                raise HealthError("candidate-v1 candidate_scoring is invalid") from exc
+            if relative_scoring is not None:
+                raise HealthError("candidate-v1 cannot use relative_scoring")
+        elif "candidate_scoring" in value:
+            raise HealthError("candidate_scoring is only supported by candidate-v1")
+
         return cls(
             name=name,
             component_weights=MappingProxyType(component_weights),
@@ -158,6 +173,7 @@ class HealthModelConfig:
             level_thresholds=MappingProxyType(level_thresholds),
             trend_threshold=float(trend_threshold),
             relative_scoring=relative_scoring,
+            candidate_scoring=candidate_scoring,
         )
 
     def as_output(self) -> dict[str, Any]:
@@ -175,6 +191,8 @@ class HealthModelConfig:
         }
         if self.relative_scoring is not None:
             output["relative_scoring"] = dict(self.relative_scoring)
+        if self.candidate_scoring is not None:
+            output["candidate_scoring"] = dict(self.candidate_scoring)
         return output
 
 
@@ -238,6 +256,10 @@ def select_health_periods(
 ) -> dict[str, Any]:
     """Return a health document rebuilt for an inclusive monthly range."""
 
+    model = document.get("model")
+    if isinstance(model, Mapping) and model.get("name") == "candidate-v1":
+        from .candidate_health import select_candidate_periods
+        return select_candidate_periods(document, start_period, end_period)
     periods = document.get("periods")
     if not isinstance(periods, list):
         raise HealthError("health document periods are invalid")
@@ -619,6 +641,9 @@ def _build_result(
     *,
     source_dir: Path | None = None,
 ) -> dict[str, Any]:
+    if config.name == "candidate-v1":
+        from .candidate_health import build_candidate_result
+        return build_candidate_result(summary, rows, config)
     relative = config.relative_scoring
     applicability: dict[str, str] = {}
     activity_fields: tuple[str, ...] = tuple(config.activity_caps)

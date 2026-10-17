@@ -43,6 +43,34 @@
       },
       "trend_threshold": 5
     },
+    "candidate-v1": {
+      "component_weights": {
+        "activity": 0.4,
+        "collaboration": 0.35,
+        "responsiveness": 0.25
+      },
+      "activity_caps": {
+        "commit_count": 10,
+        "issue_opened_count": 10,
+        "pr_opened_count": 10,
+        "release_count": 1
+      },
+      "active_contributor_cap": 5,
+      "duration_cap_days": 30,
+      "level_thresholds": {
+        "healthy": 80,
+        "stable": 60,
+        "warning": 40
+      },
+      "trend_threshold": 5,
+      "candidate_scoring": {
+        "version": 1,
+        "curve": "rational-anchor75-v1",
+        "min_samples": 3,
+        "minimum_weight": 0.6,
+        "history_months": 3
+      }
+    },
     "baseline-v2": {
       "component_weights": {
         "activity": 0.4,

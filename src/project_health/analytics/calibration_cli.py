@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from .calibration import evaluate_models
+from .calibration import evaluate_candidate_model, evaluate_models
 from .health import HealthError
 
 
@@ -31,13 +31,19 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="optional health model configuration JSON path",
     )
+    parser.add_argument(
+        "--candidate",
+        action="store_true",
+        help="write a versioned candidate-v1 descriptive report, not an accuracy/calibration verdict",
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        output_file = evaluate_models(
+        evaluator = evaluate_candidate_model if args.candidate else evaluate_models
+        output_file = evaluator(
             args.input_dir,
             args.output_file,
             args.model_config,
