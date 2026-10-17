@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from project_health.analytics.coverage import build_coverage
 from project_health.analytics.health import calculate_health
 from project_health.analytics.health_explanation import explain_health
@@ -572,6 +574,81 @@ def test_processing_invalid_records_make_metrics_and_coverage_partial(
     assert coverage["status"] == "partial"
     assert coverage["resources"]["commits"]["status"] == "partial"
     assert "invalid_records_excluded" in coverage["resources"]["commits"]["reasons"]
+
+
+@pytest.mark.parametrize(
+    ("collection_status", "invalid", "actor_status", "expected_reasons"),
+    [
+        ("complete", False, "complete", set()),
+        ("complete", False, "unavailable", {"actor_identity_incomplete"}),
+        ("complete", False, "incomplete", {"actor_identity_incomplete"}),
+        ("incomplete", False, "complete", {"collection_incomplete"}),
+        ("unavailable", False, "complete", {"resource_unavailable"}),
+        ("complete", True, "complete", {"invalid_records_excluded"}),
+        ("incomplete", True, "unavailable", {
+            "collection_incomplete", "invalid_records_excluded", "actor_identity_incomplete",
+        }),
+        ("unavailable", False, "incomplete", {
+            "resource_unavailable", "actor_identity_incomplete",
+        }),
+    ],
+)
+def test_v2_period_coverage_preserves_the_distinct_restriction_causes(
+    tmp_path: Path,
+    collection_status: str,
+    invalid: bool,
+    actor_status: str,
+    expected_reasons: set[str],
+) -> None:
+    issue = {
+        "id": 101, "number": "1", "state": "open",
+        "created_at": "2024-01-10T00:00:00Z",
+        "user": {} if actor_status == "unavailable" else {"id": 7, "login": "alice"},
+    }
+    records = {resource: [] for resource in RESOURCE_FILES}
+    records["issues"] = [issue]
+    if actor_status == "incomplete":
+        records["issues"].append({**issue, "id": 102, "number": "2", "user": {}})
+    if invalid:
+        records["commits"] = [{"sha": "missing-time", "commit": {}}]
+    statuses = {} if collection_status == "complete" else {
+        "releases": (collection_status, "synthetic_collection_restriction"),
+    }
+    raw_dir, _ = _platform_run(tmp_path, records=records, statuses=statuses)
+    processed = process_run(raw_dir, tmp_path / "processed")
+    curated = calculate_metrics(processed, tmp_path / "curated")
+    summary = json.loads((curated / "summary.json").read_text(encoding="utf-8"))
+    row = _read_jsonl(curated / "metrics.jsonl")[0]
+    original_inputs = json.dumps([summary, row], sort_keys=True)
+
+    coverage = build_coverage(summary, [row])
+
+    specific_codes = {
+        "collection_incomplete", "resource_unavailable",
+        "invalid_records_excluded", "actor_identity_incomplete",
+    }
+    reasons = coverage["periods"][0]["reasons"]
+    assert set(reasons) & specific_codes == expected_reasons
+    ordered_reasons = [code for code in (
+        "invalid_records_excluded", "actor_identity_incomplete",
+        "collection_incomplete", "resource_unavailable",
+    ) if code in expected_reasons]
+    assert reasons == ordered_reasons + (["source_incomplete"] if expected_reasons else [])
+    expected_status = "partial" if expected_reasons else "full"
+    assert coverage["status"] == coverage["periods"][0]["status"] == expected_status
+    assert coverage["periods"][0]["window_status"] == "full"
+    assert {name: resource["status"] for name, resource in coverage["resources"].items()} == {
+        "commits": "partial" if invalid else "full",
+        "issues": "partial" if actor_status != "complete" else "full",
+        "pull_requests": "full", "contributors": "full",
+        "releases": "full" if collection_status == "complete" else "partial",
+    }
+    assert coverage["resources"]["releases"]["collection"]["status"] == collection_status
+    assert coverage["resources"]["issues"]["actor_identity"]["status"] == actor_status
+    assert row["issue_opened_count"] == len(records["issues"])
+    if actor_status != "complete":
+        assert row["active_contributor_count"] is None
+    assert json.dumps([summary, row], sort_keys=True) == original_inputs
 
 
 def test_closed_platform_event_without_its_native_timestamp_cannot_be_counted_as_zero(

@@ -185,7 +185,7 @@ test("coverage evidence translates known codes and never exposes unknown impleme
   assert.equal(coverageEvidenceLabel({ code: "resource_unavailable", resource: "issues" }),
     "Issue：来源未提供该资源，无法进行完整性核验。");
   assert.equal(coverageEvidenceLabel("source_incomplete"),
-    "来源采集未完成，此月份可能缺少部分记录。");
+    "来源覆盖受限，请查看资源和身份说明。");
   assert.equal(coverageEvidenceLabel({ code: "collection_incomplete", resource: "pull_requests" }, "MR"),
     "MR：来源仅返回部分数据，采集结果不完整。");
   assert.equal(coverageEvidenceLabel({ code: "actor_identity_incomplete", resource: "commits",

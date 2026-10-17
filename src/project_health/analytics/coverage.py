@@ -597,6 +597,7 @@ def _build_v2_coverage(
     ]
     any_incomplete = False
     has_invalid = False
+    restriction_reasons: list[str] = []
     for name in RESOURCE_NAMES:
         evidence = source["resources"][name]
         collection = evidence["collection"]
@@ -633,6 +634,9 @@ def _build_v2_coverage(
             "reasons": reasons,
         }
         any_incomplete |= resource_status != "full"
+        for reason in reasons:
+            if reason not in restriction_reasons:
+                restriction_reasons.append(reason)
 
     periods: list[dict[str, Any]] = []
     for period in sorted(selected_periods):
@@ -644,6 +648,7 @@ def _build_v2_coverage(
             reasons.append("outside_requested_window")
         if has_invalid:
             reasons.append("invalid_records_excluded")
+        reasons.extend(reason for reason in restriction_reasons if reason not in reasons)
         if any_incomplete:
             reasons.append("source_incomplete")
         has_metrics = period in selected_metric_periods

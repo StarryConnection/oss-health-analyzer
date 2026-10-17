@@ -203,7 +203,7 @@ const coverageEvidenceLabels = {
   collector_filtered_records: "采集阶段过滤了部分记录。",
   collection_records_excluded: "采集阶段按窗口和资源规则过滤了部分记录（例如 Issue 采集规则可能排除 PR）。",
   duplicate_records_removed: "重复记录已去除。",
-  source_incomplete: "来源采集未完成，此月份可能缺少部分记录。",
+  source_incomplete: "来源覆盖受限，请查看资源和身份说明。",
   resource_unavailable: "来源未提供该资源，无法进行完整性核验。",
   collection_incomplete: "来源仅返回部分数据，采集结果不完整。",
   actor_identity_incomplete: "贡献者稳定身份信息不完整，可能影响贡献者去重。",
