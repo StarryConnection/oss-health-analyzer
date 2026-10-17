@@ -1,3 +1,16 @@
+# 提交时间口径视觉、浏览器与原生续验（2026-10-17）
+
+用户本轮明确要求开始此前暂停的视觉、浏览器和原生验收。基线为 clean `b01bd0d`，沿用项目已确认的 Luna/max 子代理；浏览器 worker 与构建 worker 仅写独立 ignored 输出，主代理负责原生、证据复核和文档。本轮不修改业务源码、不重新采集、不重算旧分数。
+
+- [x] Git/并行会话与工具核对、1282 文件保护 before（0 跳过）。
+- [x] clean HEAD 新 EXE 构建：0.8.0，输出 `dist/windows-timebasis-ui-20261017-r2/`；首轮权限失败保留。
+- [x] 原生首屏/新旧标签、CSV 取消及 CSV/HTML 真实保存、关闭重开恢复；两轮正常父子均 exit 0，19876 独占绑定释放通过。
+- [x] 浏览器12项通过，含追加内部冲突独立注入；17张索引图齐全，主代理复核核心画面。
+- [x] 保护 after1282无变化、来源及两组副本72项一致，全部本轮业务实例关闭，双端口最终独占绑定释放通过；验收报告完成。
+- [x] 六份本轮文档UTF-8/172个本地文件链接/限定敏感特征与差异检查；提交边界仅这六份文档，实际提交身份以Git记录为准。
+
+证据根 `build/acceptance/timebasis-ui-20261017/`，见[完整续验报告](docs/experiments/commit_time_window_ui_native_acceptance_2026-10-17.md)。两项P2未修：逐月“来源采集未完成”文案将身份不足误称采集不足；比较页合法 `actor_identity.status=unavailable` 被来源校验降为未知。后者与 Commit 时间口径未知不同，不能据此宣称时间导出门禁失败。完整产品/模型验收仍未通过。以下保留各轮当时记录。
+
 # 新v2运行提交时间口径与窗口分页（2026-10-17）
 
 用户已明确批准仅新运行可采用提交时间，须显式标注、保留旧成果并限制混合口径比较。起点clean8ccca05，master；本轮原四公开样本范围不扩大，GitHub v1与历史成果保持作者优先旧契约。新raw/processed/source显式commit_time_basis=committed_at，且与source.resources.commits.collection.time_field强一致；旧成果不补字段，缺省不得解释成新口径。source只扩这一项严格v2白名单，旧应用会拒绝未知字段而非误将新成果按旧口径比较。scout提出仅复用time_field的更小方案，但主代理因旧reader漏读嵌套time_field的兼容风险选择显式marker。

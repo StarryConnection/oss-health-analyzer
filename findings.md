@@ -1,3 +1,9 @@
+# 2026-10-17：视觉与原生续验发现
+
+- 真实页面显示五资源 collection complete 时，逐月仍出现“来源采集未完成”；coverage.py 把 actor_identity 非 complete 与采集不足共同汇为 source_incomplete，workspace.js 的文案把身份质量限制解释成采集缺量。限制状态应保留，原因需准确区分。
+- comparison.js 的 sourceBasis 只允许 complete/incomplete/unknown 身份状态，后端合法 unavailable 被降为未知来源；真实两个新 Gitee 运行出现此状态。它与 Commit 时间 known=committed_at 不同：原始审查快照可保存且模型“不直接可比”，不能将此误报为未知 Commit 导出绕过。
+- 新 EXE 与独立浏览器 dist 三个资源哈希完全一致。原生实际保存新 Hutool CSV/HTML，CSV精确检查单行、committed_at、51个Commit、2026-09；HTML含可读标签。窗口重开恢复旧运行且标签仍作者时间优先。首次遮挡截图及受限环境启动失败不作为通过证据。
+
 # 2026-10-17：新提交时间与窗口发现
 
 - Commit服务端过滤与原作者时间归月不能混用；用户已批准新Gitee/GitLab v2统一committer时间。以committed_at标记和平台原生字段强一致，旧成果不补字段，不以相同“9月提交数”名称掩盖变化。
