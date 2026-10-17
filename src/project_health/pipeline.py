@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 from typing import Any
 
-from .analytics.health import calculate_health
+from .analytics.health import HealthError, calculate_health, load_model_config
 from .analytics.metrics import calculate_metrics
 from .processing.normalizer import process_run
 from .platforms import normalize_platform_repository, validate_repository_identity
@@ -237,6 +237,7 @@ def _run_item(
         "metrics": "skipped",
         "baseline-v1": "skipped",
         "calibrated-v1": "skipped",
+        "candidate-v1": "skipped",
     }
     result: dict[str, Any] = {
         "repo": item.repo,
@@ -331,11 +332,46 @@ def _run_item(
         _record_error(result, stages, "calibrated-v1", exc)
         return result
 
+    _append_candidate_result(result, stages, curated_directory, item, model_config)
+
     from project_health.analytics.coverage import coverage_summary_status
     summary_document = _read_json_object(curated_directory / "summary.json", "metrics summary")
     processing_partial = bool(item.repository_identity and coverage_summary_status(summary_document) == "partial")
     result["status"] = "partial_failure" if item.source_status == "partial_failure" or processing_partial else "success"
     return result
+
+
+def _append_candidate_result(
+    result: dict[str, Any],
+    stages: dict[str, str],
+    curated_directory: Path,
+    item: _BatchItem,
+    model_config: Path | None,
+) -> None:
+    """An optional candidate failure never invalidates historical model outputs."""
+    try:
+        load_model_config("candidate-v1", model_config)
+    except HealthError as exc:
+        if str(exc) == "unknown health model: candidate-v1":
+            result["errors"].append({
+                "stage": "candidate-v1", "type": "OptionalModelNotConfigured",
+                "message": "candidate-v1 skipped: this model configuration does not include the optional candidate",
+            })
+        else:
+            _record_error(result, stages, "candidate-v1", exc)
+        return
+    try:
+        path = calculate_health(
+            curated_directory, curated_directory / "health-candidate-v1.json",
+            "candidate-v1", model_config,
+        )
+        result["models"]["candidate-v1"] = _read_model_summary(
+            path, item.repository_identity["path"] if item.repository_identity else item.repo,
+            item.run_id, "candidate-v1",
+        )
+        stages["candidate-v1"] = "success"
+    except Exception as exc:
+        _record_error(result, stages, "candidate-v1", exc)
 
 
 def _read_metrics_summary(
@@ -381,6 +417,13 @@ def _read_model_summary(
     model = document.get("model")
     if not isinstance(model, Mapping) or model.get("name") != model_name:
         raise PipelineError(f"{model_name} health model metadata is invalid")
+    if model_name == "candidate-v1" and (
+        document.get("provisional") is not True
+        or not isinstance(document.get("candidate"), Mapping)
+        or document["candidate"].get("status") != "candidate"
+        or document["candidate"].get("calibration_status") != "unvalidated"
+    ):
+        raise PipelineError("candidate health status metadata is invalid")
     trend = document.get("trend")
     if not isinstance(trend, Mapping) or not isinstance(trend.get("direction"), str):
         raise PipelineError(f"{model_name} health trend is invalid")
@@ -392,6 +435,8 @@ def _read_model_summary(
         "period_count": document.get("period_count"),
         "scored_period_count": document.get("scored_period_count"),
         "trend": trend["direction"],
+        **({"provisional": True, "calibration_status": "unvalidated"}
+           if model_name == "candidate-v1" else {}),
         **({"commit_time_basis": document["source"].get("commit_time_basis", LEGACY_COMMIT_TIME)}
            if document["schema_version"] == 2 else {}),
     }

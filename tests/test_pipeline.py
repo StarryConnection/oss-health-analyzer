@@ -121,6 +121,8 @@ def patch_successful_stages(
             "scored_period_count": 2,
             "trend": {"direction": "up"},
         }
+        if model_name == "candidate-v1":
+            document.update(provisional=True, candidate={"status": "candidate", "calibration_status": "unvalidated"})
         output_file.parent.mkdir(parents=True, exist_ok=True)
         output_file.write_text(json.dumps(document), encoding="utf-8")
         return output_file
@@ -165,10 +167,12 @@ def test_successful_pipeline_runs_in_manifest_order_and_builds_report(
         ("metrics", "alpha/project"),
         ("baseline-v1", "alpha/project"),
         ("calibrated-v1", "alpha/project"),
+        ("candidate-v1", "alpha/project"),
         ("processing", "beta/project"),
         ("metrics", "beta/project"),
         ("baseline-v1", "beta/project"),
         ("calibrated-v1", "beta/project"),
+        ("candidate-v1", "beta/project"),
     ]
     assert report["comparison"]["models"][0]["ranking"][0]["repo"] == "beta/project"
     assert report["comparison"]["score_deltas"] == [
@@ -227,6 +231,7 @@ def test_source_failures_are_preserved_and_success_items_continue(
         ("metrics", "ok/project"),
         ("baseline-v1", "ok/project"),
         ("calibrated-v1", "ok/project"),
+        ("candidate-v1", "ok/project"),
     ]
 
 

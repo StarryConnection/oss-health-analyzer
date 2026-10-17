@@ -93,6 +93,8 @@ def patch_successful_analysis(monkeypatch: pytest.MonkeyPatch) -> None:
             "scored_period_count": 2,
             "trend": {"direction": "up"},
         }
+        if model_name == "candidate-v1":
+            document.update(provisional=True, candidate={"status": "candidate", "calibration_status": "unvalidated"})
         output_file.write_text(json.dumps(document), encoding="utf-8")
         return output_file
 
@@ -221,6 +223,7 @@ def test_analysis_service_runs_existing_batch_and_pipeline_without_public_paths(
         "metrics": "success",
         "baseline-v1": "success",
         "calibrated-v1": "success",
+        "candidate-v1": "success",
     }
     assert str(tmp_path) not in serialized
     assert "unit-test-token" not in serialized
