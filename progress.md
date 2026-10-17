@@ -1,3 +1,9 @@
+# 2026-10-17：限定公开验证范围与剩余问题复核
+
+- 用户明确私有／自建等场景为“未具备条件，未验证”，本轮软件真实联网验证结论仅限已测Gitee hutool/sa-token与GitLab runner/cli；不将其余样本缺失列为本轮必须补采的待办。视觉/浏览器/原生相应范围已完成。
+- 从clean8a715d6核对最新报告与源码，原覆盖文案/actor枚举两P2仍在；新增发现comparison.js拒绝合法Release复合字段published_at|released_at|created_at。四份真实API产物仅在内存将actor枚举归一后仍unknown，再作Release分支诊断才known；命令exit0，未改源数据，不能当作修改时间字段的修复建议。
+- 同步README、平台指南、预检、状态表和根记录，详见[本轮范围/三项P2](docs/experiments/public_scope_remaining_issues_2026-10-17.md)。本轮只审查和修改文档，未改业务代码、未联网采集、未重跑视觉或历史1187/235自动回归。
+
 # 2026-10-17：视觉、浏览器与原生续验
 
 - 用户解除上一轮暂停，开始视觉/浏览器/原生范围。clean b01bd0d 冻结 tracked 文件直至构建完成；Luna/max 分配浏览器与构建，主代理负责原生与证据。四新两旧运行仅复制 curated，共24文件逐字节一致，无 .env/raw/凭据。

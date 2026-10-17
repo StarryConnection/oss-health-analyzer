@@ -16,6 +16,8 @@
 
 2026-10-17时间口径续验：用户现已批准新Gitee/GitLab v2用提交时间，必须标注/保留旧成果/禁混比。327a329、5c0e42b/8276f1f、f6e3f85已实现并审查；完整1187/5环境skip、frontend235，真实raw/API160/前端35/构建ASGI15通过。四公开仓库20资源本次窗口complete，整体仍因身份partial_failure；原frontend/dist保留，独立新构建需--frontend-dist。旧段落“未获批准/未实施”为历史，不是当前阻塞。见[本轮报告](../experiments/commit_time_window_acceptance_2026-10-17.md)；视觉/原生/新EXE与整个四轮交付仍pending。
 
+2026-10-17最新范围与验收状态：视觉/浏览器/原生验收已完成相应12/10项，新EXE已构建，旧“视觉暂停/新包未建”不再代表当前状态。用户将本轮软件真实联网验证范围限定为已测Gitee hutool/sa-token、GitLab runner/cli四个公开仓库；私有／自建等场景明确为**未具备条件，未验证**，不作为本轮必须补采的阻塞。源码有限复核另定位合法Release复合字段被拒绝，当前来源/覆盖共三项P2未修。见[范围与剩余问题](../experiments/public_scope_remaining_issues_2026-10-17.md)。以下各行其他功能按其具体历史证据保留，不将本次22项扩称所有组合穷尽验证。
+
 | 小任务 | 状态 | 责任与当前证据/出口 |
 | --- | --- | --- |
 | R1-01 完整Retry-After | implemented / targeted_passed | 完整服务器等待、可取消及每请求累计预算；GitHub既有行为复用。34项离线定向测试通过，日志 `r1/ingestion/pytest-a02.log`；真实服务器仍待R1-07 |
@@ -24,7 +26,7 @@
 | R1-04 查看恢复集成 | implemented / targeted_passed | 可信ID/清单/月份核验与竞态；原生首候选重开失败已修复为私密WebView白名单持久化。前端117/117、原生模块/桥77通过2条件skip，真实junction/hardlink通过；新包复验继续 |
 | R1-05 诊断生成器 | implemented / targeted_passed | 严格白名单冻结快照/HTML转义；4项测试通过并纳入实际npm入口。[契约](../diagnostic_reports.md)，预览和原生保存另属R1-06/08 |
 | R1-06 诊断预览保存 | implemented / targeted_passed | 受保护快照读取、冻结HTML预览/保存、失败保留和工作区取消；动作9项/API取消19项定向通过。浏览器与新EXE保存另属R1-08 |
-| R1-07 六类联网 | collection_complete（A/C本次窗口） / application_partial / pending（B/D/E/F） | [新口径四样本续验](../experiments/commit_time_window_acceptance_2026-10-17.md)：20资源complete，raw/API160及JS35通过；身份质量仍partial，真实版本unknown，不外推私有/自建或完整原生交付 |
+| R1-07 联网验证范围 | 已测四公开样本 / 私有自建未具备条件，未验证 | [当前范围](../experiments/public_scope_remaining_issues_2026-10-17.md)：20资源complete，身份质量限制保留；视觉/原生相应范围已执行，来源/覆盖三P2仍未修，不外推其他仓库/实例 |
 | R1-08 第1轮交付 | passed（离线范围） | clean d87e624 / 0.6.0候选03实际原生保存6995B、取消、锁失败保留、A/B恢复/重置/离线宽窄通过，实际进程0/端口释放；Python779 passed/5条件skip/2warning、前端153/153及浏览器7+2场景。[验收](../experiments/development_round1_acceptance_2026-10-12.md)与[交接](development_round1_handoff_2026-10-12.md)；联网当前分项状态见R1-07 |
 | R2-01 结构筛选排序 | automated_browser_passed / native_pending | 88a847c；平台/实例/可见性/来源/模型/窗口筛选、unknown独立、窗口交集和稳定UTC排序已接页；npm188通过，build04七组Edge交互/25图实际审阅，390px长身份卡片修复复验通过；[契约](../run_library_organization.md) |
 | R2-02 收藏别名备注 | automated_browser_passed / native_pending | af8d955 / 183110b；可信工作区/稳定身份、纯文本、有界原子存储、原生白名单桥及页面队列已接入。桌面/偏好/元数据/验证入口联合117 passed、4符号链接条件skip；Edge收藏/备注/别名及字面HTML输入已验，EXE A/B重开待验收 |

@@ -1,6 +1,19 @@
 # 平台真实联网验收预检清单（2026-10-12）
 
-2026-10-17当前续验：新运行提交时间已获用户批准并显式标注/限制混比，原四公开仓库20资源collection complete，Commit各1–3页；应用仍因身份质量partial_failure，不把采集完成当完整应用/原生通过。完整Python1187/5环境skip、frontend235，实际raw/API160、JS导出比较35及静态构建ASGI15通过，旧成果与构建保留。详见[最新报告](commit_time_window_acceptance_2026-10-17.md)。A/C已实测本次窗口资源完整，B/D/E/F仍pending；GitLab版本403/unknown，未扩大权限。以下各段及表格保留当时历史，旧“时间待决/历史页限”不代表最新状态。
+## 当前范围（2026-10-17用户确认）
+
+本轮软件真实联网验证结论仅限Gitee hutool/sa-token与GitLab runner/cli四个已测公开仓库。视觉/浏览器/原生验收已执行完成，仍有三项来源/覆盖P2待修，见[范围与问题复核](public_scope_remaining_issues_2026-10-17.md)。缺条件场景不列为本轮公开范围必须补采的待办。
+
+| 类别 | 当前结论 |
+| --- | --- |
+| A Gitee公开 | 已验证上述两公开样本，本次窗口五资源采集完整；身份限制仍保留 |
+| C GitLab官方公开 | 已验证上述两公开样本，本次窗口五资源采集完整；版本403/unknown |
+| B Gitee私有、D GitLab官方私有 | **未具备条件，未验证** |
+| E GitLab自建公开、F GitLab自建私有 | **未具备条件，未验证** |
+
+以下是历史预检与实施记录，其中pending和旧样本状态不作为当前范围结论。
+
+2026-10-17当前续验：新运行提交时间已获用户批准并显式标注/限制混比，原四公开仓库20资源collection complete，Commit各1–3页；应用仍因身份质量partial_failure，不把采集完成当完整应用/原生通过。完整Python1187/5环境skip、frontend235，实际raw/API160、JS导出比较35及静态构建ASGI15通过，旧成果与构建保留。详见[最新报告](commit_time_window_acceptance_2026-10-17.md)。A/C已实测本次窗口资源完整，B/D/E/F未具备条件，未验证；GitLab版本403/unknown，未扩大权限。以下各段及表格保留当时历史，旧“时间待决/历史页限”不代表最新状态。
 
 2026-10-16最新续接：用户已提供四个公开仓库，现有本地凭据用于对应实例；[四仓真实联网测试](public_repository_online_acceptance_2026-10-16.md)已执行，Gitee公开(A)与GitLab官方公开(C)均为partial，**不再是未授权/未执行，但完整采集验收仍未通过**。Issue Link400修复2b88487已真实子资源复验，完整Python1118/5skip、181独立核对通过；GitLab版本403保持unknown。B/D私有与E/F自建仍无样本，pending。此前[基础网络检查](platform_online_connectivity_2026-10-16.md)仅为早期结果；下表完整保留10月12日历史，当前状态以此段及新报告为准。
 

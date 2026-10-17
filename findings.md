@@ -1,3 +1,9 @@
+# 2026-10-17：公开验证范围与新增来源校验问题
+
+- 当前软件真实联网验证范围仅四已测公开仓库；私有／自建等场景未具备条件，未验证，不当作当前公开范围必须补采的阻塞。视觉、浏览器和原生相应范围已有执行证据。
+- 除原两P2外，comparison.js还只给旧Commit复合时间字段开特例，普通路径正则会拒绝四个真实v2成果的Release合法值published_at|released_at|created_at。仅补actor unavailable仍无法恢复known来源；四份真实API快照的生产helper内存隔离诊断均确认，详见[新增P2及范围](docs/experiments/public_scope_remaining_issues_2026-10-17.md)。
+- 三项均为来源/覆盖说明或校验问题，不等同Commit时间门禁失效；不得通过改成果字段、补造身份或将partial强制full规避。没有新的性能故障测量，不把1.55MB chunk提示升级为已实证卡顿。
+
 # 2026-10-17：视觉与原生续验发现
 
 - 真实页面显示五资源 collection complete 时，逐月仍出现“来源采集未完成”；coverage.py 把 actor_identity 非 complete 与采集不足共同汇为 source_incomplete，workspace.js 的文案把身份质量限制解释成采集缺量。限制状态应保留，原因需准确区分。

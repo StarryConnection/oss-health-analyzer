@@ -2,7 +2,7 @@
 
 本功能按 [Gitee 71–75](plans/gitee_repository_analysis_plan_2026-10-11.md) 与 [GitLab 76–80](plans/gitlab_repository_analysis_plan_2026-10-11.md) 实施。现有 GitHub v1 成果继续使用原目录、指标和模型；新平台使用统一 v2 身份。两模型是迁移应用，尚未针对本平台校准。65–69、模型重训及跨平台同屏比较不在本轮范围内。
 
-2026-10-17最新源码已显式区分新v2提交时间/旧作者优先口径，并限制混口径比较导出；四获准公开仓库20资源本次窗口完整，整体应用仍因身份质量partial_failure。完整1187/5环境skip、frontend235；本轮不做视觉/原生、不重建EXE，旧包不含新增门禁。报告与独立构建路径见[当前验收](experiments/commit_time_window_acceptance_2026-10-17.md)。
+2026-10-17最新源码已显式区分新v2提交时间/旧作者优先口径，并限制混口径比较导出；四获准公开仓库20资源本次窗口完整，整体应用仍因身份质量partial_failure。原自动回归1187/5环境skip、frontend235；后续视觉/浏览器/原生相应范围已执行，新EXE为dist/windows-timebasis-ui-20261017-r2。当前来源/覆盖三P2未修。本轮软件真实联网验证结论仅限已测四公开仓库，私有／自建等场景明确为**未具备条件，未验证**，不是必须补采的本轮阻塞。见[当前范围与问题](experiments/public_scope_remaining_issues_2026-10-17.md)及[实际界面验收](experiments/commit_time_window_ui_native_acceptance_2026-10-17.md)。
 
 2026-10-11已完成自动、合成、浏览器及原生验收：独立Gitee0.4.0/GitLab0.5.0包均从clean提交构建，保存、取消、占用失败保留和无PAT离线重开通过。实际证据和包身份见[Gitee验收](experiments/gitee_repository_analysis_acceptance_2026-10-11.md)、[GitLab验收](experiments/gitlab_repository_analysis_acceptance_2026-10-11.md)；后续获准真实样本分别按[Gitee交接](plans/gitee_repository_analysis_handoff_2026-10-11.md)、[GitLab交接](plans/gitlab_repository_analysis_handoff_2026-10-11.md)补做联网验收。
 
@@ -101,4 +101,4 @@ Gitee的contributors接口返回单次原生快照数组，不按`page/per_page`
 
 旧 GitHub CSV v1 列顺序保持；新平台 CSV export_schema_version/schema_version 均为2，增加 platform、instance_url、remote_id、repository_path、visibility、repository_id、source_evidence_json；后续为运行、生成时间、选中窗口、13指标、覆盖/原因/资源证据和两模型解释。null 导出为空字段，0保持0，JSON证据列保留结构。HTML 包含完整身份、窗口、资源完成情况、缺失原因和“迁移应用，尚未针对本平台校准”，可离线打开、打印；不包含 PAT/会话值。桌面保存复用原生对话框和原子替换桥接，取消或写入失败不冒充成功。
 
-当前新平台只支持 Python 计算与 files 读取。MySQL 新平台预检/详情明确提示不支持，列表保留旧成果并显示限制；MySQL import/save 不接受 v2。Spark/Hive 的既有 v1 路线不承诺新平台 v2 支持，不启动数据库、集群或模型重训来绕过限制。真实公开/私有/自建实例联网须用明确授权样本分别验收，合成测试不证明真实联网通过。2026-10-16用户指定的四个公开仓库已有[真实联网记录](experiments/public_repository_online_acceptance_2026-10-16.md)，整体仍为部分采集；Issue分页400已修并做真实子资源复验，但不能外推为全资源完整或私有/自建通过。
+当前新平台只支持 Python 计算与 files 读取。MySQL 新平台预检/详情明确提示不支持，列表保留旧成果并显示限制；MySQL import/save 不接受 v2。Spark/Hive 的既有 v1 路线不承诺新平台 v2 支持，不启动数据库、集群或模型重训来绕过限制。合成测试不证明真实联网通过。本轮真实联网验证结论限于四个已测公开仓库；私有／自建等场景未具备条件，未验证。2026-10-16[首轮部分采集记录](experiments/public_repository_online_acceptance_2026-10-16.md)保留历史，10月17日新窗口续验已完成四仓20资源采集，身份质量限制和三项来源/覆盖P2仍保留，不能外推其他仓库/实例/版本或模型有效性。
