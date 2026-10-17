@@ -16,7 +16,7 @@ import { test } from "node:test";
 const APP_SOURCE = readFileSync(
   fileURLToPath(new URL("../src/App.vue", import.meta.url)),
   "utf8"
-);
+).replace(/\r\n?/g, "\n");
 
 // 装载顺序与三元分支：v2 运行走 repository 接口，旧运行走 repo 接口。
 const EXPECTED_CALLS = [

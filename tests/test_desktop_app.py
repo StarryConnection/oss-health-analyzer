@@ -27,7 +27,8 @@ def _frontend_dist(root: Path) -> Path:
     dist = root / "frontend" / "dist"
     (dist / "assets").mkdir(parents=True)
     (dist / "index.html").write_text(
-        '<!doctype html><meta name="project-health-session" content="">',
+        '<!doctype html><html><head><meta name="project-health-session" content="">'
+        '<meta name="project-health-commit-time-basis" content="1"></head></html>',
         encoding="utf-8",
     )
     return dist

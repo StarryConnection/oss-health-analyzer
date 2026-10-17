@@ -182,7 +182,8 @@ def _minimal_frontend_dist(root: Path) -> Path:
     dist = root / "frontend-dist"
     (dist / "assets").mkdir(parents=True)
     (dist / "index.html").write_text(
-        '<html><head><meta name="project-health-session" content="placeholder"></head></html>',
+        '<html><head><meta name="project-health-session" content="placeholder">'
+        '<meta name="project-health-commit-time-basis" content="1"></head></html>',
         encoding="utf-8",
     )
     return dist

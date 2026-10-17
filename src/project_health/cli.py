@@ -196,6 +196,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_false",
         help="do not open the default browser",
     )
+    app.add_argument("--frontend-dist", type=Path, help="explicit compatible frontend build directory; preserves the old default build")
     app.set_defaults(handler=_app_command, open_browser=True)
     return parser
 
@@ -584,6 +585,7 @@ def _app_command(args: argparse.Namespace) -> int:
             port=args.port,
             open_browser=args.open_browser,
             project_root=Path.cwd(),
+            **({"frontend_dist": args.frontend_dist} if args.frontend_dist is not None else {}),
         )
     except LocalAppError as exc:
         print(exc.safe_message, file=sys.stderr)

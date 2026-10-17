@@ -558,6 +558,16 @@ def test_enqueue_rejects_dry_run_combination(
     assert "cannot be combined" in capsys.readouterr().err
 
 
+def test_app_accepts_explicit_frontend_dist_without_changing_workspace(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli_module, "run_local_application", lambda **kwargs: calls.append(kwargs))
+    build = tmp_path / "new-frontend"
+    assert main(["app", "--frontend-dist", str(build), "--no-open"]) == 0
+    assert calls == [{"host": "127.0.0.1", "port": 8765, "open_browser": False,
+                      "project_root": tmp_path, "frontend_dist": build}]
+
+
 def test_app_uses_loopback_defaults_and_opens_browser(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

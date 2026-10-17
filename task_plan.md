@@ -1,3 +1,18 @@
+# 新v2运行提交时间口径与窗口分页（2026-10-17）
+
+用户已明确批准仅新运行可采用提交时间，须显式标注、保留旧成果并限制混合口径比较。起点clean8ccca05，master；本轮原四公开样本范围不扩大，GitHub v1与历史成果保持作者优先旧契约。新raw/processed/source显式commit_time_basis=committed_at，且与source.resources.commits.collection.time_field强一致；旧成果不补字段，缺省不得解释成新口径。source只扩这一项严格v2白名单，旧应用会拒绝未知字段而非误将新成果按旧口径比较。scout提出仅复用time_field的更小方案，但主代理因旧reader漏读嵌套time_field的兼容风险选择显式marker。
+
+本任务是multi-seam：后端固定时间/窗口/复用与前端标注/比较为独立可测试边界。先按冻结time_field契约分组件写入，交回独立提交后主代理转集成/验证；一worktree一源码writer。
+
+| lane | cwd/隔离 | 归属/权限 | 状态与出口 |
+| --- | --- | --- | --- |
+| backend | 主仓库D:/作业/毕设/项目 | 主代理独占Python、后端测试及共享文档 | complete；327a329：提交时间/窗口/分页/旧raw兼容/复用，严格来源平台身份P2复查已清 |
+| frontend | build/acceptance/timebasis-20261017-0156/frontend-wt（detached82bf6ad） | Luna/max worker已完成交接；不再写入 | complete；746e305/82bf6ad已核白名单并合为5c0e42b/8276f1f；四P1门禁修复经只读复核无遗留 |
+| stale-build guard | 主仓库 | 主代理；Luna/max只读审查 | complete（源码/自动）；首个文档head真实能力meta，拒绝注释/脚本/模板/重复/未知标签；显式--frontend-dist保留旧构建，复查无遗留 |
+| integration/review | 主仓库 | 主代理独占集成与证据；reviewer均完成 | 自动通过：Python1187/5环境skip、frontend235、compile/help/build/PS/桌面静态边界全0；真实raw/API160、前端实际API成果比较/导出35；独立静态新构建、保护after与最终文档收口pending；视觉/原生仍暂停 |
+
+证据根timebasis-20261017-0156；保护before1282/0跳过，含原frontend/dist六文件（不覆盖）。沿用100条/页、20页/资源，只新workspace/run，不覆盖旧配置/成果/包，不改模型或补造账号。四仓20资源collection complete，Commit各1–3页；应用总状态仍因身份/覆盖限制partial_failure，不冒充完整产品/视觉/模型验收。default-full首轮7失败已保留：6个旧合法HTML测试构造缺能力标签，另1个源码注入回归受Git CRLF影响；补构造器/归一换行，不放宽数据隔离或错位断言，第二轮全通过。以下保留前轮快照修复记录；其中“口径待决”已被本轮新授权替代。
+
 # 窗口分页与贡献者快照修复（2026-10-17）
 
 用户截图要求两项：安全窗口过滤/可靠分页，以及快照专用适配/身份质量分级/缺身份影响隔离。实际起点clean c3c3574、master单worktree。Commit现按作者时间，平台服务端窗口可能按提交时间；主代理已申请“仅新运行改提交时间”业务决定，**尚未收到同意，不改该口径**。当前只推进可独立完成且已授权的贡献者快照，其他安全窗口优化后续按确认范围处理。

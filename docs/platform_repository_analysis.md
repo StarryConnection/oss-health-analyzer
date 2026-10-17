@@ -73,6 +73,8 @@ kind 固定为 summary、metrics、coverage、health、health-explanation；月�
 
 新raw/processed及summary/health的source显式标记`commit_time_basis: "committed_at"`，并与`source.resources.commits.collection.time_field`平台原生字段强一致。旧成果缺省不补标记；未知/矛盾标记拒绝。新source标记须有仓库平台身份校验，不能仅凭字段名猜平台；旧严格应用会拒绝该新增字段，应使用更新后的程序读取，不会悄悄按旧口径比较。新旧口径的直接比较、批次排名/差值和冻结比较导出受限，工作台与CSV/HTML标明口径；相同月份名称不代表口径相同。
 
+新版本地启动器还要求构建HTML包含能力标记`project-health-commit-time-basis=1`，防止新版后端加载陈旧前端而漏掉标签/比较门禁；它不是该运行的数据口径。缺失、未知、重复或仅在注释中的标记会在启动运行时前拒绝，不修改旧构建。可以在软件仓库根执行`npm --prefix frontend run build -- --outDir ../build/frontend-current`生成独立新目录，再用`python -m project_health app --frontend-dist ./build/frontend-current`启动；建议每轮更换构建目录。`--frontend-dist`只选前端资源，数据/凭据根仍是当前工作区，不自动迁移旧成果。旧EXE不会因此被改写或升级。
+
 新采集Commit使用服务端since/until，GitLab Issue/MR使用created_after/created_before；UTC窗口末端仍由本地半开过滤剔除。Gitee Issue的since仅为更新时间下限，不改变created_at统计语义；Issue/PR显式创建时间降序并在严格早于窗口起点时停止，等于起点会继续。遇缺时间/乱序、跳页、换资源端点或页限未完备，明确incomplete，不补0。窗口分页只使用下一页页码，始终保留原窗口、分支、状态等查询参数，不能让服务器Link悄悄缩小范围。每资源20页等用户预算不变；真实窗口本身超过预算时仍需单独处理。
 
 GitLab 原生 Release 和 contributor 响应可以没有 `id`。采集优先使用准确 ID；无 ID 时，Release 用 `tag_name`，contributor 用规范化的 name/email 组合进行快照分页去重。GitLab分页快照缺少可用键仍标记不完整；快照去重键不用于月活身份归因。字段依据为 [GitLab Releases API](https://docs.gitlab.com/api/releases/#list-releases) 与 [Repository contributors API](https://docs.gitlab.com/api/repositories/#get-contributor-list)。

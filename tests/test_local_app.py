@@ -25,11 +25,43 @@ def frontend_dist(tmp_path: Path) -> Path:
     assets.mkdir(parents=True)
     (dist / "index.html").write_text(
         '<!doctype html><html><head><meta name="project-health-session" content="">'
+        '<meta name="project-health-commit-time-basis" content="1">'
         "</head><body><div id=app></div></body></html>",
         encoding="utf-8",
     )
     (assets / "app.js").write_text("window.ready = true", encoding="utf-8")
     return dist
+
+
+@pytest.mark.parametrize("replacement", ["", '<meta name="project-health-commit-time-basis" content="0">',
+                                        '<meta name="project-health-commit-time-basis" content="2">',
+                                        '<meta name="project-health-commit-time-basis" content="1">' * 2,
+                                        '<!-- <meta name="project-health-commit-time-basis" content="1"> -->',
+                                        '<script>const fake = \'<meta name="project-health-commit-time-basis" content="1">\';</script>',
+                                        '<meta name="project-health-commit-time-basis" content="1" content="0">',
+                                        '<meta name="project-health-commit-time-basis" name="project-health-commit-time-basis" content="1">',
+                                        '<template><meta name="project-health-commit-time-basis" content="1"></template>',
+                                        '<div><meta name="project-health-commit-time-basis" content="1"></div>'])
+def test_local_app_refuses_stale_or_ambiguous_frontend_contract_without_writes(tmp_path, replacement):
+    dist = frontend_dist(tmp_path)
+    index = dist / "index.html"
+    original = index.read_text(encoding="utf-8").replace('<meta name="project-health-commit-time-basis" content="1">', replacement)
+    index.write_text(original, encoding="utf-8")
+    with pytest.raises(local_app.LocalAppError) as error:
+        local_app._create_local_application(dist, host="127.0.0.1", port=18760, project_root=tmp_path)
+    assert error.value.code == "frontend_contract_unsupported"
+    assert "--frontend-dist" in error.value.safe_message
+    assert index.read_text(encoding="utf-8") == original
+    assert not (tmp_path / "data").exists()
+
+
+@pytest.mark.parametrize("tag", ['<META content="1" name="PROJECT-HEALTH-COMMIT-TIME-BASIS">',
+                                  '<meta name=project-health-commit-time-basis content=1>'])
+def test_frontend_contract_uses_html_attributes_not_serialization_style(tag):
+    parser = local_app._FrontendContractParser()
+    parser.feed("<html><head>" + tag + "</head></html>")
+    parser.close()
+    assert parser.versions == ["1"]
 
 
 def test_local_application_passes_optional_model_config_to_runner(

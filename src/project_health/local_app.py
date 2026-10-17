@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import errno
 import html
+from html.parser import HTMLParser
 from pathlib import Path
 import re
 import socket
@@ -29,6 +30,40 @@ _SESSION_META = re.compile(
     r"<meta\b(?=[^>]*\sname\s*=\s*(['\"])project-health-session\1)[^>]*>",
     re.IGNORECASE,
 )
+class _FrontendContractParser(HTMLParser):
+    """Read real meta elements, not lookalikes in comments or script strings."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.versions: list[str | None] = []
+        self.parents: list[str] = []
+        self.head_seen = False
+        self.body_seen = False
+        self.document_head = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "head":
+            self.document_head = not self.head_seen and not self.body_seen and self.parents in ([], ["html"])
+            self.head_seen = True
+        elif tag == "body":
+            self.body_seen = True
+            self.document_head = False
+        if tag == "meta" and self.document_head and self.parents in (["head"], ["html", "head"]):
+            names = [value.casefold() if value is not None else None for key, value in attrs if key == "name"]
+            if "project-health-commit-time-basis" in names:
+                contents = [value for key, value in attrs if key == "content"]
+                self.versions.append(contents[0] if len(names) == len(contents) == 1 else None)
+        if tag not in {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}:
+            self.parents.append(tag)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "head":
+            self.document_head = False
+        if tag in self.parents:
+            index = len(self.parents) - 1 - self.parents[::-1].index(tag)
+            del self.parents[index:]
+
+
 _CONTENT_ATTRIBUTE = re.compile(
     r"(?P<prefix>\scontent\s*=\s*)(?P<quote>['\"])(?P<value>.*?)(?P=quote)",
     re.IGNORECASE,
@@ -101,6 +136,15 @@ def _create_local_application(
         raise LocalAppError(
             "本地前端 index.html 必须包含一个 project-health-session meta。",
             code="frontend_resources_invalid",
+        )
+
+    contract = _FrontendContractParser()
+    contract.feed(index_template)
+    contract.close()
+    if contract.versions != ["1"]:
+        raise LocalAppError(
+            "前端构建不支持当前 Commit 时间口径契约。请构建新前端到独立目录，并用 --frontend-dist 指定；旧构建不会被替换。",
+            code="frontend_contract_unsupported",
         )
 
     root = project_root.resolve()
@@ -178,13 +222,14 @@ def run_local_application(
     open_browser: bool = True,
     project_root: str | Path | None = None,
     model_config: Path | None = None,
+    frontend_dist: str | Path | None = None,
 ) -> None:
     """Load local credentials, then serve the dashboard until shutdown."""
 
     _validate_host_port(host, port)
     root = Path(project_root or Path.cwd()).resolve()
     load_dotenv(root / ".env", override=False)
-    frontend_dist = root / "frontend" / "dist"
+    frontend_dist = Path(frontend_dist) if frontend_dist is not None else root / "frontend" / "dist"
     application = _create_local_application(
         frontend_dist,
         host=host,
