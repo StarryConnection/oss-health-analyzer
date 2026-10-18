@@ -31,7 +31,7 @@ python -m project_health.analytics.health_cli --input-dir data/curated/<repo-slu
 - 健康度 CLI 默认仍使用 baseline-v1；已有输出文件不会被覆盖。calibrated-v1 默认写入独立的 `health-calibrated.json`，baseline-v2 写入 `health-baseline-v2.json`；三个模型的配置与结果互不影响。
 - **`baseline-v2` 的定位是离线方法验证模型，不接入产品链路。** 它只通过健康度 CLI 生成与复核：API（`api/curated.py` 的 `_HEALTH_FILES`）、前端比较面板与导出列、事实摘要规则（R4-01 已冻结，只覆盖 baseline-v1 与 calibrated-v1）、归档与导入白名单都不识别它，`data/curated` 下的 `health-baseline-v2.json` 会被导入器与归档器安全忽略。若要接入产品，应作为一次独立功能轮次，同步以上四处并重新做浏览器与原生验收。
 - `calibrated-v1` 不等于最终校准模型，只是手工候选权重；目前不会因评估结果自动改动配置。
-- `candidate-v1` 是新增的透明候选：计数曲线 `100*3x/(a+3x)`，参考量对应75分；活动完整且可用组件权重至少0.60才给总分，PR合并率／耗时至少3样本，历史趋势仅用此前3月。旧来源未知时可见观测输入但新总分null。CLI默认写 `health-candidate-v1.json`，不覆盖已有文件；用只读副本并显式 `--output-file` 指向独立输出。`calibration_cli --candidate` 仅做描述性对照，非准确性／校准结论。当前M2通过，新批次管线在旧两模型之后追加可选候选阶段，旧自定义配置未含候选时明确skipped，失败时独立记入stages／errors且保留旧结果；旧比较报告仍只排名原两模型。API／前端／归档接入尚未完成，见[候选契约](../../../docs/candidate_model_contract.md)与[M2门槛](../../../docs/experiments/model_candidate_m2_2026-10-18.md)。
+- `candidate-v1` 是新增的透明候选：计数曲线 `100*3x/(a+3x)`，参考量对应75分；活动完整且可用组件权重至少0.60才给总分，PR合并率／耗时至少3样本，历史趋势仅用此前3月。旧来源未知时可见观测输入但新总分null。CLI默认写 `health-candidate-v1.json`，不覆盖已有文件；用只读副本并显式 `--output-file` 指向独立输出。`calibration_cli --candidate` 仅做描述性对照，非准确性／校准结论。当前M2通过，新批次管线在旧两模型之后追加可选候选阶段，旧自定义配置未含候选时明确skipped，失败时独立记入stages／errors且保留旧结果；旧比较报告仍只排名原两模型。严格files API／导入已接候选并单独验证，前端／归档接入尚未完成，见[候选契约](../../../docs/candidate_model_contract.md)与[M2门槛](../../../docs/experiments/model_candidate_m2_2026-10-18.md)。
 
 对场景单调性与敏感性做离线检查：
 

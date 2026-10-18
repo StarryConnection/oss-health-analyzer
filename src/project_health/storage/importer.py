@@ -20,6 +20,14 @@ def import_sources(curated_root: Path, reports_root: Path) -> dict[str, Any]:
 
     curated_root = _source_root(curated_root, "curated")
     reports_root = _source_root(reports_root, "reports")
+    if any(
+        (run_dir / curated._HEALTH_FILES["candidate-v1"]).exists()
+        or (run_dir / curated._HEALTH_FILES["candidate-v1"]).is_symlink()
+        for run_dir, _ in _run_directories(curated_root)
+    ):
+        raise mysql_store.MySQLStoreError(
+            "MySQL does not support candidate-v1 health results; use the files backend"
+        )
     mysql_store.check_schema()
 
     result: dict[str, Any] = {
@@ -94,6 +102,9 @@ def _run_directories(root: Path):
 
 
 def _read_run(run_dir: Path, repository_dir: Path) -> dict[str, Any] | None:
+    candidate_path = run_dir / curated._HEALTH_FILES["candidate-v1"]
+    if candidate_path.exists() or candidate_path.is_symlink():
+        raise ValueError("MySQL does not support candidate-v1 health results; use the files backend")
     summary_path = run_dir / "summary.json"
     metrics_path = run_dir / "metrics.jsonl"
     if not summary_path.is_file() or not metrics_path.is_file():

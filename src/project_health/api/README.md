@@ -180,6 +180,8 @@ end_period=YYYY-MM
 
 健康度接口默认读取 `baseline-v1` 的 `health.json`。传入 `model=calibrated-v1` 时读取 `health-calibrated.json`，两种模型都沿用相同的月份筛选语义。
 
+files 后端新增 `model=candidate-v1`，只读可选 `health-candidate-v1.json`。先按完整运行指标及内嵌参数严格重建校验，再筛选已保存月分；月级历史基期／比较依据不因筛选重算，解释始终获取完整指标上下文。新候选保持 `provisional=true`、`calibration_status=unvalidated`，不替代默认或旧calibrated槽位。合法缺文件404，文件存在但损坏／篡改500；列表仅在严格验证通过后返回 `candidate_health_available: true`，缺失时省略该可选字段，原有null日期字段保留。v2沿用受保护control路径和既有身份／会话门禁。MySQL查询候选明确501，含候选的MySQL导入在任何数据库操作前拒绝整批，不做迁移。见[候选契约](../../../docs/candidate_model_contract.md)。
+
 实验报告接口只返回经过 schema 校验的聚合内容。报告列表按照生成时间倒序排列，详情接口会隐藏原始数据、绝对路径、标注理由和标注者信息。实验报告和标注评估报告可以通过 `report_id` 明确选择；`provisional=true` 只表示本地候选模型或实验结果，不能直接作为论文最终结论。
 
 Hive 验证报告接口读取 `REPORTS_ROOT/hive/*.json`（v1）和 `REPORTS_ROOT/hive-v2/*.json`（v2），列表按生成时间倒序并标注版本；详情使用 `/reports/hive/v1/{report_id}` 或 `/reports/hive/v2/{report_id}`。损坏或结构不匹配的文件不会出现在列表中，直接查询时返回 500；文件不存在返回 404，版本或路径标识非法返回 400。响应仅包含版本、运行/行数、实验窗口、表记录数、13 项字段对比和零散的质量汇总，不暴露 mismatch 原文、哈希清单、绝对路径、HDFS URI 或凭据。

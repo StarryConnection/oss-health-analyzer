@@ -10,6 +10,7 @@ from typing import Any
 
 from project_health.analytics.coverage import build_coverage, coverage_summary_status, validate_source
 from project_health.analytics.health import select_health_periods
+from project_health.analytics.candidate_health import select_candidate_periods
 from project_health.analytics.health_explanation import explain_health
 from project_health.platforms import REPOSITORY_ID_PATTERN, validate_repository_identity
 from . import curated
@@ -154,7 +155,8 @@ def load_platform_run(run_dir: Path) -> tuple[dict[str, Any], list[dict[str, Any
         if summary["schema_version"] != 2:
             _invalid("platform run must use schema v2")
         for model, filename in curated._HEALTH_FILES.items():
-            if (run_dir / filename).exists():
+            health_path = run_dir / filename
+            if health_path.exists() or health_path.is_symlink():
                 health_bytes, _ = _read_source_file(run_dir / filename)
                 health = _parse_object(health_bytes, filename)
                 _validate_health_document(health, summary, rows, model)
@@ -181,10 +183,14 @@ def list_platform_runs() -> list[dict[str, Any]]:
                 continue
             run_dir = _plain_path(root, repository_dir.name, child.name)
             summary, rows = load_platform_run(run_dir)
-            items.append({"schema_version": 2, "repository_identity": summary["repository_identity"],
-                          "repo": summary["repo"], "source_run_id": summary["source_run_id"],
-                          "period_start": summary["period_start"], "period_end": summary["period_end"], "period_count": summary["period_count"],
-                          "health_available": (run_dir / "health.json").is_file(), "coverage_status": coverage_summary_status(summary, rows)})
+            item = {"schema_version": 2, "repository_identity": summary["repository_identity"],
+                    "repo": summary["repo"], "source_run_id": summary["source_run_id"],
+                    "period_start": summary["period_start"], "period_end": summary["period_end"], "period_count": summary["period_count"],
+                    "health_available": (run_dir / "health.json").is_file(),
+                    "coverage_status": coverage_summary_status(summary, rows)}
+            if (run_dir / curated._HEALTH_FILES["candidate-v1"]).is_file():
+                item["candidate_health_available"] = True
+            items.append(item)
     return items
 
 
@@ -209,7 +215,8 @@ def get_platform_detail(repository_id: str, run_id: str, kind: str, start_period
     filename = curated._HEALTH_FILES.get(model)
     if filename is None:
         raise curated.CuratedDataError(400, "invalid health model")
-    if not (run_dir / filename).is_file():
+    health_path = run_dir / filename
+    if not (health_path.exists() or health_path.is_symlink()):
         raise curated.CuratedDataError(404, "platform health model not found")
     from project_health.application.curated_import import _read_source_file, _parse_object, _validate_health_document
     try:
@@ -218,10 +225,13 @@ def get_platform_detail(repository_id: str, run_id: str, kind: str, start_period
         _validate_health_document(health, summary, rows, model)
     except (OSError, ValueError, TypeError, KeyError) as exc:
         raise curated.CuratedDataError(500, "platform health failed strict validation") from exc
+    select_periods = select_candidate_periods if model == "candidate-v1" else select_health_periods
+    health_selection = select_periods(health, start_period, end_period)
     if kind == "health":
-        return {**select_health_periods(health, start_period, end_period), **identity}
+        return {**health_selection, **identity}
     if kind == "health-explanation":
-        return {**explain_health(selected, select_health_periods(health, start_period, end_period)), **identity}
+        explanation_rows = rows if model == "candidate-v1" else selected
+        return {**explain_health(explanation_rows, health_selection), **identity}
     raise curated.CuratedDataError(404, "platform detail not found")
 
 

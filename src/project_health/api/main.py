@@ -39,6 +39,7 @@ class RunListItem(BaseModel):
     period_end: str | None
     period_count: int
     health_available: bool
+    candidate_health_available: bool | None = None
     coverage_status: str = "unknown"
 
 
@@ -127,12 +128,19 @@ def _handle_report_error(error: ReportDataError) -> HTTPException:
     return HTTPException(status_code=error.status_code, detail=error.detail)
 
 
-@read_router.get("/api/v1/runs", response_model=RunListResponse, tags=["curated"])
+@read_router.get(
+    "/api/v1/runs",
+    response_model=RunListResponse,
+    response_model_exclude_unset=True,
+    tags=["curated"],
+)
 def curated_runs() -> RunListResponse:
     """List complete curated metric runs."""
 
     try:
-        return RunListResponse(items=list_runs())
+        # Omit only the new, unset optional candidate flag, not legacy null
+        # boundaries on empty runs (nor the legacy default coverage label).
+        return RunListResponse(items=[{"coverage_status": "unknown", **item} for item in list_runs()])
     except CuratedDataError as exc:
         raise _handle_curated_error(exc) from exc
 
@@ -338,7 +346,12 @@ def curated_health_explanation(
     """Return temporary scoring evidence using only this result's embedded model."""
     try:
         health = get_health(owner, repo, run_id, start_period, end_period, model)
-        metrics = get_metrics(owner, repo, run_id, start_period, end_period)
+        if model == "candidate-v1":
+            # Candidate history evidence is frozen against the complete run; only
+            # the returned health periods are filtered for display.
+            metrics = get_metrics(owner, repo, run_id)
+        else:
+            metrics = get_metrics(owner, repo, run_id, start_period, end_period)
         return {
             "repo": health["repo"], "source_run_id": health["source_run_id"],
             **explain_health(metrics["items"], health),

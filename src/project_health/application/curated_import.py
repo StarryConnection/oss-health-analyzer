@@ -26,8 +26,14 @@ from .jobs import JobStore, JobStoreError, validate_workspace_storage_paths
 _REPOSITORY_DIR = re.compile(r"^([A-Za-z0-9_.-]+)__([A-Za-z0-9_.-]+)$")
 _SAFE_RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 _REQUIRED_FILES = ("summary.json", "metrics.jsonl", "health.json")
-_OPTIONAL_FILES = ("health-calibrated.json", "contributor-structure.json")
-_SUPPORTED_FILES = frozenset((*_REQUIRED_FILES, *_OPTIONAL_FILES))
+_CANDIDATE_FILE = "health-candidate-v1.json"
+_OPTIONAL_FILES = ("health-calibrated.json", "contributor-structure.json", _CANDIDATE_FILE)
+# Preserve the earlier optional-file set for private callers; import paths use the
+# complete fixed allowlist below, including the candidate-only extension.
+_SUPPORTED_FILES = frozenset(
+    (*_REQUIRED_FILES, "health-calibrated.json", "contributor-structure.json")
+)
+_IMPORT_SUPPORTED_FILES = _SUPPORTED_FILES | {_CANDIDATE_FILE}
 _SUMMARY_FIELDS = frozenset(
     {
         "schema_version", "repo", "source_run_id", "generated_at", "granularity",
@@ -524,6 +530,10 @@ class CuratedImportService:
                 calibrated = _parse_object(by_name["health-calibrated.json"], "health-calibrated.json")
                 _validate_health_document(calibrated, summary, metrics, "calibrated-v1")
                 models.append("calibrated-v1")
+            if _CANDIDATE_FILE in by_name:
+                candidate = _parse_object(by_name[_CANDIDATE_FILE], _CANDIDATE_FILE)
+                _validate_health_document(candidate, summary, metrics, "candidate-v1")
+                models.append("candidate-v1")
             if "contributor-structure.json" in by_name:
                 # The optional extension has its own strict whitelist; it is
                 # never validated by ignoring extra fields.
@@ -617,7 +627,7 @@ class CuratedImportService:
         except OSError:
             return {"__unsafe__": ""}
         for entry in entries:
-            if _is_link_or_junction(entry) or not entry.is_file() or entry.name not in _SUPPORTED_FILES:
+            if _is_link_or_junction(entry) or not entry.is_file() or entry.name not in _IMPORT_SUPPORTED_FILES:
                 return {"__unsafe__": ""}
             try:
                 data, _ = _read_source_file(entry)
@@ -1175,6 +1185,11 @@ def _validate_health_document(
     rows: list[dict[str, Any]],
     model_name: str,
 ) -> None:
+    if model_name == "candidate-v1":
+        from project_health.analytics.candidate_health import validate_candidate_document
+
+        validate_candidate_document(health, summary, rows)
+        return
     _require_keys(health, _HEALTH_FIELDS | {"repository_identity", "source"} if summary.get("schema_version") == 2 else _HEALTH_FIELDS)
     if summary.get("schema_version") == 2 and health["source"] != summary["source"]:
         raise ValueError("health source does not match summary")
@@ -1384,7 +1399,7 @@ def _valid_curated_relative_path(value: str) -> bool:
     if "\\" in value:
         return False
     parts = value.split("/")
-    if len(parts) != 3 or parts[2] not in _SUPPORTED_FILES:
+    if len(parts) != 3 or parts[2] not in _IMPORT_SUPPORTED_FILES:
         return False
     repository = _REPOSITORY_DIR.fullmatch(parts[0])
     return (

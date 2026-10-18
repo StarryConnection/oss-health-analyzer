@@ -90,6 +90,10 @@ def get_health(
         use_mysql = _backend() == "mysql"
     except ValueError as exc:
         raise curated.CuratedDataError(500, "invalid API data backend") from exc
+    if use_mysql and model_name == "candidate-v1":
+        raise curated.CuratedDataError(
+            501, "candidate-v1 health results require the files backend; MySQL is not supported"
+        )
     function = mysql_store.get_health if use_mysql else curated.get_health
     args = (owner, repo, run_id, start_period, end_period, model_name)
     return _mysql_curated(function, *args) if use_mysql else function(*args)

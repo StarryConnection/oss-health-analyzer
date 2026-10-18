@@ -217,6 +217,8 @@ def save_run(
 
     if summary.get("schema_version") != 1:
         raise MySQLStoreError("MySQL does not support schema v2 platform results; use the files backend")
+    if "candidate-v1" in health:
+        raise MySQLStoreError("MySQL does not support candidate-v1 health results; use the files backend")
 
     try:
         with _connection("writer") as connection:
@@ -453,6 +455,10 @@ def get_health(
     end_period: str | None = None,
     model_name: str = "baseline-v1",
 ) -> dict[str, Any]:
+    if model_name == "candidate-v1":
+        raise curated.CuratedDataError(
+            501, "candidate-v1 health results require the files backend; MySQL is not supported"
+        )
     if model_name not in curated._HEALTH_FILES:
         raise curated.CuratedDataError(400, "invalid health model")
     _validate_run_request(owner, repo, run_id)

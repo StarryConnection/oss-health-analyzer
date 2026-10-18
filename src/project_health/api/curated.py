@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 
 from project_health.analytics.coverage import coverage_summary_status, validate_source
 from project_health.analytics.health import select_health_periods
+from project_health.analytics.candidate_health import select_candidate_periods
 
 from .context import current_project_root
 
@@ -41,6 +42,7 @@ _NUMBER_FIELDS = (
 _HEALTH_FILES = {
     "baseline-v1": "health.json",
     "calibrated-v1": "health-calibrated.json",
+    "candidate-v1": "health-candidate-v1.json",
 }
 
 
@@ -85,17 +87,28 @@ def list_runs() -> list[dict[str, Any]]:
                     expected_repository_dir=repository_dir.name,
                 )
                 rows = _read_metrics(metrics_path, summary)
-                items.append(
-                    {
-                        "repo": summary["repo"],
-                        "source_run_id": summary["source_run_id"],
-                        "period_start": summary["period_start"],
-                        "period_end": summary["period_end"],
-                        "period_count": summary["period_count"],
-                        "health_available": (run_dir / "health.json").is_file(),
-                        "coverage_status": coverage_summary_status(summary, rows),
-                    }
-                )
+                candidate_path = run_dir / _HEALTH_FILES["candidate-v1"]
+                candidate_available = False
+                if candidate_path.exists() or candidate_path.is_symlink():
+                    _load_candidate_run(
+                        run_dir,
+                        expected_repo=summary["repo"],
+                        expected_run_id=summary["source_run_id"],
+                        expected_repository_dir=repository_dir.name,
+                    )
+                    candidate_available = True
+                item = {
+                    "repo": summary["repo"],
+                    "source_run_id": summary["source_run_id"],
+                    "period_start": summary["period_start"],
+                    "period_end": summary["period_end"],
+                    "period_count": summary["period_count"],
+                    "health_available": (run_dir / "health.json").is_file(),
+                    "coverage_status": coverage_summary_status(summary, rows),
+                }
+                if candidate_available:
+                    item["candidate_health_available"] = True
+                items.append(item)
     except OSError as exc:
         raise CuratedDataError(500, "unable to read curated data") from exc
     return sorted(items, key=lambda item: (item["repo"], item["source_run_id"]))
@@ -144,6 +157,17 @@ def get_health(
     health_file = _HEALTH_FILES.get(model_name)
     if health_file is None:
         raise CuratedDataError(400, "invalid health model")
+    if model_name == "candidate-v1":
+        run_dir = _candidate_run_directory(owner, repo, run_id)
+        summary, rows, health = _load_candidate_run(
+            run_dir,
+            expected_repo=f"{owner}/{repo}",
+            expected_run_id=run_id,
+            expected_repository_dir=f"{owner}__{repo}",
+        )
+        _validate_period_filter(start_period, end_period)
+        return select_candidate_periods(health, start_period, end_period)
+
     run_dir = _run_directory(owner, repo, run_id)
     summary, rows = _load_run(run_dir, owner, repo, run_id)
     health = _read_json(run_dir / health_file, health_file, 404)
@@ -243,6 +267,64 @@ def _safe_component(value: str, field_name: str) -> str:
     ):
         raise CuratedDataError(400, f"invalid {field_name}")
     return value
+
+
+def _candidate_run_directory(owner: str, repo: str, run_id: str) -> Path:
+    from project_health.application.curated_import import _contained_without_reparse
+
+    owner = _safe_component(owner, "owner")
+    repo = _safe_component(repo, "repo")
+    run_id = _safe_component(run_id, "run_id")
+    root = _curated_root()
+    run_dir = root / f"{owner}__{repo}" / run_id
+    if not _contained_without_reparse(run_dir, root):
+        raise CuratedDataError(400, "invalid curated data path")
+    if not run_dir.is_dir():
+        raise CuratedDataError(404, "curated run not found")
+    return run_dir
+
+
+def _load_candidate_run(
+    run_dir: Path,
+    *,
+    expected_repo: str,
+    expected_run_id: str,
+    expected_repository_dir: str,
+) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
+    from project_health.application.curated_import import (
+        _contained_without_reparse,
+        _parse_object,
+        _read_source_file,
+        _validate_health_document,
+        _validate_metrics_run,
+    )
+
+    root = _curated_root()
+    filename = _HEALTH_FILES["candidate-v1"]
+    candidate_path = run_dir / filename
+    if not (candidate_path.exists() or candidate_path.is_symlink()):
+        raise CuratedDataError(404, f"{filename} not found")
+    try:
+        for path in (run_dir, run_dir / "summary.json", run_dir / "metrics.jsonl", candidate_path):
+            if not _contained_without_reparse(path, root):
+                raise CuratedDataError(400, "invalid curated data path")
+        summary_bytes, _ = _read_source_file(run_dir / "summary.json")
+        metrics_bytes, _ = _read_source_file(run_dir / "metrics.jsonl")
+        summary, rows = _validate_metrics_run(
+            summary_bytes,
+            metrics_bytes,
+            expected_repo=expected_repo,
+            expected_run_id=expected_run_id,
+            expected_repository_dir=expected_repository_dir,
+        )
+        health_bytes, _ = _read_source_file(candidate_path)
+        health = _parse_object(health_bytes, filename)
+        _validate_health_document(health, summary, rows, "candidate-v1")
+    except CuratedDataError:
+        raise
+    except (OSError, UnicodeDecodeError, ValueError, TypeError, KeyError, OverflowError) as exc:
+        raise CuratedDataError(500, f"{filename} failed strict validation") from exc
+    return summary, rows, health
 
 
 def _load_run(
