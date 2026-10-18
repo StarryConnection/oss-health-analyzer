@@ -1,3 +1,11 @@
+# 2026-10-18：候选模型M4/M5交付
+
+- 前端闭环：三条lane并入主树，`npm test` 262 passed／0 skipped、独立vite 614模块构建通过、旧`frontend/dist`未覆盖。只读审查1×P1+2×P2（解释参考量/变化未校验、period_signature未重算、候选读取失败冻结状态），全部修复并补负例回归。
+- 浏览器验收12/12（Edge，主代理执行）：候选区默认隐藏、旧双模型不变、4/4有效月份、参考量与历史基期、看板与比较CSV/HTML真实下载、0/12门槛不写0分、注入404报状态不一致、390×844无溢出。期间发现并修复“两候选运行比较导出TypeError”。
+- 默认全量入口exit0：python 1278 passed／5 skipped（既有symlink条件跳过）、前端262、compile/CLI/build/desktop-boundaries全通过。产品版本0.9.0，clean `15dcb37` 构建新包 `dist/windows-model-candidate-20261018-15dcb37-01`，EXE SHA `530ebdd4…`，build ID `plan61-20261018T054414Z-16e161cf`。
+- 原生：同源候选接口200、重开恢复工作区与选中运行、打包归档7运行/35文件/55257B、正常关窗exit0且端口18770释放。**未验**：原生保存对话框导出（合成点击未送达WebView2）、打包内归档恢复预览。
+- 两次委派子代理额度耗尽（浏览器QA、M5只读审查），未换模型、未伪造；M5审查改主代理自查并标注非独立。72保护项与35 workspace文件SHA三次核对均未变。详见[交付与验收](docs/experiments/model_candidate_acceptance_2026-10-18.md)。
+
 # 2026-10-18：候选模型M3后端闭环
 
 - a8b9522生成60／任务49通过；f412bc6严格API、导入与MySQL写入前拒绝边界137通过。c8070da修真实副本暴露的空history误判、补unknown多月／v2损坏文件回归，79通过；限定只读复查OK。

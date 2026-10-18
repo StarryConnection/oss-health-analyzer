@@ -10,7 +10,7 @@
 - M3完成：[后端与归档验收](docs/experiments/model_candidate_m3_2026-10-18.md)。f412bc6严格API／导入／MySQL拒绝边界主树137 passed；c8070da空基期及v2损坏文件补测后79 passed，只读复查OK。归档3已整合，主树145 passed，版本1／2及早期贡献扩展兼容保留。
 - 真实副本API首验暴露unknown来源多月空history误判（all([])），主代理只修内部验证分支，不改参数／输出分数；补unknown／incomplete多月及API回归，相关79 passed。现共享隔离workspace（6真实副本＋1明确合成四月运行，共35文件）实际ASGI API29检查通过，72保护＋35workspace SHA不变。限定只读复查cd90336f已OK、无遗留；c8070da单独提交空基期验证修复与v2损坏文件补测。实际7运行／35文件ZIP3在独立短目标往返、二次全部unchanged，私有暂存释放，72＋35保护SHA不变。首长路径目标partial原件保留，未捕获底层错误码，不算该场景通过。M3已提交d650a9d并标记完成；M4共享前端契约b5e0145已冻结，data／export／UI三个隔离lane均已交回并按白名单整合；旧无候选snapshot多两个key的回归已修，完整旧比较API6项通过，未排除断言。主树实际npm260 passed／0skip，614模块独立生产build通过，原frontend/dist不变。
 - M4代码复查与真实浏览器QA工作流cb9144b8进行中，QA只用frontend-m4独立dist与隔离workspace，待实际截图／下载／交互和收尾；M4未标完成。首次委派漏脚本块与UI编辑失败处置均保留，不换模型／CLI。
-- f0857a2修Windows PowerShell 5.1 JSON argv合并问题：先前本地入口npm未真正执行（无测试数），独立诊断明确5.1旧路径1参数／修后3参数、7保持3。扩展双引擎实际CLI/npm回归8通过，原verify_local前端阶段现260／0skip／exit0。首失败、未奏效的cmd优先假设和诊断日志保留，最终恢复原npm解析顺序，只修JSON逐项转发。M5–M6未开始，不宣称整轮可用。
+- f0857a2修Windows PowerShell 5.1 JSON argv合并问题：先前本地入口npm未真正执行（无测试数），独立诊断明确5.1旧路径1参数／修后3参数、7保持3。扩展双引擎实际CLI/npm回归8通过，原verify_local前端阶段现260／0skip／exit0。首失败、未奏效的cmd优先假设和诊断日志保留，最终恢复原npm解析顺序，只修JSON逐项转发。M5已完成默认全量回归、0.9.0新包与浏览器／原生部分验收，M6已写交付记录；原生保存对话框与包内归档恢复预览未验，独立只读审查因额度未执行，不宣称整轮验收全通过。
 - M2边界与交接见证据根lane-board.md；worker结束通知后整合、运行候选门槛及审计组，不先接UI。GUI探测首次漏载Forms的失败已留存，修正探测UIA可用／2560×1440；playwright-cli 0.1.22存在，未启动浏览器或业务实例。
 
 以下保留此前记录。
@@ -656,3 +656,6 @@ Plan 35 窄屏初始基线页面右侧越界 `40.796875px`；应用窄屏 CSS �
 - 不修改现有 Python 指标、健康度算法、报告与真实文件。
 - 不删除容器数据卷；禁止 `down -v`、`prune` 或清理已有服务数据。
 - 可选 MySQL 连接器只在 MySQL 模式/CLI 调用时需要；数据库凭据只存在于本地 `.env`。
+
+- M5：`verify_local.ps1`默认全量exit0（Python 1278 passed／5既有skip、前端262、构建与边界通过）；clean `15dcb37`构建`dist/windows-model-candidate-20261018-15dcb37-01`，EXE SHA `530ebdd4…`、build ID `plan61-20261018T054414Z-16e161cf`；浏览器12/12、EXE同源候选接口200、重开恢复、打包归档7运行／35文件／55257B、关窗exit0与端口释放。未验：原生保存对话框、包内归档恢复预览；两次委派子代理额度耗尽，审查非独立。
+- M6：`docs/experiments/model_candidate_acceptance_2026-10-18.md`记录源码／包身份、实际退出码、门槛与真实有效性限制、证据路径和未验项；README／progress／findings同步，不替代历史或虚构通过。
