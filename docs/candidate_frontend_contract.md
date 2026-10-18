@@ -33,3 +33,10 @@
 4. 主代理独占package.json测试入口、整合、文档、生产build和视觉验收协调。每lane隔离worktree、只改所列文件；依赖辅助模块尚未到位时可做语法/SFC静态检查，缺失的跨lane动态验证如实交接，主树整合后统一执行，禁止复制不稳定未交付源码或假报通过。
 
 候选fixtures只用明确合成输入，可从Python候选测试辅助生成到各自ignored目录，不读取真实workspace或标注。实现完成后主树npm实际入口、独立生产build、浏览器真实交互必须通过；M5再做clean同源新包及原生交付，构建通过不代替视觉。
+
+## M4 整合补充（2026-10-18，主树实测）
+
+- 解释字段纳入校验：`validateCandidateSnapshot` 现在同时核对解释中的参考量／封顶／公式文案／标签／单位，以及月度变化（`change`）的分数差、舍入差与各分项贡献／有效权重；`period_signature` 由前端按同一 canonical JSON 规则重算后比对，失败报 `candidate_period_signature_mismatch`。这些校验只证明文档内部一致，不代表来源真实性。
+- 冻结比较导出：候选导出契约版本（2）的 CSV 追加 `candidate_presence` 列；未成功读取的候选行保留 `not_read`，HTML 明确区分“未读取”与“未生成”。
+- 若运行清单标记候选存在、但选中运行全部读取失败，冻结导出报 `candidate_presence_unreadable` 并拒绝降级为旧契约版本，避免把读取失败写成“旧运行无候选”。
+- 候选比较单元格是“分项→分数”对象而非旧模型的组件数组；导出投影需归一化两种形状（曾导致两候选运行比较导出 TypeError，已修复并回归）。
