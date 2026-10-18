@@ -7,7 +7,7 @@
 | 项目 | 值 |
 | --- | --- |
 | 产品版本 | `0.9.0`（`src/project_health/__init__.py`、`frontend/package.json`、`packaging/windows_version_info.txt` 同步） |
-| 源码提交 | `15dcb37`（`source_dirty=false`） |
+| 源码提交 | `15dcb37`（`source_dirty=false`，即构建时 HEAD） |
 | 桌面包 | `dist/windows-model-candidate-20261018-15dcb37-01/ProjectHealthStudio.exe` |
 | EXE SHA-256 | `530ebdd42b854ec290c82c479db0b648d54070414f744a5ebd5349111961ccf1` |
 | build ID | `plan61-20261018T054414Z-16e161cf` |
@@ -89,3 +89,6 @@
 - 迟到响应/取消竞态只有逻辑测试覆盖，未在真实浏览器构造时序。
 - 未做跨浏览器验证（仅本机 Edge）。
 - 候选模型仍无真实准确率/平台校准；所有“有效”结论仅限展示一致性与门槛行为。
+
+> 说明：打包后又有仅文档的提交（`64af8ca`）把本报告写入仓库，HEAD 因此前移；EXE 的
+> `.build-info.json` 仍固定指向构建时的 `15dcb37`，两者源码差异仅限文档，不改变包身份。
