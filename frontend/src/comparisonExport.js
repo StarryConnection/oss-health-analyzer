@@ -1,4 +1,5 @@
 import { buildComparisonSnapshot, COMPARISON_METRICS } from "./comparison.js";
+import { validateCandidateSnapshot, candidateModelParameters } from "./candidateHealth.js";
 import { commitTimeBasisEvidence, commitTimeBasisLabel, commitTimeBasisSourceEvidence,
   resolveSnapshotCommitTimeBasis } from "./commitTimeBasis.js";
 import { METRIC_COLUMNS } from "./export.js";
@@ -20,6 +21,7 @@ import {
 } from "./libraryMetadata.js";
 
 export const COMPARISON_EXPORT_SCHEMA_VERSION = 1;
+export const CANDIDATE_COMPARISON_EXPORT_SCHEMA_VERSION = 2;
 
 const COMPONENT_KEYS = Object.freeze(["activity", "collaboration", "responsiveness"]);
 const RESOURCE_KEYS = Object.freeze(["commits", "issues", "pull_requests", "contributors", "releases"]);
@@ -312,6 +314,16 @@ function validateSnapshot(snapshot, run, window) {
       fail("invalid_health_explanation");
     }
   }
+  const candidate = validateCandidateSnapshot(snapshot);
+  if ((snapshot.candidateHealth || snapshot.candidateExplanation) && !candidate) {
+    fail("invalid_candidate_snapshot");
+  }
+  if (snapshot.candidateHealth && (snapshot.candidateHealth.repo !== run.repo ||
+      snapshot.candidateHealth.source_run_id !== run.source_run_id ||
+      snapshot.candidateHealth.model?.name !== "candidate-v1" ||
+      snapshot.candidateHealth.periods?.some(period => !snapshot.metrics.items.some(row => row.period === period.period)))) {
+    fail("invalid_candidate_snapshot");
+  }
 }
 
 function checkedMetadata(metadata, workspaceId) {
@@ -533,11 +545,12 @@ function modelParameters(health) {
   }
 }
 
-function safeLevel(value) {
-  return ["healthy", "stable", "warning", "unknown"].includes(value) ? value : null;
+function safeLevel(value, allowCandidateRisk = false) {
+  return ["healthy", "stable", "warning", "unknown"].includes(value) ||
+    (allowCandidateRisk && value === "risk") ? value : null;
 }
 
-function rawModelPeriods(health, explanation) {
+function rawModelPeriods(health, explanation, allowCandidateRisk = false) {
   const healthPeriods = new Map((health?.periods ?? []).map(row => [row.period, row]));
   const explanationPeriods = new Map((explanation?.periods ?? []).map(row => [row.period, row]));
   const periods = [...new Set([...healthPeriods.keys(), ...explanationPeriods.keys()])].sort();
@@ -564,7 +577,7 @@ function rawModelPeriods(health, explanation) {
     return {
       period,
       score: finiteOrNull(healthRow?.score, { minimum: 0, maximum: 100 }),
-      level: safeLevel(healthRow?.level),
+      level: safeLevel(healthRow?.level, allowCandidateRisk),
       available: Boolean(healthRow && explanationRow?.available === true),
       reason: explanationRow?.available === true
         ? null
@@ -575,8 +588,30 @@ function rawModelPeriods(health, explanation) {
   });
 }
 
-function projectRawModels(snapshot) {
-  return Object.fromEntries([
+function candidateModelPeriods(health, explanation) {
+  const healthPeriods = new Map((health?.periods ?? []).map(row => [row.period, row]));
+  const explanationPeriods = new Map((explanation?.periods ?? []).map(row => [row.period, row]));
+  const periods = [...new Set([...healthPeriods.keys(), ...explanationPeriods.keys()])].sort();
+  return periods.map(period => {
+    const healthRow = healthPeriods.get(period);
+    const explanationRow = explanationPeriods.get(period);
+    const evidence = healthRow?.evidence ?? null;
+    return {
+      ...rawModelPeriods({ periods: healthRow ? [healthRow] : [] },
+        { periods: explanationRow ? [explanationRow] : [] }, true)[0],
+      evidence: evidence ? jsonCopy(evidence) : null,
+      explanation: explanationRow ? jsonCopy(explanationRow) : null,
+      sampleCounts: evidence?.subitems
+        ? Object.fromEntries(Object.entries(evidence.subitems).map(([key, item]) => [key, item.sample_count ?? null]))
+        : null,
+      availableWeight: evidence?.available_weight ?? null,
+      historyBasis: evidence?.history_basis ? jsonCopy(evidence.history_basis) : null
+    };
+  });
+}
+
+function projectRawModels(snapshot, includeCandidate = false) {
+  const result = Object.fromEntries([
     ["baseline", snapshot.health, snapshot.healthExplanation],
     ["calibrated", snapshot.calibratedHealth, snapshot.calibratedExplanation]
   ].map(([key, health, explanation]) => {
@@ -591,6 +626,30 @@ function projectRawModels(snapshot) {
       periods: rawModelPeriods(health, explanation)
     }];
   }));
+  if (includeCandidate) {
+    const health = snapshot.candidateHealth;
+    const explanation = snapshot.candidateExplanation;
+    if (!health) {
+      result.candidate = null;
+    } else {
+      const parameters = candidateModelParameters(health.model);
+      if (!parameters) fail("invalid_candidate_parameters");
+      result.candidate = {
+        status: "available",
+        modelId: "candidate-v1",
+        candidateStatus: health.candidate.status,
+        calibrationStatus: health.candidate.calibration_status,
+        provisional: health.provisional,
+        parameterSignature: health.candidate.parameter_signature,
+        parameters: jsonCopy(parameters),
+        configuredComponents: Object.keys(parameters.component_weights).sort(),
+        configurationSource: explanation.configuration_source === "embedded" ? "embedded" : "unknown",
+        limitations: jsonCopy(explanation.limitations),
+        periods: candidateModelPeriods(health, explanation)
+      };
+    }
+  }
+  return result;
 }
 
 function metadataFor(metadata, run) {
@@ -614,6 +673,32 @@ function failureDetails(item) {
   };
 }
 
+// Legacy model cells carry component arrays; the candidate comparison carries a
+// component-name → score object without per-component weights or contributions.
+function cellComponents(item) {
+  if (Array.isArray(item.components)) {
+    return {
+      entries: item.components,
+      keys: Array.isArray(item.componentKeys) ? item.componentKeys : [],
+      availableKeys: Array.isArray(item.availableComponentKeys) ? item.availableComponentKeys : []
+    };
+  }
+  const components = isRecord(item.components) ? item.components : {};
+  const keys = Object.keys(components).sort();
+  return {
+    entries: keys.map(key => ({
+      key,
+      score: components[key],
+      available: components[key] !== null,
+      effectiveWeight: null,
+      contribution: null,
+      reason: null
+    })),
+    keys,
+    availableKeys: keys.filter(key => components[key] !== null)
+  };
+}
+
 function projectComparisonModel(model, selectionIncomplete, successIndices) {
   if (!model) return null;
   const selectionIndexByRunKey = new Map(model.configurations.map((item, index) =>
@@ -632,25 +717,28 @@ function projectComparisonModel(model, selectionIncomplete, successIndices) {
       comparable: Boolean(period.comparable && !selectionIncomplete),
       subsetComparable: Boolean(period.comparable),
       reasons: periodReasons,
-      items: period.items.map(item => ({
-        itemIndex: selectionIndexByRunKey.get(item.runKey) ?? null,
-        available: Boolean(item.available),
-        score: finiteOrNull(item.score, { minimum: 0, maximum: 100 }),
-        level: safeLevel(item.level),
-        reason: item.reason == null ? null : safeReason(item.reason),
-        componentSetKnown: Boolean(item.componentSetKnown),
-        componentKeys: item.componentKeys.filter(key => COMPONENT_KEYS.includes(key)),
-        availableComponentKeys: item.availableComponentKeys.filter(key => COMPONENT_KEYS.includes(key)),
-        components: item.components.map(component => ({
-          key: COMPONENT_KEYS.includes(component.key) ? component.key : "unknown",
-          label: COMPONENT_LABELS[component.key] ?? "未知分项",
-          score: finiteOrNull(component.score, { minimum: 0, maximum: 100 }),
-          available: Boolean(component.available),
-          effectiveWeight: finiteOrNull(component.effectiveWeight, { minimum: 0, maximum: 1 }),
-          contribution: finiteOrNull(component.contribution),
-          reason: component.reason == null ? null : safeReason(component.reason)
-        }))
-      }))
+      items: period.items.map(item => {
+        const shape = cellComponents(item);
+        return {
+          itemIndex: selectionIndexByRunKey.get(item.runKey) ?? null,
+          available: Boolean(item.available),
+          score: finiteOrNull(item.score, { minimum: 0, maximum: 100 }),
+          level: safeLevel(item.level),
+          reason: item.reason == null ? null : safeReason(item.reason),
+          componentSetKnown: Boolean(item.componentSetKnown),
+          componentKeys: shape.keys.filter(key => COMPONENT_KEYS.includes(key)),
+          availableComponentKeys: shape.availableKeys.filter(key => COMPONENT_KEYS.includes(key)),
+          components: shape.entries.map(component => ({
+            key: COMPONENT_KEYS.includes(component.key) ? component.key : "unknown",
+            label: COMPONENT_LABELS[component.key] ?? "未知分项",
+            score: finiteOrNull(component.score, { minimum: 0, maximum: 100 }),
+            available: Boolean(component.available),
+            effectiveWeight: finiteOrNull(component.effectiveWeight, { minimum: 0, maximum: 1 }),
+            contribution: finiteOrNull(component.contribution),
+            reason: component.reason == null ? null : safeReason(component.reason)
+          }))
+        };
+      })
     };
   });
   return {
@@ -720,6 +808,17 @@ export function buildComparisonExportSnapshot({
   const enoughSuccessful = mode === "runs"
     ? successfulSnapshots.length === 2
     : successfulSnapshots.length >= 2;
+  const candidateEvidence = successfulSnapshots.some(snapshot =>
+    snapshot.candidateHealth != null || snapshot.candidateExplanation != null);
+  const hasCandidate = candidateEvidence ||
+    validatedItems.some(entry => entry.item.status !== "success" &&
+      entry.run.candidate_health_available === true);
+  if (hasCandidate && !candidateEvidence) {
+    // The run list says a candidate exists but no selected run could be read, so the frozen export
+    // cannot carry the evidence it would have to vouch for. Refuse instead of downgrading to the
+    // legacy schema, which is reserved for runs that never requested the candidate model.
+    fail("candidate_presence_unreadable");
+  }
   let verifiedComparison = null;
   if (comparison != null) {
     if (!enoughSuccessful || !isRecord(comparison)) fail("unexpected_comparison");
@@ -736,6 +835,10 @@ export function buildComparisonExportSnapshot({
     // A raw partial export may omit cross-run results, but cannot bypass their basis guard.
     buildComparisonSnapshot({ mode, snapshots: successfulSnapshots });
     if (validatedItems.length === successfulIndices.length) fail("comparison_required");
+  }
+  if (hasCandidate && verifiedComparison &&
+      !hasOwn(verifiedComparison.models ?? {}, "candidate")) {
+    fail("comparison_missing_candidate_model");
   }
 
   const minimumCount = mode === "runs" ? 2 : 2;
@@ -796,16 +899,21 @@ export function buildComparisonExportSnapshot({
       commitTimeBasis: basis,
       commitTimeBasisEvidence: basisEvidence,
       sourceEvidence: projectSourceEvidence(snapshot),
-      models: snapshot ? projectRawModels(snapshot) : { baseline: null, calibrated: null },
-      months,
+      models: snapshot ? projectRawModels(snapshot, hasCandidate)
+        : { baseline: null, calibrated: null, ...(hasCandidate ? { candidate: null } : {}) },
+      ...(hasCandidate ? { candidatePresence: !snapshot ? "not_read"
+        : snapshot.candidateHealth ? "present" : "not_generated" } : {}),      months,
       comparisonItemIndex: successIndex ?? null
     };
   });
 
   const models = verifiedComparison ? {
     baseline: projectComparisonModel(verifiedComparison.models.baseline, selectionIncomplete, successfulIndices),
-    calibrated: projectComparisonModel(verifiedComparison.models.calibrated, selectionIncomplete, successfulIndices)
-  } : { baseline: null, calibrated: null };
+    calibrated: projectComparisonModel(verifiedComparison.models.calibrated, selectionIncomplete, successfulIndices),
+    ...(hasCandidate ? {
+      candidate: projectComparisonModel(verifiedComparison.models.candidate, selectionIncomplete, successfulIndices)
+    } : {})
+  } : { baseline: null, calibrated: null, ...(hasCandidate ? { candidate: null } : {}) };
   const warningPlatforms = [...new Set([
     ...(verifiedComparison?.warnings ?? []).map(warning => warning.platform),
     ...validatedItems.map(({ run }) => run.schema_version === 2 ? run.repository_identity.platform : "github")
@@ -833,7 +941,9 @@ export function buildComparisonExportSnapshot({
     warnings
   };
   const projection = {
-    schemaVersion: COMPARISON_EXPORT_SCHEMA_VERSION,
+    schemaVersion: hasCandidate
+      ? CANDIDATE_COMPARISON_EXPORT_SCHEMA_VERSION
+      : COMPARISON_EXPORT_SCHEMA_VERSION,
     generatedAt: generated,
     mode,
     window: {
@@ -867,6 +977,8 @@ function projectionBasisSnapshot(selection) {
     calibratedHealth: frozen.calibratedHealth,
     healthExplanation: frozen.healthExplanation,
     calibratedExplanation: frozen.calibratedExplanation,
+    ...(frozen.candidateHealth ? { candidateHealth: frozen.candidateHealth } : {}),
+    ...(frozen.candidateExplanation ? { candidateExplanation: frozen.candidateExplanation } : {}),
     coverage: frozen.coverage
   };
 }
@@ -879,7 +991,8 @@ function projectedSummaryCommitTimeField(snapshot) {
 }
 
 function checkedProjection(value) {
-  if (!isRecord(value) || value.schemaVersion !== COMPARISON_EXPORT_SCHEMA_VERSION ||
+  if (!isRecord(value) || ![COMPARISON_EXPORT_SCHEMA_VERSION,
+      CANDIDATE_COMPARISON_EXPORT_SCHEMA_VERSION].includes(value.schemaVersion) ||
       !["repositories", "runs"].includes(value.mode) || !Array.isArray(value.selections) ||
       !isRecord(value.comparison) || !Array.isArray(value.limitations)) {
     fail("invalid_export_projection");
@@ -890,10 +1003,37 @@ function checkedProjection(value) {
     fail("invalid_export_projection");
   }
   const successful = value.selections.filter(selection => selection?.status === "success");
+  const candidateSelections = successful.filter(selection => selection.models?.candidate != null);
+  const invalidCandidateSelection = candidateSelections.some(selection => {
+    const model = selection.models.candidate;
+    return !isRecord(model) || model.modelId !== "candidate-v1" || model.status !== "available" ||
+      model.candidateStatus !== "candidate" || model.calibrationStatus !== "unvalidated" ||
+      model.provisional !== true || !isRecord(model.parameters) ||
+      model.parameters.name !== "candidate-v1" || !isRecord(model.parameters.candidate_scoring) ||
+      !Array.isArray(model.periods) || !Array.isArray(model.limitations) ||
+      model.periods.some(period => !isRecord(period.evidence) || !isRecord(period.explanation) ||
+        !isRecord(period.sampleCounts));
+  });
+  if (value.schemaVersion === COMPARISON_EXPORT_SCHEMA_VERSION) {
+    if (candidateSelections.length || Object.hasOwn(value.comparison.models ?? {}, "candidate") ||
+        value.selections.some(selection => Object.hasOwn(selection?.models ?? {}, "candidate"))) {
+      fail("candidate_requires_new_export_version");
+    }
+  } else if (!candidateSelections.length || invalidCandidateSelection ||
+      !Object.hasOwn(value.comparison.models ?? {}, "candidate") ||
+      value.selections.some(selection => !Object.hasOwn(selection?.models ?? {}, "candidate")) ||
+      value.selections.some(selection => selection.status === "success" &&
+        ((selection.candidatePresence === "present") !== (selection.models.candidate != null) ||
+          !["present", "not_generated"].includes(selection.candidatePresence))) ||
+      value.selections.some(selection => selection.status !== "success" &&
+        selection.candidatePresence !== "not_read")) {
+    fail("candidate_export_missing_frozen_model");
+  }
   const hasDirectComparison = value.comparison.status !== "unavailable" ||
     value.comparison.comparedCount > 0 || value.comparison.rankingEnabled === true ||
     value.comparison.months?.union?.length > 0 || value.comparison.months?.intersection?.length > 0 ||
-    value.comparison.models?.baseline != null || value.comparison.models?.calibrated != null;
+    value.comparison.models?.baseline != null || value.comparison.models?.calibrated != null ||
+    value.comparison.models?.candidate != null;
   for (const selection of successful) {
     let metadataMatches = false;
     let expected = null;
@@ -961,10 +1101,22 @@ const CSV_HEADERS = Object.freeze([
   "model_period_reasons_json", "score", "level", "available_components_json", "components_json",
   "months_union_json", "months_intersection_json", "warnings_json", "limitations_json"
 ]);
+const CANDIDATE_CSV_HEADERS = Object.freeze([
+  "candidate_model_id", "candidate_model_parameters_json", "candidate_status",
+  "candidate_calibration_status", "candidate_provisional", "candidate_evidence_json",
+  "candidate_explanation_json", "candidate_sample_counts_json", "candidate_available_weight",
+  "candidate_history_basis_json", "candidate_limitations_json", "candidate_presence"
+]);
+
+function csvHeaders(projection) {
+  return projection.schemaVersion === CANDIDATE_COMPARISON_EXPORT_SCHEMA_VERSION
+    ? [...CSV_HEADERS, ...CANDIDATE_CSV_HEADERS]
+    : CSV_HEADERS;
+}
 
 function csvBaseRow(projection, recordType) {
   return {
-    ...Object.fromEntries(CSV_HEADERS.map(key => [key, ""])),
+    ...Object.fromEntries(csvHeaders(projection).map(key => [key, ""])),
     record_type: recordType,
     export_schema_version: projection.schemaVersion,
     mode: projection.mode,
@@ -1001,6 +1153,7 @@ function csvIdentityFields(selection) {
     source_run_id: selection.runId,
     alias: selection.metadata.alias,
     note: selection.metadata.note,
+    ...(selection.candidatePresence ? { candidate_presence: selection.candidatePresence } : {}),
     source_basis_status: selection.sourceBasis?.status ?? "unknown",
     commit_time_basis: selection.commitTimeBasis?.basis ?? selection.commitTimeBasis?.status ?? "unknown",
     source_basis_json: selection.sourceBasis,
@@ -1029,12 +1182,31 @@ function metricRows(projection, selection) {
   }));
 }
 
+function candidateCsvFields(model, period = null) {
+  return {
+    candidate_model_id: model?.modelId ?? "",
+    candidate_model_parameters_json: model?.parameters ?? null,
+    candidate_status: model?.candidateStatus ?? "",
+    candidate_calibration_status: model?.calibrationStatus ?? "",
+    candidate_provisional: model?.provisional ?? "",
+    candidate_evidence_json: period?.evidence ?? null,
+    candidate_explanation_json: period?.explanation ?? null,
+    candidate_sample_counts_json: period?.sampleCounts ?? null,
+    candidate_available_weight: period?.availableWeight ?? null,
+    candidate_history_basis_json: period?.historyBasis ?? null,
+    candidate_limitations_json: model?.limitations ?? null
+  };
+}
+
 function selectionRows(projection) {
   const rows = [];
+  const modelKeys = projection.schemaVersion === CANDIDATE_COMPARISON_EXPORT_SCHEMA_VERSION
+    ? ["baseline", "calibrated", "candidate"]
+    : ["baseline", "calibrated"];
   for (const selection of projection.selections) {
     rows.push(Object.assign(csvBaseRow(projection, "selection"), csvIdentityFields(selection)));
     rows.push(...metricRows(projection, selection));
-    for (const modelKey of ["baseline", "calibrated"]) {
+    for (const modelKey of modelKeys) {
       const model = selection.models[modelKey];
       if (!model) continue;
       const configRow = Object.assign(csvBaseRow(projection, "model_configuration"), csvIdentityFields(selection), {
@@ -1042,7 +1214,8 @@ function selectionRows(projection) {
         model_id: model.modelId,
         model_parameters_json: model.parameters,
         configured_components_json: model.configuredComponents,
-        model_status: model.status
+        model_status: model.status,
+        ...(modelKey === "candidate" ? candidateCsvFields(model) : {})
       });
       rows.push(configRow);
       for (const period of model.periods) {
@@ -1054,7 +1227,8 @@ function selectionRows(projection) {
           score: period.score,
           level: period.level,
           available_components_json: period.availableComponentKeys,
-          components_json: period.components
+          components_json: period.components,
+          ...(modelKey === "candidate" ? candidateCsvFields(model, period) : {})
         });
         rows.push(row);
       }
@@ -1071,10 +1245,15 @@ function comparisonRows(projection) {
     limitations_json: projection.limitations,
     model_reasons_json: {
       baseline: projection.comparison.models.baseline?.reasons ?? [],
-      calibrated: projection.comparison.models.calibrated?.reasons ?? []
+      calibrated: projection.comparison.models.calibrated?.reasons ?? [],
+      ...(projection.schemaVersion === CANDIDATE_COMPARISON_EXPORT_SCHEMA_VERSION
+        ? { candidate: projection.comparison.models.candidate?.reasons ?? [] } : {})
     }
   })];
-  for (const modelKey of ["baseline", "calibrated"]) {
+  const modelKeys = projection.schemaVersion === CANDIDATE_COMPARISON_EXPORT_SCHEMA_VERSION
+    ? ["baseline", "calibrated", "candidate"]
+    : ["baseline", "calibrated"];
+  for (const modelKey of modelKeys) {
     const model = projection.comparison.models[modelKey];
     if (!model) continue;
     rows.push(Object.assign(csvBaseRow(projection, "comparison_model"), {
@@ -1122,8 +1301,9 @@ function comparisonRows(projection) {
 export function comparisonRowsAsCsv(snapshot) {
   const projection = checkedProjection(snapshot);
   const rows = [...comparisonRows(projection), ...selectionRows(projection)];
-  const header = CSV_HEADERS.map(csvCell).join(",");
-  const body = rows.map(row => CSV_HEADERS.map(key => csvCell(row[key])).join(","));
+  const headers = csvHeaders(projection);
+  const header = headers.map(csvCell).join(",");
+  const body = rows.map(row => headers.map(key => csvCell(row[key])).join(","));
   return "\ufeff" + [header, ...body].join("\r\n") + "\r\n";
 }
 
@@ -1149,7 +1329,7 @@ function renderMetricTable(selection) {
 }
 
 function renderRawModels(selection) {
-  return ["baseline", "calibrated"].map(key => {
+  const legacy = ["baseline", "calibrated"].map(key => {
     const model = selection.models[key];
     if (!model) return `<section><h4>${key}</h4><p>没有可用模型成果。</p></section>`;
     const periods = model.periods.map(period => `<article><h5>${escapeHtml(period.period)}</h5><p>总分：${escapeHtml(period.score)}；可用分项：${escapeHtml(period.availableComponentKeys.join(", ") || "无")}</p>` +
@@ -1158,18 +1338,44 @@ function renderRawModels(selection) {
       `</tbody></table></div></article>`).join("");
     return `<section><h4>${escapeHtml(key)} · ${escapeHtml(model.modelId)}</h4><p>内嵌参数：</p><pre>${escapeHtml(JSON.stringify(model.parameters, null, 2))}</pre>${periods}</section>`;
   }).join("");
+  if (!Object.hasOwn(selection.models, "candidate")) return legacy;
+  const candidate = selection.models.candidate;
+  if (!candidate) {
+    const status = selection.candidatePresence === "not_read"
+      ? "该运行的候选成果本次未能读取（not_read），不能据此判断候选是否已生成；请只重试该运行。"
+      : "该运行未生成候选成果（not_generated），不按零分处理。";
+    return legacy + `<section><h4>candidate-v1 · 候选／未完成真实校准</h4><p>${status}</p></section>`;
+  }
+  const periods = candidate.periods.map(period => `<article><h5>${escapeHtml(period.period)} · 总分 ${escapeHtml(period.score)}</h5>` +
+    `<p>有效权重：${escapeHtml(period.availableWeight)}；历史基期：${escapeHtml(JSON.stringify(period.historyBasis))}</p>` +
+    `<p>样本数：${escapeHtml(JSON.stringify(period.sampleCounts))}</p>` +
+    `<p>候选证据：</p><pre>${escapeHtml(JSON.stringify(period.evidence, null, 2))}</pre>` +
+    `<p>评分解释：</p><pre>${escapeHtml(JSON.stringify(period.explanation, null, 2))}</pre></article>`).join("");
+  return legacy + `<section><h4>candidate-v1 · 候选／未完成真实校准</h4>` +
+    `<p>状态：${escapeHtml(candidate.candidateStatus)}；calibration_status：${escapeHtml(candidate.calibrationStatus)}；` +
+    `provisional：${escapeHtml(candidate.provisional)}。未替代 calibrated-v1。</p>` +
+    `<p>内嵌完整模型参数（含 candidate_scoring）：</p><pre>${escapeHtml(JSON.stringify(candidate.parameters, null, 2))}</pre>` +
+    `<ul>${candidate.limitations.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul>${periods}</section>`;
 }
 
 function renderComparisonModels(projection) {
-  return ["baseline", "calibrated"].map(key => {
+  const keys = projection.schemaVersion === CANDIDATE_COMPARISON_EXPORT_SCHEMA_VERSION
+    ? ["baseline", "calibrated", "candidate"]
+    : ["baseline", "calibrated"];
+  return keys.map(key => {
     const model = projection.comparison.models[key];
-    if (!model) return "";
+    const label = key === "candidate" ? "candidate-v1 · 候选／未完成真实校准" : key;
+    if (!model) return key === "candidate"
+      ? `<section><h3>${label}</h3><p>候选模型未形成可比较结果；各运行的冻结候选证据仍在独立选择区列出。</p></section>`
+      : "";
     const periods = model.periods.map(period => `<article><h4>${escapeHtml(period.period)} · ${period.comparable ? "可比较" : "不可排名"}</h4><p>原因：${escapeHtml(period.reasons.join(", ") || "无")}</p>` +
       `<div class="table-scroll" tabindex="0" aria-label="比较分项表，可横向滚动"><table class="model-table"><thead><tr><th>运行</th><th>总分</th><th>分项</th><th>得分</th><th>有效权重</th><th>贡献</th></tr></thead><tbody>` +
       period.items.map(item => item.components.map(component => `<tr><td>${escapeHtml(item.itemIndex == null ? "未匹配" : projection.selections[item.itemIndex]?.repo)}</td><td>${escapeHtml(item.score)}</td><td>${escapeHtml(component.label)}</td><td>${escapeHtml(component.score)}</td><td>${escapeHtml(component.effectiveWeight)}</td><td>${escapeHtml(component.contribution)}</td></tr>`).join("")).join("") +
       `</tbody></table></div></article>`).join("");
     const configs = model.configurations.map(configuration => `<article><h4>运行 ${configuration.itemIndex + 1} · ${escapeHtml(configuration.modelId)}</h4><pre>${escapeHtml(JSON.stringify(configuration.parameters, null, 2))}</pre></article>`).join("");
-    return `<section><h3>${escapeHtml(key)} 可比性：${model.comparable ? "可排名" : "不可排名"}</h3><p>原因：${escapeHtml(model.reasons.join(", ") || "无")}</p>${configs}${periods}</section>`;
+    return `<section><h3>${escapeHtml(label)} 可比性：${model.comparable ? "可排名" : "不可排名"}</h3><p>原因：${escapeHtml(model.reasons.join(", ") || "无")}</p>` +
+      (key === "candidate" ? `<p>只在同 candidate-v1、完整参数、输入证据和子项签名及来源口径一致时比较；不与旧模型混排。</p>` : "") +
+      `${configs}${periods}</section>`;
   }).join("");
 }
 
@@ -1211,6 +1417,8 @@ export function comparisonHtmlReport(snapshot) {
     `<title>项目健康度比较报告</title><style>body{font:14px/1.6 system-ui,sans-serif;margin:24px;color:#17233b}h1,h2,h3,h4,h5,td,th,dd{overflow-wrap:anywhere}.selection{margin:2rem 0;border-top:1px solid #cbd5e1;padding-top:1rem}dl{display:grid;grid-template-columns:minmax(8rem,14rem) minmax(0,1fr);gap:.25rem .8rem}dd{margin:0;word-break:break-word}table{border-collapse:collapse;min-width:1100px;width:100%;margin:1rem 0}table.model-table{min-width:640px}th,td{border:1px solid #b8c2cf;padding:.4rem .55rem;text-align:left}th{background:#f1f5f9}.table-scroll{max-width:100%;overflow-x:auto}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f7f9fc;padding:.75rem;border:1px solid #d8e0e9}article{min-width:0;margin:1rem 0}@media print{body{margin:0;font-size:9pt}.table-scroll{overflow:visible}table,table.model-table{min-width:0;font-size:7pt;break-inside:auto}.selection{break-before:page}}</style></head><body>` +
     `<h1>项目健康度比较报告</h1><p>报告生成时间（UTC）：${escapeHtml(projection.generatedAt)}</p><p>比较模式：${projection.mode === "runs" ? "同仓库不同运行" : "同平台、同实例仓库"}；窗口：${escapeHtml(projection.window.startPeriod ?? "未限定")} 至 ${escapeHtml(projection.window.endPeriod ?? "未限定")}（UTC）。</p>` +
     `<p>选择完整性：${projection.selectionIncomplete ? "不完整" : "完整"}；成功读取 ${projection.comparison.successfulCount}/${projection.comparison.selectedCount} 项；比较状态：${escapeHtml(projection.comparison.status)}。</p>` +
+    (projection.schemaVersion === CANDIDATE_COMPARISON_EXPORT_SCHEMA_VERSION
+      ? `<p>冻结比较导出契约版本：${projection.schemaVersion}；候选为 candidate-v1，未完成真实校准。</p>` : "") +
     `<h2>比较与排名约定</h2>${modelSummary}${monthSection}<ul>${warnings}</ul>${comparisonModels}` +
     `<h2>各项指标、身份与读取状态</h2>${selections}` +
     `<h2>解释限制</h2><ul>${limitations}</ul></body></html>`;

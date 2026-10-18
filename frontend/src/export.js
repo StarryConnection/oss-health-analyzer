@@ -1,4 +1,5 @@
 // Export only the successful dashboard snapshot. No requests or score calculation.
+import { validateCandidateSnapshot, candidateModelParameters } from "./candidateHealth.js";
 import {
   coverageEvidenceLabel,
   isV2RepositoryIdentity,
@@ -20,6 +21,7 @@ export const METRIC_COLUMNS = [
   ["pr_merged_median_days", "days"]
 ];
 const COMPONENTS = ["activity", "collaboration", "responsiveness"];
+const CANDIDATE_EXPORT_SCHEMA_VERSION = 3;
 const MODEL_FIELDS = [
   "name", "score_range", "component_weights", "activity_caps",
   "active_contributor_cap", "duration_cap_days", "level_thresholds", "trend_threshold"
@@ -46,6 +48,9 @@ function matchesSnapshotIdentity(document, identity) {
 
 function snapshotLimitations(snapshot, coverage) {
   const warnings = [...LIMITATIONS, ...(coverage.limitations ?? [])];
+  if (snapshot.candidateHealth) {
+    warnings.push("candidate-v1 是候选模型，尚未完成真实准确性与平台校准；不得视为 calibrated-v1。");
+  }
   if (snapshot.schemaVersion !== 2) {
     warnings.push("v1 导出保持原 CSV 列顺序；Commit 时间口径按旧版作者时间优先、缺失时回退提交时间解释。");
   }
@@ -112,7 +117,7 @@ function exportRows(snapshot) {
   }
   const identityDocuments = [snapshot.summary, metrics, snapshot.health,
     snapshot.calibratedHealth, snapshot.coverage, snapshot.healthExplanation,
-    snapshot.calibratedExplanation];
+    snapshot.calibratedExplanation, snapshot.candidateHealth, snapshot.candidateExplanation];
   if (isV2 && (identityDocuments.slice(0, 2).some((document) =>
       !matchesSnapshotIdentity(document, identity)) ||
       identityDocuments.slice(2).some((document) =>
@@ -120,7 +125,8 @@ function exportRows(snapshot) {
     throw new Error("导出成果的平台身份与当前运行不一致。");
   }
   if (!isV2 && [snapshot.summary, metrics, snapshot.health, snapshot.calibratedHealth,
-    snapshot.coverage, snapshot.healthExplanation, snapshot.calibratedExplanation]
+    snapshot.coverage, snapshot.healthExplanation, snapshot.calibratedExplanation,
+    snapshot.candidateHealth, snapshot.candidateExplanation]
     .some((document) => document?.schema_version === 2)) {
     throw new Error("旧版导出不能混入 v2 平台成果。");
   }
@@ -141,6 +147,22 @@ function exportRows(snapshot) {
         document.periods?.some(item => !periods.has(item.period)))) {
       throw new Error("模型成果与当前导出范围不一致。");
     }
+  }
+  const candidate = validateCandidateSnapshot(snapshot);
+  const candidateHealth = snapshot.candidateHealth;
+  const candidateExplanation = snapshot.candidateExplanation;
+  if (candidateHealth && (candidateHealth.repo !== repo || candidateHealth.source_run_id !== runId ||
+      candidateHealth.model?.name !== "candidate-v1" ||
+      candidateHealth.periods?.some(item => !periods.has(item.period)))) {
+    throw new Error("候选模型成果与当前导出范围不一致。");
+  }
+  if (candidateExplanation && (!candidateHealth || candidateExplanation.repo !== repo ||
+      candidateExplanation.source_run_id !== runId || candidateExplanation.model_id !== "candidate-v1" ||
+      candidateExplanation.periods?.some(item => !candidateHealth.periods?.some(row => row.period === item.period)))) {
+    throw new Error("候选模型解释与当前成果不一致。");
+  }
+  if ((candidateHealth || candidateExplanation) && !candidate) {
+    throw new Error("候选模型成果未通过验证，已阻止导出。");
   }
   const coverage = snapshot.coverage;
   if (!coverage || coverage.repo !== repo || coverage.source_run_id !== runId ||
@@ -225,6 +247,55 @@ function structureShare(value) {
   return escapeHtml((value * 100).toFixed(1) + "%");
 }
 
+const CANDIDATE_CSV_HEADERS = [
+  "candidate_model_id", "candidate_model_parameters_json", "candidate_status",
+  "candidate_calibration_status", "candidate_provisional", "candidate_score",
+  "candidate_activity_score", "candidate_collaboration_score", "candidate_responsiveness_score",
+  "candidate_explanation_available", "candidate_explanation_reason", "candidate_evidence_json",
+  "candidate_sample_counts_json", "candidate_available_weight", "candidate_history_basis_json",
+  "candidate_limitations_json"
+];
+
+function candidatePeriodData(snapshot, period) {
+  const document = snapshot.candidateHealth;
+  if (!document) return null;
+  const parameters = candidateModelParameters(document.model);
+  if (!parameters) throw new Error("候选模型参数未通过验证，已阻止导出。");
+  const health = periodExplanation(document, period);
+  const explanation = periodExplanation(snapshot.candidateExplanation, period);
+  const evidence = health?.evidence ?? null;
+  const sampleCounts = evidence?.subitems
+    ? Object.fromEntries(Object.entries(evidence.subitems).map(([key, item]) => [key, item.sample_count ?? null]))
+    : null;
+  return {
+    modelId: "candidate-v1",
+    parameters,
+    status: document.candidate?.status ?? "candidate",
+    calibrationStatus: document.candidate?.calibration_status ?? "unvalidated",
+    provisional: document.provisional ?? snapshot.candidateExplanation?.provisional ?? true,
+    health,
+    explanation,
+    evidence,
+    sampleCounts,
+    availableWeight: evidence?.available_weight ?? null,
+    historyBasis: evidence?.history_basis ?? null,
+    limitations: snapshot.candidateExplanation?.limitations ?? []
+  };
+}
+
+function candidateCsvCells(snapshot, period) {
+  const candidate = candidatePeriodData(snapshot, period);
+  if (!candidate) return [];
+  return [
+    candidate.modelId, candidate.parameters, candidate.status, candidate.calibrationStatus,
+    candidate.provisional, candidate.health?.score,
+    ...COMPONENTS.map(key => candidate.health?.components?.[key]),
+    candidate.explanation?.available ?? false, candidate.explanation?.reason ?? null,
+    candidate.evidence, candidate.sampleCounts, candidate.availableWeight,
+    candidate.historyBasis, candidate.limitations
+  ];
+}
+
 function renderCsv(snapshot, rows) {
   const coverage = snapshot.coverage ?? {};
   const identity = v2Identity(snapshot);
@@ -247,13 +318,14 @@ function renderCsv(snapshot, rows) {
     runId: snapshot.runId,
     repositoryIdentity: identity
   });
+  const hasCandidate = Boolean(snapshot.candidateHealth);
   const headers = [
     ...prefixHeaders,
     "period", "period_start_utc", "period_end_utc",
     ...METRIC_COLUMNS.map(([key]) => key), "coverage_status", "coverage_reasons_json",
     "requested_start_utc", "requested_end_utc", "resource_evidence_json",
     "statistical_limitations_json", ...modelHeaders("baseline_v1"), ...modelHeaders("calibrated_v1"),
-    ...contributorStructureHeaders()
+    ...contributorStructureHeaders(), ...(hasCandidate ? CANDIDATE_CSV_HEADERS : [])
   ];
   const lines = [headers];
   for (const row of rows) {
@@ -264,13 +336,13 @@ function renderCsv(snapshot, rows) {
       periods: coverage.periods ?? []
     };
     const prefixCells = isV2 ? [
-      2, 2, identity.platform, identity.instance_url, identity.remote_id, identity.path,
+      hasCandidate ? CANDIDATE_EXPORT_SCHEMA_VERSION : 2, 2, identity.platform, identity.instance_url, identity.remote_id, identity.path,
       identity.visibility, identity.repository_id, snapshot.repo, snapshot.runId,
       snapshot.summary.generated_at, snapshot.startPeriod || rows[0].period,
       snapshot.endPeriod || rows.at(-1).period, evidence,
       commitTimeBasis.basis ?? commitTimeBasis.status
     ] : [
-      1, snapshot.repo, snapshot.runId, snapshot.summary.generated_at,
+      hasCandidate ? CANDIDATE_EXPORT_SCHEMA_VERSION : 1, snapshot.repo, snapshot.runId, snapshot.summary.generated_at,
       snapshot.startPeriod || rows[0].period, snapshot.endPeriod || rows.at(-1).period,
       ...(hasLegacyProvenance ? [evidence] : [])
     ];
@@ -281,7 +353,8 @@ function renderCsv(snapshot, rows) {
       coverage.resources ?? null, snapshotLimitations(snapshot, coverage),
       ...modelCells(snapshot.health, snapshot.healthExplanation, row.period),
       ...modelCells(snapshot.calibratedHealth, snapshot.calibratedExplanation, row.period),
-      ...contributorStructureCells(structureRows, row.period)
+      ...contributorStructureCells(structureRows, row.period),
+      ...(hasCandidate ? candidateCsvCells(snapshot, row.period) : [])
     ]);
   }
   // BOM helps common Windows spreadsheet programs detect UTF-8; null is an empty cell.
@@ -351,14 +424,17 @@ function renderHtml(snapshot, rows) {
       "<li>" + escapeHtml(coverageEvidenceLabel(reason, isGitLab ? "MR" : "PR")) + "</li>"
     ).join("") + "</ul></article>"
   ).join("");
+  const hasCandidate = Boolean(snapshot.candidateHealth);
   const headings = ["月份", ...METRIC_COLUMNS.map(([key, unit]) => key + " (" + unit + ")"),
-    "覆盖状态", "baseline-v1 总分", "calibrated-v1 总分"];
+    "覆盖状态", "baseline-v1 总分", "calibrated-v1 总分",
+    ...(hasCandidate ? ["candidate-v1 候选总分"] : [])];
   const table = rows.map(row => {
     const month = periodExplanation(coverage, row.period);
     const cells = [row.period, ...METRIC_COLUMNS.map(([key]) => row[key]),
       STATUS_LABELS[month?.status] ?? "未知",
       periodExplanation(snapshot.health, row.period)?.score,
-      periodExplanation(snapshot.calibratedHealth, row.period)?.score];
+      periodExplanation(snapshot.calibratedHealth, row.period)?.score,
+      ...(hasCandidate ? [periodExplanation(snapshot.candidateHealth, row.period)?.score] : [])];
     return "<tr>" + cells.map(value => "<td>" + escapeHtml(value) + "</td>").join("") + "</tr>";
   }).join("");
   const models = [
@@ -373,6 +449,7 @@ function renderHtml(snapshot, rows) {
       .join("、")) + "。</p>" +
     rows.map(row => "<article><h3>" + escapeHtml(row.period) + "</h3>" +
       renderExplanation(document, explanation, row.period)).join("") + "</section>").join("");
+  const candidateModel = hasCandidate ? renderCandidateHtml(snapshot, rows) : "";
   return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">' +
@@ -402,7 +479,9 @@ function renderHtml(snapshot, rows) {
       : "") +
     "<p>请求窗口（UTC，左闭右开）：" + escapeHtml(coverage.requested_window?.start) +
     " 至 " + escapeHtml(coverage.requested_window?.end_exclusive) + "。</p>" +
-    "<p>图表替代说明：以下表格逐月列出 13 项原始指标和两套模型的总分；空值显示为 —，保留 0。</p>" +
+    "<p>图表替代说明：以下表格逐月列出 13 项原始指标和" +
+    (hasCandidate ? "三套模型（候选单独标识）的总分" : "两套模型的总分") +
+    "；空值显示为 —，保留 0。</p>" +
     "<div class=\"table-scroll\"><table><thead><tr>" + headings.map(value => "<th>" +
     escapeHtml(value) + "</th>").join("") + "</tr></thead><tbody>" + table + "</tbody></table></div>" +
     (structureRows && structureRows.length
@@ -424,7 +503,32 @@ function renderHtml(snapshot, rows) {
     "<h3>逐月覆盖原因</h3>" + coverageDetails + "<ul>" + limitations
       .map(value => "<li>" + escapeHtml(typeof value === "string" && value.includes("。")
         ? value : coverageEvidenceLabel(value, isGitLab ? "MR" : "PR")) + "</li>").join("") + "</ul>" +
-    insightSummaryHtml(insightSummary) + models + "<p>打印：保存此 HTML，使用系统浏览器打开后按 Ctrl+P，选择横向或另存为 PDF。</p></body></html>";
+    insightSummaryHtml(insightSummary) + models + candidateModel +
+    "<p>打印：保存此 HTML，使用系统浏览器打开后按 Ctrl+P，选择横向或另存为 PDF。</p></body></html>";
+}
+
+function renderCandidateHtml(snapshot, rows) {
+  const candidate = snapshot.candidateHealth;
+  const parameters = candidateModelParameters(candidate.model);
+  if (!parameters) throw new Error("候选模型参数未通过验证，已阻止导出。");
+  const explanation = snapshot.candidateExplanation;
+  const periods = rows.map(row => {
+    const data = candidatePeriodData(snapshot, row.period);
+    if (!data) return "";
+    const inputs = (data.explanation?.inputs ?? []).map(input => `<tr><td>${escapeHtml(input.label ?? input.key)}</td>` +
+      `<td>${escapeHtml(input.value)}</td><td>${escapeHtml(input.sample_count)}</td>` +
+      `<td>${escapeHtml(input.reference)}</td><td>${escapeHtml(input.score)}</td><td>${escapeHtml(input.reason)}</td></tr>`).join("");
+    return `<article><h3>${escapeHtml(row.period)} · 候选得分 ${escapeHtml(data.health?.score)}</h3>` +
+      `<p>可用权重：${escapeHtml(data.availableWeight)}；历史基期：${escapeHtml(JSON.stringify(data.historyBasis))}</p>` +
+      `<p>样本数：${escapeHtml(JSON.stringify(data.sampleCounts))}</p>` +
+      `<p>候选证据：</p><pre>${escapeHtml(JSON.stringify(data.evidence, null, 2))}</pre>` +
+      `<table><thead><tr><th>输入</th><th>值</th><th>样本数</th><th>参考量</th><th>输入分</th><th>限制／原因</th></tr></thead>` +
+      `<tbody>${inputs}</tbody></table></article>`;
+  }).join("");
+  return `<section><h2>candidate-v1 · 候选／未完成真实校准</h2>` +
+    `<p>calibration_status：${escapeHtml(candidate.candidate?.calibration_status ?? "unvalidated")}；未替代 calibrated-v1。</p>` +
+    `<p>冻结的内嵌完整模型参数（含 candidate_scoring）：</p><pre>${escapeHtml(JSON.stringify(parameters, null, 2))}</pre>` +
+    `<ul>${(explanation?.limitations ?? []).map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` + periods + `</section>`;
 }
 
 export function generateDashboardExport(format, snapshot) {

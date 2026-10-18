@@ -1,4 +1,4 @@
-import { isOptionalHealthNotFound } from "./workspace.js";
+import { isOptionalHealthNotFound, sameRepositoryIdentity } from "./workspace.js";
 
 export function healthExplanationLoadMessage(error, modelId, { healthMissing = false } = {}) {
   const modelLabel = modelId === "baseline-v1"
@@ -28,6 +28,46 @@ function modelExportReady({
   return Boolean(explanation && !explanationNotFound);
 }
 
+function candidatePairMatches(candidateHealth, candidateExplanation, selectedRun, metrics) {
+  if (!candidateHealth || !candidateExplanation ||
+      candidateHealth.repo !== selectedRun?.repo || candidateHealth.source_run_id !== selectedRun?.source_run_id ||
+      candidateExplanation.repo !== selectedRun?.repo ||
+      candidateExplanation.source_run_id !== selectedRun?.source_run_id ||
+      candidateHealth.model?.name !== "candidate-v1" || candidateExplanation.model_id !== "candidate-v1" ||
+      candidateHealth.schema_version !== candidateExplanation.version ||
+      !Array.isArray(candidateHealth.periods) || !Array.isArray(candidateExplanation.periods) ||
+      candidateHealth.periods.length !== candidateExplanation.periods.length ||
+      candidateHealth.periods.some((period, index) =>
+        period.period !== candidateExplanation.periods[index]?.period ||
+        !metrics?.items?.some(row => row.period === period.period))) return false;
+  if (selectedRun.schema_version === 2) {
+    return candidateHealth.schema_version === 2 &&
+      sameRepositoryIdentity(candidateHealth.repository_identity, selectedRun.repository_identity) &&
+      sameRepositoryIdentity(candidateExplanation.repository_identity, selectedRun.repository_identity);
+  }
+  return candidateHealth.schema_version === 1 && candidateHealth.repository_identity == null &&
+    candidateExplanation.repository_identity == null;
+}
+
+function candidateExportReady({
+  candidateRequested,
+  candidateHealth,
+  candidateHealthReadFailed,
+  candidateExplanation,
+  candidateExplanationReadFailed,
+  candidateExplanationNotFound,
+  selectedRun,
+  metrics
+}) {
+  const hasCandidateState = Boolean(candidateHealth || candidateExplanation ||
+    candidateHealthReadFailed || candidateExplanationReadFailed || candidateExplanationNotFound);
+  if (!candidateRequested) return !hasCandidateState;
+  if (candidateHealthReadFailed || candidateExplanationReadFailed) return false;
+  if (!candidateHealth) return Boolean(candidateExplanationNotFound && !candidateExplanation);
+  return Boolean(candidateExplanation && !candidateExplanationNotFound &&
+    candidatePairMatches(candidateHealth, candidateExplanation, selectedRun, metrics));
+}
+
 export function canExportDashboard({
   commitTimeBasisKnown = false,
   selectedRun,
@@ -51,6 +91,12 @@ export function canExportDashboard({
   calibratedExplanation,
   calibratedExplanationReadFailed,
   calibratedExplanationNotFound,
+  candidateRequested = false,
+  candidateHealth,
+  candidateHealthReadFailed = false,
+  candidateExplanation,
+  candidateExplanationReadFailed = false,
+  candidateExplanationNotFound = false,
   pywebviewPresent,
   pywebviewSaveAvailable
 } = {}) {
@@ -81,6 +127,16 @@ export function canExportDashboard({
       explanation: calibratedExplanation,
       explanationReadFailed: calibratedExplanationReadFailed,
       explanationNotFound: calibratedExplanationNotFound
+    }) &&
+    candidateExportReady({
+      candidateRequested,
+      candidateHealth,
+      candidateHealthReadFailed,
+      candidateExplanation,
+      candidateExplanationReadFailed,
+      candidateExplanationNotFound,
+      selectedRun,
+      metrics
     }) &&
     (!pywebviewPresent || pywebviewSaveAvailable)
   );
