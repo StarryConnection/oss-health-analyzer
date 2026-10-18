@@ -1,3 +1,4 @@
+import { validateCandidateSnapshot } from "./candidateHealth.js";
 import {
   isCoverageDocumentFor,
   isHealthDocumentFor,
@@ -114,10 +115,20 @@ function snapshotMatchesRun(snapshot, run, startPeriod, endPeriod) {
       return false;
     }
   }
+  const hasCandidateHealth = Object.hasOwn(snapshot, "candidateHealth");
+  const hasCandidateExplanation = Object.hasOwn(snapshot, "candidateExplanation");
+  if (hasCandidateHealth !== hasCandidateExplanation) return false;
+  const candidatePresent = snapshot.candidateHealth != null || snapshot.candidateExplanation != null;
+  if ((run.candidate_health_available === true) !== candidatePresent) return false;
+  try {
+    validateCandidateSnapshot(snapshot);
+  } catch {
+    return false;
+  }
   return true;
 }
 
-function safeError(error) {
+function safeError(error, run) {
   const status = Number.isInteger(error?.status) && error.status >= 100 && error.status <= 599
     ? error.status
     : 0;
@@ -130,7 +141,9 @@ function safeError(error) {
   } else if (status === 403) {
     message = "本机会话无权读取该运行成果（403）。";
   } else if (status === 404) {
-    message = "该运行缺少所需成果文件或健康结果（404）。";
+    message = run?.candidate_health_available === true
+      ? "运行列表标记候选已生成，但候选健康结果或解释缺失（404）；可只重试此项。"
+      : "该运行缺少所需成果文件或健康结果（404）。";
   }
   return Object.freeze({ status, code, message });
 }
@@ -264,7 +277,7 @@ export function createComparisonLoader({ loadSnapshot, onState } = {}) {
       updateItem(pool, task.runIdentity, {
         status: "error",
         snapshot: null,
-        error: safeError(error)
+        error: safeError(error, item.run)
       });
       return { status: "error", runIdentity: task.runIdentity };
     } finally {

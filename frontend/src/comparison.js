@@ -1,3 +1,4 @@
+import { validateCandidateSnapshot } from "./candidateHealth.js";
 import {
   isCoverageDocumentFor,
   isHealthDocumentFor,
@@ -369,6 +370,7 @@ function prepareSnapshot(input) {
 
   const metricRows = new Map((input.metrics?.items ?? []).map(row => [row.period, row]));
   const coveragePeriods = indexPeriods(input.coverage);
+  const candidate = validateCandidateSnapshot(input);
   const prepared = {
     schemaVersion: input.schemaVersion,
     identity,
@@ -384,6 +386,9 @@ function prepareSnapshot(input) {
     healthExplanation: input.healthExplanation ?? null,
     calibratedHealth: input.calibratedHealth ?? null,
     calibratedExplanation: input.calibratedExplanation ?? null,
+    candidateHealth: input.candidateHealth ?? null,
+    candidateExplanation: input.candidateExplanation ?? null,
+    candidate,
     metricRows,
     coveragePeriods,
     models
@@ -670,6 +675,111 @@ function compareModel(modelKey, snapshots, monthData) {
   };
 }
 
+function candidateCell(snapshot, period) {
+  const model = snapshot.candidate;
+  const item = model?.periods.find(value => value.period === period) ?? null;
+  const components = item?.components ?? {};
+  const componentKeys = Object.keys(components).filter(key => components[key] !== null).sort();
+  return {
+    runKey: snapshot.key,
+    candidatePresent: Boolean(model),
+    available: Boolean(item && item.score !== null),
+    score: item?.score ?? null,
+    level: item?.level ?? null,
+    reason: !model ? "candidate_result_unavailable"
+      : !item ? "candidate_period_missing"
+        : item.score === null ? item.totalScoreLimitation ?? "candidate_score_unknown" : null,
+    parameterSignature: model?.parameterSignature ?? null,
+    inputSignature: item?.inputSignature ?? null,
+    subitemSignatures: item?.subitemSignatures ?? null,
+    componentSignatures: item?.componentSignatures ?? null,
+    componentKeys,
+    components: Object.fromEntries(MODEL_COMPONENTS.map(name => [name, components[name] ?? null])),
+    availableWeight: item?.availableWeight ?? null,
+    totalScoreLimitation: item?.totalScoreLimitation ?? null,
+    historyBasis: item?.historyBasis ?? null
+  };
+}
+
+function compareCandidate(snapshots, monthData) {
+  const configurations = snapshots.map(snapshot => ({
+    runKey: snapshot.key,
+    modelId: snapshot.candidate?.modelId ?? null,
+    parameters: snapshot.candidate?.parameters ?? null,
+    parameterSignature: snapshot.candidate?.parameterSignature ?? null,
+    calibrationStatus: snapshot.candidate?.calibrationStatus ?? null,
+    sourceBasis: {
+      status: snapshot.sourceBasis.status,
+      schemaVersion: snapshot.sourceBasis.schemaVersion ?? null,
+      platform: snapshot.sourceBasis.platform ?? null,
+      instanceUrl: snapshot.sourceBasis.instanceUrl ?? null,
+      identityBasis: snapshot.sourceBasis.identityBasis ?? "unknown",
+      resources: snapshot.sourceBasis.resources ?? [],
+      commitTimeBasis: snapshot.commitTimeBasis
+    }
+  }));
+  const reasons = [];
+  if (configurations.some(item => item.modelId === null)) reasons.push("candidate_result_unavailable");
+  if (configurations.some(item => !item.parameters || !item.parameterSignature)) {
+    reasons.push("candidate_parameters_unknown");
+  }
+  const parameterSignatures = configurations.map(item => stableJson(item.parameters));
+  if (parameterSignatures.some(value => value === null)) reasons.push("candidate_parameters_unknown");
+  else if (new Set(parameterSignatures).size > 1) reasons.push("candidate_parameters_mismatch");
+  if (configurations.some(item => item.calibrationStatus !== "unvalidated" && item.modelId !== null)) {
+    reasons.push("candidate_calibration_status_unknown");
+  }
+  if (snapshots.some(snapshot => snapshot.sourceBasis.status !== "known")) reasons.push("source_basis_unknown");
+  const sourceSignatures = snapshots.map(snapshot => snapshot.sourceBasis.signature);
+  if (sourceSignatures.every(value => value !== null) && new Set(sourceSignatures).size > 1) {
+    reasons.push("source_basis_mismatch");
+  }
+  const globalReasons = [...new Set(reasons)];
+  const globalCompatible = globalReasons.length === 0;
+  const periods = monthData.items.map(month => {
+    const scoreItems = snapshots.map(snapshot => candidateCell(snapshot, month.period));
+    const periodReasons = [];
+    if (!monthData.intersectionSet.has(month.period)) periodReasons.push("month_not_in_intersection");
+    if (!globalCompatible) periodReasons.push(...globalReasons);
+    if (month.items.some(cell => cell.status !== "complete")) periodReasons.push("month_coverage_incomplete");
+    if (scoreItems.some(item => !item.available)) periodReasons.push("candidate_score_unavailable");
+    if (scoreItems.some(item => !item.inputSignature || !item.subitemSignatures)) {
+      periodReasons.push("candidate_evidence_unknown");
+    } else {
+      if (new Set(scoreItems.map(item => item.inputSignature)).size > 1) {
+        periodReasons.push("candidate_input_signature_mismatch");
+      }
+      const signatureSets = scoreItems.map(item => stableJson(item.subitemSignatures));
+      if (new Set(signatureSets).size > 1) periodReasons.push("candidate_subitem_signature_mismatch");
+    }
+    if (new Set(scoreItems.map(item => item.componentKeys.join("\0"))).size > 1) {
+      periodReasons.push("component_set_mismatch");
+    }
+    const uniqueReasons = [...new Set(periodReasons)];
+    return {
+      period: month.period,
+      comparable: uniqueReasons.length === 0,
+      reasons: uniqueReasons,
+      componentSets: scoreItems.map(item => ({ runKey: item.runKey, keys: item.componentKeys })),
+      items: scoreItems
+    };
+  });
+  const rankablePeriods = periods.filter(item => item.comparable).map(item => item.period);
+  return {
+    modelId: "candidate-v1",
+    label: "candidate-v1 · 候选／未完成真实校准",
+    calibrationStatus: "unvalidated",
+    comparable: rankablePeriods.length > 0,
+    definitionComparable: globalCompatible,
+    reasons: globalReasons.length ? globalReasons : rankablePeriods.length ? [] : [
+      monthData.intersectionSet.size ? "no_rankable_months" : "no_common_months"
+    ],
+    rankablePeriods,
+    configurations,
+    periods
+  };
+}
+
 function selectionProjection(snapshot) {
   return {
     key: snapshot.key,
@@ -706,15 +816,17 @@ export function buildRunEvidenceSnapshot(input) {
     items: monthRows,
     intersectionSet: new Set(snapshot.periods)
   };
+  const models = Object.fromEntries(MODEL_DEFINITIONS.map(definition => [
+    definition.key,
+    compareModel(definition.key, [snapshot], monthData)
+  ]));
+  if (snapshot.candidate) models.candidate = compareCandidate([snapshot], monthData);
   return {
     schemaVersion: 1,
     calendar: "UTC",
     selection: selectionProjection(snapshot),
     months: monthRows.map(month => ({ period: month.period, ...month.items[0] })),
-    models: Object.fromEntries(MODEL_DEFINITIONS.map(definition => [
-      definition.key,
-      compareModel(definition.key, [snapshot], monthData)
-    ]))
+    models
   };
 }
 
@@ -733,6 +845,9 @@ export function buildComparisonSnapshot({ mode, snapshots } = {}) {
     definition.key,
     compareModel(definition.key, selected, months)
   ]));
+  if (selected.some(snapshot => snapshot.candidate)) {
+    models.candidate = compareCandidate(selected, months);
+  }
   const selections = selected.map(selectionProjection);
   const warnings = [...new Set(selected
     .filter(snapshot => ["gitee", "gitlab"].includes(snapshot.identity?.platform))

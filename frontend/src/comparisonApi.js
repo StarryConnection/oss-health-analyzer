@@ -23,6 +23,7 @@ const ERROR_MESSAGES = Object.freeze({
   forbidden: "本机会话无权读取该运行成果。",
   artifact_not_found: "所需运行成果不存在或无法读取。",
   incomplete_health_pair: "健康结果与对应解释未成对，无法读取该模型。",
+  candidate_missing: "运行列表标记候选已生成，但候选健康结果或解释缺失；请刷新后仅重试此项。",
   invalid_response: "运行成果的身份、窗口或模型信息未通过校验。",
   read_failed: "本地运行成果读取失败，请只重试此项。"
 });
@@ -76,6 +77,7 @@ function isNotFound(result) {
 
 function requestFactories(run, options) {
   const { startPeriod, endPeriod, signal } = options;
+  const candidateRequested = run.candidate_health_available === true;
   if (run.schema_version === 2) {
     const repositoryId = run.repository_identity.repository_id;
     const runId = run.source_run_id;
@@ -93,7 +95,15 @@ function requestFactories(run, options) {
       ),
       calibratedExplanation: () => fetchRepositoryHealthExplanation(
         repositoryId, runId, { ...range, model: "calibrated-v1" }
-      )
+      ),
+      ...(candidateRequested ? {
+        candidateHealth: () => fetchRepositoryHealth(
+          repositoryId, runId, { ...range, model: "candidate-v1" }
+        ),
+        candidateExplanation: () => fetchRepositoryHealthExplanation(
+          repositoryId, runId, { ...range, model: "candidate-v1" }
+        )
+      } : {})
     };
   }
 
@@ -112,20 +122,29 @@ function requestFactories(run, options) {
     ),
     calibratedExplanation: () => fetchHealthExplanation(
       repo, runId, { ...range, model: "calibrated-v1" }
-    )
+    ),
+    ...(candidateRequested ? {
+      candidateHealth: () => fetchHealth(repo, runId, { ...range, model: "candidate-v1" }),
+      candidateExplanation: () => fetchHealthExplanation(
+        repo, runId, { ...range, model: "candidate-v1" }
+      )
+    } : {})
   };
 }
 
-function pairedOptionalDocuments(healthResult, explanationResult) {
+function pairedOptionalDocuments(healthResult, explanationResult, { required = false } = {}) {
   const failures = [healthResult, explanationResult]
     .filter(result => result.status === "rejected" && result.reason?.status !== 404);
   if (failures.length) throw safeApiError(failures[0].reason);
 
   const healthMissing = isNotFound(healthResult);
   const explanationMissing = isNotFound(explanationResult);
-  if (healthMissing && explanationMissing) return [null, null];
+  if (healthMissing && explanationMissing) {
+    if (required) throw new ComparisonReadError("candidate_missing", 404);
+    return [null, null];
+  }
   if (healthMissing || explanationMissing) {
-    throw new ComparisonReadError("incomplete_health_pair");
+    throw new ComparisonReadError(required ? "candidate_missing" : "incomplete_health_pair", 404);
   }
   if (healthResult.status !== "fulfilled" || explanationResult.status !== "fulfilled") {
     throw new ComparisonReadError("read_failed");
@@ -168,6 +187,8 @@ export async function readRunSnapshot(runValue, {
   let healthExplanation;
   let calibratedHealth;
   let calibratedExplanation;
+  let candidateHealth = null;
+  let candidateExplanation = null;
   try {
     [health, healthExplanation] = pairedOptionalDocuments(
       settled.health, settled.healthExplanation
@@ -175,18 +196,26 @@ export async function readRunSnapshot(runValue, {
     [calibratedHealth, calibratedExplanation] = pairedOptionalDocuments(
       settled.calibratedHealth, settled.calibratedExplanation
     );
+    if (run.candidate_health_available === true) {
+      [candidateHealth, candidateExplanation] = pairedOptionalDocuments(
+        settled.candidateHealth, settled.candidateExplanation, { required: true }
+      );
+    }
   } catch (error) {
     if (error instanceof ComparisonReadError) throw error;
     throw new ComparisonReadError("read_failed");
   }
-  if ([health, healthExplanation, calibratedHealth, calibratedExplanation]
+  if ([health, healthExplanation, calibratedHealth, calibratedExplanation,
+    candidateHealth, candidateExplanation]
     .some(document => document !== null && !isRecord(document))) {
     throw new ComparisonReadError("invalid_response");
   }
   if ((health && health.model?.name !== "baseline-v1") ||
       (healthExplanation && healthExplanation.model_id !== "baseline-v1") ||
       (calibratedHealth && calibratedHealth.model?.name !== "calibrated-v1") ||
-      (calibratedExplanation && calibratedExplanation.model_id !== "calibrated-v1")) {
+      (calibratedExplanation && calibratedExplanation.model_id !== "calibrated-v1") ||
+      (candidateHealth && candidateHealth.model?.name !== "candidate-v1") ||
+      (candidateExplanation && candidateExplanation.model_id !== "candidate-v1")) {
     throw new ComparisonReadError("invalid_response");
   }
 
@@ -203,7 +232,10 @@ export async function readRunSnapshot(runValue, {
     health,
     healthExplanation,
     calibratedHealth,
-    calibratedExplanation
+    calibratedExplanation,
+    ...(run.candidate_health_available === true
+      ? { candidateHealth, candidateExplanation }
+      : {})
   };
   try {
     buildRunEvidenceSnapshot(snapshot);

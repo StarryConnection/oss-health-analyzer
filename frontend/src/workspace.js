@@ -144,7 +144,10 @@ export function runFromAnalysisItem(item) {
       schema_version: 2,
       repository_identity: { ...identity },
       repo: item.repo,
-      source_run_id: item.source_run_id
+      source_run_id: item.source_run_id,
+      ...(item.candidate_health_available === true
+        ? { candidate_health_available: true }
+        : {})
     };
   }
   if ((item.schema_version !== undefined && item.schema_version !== 1) ||
@@ -152,7 +155,14 @@ export function runFromAnalysisItem(item) {
       item.repo.split("/").some(part => part === "." || part === "..")) {
     return null;
   }
-  return { schema_version: 1, repo: item.repo, source_run_id: item.source_run_id };
+  return {
+    schema_version: 1,
+    repo: item.repo,
+    source_run_id: item.source_run_id,
+    ...(item.candidate_health_available === true
+      ? { candidate_health_available: true }
+      : {})
+  };
 }
 
 export function runIdentity(run) {

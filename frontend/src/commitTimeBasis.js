@@ -13,8 +13,8 @@ const LABELS = Object.freeze({
 });
 
 const DECLARATION_SOURCES = new Set([
-  "summary", "health", "calibrated_health", "health_explanation",
-  "calibrated_explanation", "coverage"
+  "summary", "health", "calibrated_health", "candidate_health",
+  "health_explanation", "calibrated_explanation", "candidate_explanation", "coverage"
 ]);
 
 function isRecord(value) {
@@ -206,11 +206,16 @@ export function commitTimeBasisEvidence(snapshot = {}) {
   const normalized = { schemaVersion, platform };
   const declarations = [];
   sourceCommitTimeFieldDeclarations(snapshot.summary, "summary", normalized, declarations);
-  for (const [key, sourceName] of [["health", "health"], ["calibratedHealth", "calibrated_health"]]) {
+  for (const [key, sourceName] of [
+    ["health", "health"],
+    ["calibratedHealth", "calibrated_health"],
+    ["candidateHealth", "candidate_health"]
+  ]) {
     sourceCommitTimeFieldDeclarations(snapshot[key], sourceName, normalized, declarations);
   }
   explanationMarkerDeclaration(snapshot.healthExplanation, "health_explanation", declarations);
   explanationMarkerDeclaration(snapshot.calibratedExplanation, "calibrated_explanation", declarations);
+  explanationMarkerDeclaration(snapshot.candidateExplanation, "candidate_explanation", declarations);
   if (isRecord(snapshot.coverage)) {
     commitTimeFieldDeclarations({ ...snapshot.coverage, ...normalized }, "coverage", declarations, {
       checkMarker: false,
@@ -297,7 +302,13 @@ export function commitTimeBasisSourceEvidence(snapshot = {}) {
     calibratedHealth: projectSourceDeclaration(snapshot.calibratedHealth),
     healthExplanation: projectExplanationMarker(snapshot.healthExplanation),
     calibratedExplanation: projectExplanationMarker(snapshot.calibratedExplanation),
-    coverage: projectCoverageDeclaration(snapshot.coverage)
+    coverage: projectCoverageDeclaration(snapshot.coverage),
+    ...(snapshot.candidateHealth != null
+      ? { candidateHealth: projectSourceDeclaration(snapshot.candidateHealth) }
+      : {}),
+    ...(snapshot.candidateExplanation != null
+      ? { candidateExplanation: projectExplanationMarker(snapshot.candidateExplanation) }
+      : {})
   };
 }
 
