@@ -17,7 +17,9 @@ The current strict importer requires `summary.json`, `metrics.jsonl`, and `healt
 
 `contributor-structure.json` is an additional optional filename. New archives containing it use archive `schema_version: 2`; archives containing only the original core/model files retain archive version 1. This archive version is distinct from each run's curated version and the extension's own `schema_version: 1`. Readers support both archive versions, including valid version-1 archives containing extensions produced before this format correction. Unknown archive versions return `unsupported_archive_version` before staging or target writes; preview metadata reports the actual input archive version.
 
-Only the three required filenames and two known optional filenames are read or included. Unselected runs, other filenames in a selected run (including the separately scoped offline `health-baseline-v2.json`), raw and processed data, configuration, environment files, runtime jobs, import state, old packages, and other workspace contents are outside the read set. A known extension with an unknown version or invalid payload is rejected, rather than omitted. Older binaries cannot restore archive version 2; they may report their historical generic invalid-manifest error. Direct-directory import by an older binary may still import only the core files, so use the versioned archive workflow when preservation of extensions is required. Selected v2 identity data may include private repository path and visibility information; the caller must treat the resulting archive as private local user data. Credentials and session values are not added to the manifest or read as inputs.
+`health-candidate-v1.json` is a third optional filename. Any new archive containing it uses archive version 3, including mixed candidate/contributor selections. Version-3 payloads must contain at least one candidate; candidate payloads are rejected under versions 1/2. Each candidate is strictly rebuilt from the complete run metrics and embedded parameters before publication/restoration. Versions 1/2 and their valid historical extension compatibility remain unchanged. Older readers reject version 3 as unsupported rather than silently dropping candidate results.
+
+Only the three required filenames and three known optional filenames are read or included. Unselected runs, other filenames in a selected run (including the separately scoped offline `health-baseline-v2.json`), raw and processed data, configuration, environment files, runtime jobs, import state, old packages, and other workspace contents are outside the read set. A known extension with an unknown version or invalid payload is rejected, rather than omitted. Older binaries cannot restore archive version 2; they may report their historical generic invalid-manifest error. Direct-directory import by an older binary may still import only the core files, so use the versioned archive workflow when preservation of extensions is required. Selected v2 identity data may include private repository path and visibility information; the caller must treat the resulting archive as private local user data. Credentials and session values are not added to the manifest or read as inputs.
 
 ## ZIP members
 
@@ -28,7 +30,8 @@ The ZIP contains one root `manifest.json` and the actual curated files for each 
 <repository-directory>/<source_run_id>/metrics.jsonl
 <repository-directory>/<source_run_id>/health.json
 <repository-directory>/<source_run_id>/health-calibrated.json  # only when present
-<repository-directory>/<source_run_id>/contributor-structure.json  # only when present; archive version 2
+<repository-directory>/<source_run_id>/contributor-structure.json  # only when present
+<repository-directory>/<source_run_id>/health-candidate-v1.json  # only when present; archive version 3
 ```
 
 No explicit directory entries are written. V1 repository directories use the existing `owner__repo` layout; v2 directories use the canonical hashed `repository_id`.
@@ -88,9 +91,9 @@ The root manifest filename is reserved. It is not listed in its own `runs[].file
 | Limit | Value | Basis |
 | --- | ---: | --- |
 | Runs | 32 | Bounded selection and manifest size |
-| Curated payload files | 128 | At most four allowlisted files per run |
+| Curated payload files | 128 | Fixed aggregate ceiling, even when a run has all six allowed files |
 | One curated file | 16 MiB | Matches the current strict importer limit |
-| Total curated uncompressed payload | 64 MiB | Bounds in-memory generation and covers one run with all four files at the existing per-file maximum |
+| Total curated uncompressed payload | 64 MiB | Fixed aggregate in-memory bound; optional files do not increase it |
 | Manifest | 1 MiB | Bounds identity and file inventory data |
 | Final ZIP bytes | 66 MiB | Allows ZIP headers/deflate overhead over the payload and bounded manifest |
 | Member and aggregate compression ratio | 100:1 | Shared archive-reader safety ceiling for R3-07 |

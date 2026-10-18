@@ -21,6 +21,8 @@ from project_health.platforms import validate_repository_identity
 
 from .curated_import import (
     CuratedImportError,
+    _CANDIDATE_FILE,
+    _IMPORT_SUPPORTED_FILES,
     _OPTIONAL_FILES,
     _OversizedCuratedFile,
     _REQUIRED_FILES,
@@ -39,6 +41,7 @@ from .curated_import import (
 ARCHIVE_FORMAT = "project-health-curated-backup"
 ARCHIVE_SCHEMA_VERSION = 1
 CONTRIBUTOR_ARCHIVE_SCHEMA_VERSION = 2
+CANDIDATE_ARCHIVE_SCHEMA_VERSION = 3
 MANIFEST_FILENAME = "manifest.json"
 
 MAX_RUNS = 32
@@ -176,8 +179,11 @@ def build_curated_backup(
             if "health-calibrated.json" in contents:
                 calibrated = _parse_object(contents["health-calibrated.json"], "health-calibrated.json")
                 _validate_health_document(calibrated, summary, rows, "calibrated-v1")
+            _validate_candidate_health(contents, summary, rows)
             _validate_contributor_structure(contents, summary, rows)
 
+            if not set(contents).issubset(_IMPORT_SUPPORTED_FILES):
+                raise CuratedBackupError("invalid_curated_run", "所选运行包含不允许的成果文件")
             archive_paths: list[str] = []
             file_records: list[dict[str, Any]] = []
             for filename in (*_REQUIRED_FILES, *_OPTIONAL_FILES):
@@ -243,7 +249,9 @@ def build_curated_backup(
     manifest: dict[str, Any] = {
         "archive_format": ARCHIVE_FORMAT,
         "schema_version": (
-            CONTRIBUTOR_ARCHIVE_SCHEMA_VERSION
+            CANDIDATE_ARCHIVE_SCHEMA_VERSION
+            if any(item.archive_path.endswith(f"/{_CANDIDATE_FILE}") for item in payload_files)
+            else CONTRIBUTOR_ARCHIVE_SCHEMA_VERSION
             if any(item.archive_path.endswith("/contributor-structure.json") for item in payload_files)
             else ARCHIVE_SCHEMA_VERSION
         ),
@@ -288,6 +296,15 @@ def build_curated_backup(
         raise CuratedBackupError("source_changed", "所选成果在生成备份时发生变化") from exc
 
     return CuratedBackup(archive=archive_bytes, manifest=_freeze_json(manifest))
+
+
+def _validate_candidate_health(
+    contents: Mapping[str, bytes], summary: Mapping[str, Any], rows: Sequence[Mapping[str, Any]],
+) -> None:
+    if _CANDIDATE_FILE not in contents:
+        return
+    candidate = _parse_object(contents[_CANDIDATE_FILE], _CANDIDATE_FILE)
+    _validate_health_document(candidate, summary, rows, "candidate-v1")
 
 
 def _validate_contributor_structure(

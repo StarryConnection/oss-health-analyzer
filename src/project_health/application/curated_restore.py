@@ -27,6 +27,7 @@ from . import curated_backup
 from .curated_backup import (
     ARCHIVE_FORMAT,
     ARCHIVE_SCHEMA_VERSION,
+    CANDIDATE_ARCHIVE_SCHEMA_VERSION,
     CONTRIBUTOR_ARCHIVE_SCHEMA_VERSION,
     CuratedBackupError,
     MAX_ARCHIVE_BYTES,
@@ -44,8 +45,9 @@ from .curated_backup import (
 from .curated_import import (
     CuratedImportError,
     CuratedImportService,
+    _CANDIDATE_FILE,
+    _IMPORT_SUPPORTED_FILES,
     _REQUIRED_FILES,
-    _SUPPORTED_FILES,
     _is_link_or_junction,
     _parse_object,
     _validate_health_document,
@@ -183,7 +185,7 @@ class CuratedRestoreService:
                     for path, payload in validated.files.items()
                     if path.startswith(prefix)
                 }
-                if not len(_REQUIRED_FILES) <= len(run_files) <= len(_SUPPORTED_FILES):
+                if not len(_REQUIRED_FILES) <= len(run_files) <= len(_IMPORT_SUPPORTED_FILES):
                     raise CuratedRestoreError("invalid_manifest", "归档运行文件数量无效")
                 _materialize(run_files, source_root)
                 importer_preview = self._import_service.preview(source_root)
@@ -631,7 +633,11 @@ def _manifest_selections(manifest: Mapping[str, Any]) -> tuple[_SelectedRun, ...
         raise CuratedRestoreError("invalid_manifest", "备份清单字段或版本无效")
     if manifest["archive_format"] != ARCHIVE_FORMAT or type(manifest["schema_version"]) is not int:
         raise CuratedRestoreError("invalid_manifest", "备份清单字段或版本无效")
-    if manifest["schema_version"] not in {ARCHIVE_SCHEMA_VERSION, CONTRIBUTOR_ARCHIVE_SCHEMA_VERSION}:
+    if manifest["schema_version"] not in {
+        ARCHIVE_SCHEMA_VERSION,
+        CONTRIBUTOR_ARCHIVE_SCHEMA_VERSION,
+        CANDIDATE_ARCHIVE_SCHEMA_VERSION,
+    }:
         raise CuratedRestoreError("unsupported_archive_version", "此备份归档版本尚不受支持，请使用兼容版本的应用")
     generated_at = manifest["generated_at"]
     if not _is_canonical_utc_timestamp(generated_at):
@@ -684,7 +690,7 @@ def _manifest_files(
     total = 0
     for record, selection in zip(runs, selections, strict=True):
         files = record.get("files")
-        if not isinstance(files, list) or not len(_REQUIRED_FILES) <= len(files) <= len(_SUPPORTED_FILES):
+        if not isinstance(files, list) or not len(_REQUIRED_FILES) <= len(files) <= len(_IMPORT_SUPPORTED_FILES):
             raise CuratedRestoreError("invalid_manifest", "归档运行缺少必需成果文件")
         expected_names: set[str] = set()
         for file_record in files:
@@ -704,7 +710,7 @@ def _manifest_files(
             if not path.startswith(prefix):
                 raise CuratedRestoreError("identity_mismatch", "归档路径与运行身份不一致")
             filename = path[len(prefix):]
-            if filename not in _SUPPORTED_FILES or path != f"{prefix}{filename}":
+            if filename not in _IMPORT_SUPPORTED_FILES or path != f"{prefix}{filename}":
                 raise CuratedRestoreError("invalid_manifest", "归档包含不允许的成果文件")
             if filename in expected_names or path in record_by_path:
                 raise CuratedRestoreError("duplicate_archive_path", "清单包含重复文件路径")
@@ -716,9 +722,16 @@ def _manifest_files(
                 raise CuratedRestoreError("archive_too_large", "归档成果总解压大小超过上限")
         if not set(_REQUIRED_FILES).issubset(expected_names):
             raise CuratedRestoreError("invalid_manifest", "归档运行缺少必需成果文件")
-        if expected_names - set(_SUPPORTED_FILES):
+        if expected_names - _IMPORT_SUPPORTED_FILES:
             raise CuratedRestoreError("invalid_manifest", "归档运行包含未知成果文件")
         _require_int(manifest["run_count"], minimum=1, maximum=MAX_RUNS)
+    has_candidate = any(
+        path.rsplit("/", 1)[-1] == _CANDIDATE_FILE for path in expected_files
+    )
+    if has_candidate and manifest["schema_version"] != CANDIDATE_ARCHIVE_SCHEMA_VERSION:
+        raise CuratedRestoreError("invalid_manifest", "候选模型文件必须使用归档版本3")
+    if manifest["schema_version"] == CANDIDATE_ARCHIVE_SCHEMA_VERSION and not has_candidate:
+        raise CuratedRestoreError("invalid_manifest", "归档版本3必须包含候选模型成果")
     if len(expected_files) != manifest["payload_file_count"]:
         raise CuratedRestoreError("invalid_manifest", "归档文件数量与清单不一致")
     if total != manifest["payload_total_uncompressed_bytes"]:
@@ -747,6 +760,9 @@ def _validate_curated_runs(
             if "health-calibrated.json" in by_name:
                 calibrated = _parse_object(by_name["health-calibrated.json"], "health-calibrated.json")
                 _validate_health_document(calibrated, summary, rows, "calibrated-v1")
+            if _CANDIDATE_FILE in by_name:
+                candidate = _parse_object(by_name[_CANDIDATE_FILE], _CANDIDATE_FILE)
+                _validate_health_document(candidate, summary, rows, "candidate-v1")
             curated_backup._validate_contributor_structure(by_name, summary, rows)
         except (KeyError, UnicodeDecodeError, ValueError, TypeError, OverflowError) as exc:
             raise CuratedRestoreError("invalid_curated_run", "归档成果未通过严格curated校验") from exc
