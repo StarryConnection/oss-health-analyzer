@@ -21,6 +21,8 @@
 5. `frontend-test` 和 `frontend-build`：使用现有 `frontend/node_modules` 执行 `npm test` 与 `npm run build`。构建产物写入本轮隔离短目录。
 6. `desktop-boundaries`：运行 `scripts/validate_desktop_build_boundaries.ps1`；该既有脚本在合成 fixture 中检查构建路径边界及原生输出/退出码行为。
 
+脚本型命令通过UTF-8/Base64 JSON数组传递参数，再用语言级 `foreach` 逐项还原，避免Windows PowerShell 5.1把JSON数组作为单个管道项转成一个空格连接的参数。2026-10-18补充Windows PowerShell 5.1与PowerShell 7均实际执行中文空目录下的CLI／npm回归；不能只解析5.1而把7下的执行结果算作5.1通过。此修复保留原命令解析优先顺序，不改npm安装或宿主配置。
+
 需要单独排查时可指定一个或多个阶段：
 
 ```powershell

@@ -87,12 +87,12 @@ def test_script_parses_with_each_installed_powershell(
 
 
 @pytest.mark.parametrize("stage", ["cli-main-help", "frontend-test"])
-def test_isolated_entry_from_chinese_empty_working_directory(validation_scratch: Path, stage: str) -> None:
-    engines = _powershell_executables()
-    if not engines:
-        pytest.skip("No Windows PowerShell 5.1 or PowerShell 7 executable is installed.")
-
-    shell = engines[0][1]
+@pytest.mark.parametrize("engine_name,executable", _powershell_executables(), ids=lambda value: str(value))
+def test_isolated_entry_from_chinese_empty_working_directory(
+    validation_scratch: Path, stage: str, engine_name: str, executable: Path,
+) -> None:
+    del engine_name
+    shell = executable
     working_directory = validation_scratch / "中文验收空目录"
     working_directory.mkdir()
     evidence_name = f"local-validation-test-{uuid.uuid4().hex[:12]}"

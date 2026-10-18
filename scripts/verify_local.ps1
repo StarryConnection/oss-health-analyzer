@@ -539,7 +539,9 @@ exit 0
 param([string]$Executable, [string]$ArgumentsBase64)
 $ErrorActionPreference = 'Continue'
 $json = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($ArgumentsBase64))
-$arguments = @(ConvertFrom-Json -InputObject $json | ForEach-Object { [string]$_ })
+# Windows PowerShell emits a JSON array as one pipeline item; a pipeline cast
+# joins all argv into one string. Language foreach preserves each argument.
+$arguments = @(foreach ($argument in (ConvertFrom-Json -InputObject $json)) { [string]$argument })
 & $Executable @arguments
 if ($null -ne $LASTEXITCODE) {
     exit [int]$LASTEXITCODE
