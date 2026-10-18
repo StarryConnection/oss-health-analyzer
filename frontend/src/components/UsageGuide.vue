@@ -101,7 +101,7 @@ python -m project_health app</code></pre>
               </article>
               <article class="action-item">
                 <span class="action-mark">02</span>
-                <div><h4>数据资料库与看板</h4><p>资料库搜索本地已有的仓库运行；选中运行后打开看板，按闭区间月份查看活动指标、baseline-v1 健康度和 calibrated-v1 候选结果。健康度文件缺失不会触发重算。</p></div>
+                <div><h4>数据资料库与看板</h4><p>资料库搜索本地已有的仓库运行；选中运行后打开看板，按闭区间月份查看活动指标、baseline-v1 健康度和 calibrated-v1 结果。新运行可另有 candidate-v1 可选区，始终标记为未完成真实校准；旧运行不会自动补算。</p></div>
               </article>
               <article class="action-item">
                 <span class="action-mark">03</span>
@@ -149,7 +149,7 @@ python -m project_health app</code></pre>
 
             <div class="model-note">
               <strong>如何理解模型结果</strong>
-              <p><code>baseline-v1</code> 是默认基线，<code>calibrated-v1</code> 是候选校准模型。看板中的评分解释按每次结果使用的模型配置展示输入、分项贡献与舍入差额；指标上升不一定让总分上升，因为分项权重、封顶规则和可用分项都会影响结果。标记 <code>provisional: true</code> 的结果仍属暂定证据，不能视为充分验证后的最终结论。</p>
+              <p><code>baseline-v1</code> 是默认基线，<code>calibrated-v1</code> 是原有候选校准模型；<code>candidate-v1</code> 是独立、可选且未完成真实准确性／平台校准的新候选，不占用旧模型槽位。候选计数项中的 reference 是“参考量”，对应曲线上的工程锚点，不是封顶；耗时项 cap 仍表示封顶。候选历史差值只以此前连续且输入口径一致的三个月活动分中位数为基期，证据不足时显示原因，不会改写月度分数。看板按保存的模型配置展示输入、分项贡献与舍入差额；0、null 和缺少成果保持不同。标记 <code>provisional: true</code> 的结果仍属暂定证据，不能视为充分验证后的最终结论。</p>
             </div>
           </template>
 
@@ -210,7 +210,7 @@ python -m project_health.ingestion.cli `
               </details>
               <details class="faq-item">
                 <summary>为什么看不到健康度？</summary>
-                <p>当前运行可能没有对应的健康度结果文件。健康度缺失不会触发后台重算；运行摘要、月度指标等可用数据仍可显示。</p>
+                <p>当前运行可能没有对应的健康度结果文件。健康度缺失不会触发后台重算；候选列表标记未生成时也不会请求 candidate-v1。若运行清单已明确标记候选可用但候选健康结果／解释返回 404、读取失败或配对不一致，会显示为成果异常而非“未生成”，并阻止伪装完整的导出。</p>
               </details>
               <details class="faq-item">
                 <summary>为什么导出按钮不可用？</summary>

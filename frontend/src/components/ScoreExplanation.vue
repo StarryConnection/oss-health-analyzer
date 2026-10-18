@@ -13,6 +13,7 @@
         <div class="score-explanation-meta">
           <span>模型配置来源：{{ configurationSourceLabel }}</span>
           <span v-if="explanation.version">解释版本：{{ explanation.version }}</span>
+          <span v-if="isCandidateModel" class="provisional-badge">candidate-v1 · 未完成真实校准</span>
           <span v-if="explanation.provisional === true" class="provisional-badge">暂定结果</span>
           <span v-else-if="explanation.provisional === false">非暂定标记</span>
           <span v-else>暂定状态未提供</span>
@@ -39,12 +40,15 @@
                 <div v-for="input in row.inputs" :key="input.key">
                   <dt>{{ input.label || metricLabel(input.key) }}</dt>
                   <dd>
-                    <strong>{{ input.available === false ? "不可用" : formatNumber(input.value, input.unit) }}</strong>
+                    <strong>{{ input.available === false && !isCandidateModel ? "不可用" : formatNumber(input.value, input.unit) }}</strong>
                     <small>
+                      <span v-if="input.available === false && isCandidateModel">该输入未参与评分</span>
                       <span v-if="input.score !== null && input.score !== undefined">模型输入 {{ formatNumber(input.score) }}</span>
-                      <span v-if="input.cap !== null && input.cap !== undefined"> · 封顶 {{ formatNumber(input.cap, input.unit) }}</span>
+                      <span v-if="input.reference !== null && input.reference !== undefined"> · 参考量 {{ formatNumber(input.reference, input.unit) }}</span>
+                      <span v-else-if="input.cap !== null && input.cap !== undefined"> · 封顶 {{ formatNumber(input.cap, input.unit) }}</span>
                       <span v-if="input.sample_count !== null && input.sample_count !== undefined"> · 样本数 {{ formatNumber(input.sample_count) }}</span>
                       <span v-if="input.rule"> · {{ input.rule }}</span>
+                      <span v-if="input.reason && isCandidateModel"> · {{ candidateInputReason(input.reason) }}</span>
                     </small>
                   </dd>
                 </div>
@@ -100,6 +104,30 @@
               </template>
             </div>
           </template>
+          <div v-if="row.historyBasis" class="score-data-group candidate-history-basis">
+            <h4>保存的历史活动基期（不混入当前月分）</h4>
+            <p v-if="row.historyBasis.reason" class="score-state">
+              暂无可用基期：{{ historyBasisReason(row.historyBasis.reason) }}
+            </p>
+            <template v-else>
+              <p class="score-state">历史月份：{{ row.historyBasis.periods.join("、") || "无可用月份" }}</p>
+              <div class="score-table-wrap">
+                <table class="score-table">
+                  <thead><tr><th scope="col">历史月份</th><th scope="col">活动分</th></tr></thead>
+                  <tbody>
+                    <tr v-for="(period, index) in row.historyBasis.periods" :key="period">
+                      <th scope="row">{{ period }}</th>
+                      <td>{{ formatNumber(row.historyBasis.activity_scores[index]) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <dl class="score-totals">
+                <div><dt>历史活动分中位数</dt><dd>{{ formatNumber(row.historyBasis.median) }}</dd></div>
+                <div><dt>当前活动分与基期差值</dt><dd>{{ formatSigned(row.historyBasis.difference) }}</dd></div>
+              </dl>
+            </template>
+          </div>
         </article>
       </template>
     </div>
@@ -114,6 +142,7 @@ const props = defineProps({
   modelLabel: { type: String, default: "健康度模型" },
   pullRequestLabel: { type: String, default: "PR" },
   explanation: { type: Object, default: null },
+  healthDocument: { type: Object, default: null },
   loading: { type: Boolean, default: false },
   error: { type: String, default: "" }
 });
@@ -140,13 +169,20 @@ const componentLabels = {
   responsiveness: "响应度"
 };
 
-const periods = computed(() =>
-  (Array.isArray(props.explanation?.periods) ? props.explanation.periods : []).map((row, index) => ({
+const isCandidateModel = computed(() =>
+  props.modelLabel === "candidate-v1" || props.explanation?.model_id === "candidate-v1"
+);
+
+const periods = computed(() => {
+  const healthByPeriod = new Map((Array.isArray(props.healthDocument?.periods)
+    ? props.healthDocument.periods : []).map(row => [row?.period, row]));
+  return (Array.isArray(props.explanation?.periods) ? props.explanation.periods : []).map((row, index) => ({
     ...row,
     key: String(row?.period || index),
-    periodLabel: row?.period || `第 ${index + 1} 个月`
-  }))
-);
+    periodLabel: row?.period || `第 ${index + 1} 个月`,
+    historyBasis: healthByPeriod.get(row?.period)?.evidence?.history_basis || null
+  }));
+});
 
 const displayedModel = computed(() => {
   const value = props.explanation?.model_id;
@@ -167,6 +203,37 @@ function metricLabel(key) {
 
 function componentLabel(key) {
   return componentLabels[key] || "其他分项";
+}
+
+function candidateInputReason(reason) {
+  const labels = {
+    source_metadata_unavailable: "来源元数据未知，不能据观测值推断完整评分。",
+    source_window_invalid: "来源时间窗口无效。",
+    partial_month_window: "月份仅部分位于来源窗口内。",
+    outside_requested_window: "月份位于来源请求窗口之外。",
+    resource_evidence_missing: "缺少所需资源证据。",
+    resource_unavailable: "来源未提供所需资源。",
+    collection_incomplete: "资源采集不完整。",
+    processing_incomplete: "资源处理不完整。",
+    invalid_records_excluded: "处理阶段存在无效记录。",
+    metric_missing: "指标值缺失；不按零处理。",
+    insufficient_samples: "时长或合并率样本不足。",
+    duration_metric_missing: "耗时值或样本数缺失。",
+    active_identity_metric_missing: "没有可用的月活身份计数。",
+    evidence_unavailable: "所需证据不可用。"
+  };
+  return labels[reason] || "该输入证据不可用；请结合 null、样本数和来源状态阅读。";
+}
+
+function historyBasisReason(reason) {
+  const labels = {
+    insufficient_history: "此前不足 3 个完整且连续的历史月份。",
+    history_gap: "历史月份不连续，未跨断月拼接基期。",
+    history_evidence_missing: "历史月份缺少已保存的活动证据。",
+    activity_unavailable: "历史活动分不可用。",
+    input_signature_mismatch: "历史输入口径与当前月份不一致。"
+  };
+  return labels[reason] || "历史基期证据不足，未计算差值。";
 }
 
 function formatSigned(value) {

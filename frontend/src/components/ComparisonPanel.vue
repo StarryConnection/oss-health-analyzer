@@ -171,6 +171,7 @@
             <div class="comparison-load-meta">
               <span>覆盖：{{ coverageLabel(item.snapshot.coverage?.status) }}</span>
               <span>健康结果：{{ healthAvailability(item.snapshot) }}</span>
+              <span>candidate-v1：{{ candidateHealthAvailability(item.snapshot) }}</span>
               <span>Commit 时间口径：{{ commitTimeBasisFor(item.snapshot).label }}</span>
               <span>来源口径：{{ sourceBasisLabel(sourceBasisFor(item.runIdentity)) }}</span>
             </div>
@@ -287,6 +288,15 @@
             <p class="section-kicker">HISTORICAL MODEL BASIS</p>
             <h3 id="comparison-model-title">健康度与可比性</h3>
             <p>评分按每个运行内嵌参数展示。来源或参数不一致的月份标为不可直接比较，不提供优劣排名。</p>
+            <button
+              class="secondary-button compact"
+              type="button"
+              :aria-pressed="showCandidateModel"
+              aria-controls="comparison-candidate-model"
+              @click="showCandidateModel = !showCandidateModel"
+            >
+              {{ showCandidateModel ? "隐藏 candidate-v1 比较" : "显示 candidate-v1 比较" }}
+            </button>
           </div>
         </div>
 
@@ -378,6 +388,99 @@
             </table>
           </div>
           <p v-else class="comparison-empty">没有可展示的逐月评分结果。</p>
+        </article>
+      </section>
+
+      <section v-if="showCandidateModel" id="comparison-candidate-model" class="comparison-section comparison-models" aria-labelledby="comparison-candidate-title">
+        <div class="comparison-subheading">
+          <div>
+            <p class="section-kicker">OPTIONAL CANDIDATE MODEL</p>
+            <h3 id="comparison-candidate-title">candidate-v1 · 候选／未完成真实校准</h3>
+            <p>仅在候选模型之间按同模型参数、证据签名、来源和时间口径门禁判断可比性；不与旧双模型混榜。</p>
+          </div>
+        </div>
+        <p v-if="!modelDefinition('candidate')" class="comparison-empty" role="status">
+          所选运行均未提供候选成果；旧双模型比较保持可用，不会自动重算或补造候选。
+        </p>
+        <article v-else class="comparison-model-card">
+          <header class="comparison-model-heading">
+            <div>
+              <h4>candidate-v1 · 未完成真实校准</h4>
+              <p>参数与证据仅用于同一候选版本的可比性核验，不表示准确性或平台校准已通过。</p>
+            </div>
+            <span class="comparison-state" :class="modelDefinition('candidate')?.definitionComparable ? 'state-success' : 'state-unknown'">
+              {{ modelDefinition('candidate')?.definitionComparable ? (selectionReadComplete ? '候选模型定义与来源一致' : '成功子集定义与来源一致') : '候选模型定义或来源未知/不一致' }}
+            </span>
+          </header>
+          <ul v-if="modelDefinition('candidate')?.reasons?.length" class="comparison-reason-list">
+            <li v-for="reason in modelDefinition('candidate').reasons" :key="reason">{{ reasonLabel(reason) }}</li>
+          </ul>
+          <div class="comparison-config-grid">
+            <article
+              v-for="config in modelDefinition('candidate')?.configurations || []"
+              :key="config.runKey"
+              class="comparison-config-card"
+            >
+              <h5>{{ config.modelId || '候选模型结果未知' }} · {{ runColumnHeading(runForKey(config.runKey)) }}</h5>
+              <p>来源口径：{{ sourceBasisLabel(config.sourceBasis) }}</p>
+              <details>
+                <summary>查看 candidate-v1 内嵌完整参数与来源资源状态</summary>
+                <pre v-if="config.parameters">{{ formatParameters(config.parameters) }}</pre>
+                <p v-else class="comparison-hint">缺少有效的候选内嵌参数。</p>
+                <ul v-if="config.sourceBasis?.resources?.length" class="comparison-source-resources">
+                  <li v-for="resource in config.sourceBasis.resources" :key="resource.name">
+                    {{ resourceLabel(resource.name) }}：覆盖{{ coverageLabel(resource.status) }}；采集{{ sourceStageLabel(resource.collectionStatus) }}；处理{{ sourceStageLabel(resource.processingStatus) }}；身份{{ actorStatusLabel(resource.actorIdentityStatus) }}；时间字段{{ resource.timeField || '未知' }}
+                  </li>
+                </ul>
+              </details>
+            </article>
+          </div>
+          <div v-if="modelDefinition('candidate')?.periods?.length" class="comparison-table-scroll comparison-score-scroll" tabindex="0" aria-label="candidate-v1 逐月评分比较表，可横向滚动">
+            <table class="comparison-table comparison-score-table">
+              <thead>
+                <tr>
+                  <th scope="col">UTC 月份</th>
+                  <th scope="col">候选模型口径状态与原因</th>
+                  <th v-for="entry in successfulItems" :key="entry.runIdentity" scope="col">{{ runColumnHeading(entry.run) }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="period in modelDefinition('candidate').periods" :key="period.period">
+                  <th scope="row">{{ period.period }}</th>
+                  <td>
+                    <span class="comparison-state" :class="period.comparable && selectionReadComplete ? 'state-success' : 'state-warning'">
+                      {{ periodStatusText(period) }}
+                    </span>
+                    <ul v-if="period.reasons.length" class="comparison-reason-list">
+                      <li v-for="reason in period.reasons" :key="reason">{{ reasonLabel(reason) }}</li>
+                    </ul>
+                  </td>
+                  <td v-for="entry in successfulItems" :key="entry.runIdentity">
+                    <template v-if="scoreCell('candidate', period.period, entry.runIdentity)">
+                      <strong>{{ scoreValue(scoreCell('candidate', period.period, entry.runIdentity)) }}</strong>
+                      <span class="comparison-cell-state">{{ scoreCellState(scoreCell('candidate', period.period, entry.runIdentity)) }}</span>
+                      <details v-if="scoreCell('candidate', period.period, entry.runIdentity)?.components?.length">
+                        <summary>查看候选分项与有效权重</summary>
+                        <ul class="comparison-component-list">
+                          <li v-for="component in scoreCell('candidate', period.period, entry.runIdentity).components" :key="component.key">
+                            {{ componentLabel(component.key) }}：{{ component.score === null ? '不可用' : formatNumber(component.score) }}；有效权重{{ formatWeight(component.effectiveWeight) }}；贡献{{ formatNumberOrUnknown(component.contribution) }}<span v-if="component.reason">；{{ reasonLabel(component.reason) }}</span>
+                          </li>
+                        </ul>
+                      </details>
+                      <button
+                        class="text-button comparison-evidence-link"
+                        type="button"
+                        :aria-label="`查看 ${entry.run.repo} ${period.period} candidate-v1 评分解释`"
+                        @click="openEvidence(entry.run, period.period, 'candidate-v1')"
+                      >查看逐月解释</button>
+                    </template>
+                    <span v-else class="comparison-cell-state">候选结果缺失／不可用，不按零处理</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-else class="comparison-empty">候选成果存在，但没有可展示的逐月评分结果。</p>
         </article>
       </section>
     </template>
@@ -507,6 +610,7 @@ let nextSlotId = 0;
 const makeSlot = () => ({ id: `comparison-slot-${++nextSlotId}`, runIdentity: "" });
 const mode = ref("repositories");
 const slots = ref([makeSlot(), makeSlot()]);
+const showCandidateModel = ref(false);
 const startPeriod = ref("");
 const endPeriod = ref("");
 const selectedMetric = ref("commit_count");
@@ -555,7 +659,8 @@ const candidateSignature = computed(() => JSON.stringify(candidateRows.value
       : null,
     run.period_start || "",
     run.period_end || "",
-    run.period_count ?? null
+    run.period_count ?? null,
+    run.candidate_health_available === true
   ])
   .sort((left, right) => left[0].localeCompare(right[0]))));
 const selectionKeys = computed(() => slots.value.map((slot) => slot.runIdentity));
@@ -942,6 +1047,12 @@ function coverageLabel(value) {
 function healthAvailability(snapshot) {
   const count = [snapshot.health, snapshot.calibratedHealth].filter(Boolean).length;
   return count === 2 ? "双模型可用" : count === 1 ? "一个模型可用" : "无健康结果";
+}
+
+function candidateHealthAvailability(snapshot) {
+  return snapshot?.candidateHealth
+    ? "已生成（候选／未完成真实校准）"
+    : "未生成；不按零处理";
 }
 
 function loadStatusLabel(value) {

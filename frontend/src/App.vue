@@ -222,6 +222,9 @@
           <span class="health-availability" :class="{ available: selectedRun.health_available }">
             <i></i>{{ selectedRun.health_available ? "健康度结果可用" : "暂无健康度结果" }}
           </span>
+          <span class="health-availability" :class="{ available: selectedRun.candidate_health_available === true }">
+            <i></i>{{ selectedRun.candidate_health_available === true ? "candidate-v1 已生成 · 未完成真实校准" : "candidate-v1 未生成" }}
+          </span>
         </div>
         <p v-if="filterError" class="inline-error">{{ filterError }}</p>
       </section>
@@ -358,6 +361,15 @@
               <h2>健康度模型对比</h2>
             </div>
             <span class="range-caption">同一运行 · 当前筛选范围</span>
+            <button
+              class="secondary-button compact"
+              type="button"
+              :aria-pressed="candidateAreaVisible"
+              aria-controls="candidate-health-area"
+              @click="candidateAreaVisible = !candidateAreaVisible"
+            >
+              {{ candidateAreaVisible ? "隐藏 candidate-v1 区" : "显示 candidate-v1 区" }}
+            </button>
           </div>
           <div class="model-comparison-grid">
             <article class="model-card model-card-baseline">
@@ -406,6 +418,60 @@
             </div>
             <small>按各模型结果中的最新月份展示；暂无模型或组件数据时保留缺失状态。</small>
           </div>
+        </section>
+
+        <section v-if="candidateAreaVisible" id="candidate-health-area" class="model-comparison-panel panel" aria-labelledby="candidate-health-title">
+          <div class="model-comparison-heading">
+            <div>
+              <p class="section-kicker">OPTIONAL CANDIDATE MODEL</p>
+              <h2 id="candidate-health-title">candidate-v1 · 候选／未完成真实校准</h2>
+              <p>独立于旧双模型展示；不替代 baseline-v1 或 calibrated-v1，也不参与旧默认图表。</p>
+            </div>
+            <span class="range-caption">{{ rangeCaption }}</span>
+          </div>
+          <p v-if="!candidateHealthRequested" class="comparison-hint" role="status">
+            当前运行未生成 candidate-v1。旧运行不会自动重算，也不会联网补算。
+          </p>
+          <p v-else-if="candidateHealthLoading" class="comparison-hint" role="status" aria-live="polite">
+            正在成对读取候选健康结果与评分解释…
+          </p>
+          <div v-else-if="candidateHealthError" class="health-notice" role="alert">
+            <span class="notice-icon" aria-hidden="true">!</span>
+            <div>
+              <strong>候选成果读取或校验失败</strong>
+              <span>{{ candidateHealthError }}</span>
+            </div>
+            <button type="button" class="text-button" @click="retryDetails">重新读取</button>
+          </div>
+          <template v-else-if="currentCandidateHealth">
+            <article class="model-card model-card-candidate">
+              <div class="model-card-heading">
+                <span class="model-dot model-candidate"></span>
+                <strong>candidate-v1</strong>
+                <span class="model-role">候选 · 未完成真实校准</span>
+              </div>
+              <div class="model-card-score">{{ formatScore(currentCandidateHealth.overall_score) }}</div>
+              <div class="model-card-meta">
+                <span>{{ levelLabel(currentCandidateHealth.overall_level) }}</span>
+                <span>最新 {{ formatScore(currentCandidateHealth.latest_score) }}</span>
+                <span>{{ currentCandidateHealth.latest_period || "暂无可用月份" }}</span>
+                <span>有效月份 {{ currentCandidateHealth.scored_period_count ?? "无可用值" }} / {{ currentCandidateHealth.period_count ?? "无可用值" }}</span>
+              </div>
+            </article>
+            <ScoreExplanation
+              id="candidate-score-explanation"
+              tabindex="-1"
+              model-label="candidate-v1"
+              :pull-request-label="pullRequestLabel"
+              :explanation="dashboardDataAllowed ? candidateHealthExplanation : null"
+              :health-document="dashboardDataAllowed ? candidateHealth : null"
+              :loading="candidateHealthLoading"
+              :error="candidateHealthError"
+            />
+          </template>
+          <p v-else class="comparison-hint" role="status">
+            运行清单标记候选成果已生成，但当前没有可展示的有效配对结果；旧模型结果保持独立。
+          </p>
         </section>
 
         <InsightPanel :summary="dashboardInsights" :loading="loading" @evidence="openInsightEvidence" />
@@ -670,6 +736,7 @@ import UsageGuide from "./components/UsageGuide.vue";
 import WorkspacePanel from "./components/WorkspacePanel.vue";
 import ComparisonPanel from "./components/ComparisonPanel.vue";
 import { readRunSnapshot } from "./comparisonApi.js";
+import { validateCandidateSnapshot } from "./candidateHealth.js";
 import { buildComparisonExportSnapshot, comparisonRowsAsCsv, comparisonHtmlReport,
   comparisonExportFilename } from "./comparisonExport.js";
 import { generateDashboardExport, saveDashboardExport } from "./export.js";
@@ -780,6 +847,17 @@ const summary = ref(null);
 const metrics = ref(null);
 const health = ref(null);
 const calibratedHealth = ref(null);
+const candidateHealth = ref(null);
+const candidateHealthExplanation = ref(null);
+const candidateHealthRequested = ref(false);
+const candidateHealthLoading = ref(false);
+const candidateHealthReadFailed = ref(false);
+const candidateExplanationReadFailed = ref(false);
+const candidateExplanationNotFound = ref(false);
+const candidateHealthError = ref("");
+const candidateAreaVisible = ref(false);
+let candidateHealthAbortController = null;
+let candidateHealthGeneration = 0;
 const coverage = ref(null);
 const contributorStructure = ref(null);
 const contributorStructureMessage = ref("");
@@ -860,6 +938,8 @@ const commitTimeBasis = computed(() => {
     healthExplanation: healthExplanation.value,
     calibratedHealth: calibratedHealth.value,
     calibratedExplanation: calibratedHealthExplanation.value,
+    candidateHealth: candidateHealth.value,
+    candidateExplanation: candidateHealthExplanation.value,
     coverage: coverage.value
   });
 });
@@ -926,6 +1006,12 @@ const canExport = computed(() =>
     calibratedExplanation: calibratedHealthExplanation.value,
     calibratedExplanationReadFailed: calibratedExplanationReadFailed.value,
     calibratedExplanationNotFound: calibratedExplanationNotFound.value,
+    candidateRequested: candidateHealthRequested.value,
+    candidateHealth: candidateHealth.value,
+    candidateHealthReadFailed: candidateHealthReadFailed.value,
+    candidateExplanation: candidateHealthExplanation.value,
+    candidateExplanationReadFailed: candidateExplanationReadFailed.value,
+    candidateExplanationNotFound: candidateExplanationNotFound.value,
     pywebviewPresent: pywebviewPresent.value,
     pywebviewSaveAvailable: pywebviewSaveAvailable.value
   })
@@ -947,6 +1033,8 @@ function currentDashboardSnapshot() {
     coverage: coverage.value,
     healthExplanation: healthExplanation.value,
     calibratedExplanation: calibratedHealthExplanation.value,
+    candidateHealth: candidateHealth.value,
+    candidateExplanation: candidateHealthExplanation.value,
     // 可选扩展：未生成时为 null，导出侧按空单元格处理，不写成零值。
     contributorStructure: contributorStructure.value
   };
@@ -1132,6 +1220,8 @@ const currentHealth = computed(() =>
   (!dashboardDataAllowed.value || filterError.value ? null : health.value));
 const currentCalibratedHealth = computed(() =>
   (!dashboardDataAllowed.value || filterError.value ? null : calibratedHealth.value));
+const currentCandidateHealth = computed(() =>
+  (!dashboardDataAllowed.value || filterError.value ? null : candidateHealth.value));
 const displayedMetrics = computed(() => {
   if (!dashboardDataAllowed.value || filterError.value) {
     return { items: [] };
@@ -1336,6 +1426,115 @@ function detailMatchesRun(document, run) {
   return document.schema_version !== 2;
 }
 
+function beginCandidateHealthRead(run, query, repositoryId) {
+  candidateHealthAbortController?.abort();
+  candidateHealthAbortController = null;
+  const generation = ++candidateHealthGeneration;
+  candidateHealthRequested.value = run?.candidate_health_available === true;
+  candidateHealthLoading.value = candidateHealthRequested.value;
+  candidateHealthReadFailed.value = false;
+  candidateExplanationReadFailed.value = false;
+  candidateExplanationNotFound.value = false;
+  candidateHealthError.value = "";
+  candidateHealth.value = null;
+  candidateHealthExplanation.value = null;
+  if (!candidateHealthRequested.value) {
+    return Promise.resolve({ generation, requested: false, results: null });
+  }
+
+  const controller = new AbortController();
+  candidateHealthAbortController = controller;
+  const options = { ...query, model: "candidate-v1", signal: controller.signal };
+  const requests = repositoryId
+    ? [
+        () => fetchRepositoryHealth(repositoryId, run.source_run_id, options),
+        () => fetchRepositoryHealthExplanation(repositoryId, run.source_run_id, options)
+      ]
+    : [
+        () => fetchHealth(run.repo, run.source_run_id, options),
+        () => fetchHealthExplanation(run.repo, run.source_run_id, options)
+      ];
+  return Promise.allSettled(requests.map(request => Promise.resolve().then(request)))
+    .then(results => ({ generation, requested: true, results }));
+}
+
+function applyCandidateHealthRead(candidateRead, run, query, repositoryId) {
+  if (!candidateRead || candidateRead.generation !== candidateHealthGeneration ||
+      candidateHealthAbortController?.signal.aborted) return;
+  if (candidateHealthAbortController) candidateHealthAbortController = null;
+  candidateHealthLoading.value = false;
+  if (!candidateRead.requested) return;
+
+  const [healthResult, explanationResult] = candidateRead.results || [];
+  const healthMissing = healthResult?.status === "rejected" && isOptionalHealthNotFound(healthResult.reason);
+  const explanationMissing = explanationResult?.status === "rejected" &&
+    isOptionalHealthNotFound(explanationResult.reason);
+  candidateExplanationNotFound.value = explanationMissing;
+  candidateHealthReadFailed.value = healthResult?.status !== "fulfilled" && !healthMissing;
+  candidateExplanationReadFailed.value = explanationResult?.status !== "fulfilled" && !explanationMissing;
+
+  if (healthMissing || explanationMissing || healthResult?.status !== "fulfilled" ||
+      explanationResult?.status !== "fulfilled") {
+    if (healthMissing && explanationMissing) {
+      candidateHealthReadFailed.value = true;
+      candidateHealthError.value = "运行清单已确认候选成果存在，但健康结果和解释接口均返回 404；候选成果状态不一致，已阻止导出。";
+    } else if (healthMissing || explanationMissing) {
+      candidateHealthReadFailed.value = candidateHealthReadFailed.value || healthMissing;
+      candidateExplanationReadFailed.value = candidateExplanationReadFailed.value ||
+        (explanationMissing && Boolean(healthResult?.status === "fulfilled"));
+      candidateHealthError.value = "候选健康结果与评分解释未成对（其中一项返回 404）；这不是“未生成”状态，已阻止导出。";
+    } else {
+      const failed = [healthResult, explanationResult].find(result => result?.status === "rejected");
+      candidateHealthError.value = `candidate-v1 读取失败：${failed?.reason?.message || "本地服务未能读取候选成果"}。请重试；该状态与未生成不同。`;
+    }
+    return;
+  }
+
+  const options = {
+    repo: run.repo,
+    runId: run.source_run_id,
+    repositoryId,
+    repositoryIdentity: repositoryId ? run.repository_identity : null,
+    modelId: "candidate-v1",
+    startPeriod: query.startPeriod,
+    endPeriod: query.endPeriod
+  };
+  const healthDocument = healthResult.value;
+  const explanationDocument = explanationResult.value;
+  if (!isHealthDocumentFor(healthDocument, options) || !isHealthExplanationFor(
+    explanationDocument,
+    { ...options, healthPeriods: healthDocument?.periods }
+  )) {
+    candidateHealthReadFailed.value = true;
+    candidateExplanationReadFailed.value = true;
+    candidateHealthError.value = "candidate-v1 健康结果或解释的运行身份、范围、模型或月份不一致；已拒绝显示并阻止导出。";
+    return;
+  }
+
+  try {
+    validateCandidateSnapshot({
+      repo: run.repo,
+      runId: run.source_run_id,
+      schemaVersion: run.schema_version === 2 ? 2 : 1,
+      repositoryIdentity: repositoryId ? run.repository_identity : null,
+      startPeriod: query.startPeriod,
+      endPeriod: query.endPeriod,
+      summary: summary.value,
+      metrics: metrics.value,
+      coverage: coverage.value,
+      candidateHealth: healthDocument,
+      candidateExplanation: explanationDocument
+    });
+  } catch {
+    candidateHealthReadFailed.value = true;
+    candidateExplanationReadFailed.value = true;
+    candidateHealthError.value = "candidate-v1 冻结证据未通过完整性校验；已拒绝显示并阻止导出。";
+    return;
+  }
+  candidateHealth.value = healthDocument;
+  candidateHealthExplanation.value = explanationDocument;
+}
+
 function saveDashboardArtifact(artifact) {
   const hasPywebview = typeof window !== "undefined" && Boolean(window.pywebview);
   const bridge = hasPywebview ? window.pywebview?.api || {} : undefined;
@@ -1353,6 +1552,17 @@ function exportDashboard(format) {
 }
 
 function resetSelectedRunDetails() {
+  candidateHealthAbortController?.abort();
+  candidateHealthAbortController = null;
+  candidateHealthGeneration += 1;
+  candidateHealthRequested.value = false;
+  candidateHealthLoading.value = false;
+  candidateHealthReadFailed.value = false;
+  candidateExplanationReadFailed.value = false;
+  candidateExplanationNotFound.value = false;
+  candidateHealthError.value = "";
+  candidateHealth.value = null;
+  candidateHealthExplanation.value = null;
   loading.value = false;
   globalError.value = "";
   healthError.value = "";
@@ -1979,12 +2189,13 @@ async function openInsightEvidence({summary: insight, fact, period}) {
 }
 async function openComparisonEvidence({run,startPeriod:requestedStart,endPeriod:requestedEnd,modelId,metric}) {
   if (!libraryRunIsCurrent(run) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(requestedStart) ||
-      requestedStart !== requestedEnd || !(["baseline-v1","calibrated-v1"].includes(modelId) ||
+      requestedStart !== requestedEnd || !(["baseline-v1","calibrated-v1","candidate-v1"].includes(modelId) ||
       ["commit_count", "active_contributor_count"].includes(metric))) return;
   const intent = markViewPreferenceInteraction("runIdentity","periodRange","view");
   const key = runKey(run);
   runSelection.invalidateListRequests(); loadingRuns.value = false;
   setActiveView("dashboard",{userInitiated:false});
+  if (modelId === "candidate-v1") candidateAreaVisible.value = true;
   const initial = await selectRun(key,{userInitiated:false,force:true});
   if (!viewPreferenceRestore.isCurrentInteraction(intent) || selectedKey.value !== key || initial.status !== "success" || globalError.value) return;
   startPeriod.value = requestedStart; endPeriod.value = requestedEnd; filterError.value = "";
@@ -1992,7 +2203,10 @@ async function openComparisonEvidence({run,startPeriod:requestedStart,endPeriod:
   if (!viewPreferenceRestore.isCurrentInteraction(intent) || selectedKey.value !== key || result.status !== "success" || globalError.value) return;
   await nextTick();
   if (modelId) {
-    const panel = document.getElementById(modelId === "baseline-v1" ? "baseline-score-explanation" : "calibrated-score-explanation");
+    const panelId = modelId === "baseline-v1" ? "baseline-score-explanation"
+      : modelId === "calibrated-v1" ? "calibrated-score-explanation"
+        : "candidate-score-explanation";
+    const panel = document.getElementById(panelId);
     if (panel) panel.open = true;
   }
   const target = document.getElementById(modelId ? `${modelId}-period-${requestedStart}` : `metrics-period-${requestedStart}`);
@@ -2338,9 +2552,11 @@ async function loadDetails({ preserveCurrent = false } = {}) {
   };
   const repositoryId = run.schema_version === 2 ? run.repository_identity.repository_id : "";
   const requestIdentity = [key, query.startPeriod, query.endPeriod].join("\u0000");
+  const candidateReadPromise = beginCandidateHealthRead(run, query, repositoryId);
   const result = await runSelection.load(
     key,
-    () => Promise.allSettled([
+    () => Promise.all([
+      Promise.allSettled([
       repositoryId
         ? fetchRepositorySummary(repositoryId, run.source_run_id)
         : fetchSummary(run.repo, run.source_run_id),
@@ -2365,8 +2581,12 @@ async function loadDetails({ preserveCurrent = false } = {}) {
       repositoryId
         ? fetchRepositoryHealthExplanation(repositoryId, run.source_run_id, { ...query, model: "calibrated-v1" })
         : fetchHealthExplanation(run.repo, run.source_run_id, { ...query, model: "calibrated-v1" })
+      ]),
+      candidateReadPromise
     ]),
-    (results) => {
+    (resultBundle) => {
+      const results = resultBundle[0];
+      const candidateRead = resultBundle[1];
       // 依次对应上面 8 个请求（摘要、指标、两套健康度、覆盖、贡献结构、两套评分解释）。
       // 这里多一个变量就会整体错位：贡献结构会读到评分解释，面板和导出同时出错。
       const [
@@ -2534,6 +2754,7 @@ async function loadDetails({ preserveCurrent = false } = {}) {
         globalError.value = fatalErrors.join("；");
       }
       loadedDashboardIdentity.value = requestIdentity;
+      applyCandidateHealthRead(candidateRead, run, query, repositoryId);
     }
   );
   if (result.status === "stale") {
@@ -2779,6 +3000,9 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  candidateHealthAbortController?.abort();
+  candidateHealthAbortController = null;
+  candidateHealthGeneration += 1;
   dashboardExportAction.invalidate();
   viewPreferenceRestore.cancel();
   viewPreferenceDisposed = true;
