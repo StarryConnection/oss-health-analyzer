@@ -529,6 +529,26 @@ def test_filter_then_explain_and_repeat_filter_preserve_full_run_history() -> No
     )
 
 
+@pytest.mark.parametrize("source_kind", ["unknown", "incomplete"])
+def test_unavailable_multimonth_history_is_valid_and_never_becomes_a_score(source_kind):
+    periods = [f"2026-{month:02d}" for month in range(1, 6)]
+    if source_kind == "unknown":
+        rows = [_row(period) for period in periods]
+        summary = _summary(rows)
+    else:
+        identity = repository_identity("github", "https://github.com", "42", "example/project")
+        rows = _v2_rows(periods, identity)
+        source = _v2_source("2026-01-01T00:00:00Z", "2026-06-01T00:00:00Z", pr_status="incomplete")
+        summary = _v2_summary(rows, source, identity)
+    document = build_candidate_result(summary, rows, _config())
+    assert document["periods"][3]["evidence"]["history_basis"]["reason"] == "activity_unavailable"
+    validate_candidate_document(document, summary, rows)
+    selected = select_candidate_periods(document, "2026-04", "2026-05")
+    repeated = select_candidate_periods(selected, "2026-05", "2026-05")
+    assert all(period["score"] is None for period in repeated["periods"])
+    assert explain_candidate_health(rows, repeated)["periods"][0]["available"] is True
+
+
 def test_schema2_incomplete_activity_collection_keeps_known_counts_as_diagnostics_only() -> None:
     identity = repository_identity("github", "https://github.com", "42", "example/project")
     rows = _v2_rows(["2026-01"], identity)

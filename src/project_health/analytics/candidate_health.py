@@ -1227,7 +1227,7 @@ def _validate_internal_document(
         if not _periods_consecutive(before["period"], after["period"]):
             raise CandidateHealthError("candidate periods are not continuous")
     expected_summary = _summary_from_document(document)
-    visible_by_period = {period["period"]: period for period in periods}
+    required_history = model["candidate_scoring"]["history_months"]
     for index, period in enumerate(periods):
         evidence = period["evidence"]
         synthetic_row = _row_from_evidence(period)
@@ -1243,10 +1243,12 @@ def _validate_internal_document(
             raise CandidateHealthError("candidate period evidence is internally inconsistent")
 
         history = evidence["history_basis"]
-        history_periods = history["periods"]
-        if all(key in visible_by_period for key in history_periods):
-            previous = [visible_by_period[key] for key in history_periods]
-            expected_history = _history_basis(period["period"], previous, rebuilt, model)
+        # An unavailable baseline has an empty periods list. Do not mistake
+        # all([]) for complete history and rebuild it from zero predecessors.
+        # A visible full prefix or three visible prior months supplies the
+        # context; a filtered prefix retains its self-contained evidence.
+        if index >= required_history or periods[0]["evidence"]["comparison_basis"] is None:
+            expected_history = _history_basis(period["period"], periods[:index], rebuilt, model)
             if _canonical_json(history) != _canonical_json(expected_history):
                 raise CandidateHealthError("candidate history basis does not match prior periods")
         else:

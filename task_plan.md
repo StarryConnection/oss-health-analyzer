@@ -6,7 +6,9 @@
 - 证据根：build/acceptance/model-candidate-20261017-2348；不读取私人标注、不重新采集、不改真实配置／数据／旧包。
 - M2完成：[行为门槛与有限对照](docs/experiments/model_candidate_m2_2026-10-18.md)。主树68 passed／2既有warnings／exit0，首轮敏感性诊断失败与审查P1修复均保留；只读复查OK。候选参数签名76ece312ddbbe687b0703e31e6170f9f6b75af895d4dd718681d1f28464745b9不变。
 - 开发最终3运行1可评分月，参数冻结与复查后审计3运行2可评分月；总28月仅3月有候选总分，未知来源仍不评分。72保护SHA不变，准确性／平台校准未验证。
-- 下一步M3后端接入；M4–M6未开始，当前仅CLI候选，不宣称软件整轮可用。
+- M3进行中：a8b9522已接新任务可选候选生成，真实合成raw→标准化→指标→三模型及旧生成回归60 passed，任务／复用回归49 passed。候选失败／旧配置缺候选独立记录，不破坏旧模型，也不把候选混入旧比较榜。
+- f412bc6已集成严格API／导入／MySQL拒绝边界；主树相关137 passed。只读审查仅P2：v2损坏候选API直接回归缺口，已补三类篡改断言。归档worker在新archive-wt（f412bc6）独占backup/restore和新增候选归档测试，尚未交回。
+- 真实副本API首验暴露unknown来源多月空history误判（all([])），主代理只修内部验证分支，不改参数／输出分数；补unknown／incomplete多月及API回归，相关79 passed。现共享隔离workspace（6真实副本＋1明确合成四月运行，共35文件）实际ASGI API29检查通过，72保护＋35workspace SHA不变。限定复查进行中；M4–M6未开始，不宣称整轮可用。
 - M2边界与交接见证据根lane-board.md；worker结束通知后整合、运行候选门槛及审计组，不先接UI。GUI探测首次漏载Forms的失败已留存，修正探测UIA可用／2560×1440；playwright-cli 0.1.22存在，未启动浏览器或业务实例。
 
 以下保留此前记录。

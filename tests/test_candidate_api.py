@@ -107,6 +107,29 @@ def test_v1_candidate_health_and_filtered_history_explanation_use_complete_metri
     assert (run_dir / "health.json").is_file()
 
 
+def test_unknown_source_multimonth_candidate_is_readable_but_unscored(tmp_path, monkeypatch):
+    root = tmp_path / "curated"
+    run_dir = _write_v1_candidate_run(root)
+    path = run_dir / "summary.json"
+    summary = json.loads(path.read_text(encoding="utf-8"))
+    del summary["source"]
+    path.write_text(json.dumps(summary), encoding="utf-8")
+    rows = [json.loads(line) for line in (run_dir / "metrics.jsonl").read_text(encoding="utf-8").splitlines()]
+    document = build_candidate_result(summary, rows, load_model_config("candidate-v1"))
+    (run_dir / "health-candidate-v1.json").write_text(json.dumps(document), encoding="utf-8")
+    monkeypatch.setenv("CURATED_DATA_ROOT", str(root))
+    monkeypatch.setenv("API_DATA_BACKEND", "files")
+    assert _PUBLIC_CLIENT.get("/api/v1/runs").status_code == 200
+    base = "/api/v1/projects/example/project/runs/run-candidate/"
+    params = {"model": "candidate-v1", "start_period": "2026-04", "end_period": "2026-04"}
+    health = _PUBLIC_CLIENT.get(base + "health", params=params)
+    assert health.status_code == 200, health.text
+    assert health.json()["periods"][0]["score"] is None
+    explanation = _PUBLIC_CLIENT.get(base + "health-explanation", params=params)
+    assert explanation.status_code == 200, explanation.text
+    assert explanation.json()["periods"][0]["available"] is True
+
+
 def test_candidate_optional_flag_does_not_remove_legacy_null_date_boundaries(monkeypatch):
     from project_health.api import main
     legacy = {"repo": "example/empty", "source_run_id": "empty", "period_start": None,
@@ -261,3 +284,18 @@ def test_v2_candidate_is_available_only_through_guarded_platform_route(
         assert explanation.status_code == 200, explanation.text
         assert explanation.json()["model_id"] == "candidate-v1"
         assert explanation.json()["periods"][0]["period"] == "2025-04"
+        # Lock the independent v2 reader's present-but-invalid vs absent rule.
+        candidate_path = run_dir / "health-candidate-v1.json"
+        for change in ("score", "history", "duplicate"):
+            changed = deepcopy(candidate)
+            if change == "score":
+                changed["periods"][0]["score"] = 0.0
+            elif change == "history":
+                changed["periods"][-1]["evidence"]["history_basis"]["median"] += 1
+            text = json.dumps(changed)
+            if change == "duplicate":
+                text = text[:-1] + ',"provisional":true}'
+            candidate_path.write_text(text, encoding="utf-8")
+            assert client.get(base + "/health", params={"model": "candidate-v1"}, headers=READ).status_code == 500
+            assert client.get(base + "/health-explanation", params={"model": "candidate-v1"}, headers=READ).status_code == 500
+            assert client.get("/api/v1/control/runs", headers=READ).status_code == 500
