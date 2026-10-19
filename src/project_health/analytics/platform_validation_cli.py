@@ -37,6 +37,8 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="required for model-quality-v1 validation; pass the create-only development receipt",
     )
+    parser.add_argument("--study-design", type=Path,
+                        help="M1 design-freeze.json when its SHA is declared in the new study")
     parser.add_argument("--output-file", required=True, type=Path)
     return parser
 
@@ -51,6 +53,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             model_quality_handler=evaluate_model_quality,
             development_freeze=arguments.development_freeze,
             output_file=arguments.output_file,
+            study_design=arguments.study_design,
         )
         write_platform_validation_report(report, arguments.output_file)
         development_freeze_created = None
@@ -63,6 +66,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 create_development_freeze_receipt(
                     arguments.study_manifest,
                     arguments.output_file,
+                    study_design=arguments.study_design,
                 )
             )
     except PlatformValidationError as exc:

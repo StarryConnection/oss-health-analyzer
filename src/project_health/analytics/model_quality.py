@@ -38,7 +38,8 @@ _DIGEST = re.compile(r"^[a-f0-9]{64}$")
 
 _MODEL_QUALITY_FIELDS = _STUDY_FIELDS | {"research"}
 _RESEARCH_FIELDS = frozenset(
-    {"phase", "selection", "family_groups", "group_audit", "annotator_audit"}
+    {"phase", "selection", "family_groups", "group_audit", "annotator_audit",
+     "latest_complete_period", "scope_design_sha256"}
 )
 _SELECTION_FIELDS_CANDIDATE = frozenset({"kind"})
 _SELECTION_FIELDS_RESEARCH = frozenset({"kind", "variant_id"})
@@ -61,6 +62,7 @@ def evaluate_model_quality(
     *,
     development_freeze: Path | None = None,
     output_file: Path | None = None,
+    study_design: Path | None = None,
     generated_at: datetime | None = None,
 ) -> dict[str, Any]:
     """Evaluate the fixed candidate-v1/research grid under model-quality-v1."""
@@ -72,13 +74,15 @@ def evaluate_model_quality(
         study_bytes = _read_plain_file(study_path, _MAX_STUDY_BYTES)
         raw_study = _parse_json_object(study_bytes, "study")
         study = _validate_model_quality_study(raw_study)
+        _check_study_scope(study, study_design)
         evaluator_sha256 = _model_quality_evaluator_sha256()
         grid_sha256 = _research_grid_sha256()
         development_receipt = None
+        development_freeze_sha256 = None
         if study["phase"] == "validation":
             if development_freeze is None:
                 raise PlatformValidationError("development_freeze_required")
-            development_receipt = _read_development_freeze(
+            development_receipt, development_freeze_sha256 = _read_development_freeze(
                 Path(development_freeze), study, evaluator_sha256, grid_sha256
             )
             if output_file is None:
@@ -89,6 +93,8 @@ def evaluate_model_quality(
             if os.path.lexists(target):
                 raise PlatformValidationError("output_already_exists")
             receipt_path = study_path.parent / f".{study['study_id']}.validation-reveal.json"
+            if target.resolve() == receipt_path.resolve():
+                raise PlatformValidationError("report_receipt_path_conflict")
             if os.path.lexists(receipt_path):
                 raise PlatformValidationError("validation_reveal_already_consumed")
         elif development_freeze is not None:
@@ -105,11 +111,11 @@ def evaluate_model_quality(
             _read_selected_sample(curated_path, sample, include_candidate=True)
             for sample in phase_samples
         ]
-        reference_data = _read_references(references, study)
-        if references is None:
-            reference_sha256 = None
-        else:
-            reference_sha256 = _hash_bytes(_read_plain_file(Path(references), 16 * 1024 * 1024))
+        if references is not None and Path(references).name != "references.csv":
+            raise PlatformValidationError("reference_filename_invalid")
+        reference_bytes = None if references is None else _read_plain_file(Path(references), 16 * 1024 * 1024)
+        reference_data = _read_references(references, study, payload=reference_bytes)
+        reference_sha256 = None if reference_bytes is None else _hash_bytes(reference_bytes)
         consensus, reference_counts, reference_audit = _quality_consensus(
             reference_data, study, phase_samples
         )
@@ -135,6 +141,7 @@ def evaluate_model_quality(
                     validation_gate=gate,
                     reveal_consumed=False,
                     development_receipt=development_receipt,
+                    development_freeze_sha256=development_freeze_sha256,
                     suppress_validation_metrics=not synthetic,
                 )
             reveal_receipt = {
@@ -144,9 +151,7 @@ def evaluate_model_quality(
                 "study_id": study["study_id"],
                 "study_design_sha256": study["design_sha256"],
                 "validation_manifest_sha256": _hash_bytes(study_bytes),
-                "development_freeze_sha256": _hash_bytes(
-                    _read_plain_file(Path(development_freeze), 1024 * 1024)
-                ),
+                "development_freeze_sha256": development_freeze_sha256,
                 "reference_bundle_sha256": reference_sha256,
                 "source_evidence_sha256": source_evidence_sha256,
                 "evaluator_sha256": evaluator_sha256,
@@ -172,6 +177,7 @@ def evaluate_model_quality(
                 validation_gate=gate,
                 reveal_consumed=True,
                 development_receipt=development_receipt,
+                development_freeze_sha256=development_freeze_sha256,
             )
 
         return _build_model_quality_report(
@@ -212,6 +218,25 @@ def _validate_model_quality_study(value: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(phase, str) or phase not in _RESEARCH_PHASES:
         raise PlatformValidationError("model_quality_phase_invalid")
     selection = _validate_quality_selection(research.get("selection"), phase)
+    latest = research.get("latest_complete_period")
+    if not isinstance(latest, str) or re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", latest) is None:
+        raise PlatformValidationError("latest_complete_period_invalid")
+    scope_digest = research.get("scope_design_sha256")
+    if scope_digest is not None and (not isinstance(scope_digest, str) or _DIGEST.fullmatch(scope_digest) is None):
+        raise PlatformValidationError("scope_design_sha256_invalid")
+    if not study["synthetic_fixture"]:
+        expected_window = {
+            "start": _parse_utc(_offset_month(latest, -26) + "-01T00:00:00Z", "scope_start"),
+            "end_exclusive": _parse_utc(_offset_month(latest, 1) + "-01T00:00:00Z", "scope_end"),
+        }
+        if study["window"] != expected_window or study["temporal_cutoff"] != _offset_month(latest, -11):
+            raise PlatformValidationError("model_quality_window_mismatch")
+        bounds = {"development": (_offset_month(latest, -23), _offset_month(latest, -12)),
+                  "validation": (_offset_month(latest, -11), latest)}
+        for sample in study["samples"]:
+            lower, upper = bounds[sample["partition"]]
+            if not lower <= sample["period"] <= upper:
+                raise PlatformValidationError("sample_outside_frozen_evaluation_months")
 
     group_keys = {sample["group_key"] for sample in study["samples"]}
     family_groups = research.get("family_groups")
@@ -275,6 +300,8 @@ def _validate_model_quality_study(value: Mapping[str, Any]) -> dict[str, Any]:
             "protocol_version": MODEL_QUALITY_PROTOCOL_VERSION,
             "phase": phase,
             "selection": selection,
+            "latest_complete_period": latest,
+            "scope_design_sha256": scope_digest,
             "family_groups": dict(family_groups),
             "group_audit": normalized_group_audit,
             "annotator_audit": normalized_annotators,
@@ -282,6 +309,59 @@ def _validate_model_quality_study(value: Mapping[str, Any]) -> dict[str, Any]:
         }
     )
     return study
+
+
+def _offset_month(period: str, offset: int) -> str:
+    year, month = map(int, period.split("-"))
+    index = year * 12 + month - 1 + offset
+    if not 12 <= index < 9999 * 12:
+        raise PlatformValidationError("research_scope_outside_supported_calendar")
+    return f"{index // 12:04d}-{index % 12 + 1:02d}"
+
+
+def _latest_complete_period() -> str:
+    return _offset_month(datetime.now(timezone.utc).strftime("%Y-%m"), -1)
+
+
+def _check_study_scope(study: Mapping[str, Any], path: Path | None) -> None:
+    """Bind to the M1 design when supplied, including delayed human-reference runs.
+
+    Without a pre-frozen design only a development study using the current last
+    complete month can start. Validation remains bound to its development receipt.
+    """
+    expected = study["scope_design_sha256"]
+    if expected is None:
+        if path is not None:
+            raise PlatformValidationError("undeclared_study_design")
+        if (not study["synthetic_fixture"] and study["phase"] == "development"
+                and study["latest_complete_period"] != _latest_complete_period()):
+            raise PlatformValidationError("study_endpoint_not_latest_complete_month")
+        return
+    if path is None:
+        raise PlatformValidationError("study_design_required")
+    body = _read_plain_file(Path(path), _MAX_STUDY_BYTES)
+    if _hash_bytes(body) != expected:
+        raise PlatformValidationError("study_design_hash_mismatch")
+    design = _parse_json_object(body, "study_design")
+    if design.get("protocol_version") != MODEL_QUALITY_PROTOCOL_VERSION or design.get("latest_complete_period") != study["latest_complete_period"]:
+        raise PlatformValidationError("study_design_scope_mismatch")
+    signed = dict(design)
+    signature = signed.pop("design_signature", None)
+    if signature != _canonical_sha256(signed):
+        raise PlatformValidationError("study_design_signature_mismatch")
+    for phase in ("development", "validation"):
+        entry = design.get(phase)
+        if not isinstance(entry, Mapping) or not isinstance(entry.get("repositories"), list):
+            raise PlatformValidationError("study_design_cohort_invalid")
+        repos = set(entry["repositories"])
+        lower = _offset_month(study["latest_complete_period"], -23 if phase == "development" else -11)
+        upper = _offset_month(study["latest_complete_period"], -12) if phase == "development" else study["latest_complete_period"]
+        if (entry.get("start") != lower or entry.get("end") != upper
+                or entry.get("history_start") != _offset_month(lower, -3)
+                or len(repos) > 6):
+            raise PlatformValidationError("study_design_cohort_invalid")
+        if any(s["repo"] not in repos for s in study["samples"] if s["partition"] == phase):
+            raise PlatformValidationError("sample_not_in_frozen_study_cohort")
 
 
 def _validate_quality_selection(value: Any, phase: str) -> dict[str, Any] | None:
@@ -296,6 +376,7 @@ def _validate_quality_selection(value: Any, phase: str) -> dict[str, Any] | None
         return {"kind": "candidate-v1"}
     if (
         kind == "research-prototype"
+        and phase == "validation"
         and set(value) == _SELECTION_FIELDS_RESEARCH
         and isinstance(value.get("variant_id"), str)
     ):
@@ -314,6 +395,7 @@ def create_development_freeze_receipt(
     development_report: Path,
     *,
     generated_at: datetime | None = None,
+    study_design: Path | None = None,
 ) -> Path:
     """Create the one allowed, create-only development freeze after its report exists."""
 
@@ -323,6 +405,7 @@ def create_development_freeze_receipt(
         raise PlatformValidationError("study_filename_invalid")
     raw = _parse_json_object(_read_plain_file(study_path, _MAX_STUDY_BYTES), "study")
     study = _validate_model_quality_study(raw)
+    _check_study_scope(study, study_design)
     if study["phase"] != "development":
         raise PlatformValidationError("development_freeze_phase_invalid")
     report_bytes = _read_plain_file(report_path, 16 * 1024 * 1024)
@@ -370,8 +453,9 @@ def _read_development_freeze(
     study: Mapping[str, Any],
     evaluator_sha256: str,
     grid_sha256: str,
-) -> dict[str, Any]:
-    receipt = _parse_json_object(_read_plain_file(path, 1024 * 1024), "development_freeze")
+) -> tuple[dict[str, Any], str]:
+    receipt_bytes = _read_plain_file(path, 1024 * 1024)
+    receipt = _parse_json_object(receipt_bytes, "development_freeze")
     expected_fields = {
         "schema_version", "kind", "protocol_version", "study_id",
         "study_design_sha256", "development_manifest_sha256",
@@ -410,7 +494,7 @@ def _read_development_freeze(
     ):
         raise PlatformValidationError("development_freeze_integrity_invalid")
     _parse_utc(receipt.get("created_at"), "development_freeze_created_at")
-    return receipt
+    return receipt, _hash_bytes(receipt_bytes)
 
 
 def _hash_bytes(value: bytes) -> str:
@@ -442,21 +526,26 @@ def _research_grid_sha256() -> str:
     return research_variant_grid_sha256()
 
 
-def _model_quality_evaluator_sha256() -> str:
-    from project_health.analytics import candidate_health, research_health
+# Explicit semantic dependency closure: consensus, source/time/identity checks,
+# strict curated parsing, saved-model validation and research statistics all
+# participate in a freeze. No config, data, credentials or unrelated files read.
+_EVALUATOR_SOURCES = (
+    "analytics/model_quality.py", "analytics/platform_validation.py",
+    "analytics/platform_validation_cli.py", "analytics/candidate_health.py",
+    "analytics/research_health.py", "analytics/annotations.py", "analytics/health.py",
+    "analytics/coverage.py", "analytics/resource_provenance.py",
+    "api/curated.py", "application/curated_import.py", "platforms.py", "commit_time.py",
+    "ingestion/resource_reuse.py", "ingestion/platform_window.py",
+)
 
-    paths = (
-        Path(__file__),
-        Path(_read_selected_sample.__code__.co_filename),
-        Path(__file__).with_name("platform_validation_cli.py"),
-        Path(candidate_health.__file__),
-        Path(research_health.__file__),
-    )
+
+def _model_quality_evaluator_sha256() -> str:
+    source_root = Path(__file__).parents[1]
     digest = hashlib.sha256()
-    for path in paths:
-        digest.update(path.name.encode("utf-8"))
+    for relative in _EVALUATOR_SOURCES:
+        digest.update(relative.encode("utf-8"))
         digest.update(b"\0")
-        digest.update(path.read_bytes())
+        digest.update((source_root / relative).read_bytes())
         digest.update(b"\0")
     return digest.hexdigest()
 
@@ -1151,6 +1240,7 @@ def _build_model_quality_report(
     reveal_consumed: bool,
     development_receipt: Mapping[str, Any] | None,
     suppress_validation_metrics: bool = False,
+    development_freeze_sha256: str | None = None,
 ) -> dict[str, Any]:
     from project_health.analytics.research_health import research_variants
 
@@ -1209,9 +1299,7 @@ def _build_model_quality_report(
         selection = study["selection"]
         selection_details = {
             "status": "frozen_selection",
-            "development_freeze_sha256": _hash_bytes(
-                json.dumps(development_receipt, sort_keys=True, separators=(",", ":")).encode("utf-8")
-            ) if development_receipt else None,
+            "development_freeze_sha256": development_freeze_sha256,
         }
 
     source_counts = Counter(sample["source_status"] for sample in samples)
@@ -1327,6 +1415,8 @@ def _build_model_quality_report(
         "generated_at": generated,
         "synthetic_fixture": study["synthetic_fixture"],
         "study_design_sha256": study["design_sha256"],
+        "latest_complete_period": study["latest_complete_period"],
+        "scope_design_sha256": study["scope_design_sha256"],
         "status": status,
         "decision": decision,
         "calibration_status": calibration_status,

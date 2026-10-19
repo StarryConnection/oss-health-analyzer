@@ -55,6 +55,18 @@ def test_development_compares_different_variants_on_one_frozen_reference_stratum
     assert details["selection_basis_signature"]
 
 
+def test_development_cannot_bypass_automatic_reference_gate_by_preregistering_a_prototype():
+    from project_health.analytics.model_quality import _validate_model_quality_study, PlatformValidationError
+    from test_model_quality_protocol import _identity, _study_value
+    value = _study_value(development_identity=_identity("dev/project", 101),
+                         validation_identity=_identity("holdout/project", 202), phase="development",
+                         selection={"kind": "research-prototype", "variant_id": "research-w1-r1p0"})
+    with pytest.raises(PlatformValidationError, match="development_selection_must_be_preregistered_candidate_or_empty"):
+        _validate_model_quality_study(value)
+    value["research"]["phase"] = "validation"
+    assert _validate_model_quality_study(value)["selection"]["kind"] == "research-prototype"
+
+
 def _reveal_fixture(tmp_path, monkeypatch):
     """Synthetic simulation of receipt success/failure, NOT a research minimum.
 
@@ -62,6 +74,7 @@ def _reveal_fixture(tmp_path, monkeypatch):
     all repository events and declared 'human' rows below are test-generated.
     """
     from project_health.analytics import model_quality as quality
+    monkeypatch.setattr(quality, "_latest_complete_period", lambda: "2024-01")
     from project_health.analytics.candidate_health import build_candidate_result
     from project_health.analytics.platform_validation import REFERENCE_FIELDS
     from test_model_quality_protocol import _candidate_config, _identity, _study_value
@@ -108,6 +121,10 @@ def test_successful_reveal_is_consumed_even_if_caller_changes_output_path(tmp_pa
                                              output_file=tmp_path / "result.json")
     assert result["reveal_consumed"] is True
     assert result["calibration_status"] == "unvalidated"  # no accuracy claim from this fixture
+    raw_freeze_sha = hashlib.sha256(freeze.read_bytes()).hexdigest()
+    reveal = json.loads((tmp_path / ".study-0123456789abcdef.validation-reveal.json").read_text(encoding="utf-8"))
+    assert reveal["development_freeze_sha256"] == raw_freeze_sha
+    assert result["selection_details"]["development_freeze_sha256"] == raw_freeze_sha
     with pytest.raises(quality.PlatformValidationError, match="validation_reveal_already_consumed"):
         quality.evaluate_model_quality(study, curated, refs, development_freeze=freeze,
                                         output_file=tmp_path / "different-result.json")

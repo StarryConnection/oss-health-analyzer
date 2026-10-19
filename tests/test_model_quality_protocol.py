@@ -53,7 +53,7 @@ def _study_value(
             "sample_id": "development-sample",
             "repo": development_identity["path"],
             "source_run_id": "not-read-development-run",
-            "period": "2023-12",
+            "period": "2023-01",
             "curated_schema_version": 2,
             "repository_identity": development_identity,
         },
@@ -92,13 +92,13 @@ def _study_value(
         "protocol_version": MODEL_QUALITY_PROTOCOL_VERSION,
         "reference_version": REFERENCE_VERSION,
         "window": {
-            "start": "2023-12-01T00:00:00Z",
+            "start": "2021-11-01T00:00:00Z",
             "end_exclusive": "2024-02-01T00:00:00Z",
         },
         "split": {
             "split_version": 1,
             "assignment_version": "explicit-group-temporal-v1",
-            "temporal_cutoff": "2024-01",
+            "temporal_cutoff": "2023-02",
             "groups": groups,
         },
         "samples": samples,
@@ -106,6 +106,8 @@ def _study_value(
         "research": {
             "phase": phase,
             "selection": selection,
+            "latest_complete_period": "2024-01",
+            "scope_design_sha256": None,
             "family_groups": families,
             "group_audit": audit,
             "annotator_audit": {"a-0000000000000001": "independent"},
@@ -263,7 +265,9 @@ def test_development_freeze_receipt_is_create_only_and_bound_to_report(tmp_path:
 def test_validation_without_real_minimum_never_consumes_reveal(
     tmp_path: Path,
     synthetic: bool,
+    monkeypatch,
 ) -> None:
+    monkeypatch.setattr("project_health.analytics.model_quality._latest_complete_period", lambda: "2024-01")
     curated_run, summary = _create_curated_run(
         tmp_path / "fixture-run", repo="holdout/project", remote_id=202,
         run_id="synthetic-validation-run", commit_count=4,

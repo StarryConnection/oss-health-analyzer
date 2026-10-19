@@ -180,6 +180,7 @@ def evaluate_study(
     model_quality_handler: Callable[..., dict[str, Any]] | None = None,
     development_freeze: Path | None = None,
     output_file: Path | None = None,
+    study_design: Path | None = None,
     generated_at: datetime | None = None,
 ) -> dict[str, Any]:
     """Dispatch only the frozen v1 protocol or the fixed model-quality-v1 evaluator."""
@@ -190,8 +191,8 @@ def evaluate_study(
     study = _parse_json_object(_read_plain_file(study_path, _MAX_STUDY_BYTES), "study")
     protocol = study.get("protocol_version")
     if protocol == PROTOCOL_VERSION:
-        if development_freeze is not None:
-            raise PlatformValidationError("development_freeze_not_supported_for_legacy_protocol")
+        if development_freeze is not None or study_design is not None:
+            raise PlatformValidationError("research_freeze_not_supported_for_legacy_protocol")
         return evaluate_platform_validation(
             study_path, curated_root, references, generated_at=generated_at
         )
@@ -205,6 +206,7 @@ def evaluate_study(
         references,
         development_freeze=development_freeze,
         output_file=output_file,
+        study_design=study_design,
         generated_at=generated_at,
     )
 
@@ -577,7 +579,7 @@ def _read_candidate_sample(
     }
 
 
-def _read_references(path: Path | None, study: Mapping[str, Any]) -> dict[str, Any]:
+def _read_references(path: Path | None, study: Mapping[str, Any], *, payload: bytes | None = None) -> dict[str, Any]:
     if path is None:
         return {
             "available": False,
@@ -591,7 +593,9 @@ def _read_references(path: Path | None, study: Mapping[str, Any]) -> dict[str, A
         raise PlatformValidationError("reference_filename_invalid")
     if study["reference_version"] != REFERENCE_VERSION:
         raise PlatformValidationError("reference_version_missing")
-    body = _read_plain_file(reference_path, 16 * 1024 * 1024)
+    body = _read_plain_file(reference_path, 16 * 1024 * 1024) if payload is None else payload
+    if not isinstance(body, bytes) or len(body) > 16 * 1024 * 1024:
+        raise PlatformValidationError("reference_bundle_invalid")
     try:
         text = body.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
