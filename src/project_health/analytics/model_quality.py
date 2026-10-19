@@ -546,7 +546,8 @@ def _attach_quality_predictions(samples: Sequence[dict[str, Any]]) -> None:
         score_research_variants,
     )
 
-    variant_ids = [variant["variant_id"] for variant in research_variants()]
+    variant_definitions = {variant["variant_id"]: variant for variant in research_variants()}
+    variant_ids = list(variant_definitions)
     run_predictions: dict[tuple[str, str, str], tuple[dict[str, Any], dict[str, Any]]] = {}
     for sample in samples:
         predictions: dict[str, dict[str, Any] | None] = {
@@ -597,7 +598,9 @@ def _attach_quality_predictions(samples: Sequence[dict[str, Any]]) -> None:
             if predictions[variant_id] is not None:
                 variant = predictions[variant_id]
                 variant["parameter_signature"] = _canonical_sha256(
-                    {"version": "model-quality-research-v1", "variant": variant_id}
+                    {"version": "model-quality-research-v1",
+                     "parameters": variant_definitions[variant_id],
+                     "evidence_model": candidate_document["model"]}
                 )
         sample["_quality_predictions"] = predictions
         sample["_quality_eligible"] = (
@@ -725,7 +728,7 @@ def _quality_pair_comparisons(
     include_bootstrap: bool = False,
     preflight_only: bool = False,
 ) -> list[dict[str, Any]]:
-    grouped: dict[tuple[tuple[str, ...], tuple[str, ...]], list[dict[str, Any]]] = defaultdict(list)
+    grouped: dict[tuple[str, str, tuple[str, ...], tuple[str, ...]], list[dict[str, Any]]] = defaultdict(list)
     for sample in samples:
         reference = consensus.get(sample["sample_id"])
         if not isinstance(reference, Mapping) or reference.get("consensus_level") not in _QUALITY_LEVELS:
@@ -747,7 +750,8 @@ def _quality_pair_comparisons(
         right_subitems = right.get("subitem_availability")
         if left_components != right_components or left_subitems != right_subitems:
             continue
-        key = (left_components, tuple(left_subitems or ()))
+        key = (left["parameter_signature"], right["parameter_signature"],
+               left_components, tuple(left_subitems or ()))
         grouped[key].append(
             {
                 "actual": reference["consensus_level"],
@@ -757,11 +761,19 @@ def _quality_pair_comparisons(
             }
         )
     result = []
-    for (components, subitems), rows in sorted(grouped.items()):
+    for (left_signature, right_signature, components, subitems), rows in sorted(grouped.items()):
         item: dict[str, Any] = {
             "comparison_signature": _canonical_sha256(
-                {"components": components, "subitems": subitems}
+                {"left_parameters": left_signature, "right_parameters": right_signature,
+                 "components": components, "subitems": subitems}
             ),
+            # Development compares variants on the same frozen reference model
+            # and evidence stratum, but each actual pair retains both signatures.
+            "selection_basis_signature": _canonical_sha256(
+                {"left_parameters": left_signature, "components": components, "subitems": subitems}
+            ),
+            "left_parameter_signature": left_signature,
+            "right_parameter_signature": right_signature,
             "component_availability": list(components),
             "subitem_availability": list(subitems),
             "paired_sample_count": len(rows),
@@ -1056,13 +1068,13 @@ def _development_selection(
             samples, consensus, "candidate-v1", variant_id
         )
         eligible = {
-            item["comparison_signature"]
+            item["selection_basis_signature"]
             for item in comparisons
             if _quality_group_has_minimum(item)
         }
         eligible_signatures = eligible if eligible_signatures is None else eligible_signatures & eligible
         variant_comparisons[variant_id] = {
-            item["comparison_signature"]: item for item in comparisons
+            item["selection_basis_signature"]: item for item in comparisons
         }
     exposure_status = [
         study["group_audit"][key]["tuning_exposure"]
@@ -1111,7 +1123,7 @@ def _development_selection(
         "variant_id": winner[3],
     }, {
         "status": "selected_by_development_rule",
-        "comparison_signature": signature,
+        "selection_basis_signature": signature,
         "selection_gate": {
             "minimum_repository_families": _QUALITY_MIN_GROUPS,
             "minimum_paired_months": _QUALITY_MIN_PAIRS,
