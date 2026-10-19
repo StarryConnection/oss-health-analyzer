@@ -2,7 +2,7 @@
 
 ## 当前结论
 
-M1基线/协议冻结完成；M2实现与独立审查进行中，M3及后续尚未开始。没有准确率、真实健康校准或线上预测改善结论。按[批准计划](../plans/model_optimization.md)串行执行。
+M1基线/协议冻结与M2实现/独立审查完成；M3及后续尚未完成。没有准确率、真实健康校准或线上预测改善结论。按[批准计划](../plans/model_optimization.md)串行执行。
 
 ## M1：基线与保护
 
@@ -41,12 +41,12 @@ M1基线/协议冻结完成；M2实现与独立审查进行中，M3及后续尚�
 - 修复第一次定向9 failed/23 passed（归一化window实际为datetime却误用字符串比较），保留原日志并按已有类型修正；随后32 passed。最终扩大M2定向 **107 passed/1环境skip/exit0**，3.81秒（`m2-evaluation-review-fixes-final.log`），另真实CLI两协议空合成研究/不可覆盖输出 **2 passed/exit0**；保护100项再核对全同。以上均为软件验证，不是真人/真实效果。
 - 已提供b15986d至c40955f完整差异，Luna/max补审旧v1接缝未发现回归；第二轮六项总体成立，但仍BLOCK两项：无身份scope可正式进入研究、开发manifest摘要仍双读。b9d1797已修：无scope或只有路径级scope只能真实诊断；正式选择/冻结/揭盲均要求身份授权及匹配当前字节。v2完整身份与GitHub registry逐字段核对；v1须有显式审计的稳定ID+整运行快照绑定，不能凭名字自动补身份。
 - 原M1设计保持不变，从已核12公开metadata生成 `research/design-identity-freeze.json`，含父设计/metadata SHA和12个完整GitHub身份；当前无v1运行绑定，不能据此声称真实数据正式合格。后续只有受控官方采集与审计后，才可生成新的绑定scope。开发manifest解析与receipt SHA复用首次字节快照。
-- 此轮扩大联合定向 **117 passed/1同类环境skip/exit0**，4.94秒（`m2-authority-final.log`）；提交b9d1797后事务/身份定向32 passed/1环境skip，2.46秒。100保护SHA再次全同。第三轮有界只读复查进行中，M2整体未标完成。
+- 此轮扩大联合定向 **117 passed/1同类环境skip/exit0**，4.94秒（`m2-authority-final.log`）；提交b9d1797后事务/身份定向32 passed/1环境skip，2.46秒。100保护SHA再次全同。第三轮有界只读复查 `m2-evaluation-review-round1.5f3be739.03c0c083.md` 为OK with notes，无剩余P1/P2；旧v1接缝补审未发现回归，动态结果由主代理执行而非reviewer复跑。M2实现冻结，允许进入M3。
 - 研究driver新增输出/输入祖先链接检查，防止resolve掩盖链接；保护100项再次实测全同，M1基线输出不变。
 
 ## 待补证据/未完成
 
 - 验证仓既往调参暴露与维护者家族核实，未取得独立性证据时正式质量门槛不能通过。
 - 尚无本轮活动补采、完整长序列或独立自愿真人参考。
-- M2评估实现及主树定向复验已完成，需独立审查及必要修复后才可冻结；新增 `analytics/model_quality.py` 是已批准的实现布局调整，旧platform_validation保留最小严格读入接缝/显式dispatch，目标和门槛不变。M3参考材料、M4一次验证、M5产品与M6验收仍待执行。
+- M2已实现、定向验证并通过独立审查，源码修复冻结至b9d1797；新增 `analytics/model_quality.py` 是已批准的实现布局调整，旧platform_validation保留最小严格读入接缝/显式dispatch。M3参考材料、M4一次验证、M5产品与M6验收待执行。
 - 本轮未运行全量Python/前端测试，未做浏览器、原生、新EXE或线上前瞻验证；旧轮次数字不作为本轮结果。
