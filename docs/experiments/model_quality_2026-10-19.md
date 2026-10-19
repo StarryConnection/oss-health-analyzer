@@ -35,7 +35,11 @@ M1基线/协议冻结完成；M2实现与独立审查进行中，M3及后续尚�
 - 预警最终与旧模型/协议、driver边界联合定向 **80 passed / 1环境skip / exit0**，2.42秒，见 `logs/m2-alerts-final.log`。skip仅Windows无创建符号链接权限，普通目标越界/根目录边界测试均通过，未弱化断言；此轮不含新研究协议。
 - 评估worker已交接a24d897（主树限定集成为389a535），6文件；worker合成定向22 passed，主代理整合后独立执行85 passed/1同类环境skip（`m2-integrated-first.log`）。worker曾在D盘短临时目录测试，不符合项目产物位置约定；原失败日志保留，主代理改用仓库内短build/mq2-* basetemp，不把外部临时目录当项目交付或擅自清理。
 - 主代理发现并以红测证实：新配对分层遗漏真实参数签名，会把不同candidate内嵌参数混池。已按左右完整参数+组件/子项分组，开发网格选择另绑定相同参考模型的分层，研究参数签名含完整定义及继承的证据模型。补充合法开发选择和一次揭盲成功/失败保留receipt用例；后两项仅以测试期缩小样本门槛模拟非合成分支，所有事件和声明真人行均为测试生成，不是研究数据/效果证据。
-- 修复后主树联合定向 **89 passed/1环境skip/exit0**，2.31秒（`m2-integrated-second.log`）；CLI help、相关compile、100项保护复核通过。新评估协议独立只读审查尚在进行，M2整体未标完成。
+- 参数分层修复后主树联合定向89 passed/1环境skip/exit0，2.31秒（`m2-integrated-second.log`）；CLI help、相关compile、100项保护复核通过。
+- 新评估协议独立首审BLOCK：4项P1（参数合池、开发预选prototype绕门槛、共识/校验依赖未进源码冻结、未强制批准月份几何）及2项P2（解析内容与SHA双读错配、报告路径可冲突揭盲receipt）。主代理确认六项有效，参数合池d88d1a3已修，其余及原始freeze SHA统一在c40955f修复；首审全文见 `m2-evaluation-review-round1.md`。
+- 新严格scope字段/`--study-design`绑定M1文件原始SHA、签名、名单、12+12月及历史3月边界；无预冻结文件的新开发只接受当前最近完整月，已有M1冻结可跨月等待真人。evaluator显式冻结15个语义依赖源码；参考及freeze解析与SHA使用同一快照；路径冲突在消费揭盲前拒绝。未改M1已签名协议，具体实现接口见[使用说明](../model_quality_usage.md)。
+- 修复第一次定向9 failed/23 passed（归一化window实际为datetime却误用字符串比较），保留原日志并按已有类型修正；随后32 passed。最终扩大M2定向 **107 passed/1环境skip/exit0**，3.81秒（`m2-evaluation-review-fixes-final.log`），另真实CLI两协议空合成研究/不可覆盖输出 **2 passed/exit0**；保护100项再核对全同。以上均为软件验证，不是真人/真实效果。
+- 已提供b15986d至c40955f完整差异与六项修复差异，供Luna/max只读复查及补旧v1接缝差异审查；复查进行中，M2整体尚未标完成。
 - 研究driver新增输出/输入祖先链接检查，防止resolve掩盖链接；保护100项再次实测全同，M1基线输出不变。
 
 ## 待补证据/未完成
