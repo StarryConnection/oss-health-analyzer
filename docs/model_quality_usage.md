@@ -9,12 +9,16 @@
 - `phase`：development或validation。
 - `selection`：开发只允许null（有足量参考后自动选择）或显式预注册 `{"kind":"candidate-v1"}`；不能在开发输入中直接指定研究网格赢家。验证必须是开发receipt冻结的candidate或 `{"kind":"research-prototype","variant_id":"<固定9组之一>"}`。
 - `latest_complete_period`：M1冻结的L（本轮2026-09）。真实研究的全局窗口含历史，固定L-26月初至L+1月初；cutoff固定L-11；开发样本只在L-23..L-12，验证只在L-11..L。历史三月存在运行完整指标中，不作为额外评价样本。
-- `scope_design_sha256`：M1 `design-freeze.json` **原始字节**SHA256；同时向CLI传 `--study-design`。校验冻结端点、两组名单、12月评价与此前3月历史边界，拒绝未批准仓库。标注等待跨月时仍使用此文件，不按新日期挪窗口。
+- `scope_design_sha256`：M1身份增强scope文件的**原始字节**SHA256；同时向CLI传 `--study-design`。原 `design-freeze.json` 不覆盖：`scripts/evaluate_model_quality.py --freeze-identities` 从原设计和已实测的 `public-identities.json` 生成 `design-identity-freeze.json`，绑定父设计/公开metadata SHA及完整GitHub身份注册表。校验冻结端点、两组名单、12月评价与此前3月历史边界；同路径异平台/实例/稳定ID拒绝。标注等待跨月仍使用冻结端点，不按新日期挪窗口。
 - `family_groups`：每个稳定仓库group key映射到不透明SHA256 family key，同家族不能跨两组。
 - `group_audit`：每个group包含 `identity_status`（verified/unverified）和 `tuning_exposure`（audited_unexposed/known_exposed/unknown）。真实验证要求已核身份和未调参暴露；公开metadata或未检索命中不能自动证明后者。
 - `annotator_audit`：匿名token映射independent/non_independent/unknown；每个真实评价月至少两名已核独立真人，AI不投票，unknown/并列不进入有效标签。
 
-无显式M1冻结时，开发只能从当前最近完整UTC月建立端点；这条通用路径不代替本轮明确名单/范围授权。validation始终需要开发receipt，不能任意改变冻结设计。合成可用小窗口验证软件，状态只能synthetic_only/not_assessed/unvalidated，不能满足真实门槛。
+无显式M1身份授权，或只有旧路径级设计时，真实研究只可诊断；即使其他样本/标签门槛满足，也不能自动选参、创建正式开发冻结或消费揭盲。validation始终需要同设计开发receipt，并再次核验身份。
+
+身份注册表 `identity_registry` 必须与两组名单完全对应，身份为canonical六字段、公开GitHub官方实例，稳定ID不重复。v2成果完整身份须逐字段匹配。v1成果不因repo路径相同就推断稳定ID；正式使用须在新scope的 `legacy_run_bindings` 明确绑定 `{repo,source_run_id}` 的规范JSON SHA键，值为完整 `repository_identity` 与严格读取的整运行 `source_evidence_sha256`。这些绑定必须来自本轮受控官方GitHub采集及身份核对；不能自动给未知旧成果补身份。增加绑定生成新scope文件/签名，不回写M1原文件。字节绑定是研究者审计记录，不是远端真实性的数字证明，仍需来源审计。
+
+合成可用小窗口验证软件，状态只能synthetic_only/not_assessed/unvalidated，不能满足真实门槛。
 
 ## 命令
 
@@ -23,7 +27,7 @@
 ```powershell
 python -m project_health.analytics.platform_validation_cli `
   --study-manifest <本轮研究目录>/study-manifest.json `
-  --study-design <本轮证据目录>/research/design-freeze.json `
+  --study-design <本轮证据目录>/research/<身份及必要v1运行绑定的冻结scope.json> `
   --curated-root <本轮隔离curated根> `
   --references <本轮新参考目录>/references.csv `
   --output-file <新的report.json>

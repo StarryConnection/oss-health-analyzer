@@ -199,14 +199,56 @@ def verify_protection(output_root: Path) -> None:
             raise ValueError("protected file changed")
 
 
+def freeze_identity_scope(repo_root: Path, output_root: Path) -> Path:
+    """Enrich (never overwrite) the M1 scope with its checked public GitHub IDs."""
+    from project_health.platforms import repository_identity
+    repo_root = repo_root.resolve()
+    if not _contained_without_reparse(output_root.absolute(), repo_root / "build/acceptance"):
+        raise ValueError("identity scope must stay inside the acceptance root")
+    research = output_root / "research"
+    for path in (research / "design-freeze.json", research / "public-identities.json"):
+        if not _contained_without_reparse(path.absolute(), repo_root / "build/acceptance"):
+            raise ValueError("identity source path is not safe")
+    design_bytes, _ = _read_source_file(research / "design-freeze.json")
+    metadata_bytes, _ = _read_source_file(research / "public-identities.json")
+    design = _parse_object(design_bytes, "design-freeze.json")
+    old_signature = design.pop("design_signature", None)
+    if old_signature != digest(json.dumps(design, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()):
+        raise ValueError("parent design signature is invalid")
+    metadata = json.loads(metadata_bytes)
+    approved = set(DEVELOPMENT + VALIDATION)
+    if not isinstance(metadata, list) or len(metadata) != len(approved):
+        raise ValueError("public identity snapshot is incomplete")
+    registry = {}
+    for item in metadata:
+        if (not isinstance(item, dict) or item.get("repo") not in approved
+                or item["repo"] in registry or item.get("status") != "verified_public"
+                or item.get("fork") is not False):
+            raise ValueError("public identity snapshot is not eligible")
+        registry[item["repo"]] = repository_identity("github", "https://github.com",
+            item["remote_id"], item["repo"], "public")
+    if len({identity["repository_id"] for identity in registry.values()}) != len(approved):
+        raise ValueError("repository identities are not unique")
+    design.update(parent_design_sha256=digest(design_bytes),
+                  public_metadata_sha256=digest(metadata_bytes), identity_registry=registry,
+                  legacy_run_bindings={})
+    design["design_signature"] = digest(json.dumps(design, sort_keys=True, separators=(",", ":"), allow_nan=False).encode())
+    target = research / "design-identity-freeze.json"
+    write_new(target, design)
+    return target
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo-root", type=Path, required=True)
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--metadata", action="store_true", help="check only allowlisted public GitHub identities")
     parser.add_argument("--verify-protection", action="store_true")
+    parser.add_argument("--freeze-identities", action="store_true", help="write a new scope from M1 checked public IDs")
     args = parser.parse_args()
-    if args.verify_protection:
+    if args.freeze_identities:
+        print(freeze_identity_scope(args.repo_root, args.output_root))
+    elif args.verify_protection:
         verify_protection(args.output_root)
         print("protected hashes unchanged")
     else:

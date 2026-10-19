@@ -74,7 +74,7 @@ def evaluate_model_quality(
         study_bytes = _read_plain_file(study_path, _MAX_STUDY_BYTES)
         raw_study = _parse_json_object(study_bytes, "study")
         study = _validate_model_quality_study(raw_study)
-        _check_study_scope(study, study_design)
+        study["_authorized_scope"] = _check_study_scope(study, study_design)
         evaluator_sha256 = _model_quality_evaluator_sha256()
         grid_sha256 = _research_grid_sha256()
         development_receipt = None
@@ -113,6 +113,7 @@ def evaluate_model_quality(
         ]
         if references is not None and Path(references).name != "references.csv":
             raise PlatformValidationError("reference_filename_invalid")
+        study["_m1_identity_scope_verified"] = _quality_scope_verified(study, samples)
         reference_bytes = None if references is None else _read_plain_file(Path(references), 16 * 1024 * 1024)
         reference_data = _read_references(references, study, payload=reference_bytes)
         reference_sha256 = None if reference_bytes is None else _hash_bytes(reference_bytes)
@@ -323,11 +324,12 @@ def _latest_complete_period() -> str:
     return _offset_month(datetime.now(timezone.utc).strftime("%Y-%m"), -1)
 
 
-def _check_study_scope(study: Mapping[str, Any], path: Path | None) -> None:
+def _check_study_scope(study: Mapping[str, Any], path: Path | None) -> dict[str, Any] | None:
     """Bind to the M1 design when supplied, including delayed human-reference runs.
 
-    Without a pre-frozen design only a development study using the current last
-    complete month can start. Validation remains bound to its development receipt.
+    Without a pre-frozen identity design only diagnostic development using the
+    current last complete month can start. Formal selection/reveal also requires
+    full GitHub identities or explicit byte-bound legacy run identities.
     """
     expected = study["scope_design_sha256"]
     if expected is None:
@@ -336,7 +338,7 @@ def _check_study_scope(study: Mapping[str, Any], path: Path | None) -> None:
         if (not study["synthetic_fixture"] and study["phase"] == "development"
                 and study["latest_complete_period"] != _latest_complete_period()):
             raise PlatformValidationError("study_endpoint_not_latest_complete_month")
-        return
+        return None  # unbound studies are diagnostic-only, never formal selection/reveal
     if path is None:
         raise PlatformValidationError("study_design_required")
     body = _read_plain_file(Path(path), _MAX_STUDY_BYTES)
@@ -362,6 +364,56 @@ def _check_study_scope(study: Mapping[str, Any], path: Path | None) -> None:
             raise PlatformValidationError("study_design_cohort_invalid")
         if any(s["repo"] not in repos for s in study["samples"] if s["partition"] == phase):
             raise PlatformValidationError("sample_not_in_frozen_study_cohort")
+    registry = design.get("identity_registry")
+    if registry is None:
+        return None  # the original path-only M1 scope remains usable for diagnostics
+    from project_health.platforms import validate_repository_identity
+    approved = set(design["development"]["repositories"]) | set(design["validation"]["repositories"])
+    if not isinstance(registry, Mapping) or set(registry) != approved:
+        raise PlatformValidationError("study_identity_registry_invalid")
+    stable_ids = set()
+    for repo, value in registry.items():
+        identity = validate_repository_identity(value)
+        if (identity["platform"] != "github" or identity["instance_url"] != "https://github.com"
+                or identity["visibility"] != "public" or identity["path"] != repo
+                or identity["repository_id"] in stable_ids):
+            raise PlatformValidationError("study_identity_registry_invalid")
+        stable_ids.add(identity["repository_id"])
+    for sample in study["samples"]:
+        if (sample["curated_schema_version"] == 2
+                and sample["repository_identity"] != registry[sample["repo"]]):
+            raise PlatformValidationError("repository_identity_outside_authorized_scope")
+    bindings = design.get("legacy_run_bindings", {})
+    if not isinstance(bindings, Mapping):
+        raise PlatformValidationError("legacy_run_bindings_invalid")
+    for key, item in bindings.items():
+        if (not isinstance(key, str) or _DIGEST.fullmatch(key) is None or not isinstance(item, Mapping)
+                or set(item) != {"repository_identity", "source_evidence_sha256"}
+                or item["repository_identity"] not in registry.values()
+                or not isinstance(item["source_evidence_sha256"], str)
+                or _DIGEST.fullmatch(item["source_evidence_sha256"]) is None):
+            raise PlatformValidationError("legacy_run_bindings_invalid")
+    return design
+
+
+def _quality_scope_verified(study: Mapping[str, Any], samples: Sequence[Mapping[str, Any]]) -> bool:
+    scope = study.get("_authorized_scope")
+    if not isinstance(scope, Mapping) or not samples:
+        return False
+    for sample in samples:
+        identity = scope["identity_registry"][sample["repo"]]
+        if sample["curated_schema_version"] == 2:
+            if sample["repository_identity"] != identity:
+                return False
+        else:
+            # v1 has no intrinsic remote ID. Formal use needs an explicit audited
+            # binding of this exact aggregate snapshot to the approved GitHub ID.
+            key = _canonical_sha256({"repo": sample["repo"], "source_run_id": sample["source_run_id"]})
+            binding = scope.get("legacy_run_bindings", {}).get(key)
+            if (not isinstance(binding, Mapping) or binding["repository_identity"] != identity
+                    or binding["source_evidence_sha256"] != sample["source_evidence_sha256"]):
+                return False
+    return True
 
 
 def _validate_quality_selection(value: Any, phase: str) -> dict[str, Any] | None:
@@ -403,9 +455,10 @@ def create_development_freeze_receipt(
     report_path = Path(development_report)
     if study_path.name != "study-manifest.json":
         raise PlatformValidationError("study_filename_invalid")
-    raw = _parse_json_object(_read_plain_file(study_path, _MAX_STUDY_BYTES), "study")
+    study_bytes = _read_plain_file(study_path, _MAX_STUDY_BYTES)
+    raw = _parse_json_object(study_bytes, "study")
     study = _validate_model_quality_study(raw)
-    _check_study_scope(study, study_design)
+    authorized_scope = _check_study_scope(study, study_design)
     if study["phase"] != "development":
         raise PlatformValidationError("development_freeze_phase_invalid")
     report_bytes = _read_plain_file(report_path, 16 * 1024 * 1024)
@@ -417,6 +470,9 @@ def create_development_freeze_receipt(
         or report.get("study_design_sha256") != study["design_sha256"]
     ):
         raise PlatformValidationError("development_report_mismatch")
+    if (not study["synthetic_fixture"]
+            and (authorized_scope is None or report.get("m1_identity_scope_verified") is not True)):
+        raise PlatformValidationError("m1_scope_required_for_freeze")
     selection = report.get("development_selection")
     if selection is None:
         raise PlatformValidationError("development_selection_unavailable")
@@ -433,7 +489,7 @@ def create_development_freeze_receipt(
         "protocol_version": MODEL_QUALITY_PROTOCOL_VERSION,
         "study_id": study["study_id"],
         "study_design_sha256": study["design_sha256"],
-        "development_manifest_sha256": _hash_bytes(_read_plain_file(study_path, _MAX_STUDY_BYTES)),
+        "development_manifest_sha256": _hash_bytes(study_bytes),
         "development_report_sha256": _hash_bytes(report_bytes),
         "development_report_path": str(report_path.resolve()),
         "development_evidence_sha256": report.get("source_evidence_sha256"),
@@ -768,6 +824,8 @@ def _quality_evaluation_gate(
     reasons = []
     if is_synthetic:
         reasons.append("synthetic_fixture_cannot_validate")
+    if study.get("_m1_identity_scope_verified") is not True:
+        reasons.append("m1_identity_scope_unverified")
     if group_audit["repository_family_count"] < _QUALITY_MIN_GROUPS:
         reasons.append("validation_repository_family_minimum_not_met")
     if not identity_ok:
@@ -1139,6 +1197,8 @@ def _development_selection(
 ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     from project_health.analytics.research_health import research_variants
 
+    if not study["synthetic_fixture"] and study.get("_m1_identity_scope_verified") is not True:
+        return None, {"status": "not_selected_insufficient_evidence", "reasons": ["m1_identity_scope_unverified"]}
     if study["selection"] is not None:
         return dict(study["selection"]), {"status": "pre_registered_candidate"}
     if study["synthetic_fixture"]:
@@ -1331,6 +1391,8 @@ def _build_model_quality_report(
         "create_only_receipts_are_local_integrity_controls_not_signed_attestations",
         "receipt_lock_is_scoped_to_the_manifest_directory",
     }
+    if study.get("_m1_identity_scope_verified") is not True:
+        limitations.add("m1_identity_scope_unverified_diagnostic_only")
     if study["synthetic_fixture"]:
         limitations.add("synthetic_fixture_never_establishes_real_calibration")
     if reference_counts["provided_ai_annotation_count"]:
@@ -1417,6 +1479,7 @@ def _build_model_quality_report(
         "study_design_sha256": study["design_sha256"],
         "latest_complete_period": study["latest_complete_period"],
         "scope_design_sha256": study["scope_design_sha256"],
+        "m1_identity_scope_verified": study.get("_m1_identity_scope_verified") is True,
         "status": status,
         "decision": decision,
         "calibration_status": calibration_status,

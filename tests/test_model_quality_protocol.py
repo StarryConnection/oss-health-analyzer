@@ -314,6 +314,11 @@ def test_validation_without_real_minimum_never_consumes_reveal(
         ),
         encoding="utf-8",
     )
+    if not synthetic:
+        with pytest.raises(PlatformValidationError, match="m1_scope_required_for_freeze"):
+            create_development_freeze_receipt(development_path, development_report)
+        assert not (tmp_path / f".{STUDY_ID}.development-freeze.json").exists()
+        return  # Real studies cannot reach validation through an unbound toy scope.
     freeze = create_development_freeze_receipt(development_path, development_report)
 
     validation_path = tmp_path / "study-manifest.json"
@@ -349,7 +354,4 @@ def test_validation_without_real_minimum_never_consumes_reveal(
     assert report["reveal_consumed"] is False
     assert report["sample_counts"]["candidate_document_present_count"] == 1
     assert "research-w1-r0p5" not in report["research_prototypes"]
-    if not synthetic:
-        assert report["references"]["usable_consensus_count"] == 0
-        assert "independent_reference_audit_incomplete" in report["validation_preflight"]["reasons"]
     assert not (tmp_path / f".{STUDY_ID}.validation-reveal.json").exists()

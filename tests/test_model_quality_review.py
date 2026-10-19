@@ -46,7 +46,7 @@ def test_development_compares_different_variants_on_one_frozen_reference_stratum
         samples.append({"sample_id": sample_id, "group_key": group, "family_key": group,
                         "_quality_eligible": True, "_quality_predictions": predictions})
         consensus[sample_id] = {"consensus_level": label}
-    study = {"selection": None, "synthetic_fixture": False,
+    study = {"selection": None, "synthetic_fixture": False, "_m1_identity_scope_verified": True,
              "family_groups": {f"group-{i}": f"group-{i}" for i in range(6)},
              "group_audit": {f"group-{i}": {"identity_status": "verified", "tuning_exposure": "known_exposed"} for i in range(6)}}
     selection, details = _development_selection(study, samples, consensus,
@@ -75,6 +75,10 @@ def _reveal_fixture(tmp_path, monkeypatch):
     """
     from project_health.analytics import model_quality as quality
     monkeypatch.setattr(quality, "_latest_complete_period", lambda: "2024-01")
+    # Scope authorization is deliberately simulated for this receipt-only unit
+    # fixture; separate integrity tests exercise the real identity/scope gates.
+    monkeypatch.setattr(quality, "_check_study_scope", lambda *args: {"test_authority": True})
+    monkeypatch.setattr(quality, "_quality_scope_verified", lambda *args: True)
     from project_health.analytics.candidate_health import build_candidate_result
     from project_health.analytics.platform_validation import REFERENCE_FIELDS
     from test_model_quality_protocol import _candidate_config, _identity, _study_value
@@ -98,6 +102,7 @@ def _reveal_fixture(tmp_path, monkeypatch):
               "phase": "development", "study_id": study["study_id"],
               "study_design_sha256": checked["design_sha256"],
               "development_selection": {"kind": "candidate-v1"},
+              "m1_identity_scope_verified": True,
               "source_evidence_sha256": "b" * 64, "reference_bundle_sha256": None,
               "evaluator_sha256": quality._model_quality_evaluator_sha256(),
               "prototype_grid_sha256": quality._research_grid_sha256()}
