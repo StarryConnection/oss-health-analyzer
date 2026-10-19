@@ -11,6 +11,10 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from project_health import __version__
+from project_health.analytics.candidate_health import (
+    CandidateHealthError,
+    candidate_signature_material,
+)
 from project_health.analytics.coverage import build_coverage
 from project_health.analytics.health_explanation import explain_health
 
@@ -309,7 +313,13 @@ def curated_health(
     """Return health data for an optional inclusive period range."""
 
     try:
-        return get_health(owner, repo, run_id, start_period, end_period, model)
+        health = get_health(owner, repo, run_id, start_period, end_period, model)
+        if model == "candidate-v1":
+            try:
+                health["signature_material"] = candidate_signature_material(health)
+            except CandidateHealthError as exc:
+                raise CuratedDataError(500, "candidate signature material is invalid") from exc
+        return health
     except CuratedDataError as exc:
         raise _handle_curated_error(exc) from exc
 

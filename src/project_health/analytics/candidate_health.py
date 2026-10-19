@@ -114,6 +114,7 @@ _HISTORY_FIELDS = frozenset(
 )
 _SIGNATURE_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 _PERIOD_PATTERN = re.compile(r"^(\d{4})-(\d{2})$")
+_SIGNATURE_MATERIAL_MAX_BYTES = 16 * 1024 * 1024
 
 
 class CandidateHealthError(ValueError):
@@ -216,6 +217,38 @@ def select_candidate_periods(
     result["periods"] = selected
     _set_aggregates(result, selected, _model_from_document(document))
     return result
+
+
+def candidate_signature_material(document: Mapping[str, Any]) -> dict[str, Any]:
+    """Build bounded canonical JSON text for an already validated candidate view."""
+
+    if not isinstance(document, Mapping):
+        raise CandidateHealthError("candidate health document must be an object")
+    model = _model_from_document(document)
+    periods = document.get("periods")
+    if not isinstance(periods, list):
+        raise CandidateHealthError("candidate periods are invalid")
+
+    model_text = _canonical_json(model)
+    material_bytes = len(model_text.encode("utf-8"))
+    period_texts: dict[str, str] = {}
+    for period in periods:
+        if not isinstance(period, Mapping):
+            raise CandidateHealthError("candidate period is invalid")
+        month = period.get("period")
+        _parse_period(month, "period")
+        if not isinstance(period.get("evidence"), Mapping):
+            raise CandidateHealthError("candidate period evidence is invalid")
+        if month in period_texts:
+            raise CandidateHealthError("candidate period is duplicated")
+        text = _canonical_json(_period_signature_payload(period))
+        material_bytes += len(text.encode("utf-8"))
+        if material_bytes > _SIGNATURE_MATERIAL_MAX_BYTES:
+            raise CandidateHealthError("candidate signature material exceeds 16 MiB")
+        period_texts[month] = text
+    if material_bytes > _SIGNATURE_MATERIAL_MAX_BYTES:
+        raise CandidateHealthError("candidate signature material exceeds 16 MiB")
+    return {"version": 1, "model": model_text, "periods": period_texts}
 
 
 def explain_candidate_health(
@@ -885,12 +918,16 @@ def _month_change(
     return change, trend, drivers
 
 
-def _period_signature(period: Mapping[str, Any]) -> str:
+def _period_signature_payload(period: Mapping[str, Any]) -> dict[str, Any]:
     value = deepcopy(dict(period))
     evidence = dict(value["evidence"])
     evidence.pop("period_signature", None)
     value["evidence"] = evidence
-    return _hash(value)
+    return value
+
+
+def _period_signature(period: Mapping[str, Any]) -> str:
+    return _hash(_period_signature_payload(period))
 
 
 def _periods_comparable(previous: Mapping[str, Any] | None, current: Mapping[str, Any]) -> bool:

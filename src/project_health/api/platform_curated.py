@@ -10,7 +10,11 @@ from typing import Any
 
 from project_health.analytics.coverage import build_coverage, coverage_summary_status, validate_source
 from project_health.analytics.health import select_health_periods
-from project_health.analytics.candidate_health import select_candidate_periods
+from project_health.analytics.candidate_health import (
+    CandidateHealthError,
+    candidate_signature_material,
+    select_candidate_periods,
+)
 from project_health.analytics.health_explanation import explain_health
 from project_health.platforms import REPOSITORY_ID_PATTERN, validate_repository_identity
 from . import curated
@@ -228,6 +232,11 @@ def get_platform_detail(repository_id: str, run_id: str, kind: str, start_period
     select_periods = select_candidate_periods if model == "candidate-v1" else select_health_periods
     health_selection = select_periods(health, start_period, end_period)
     if kind == "health":
+        if model == "candidate-v1":
+            try:
+                health_selection["signature_material"] = candidate_signature_material(health_selection)
+            except CandidateHealthError as exc:
+                raise curated.CuratedDataError(500, "candidate signature material is invalid") from exc
         return {**health_selection, **identity}
     if kind == "health-explanation":
         explanation_rows = rows if model == "candidate-v1" else selected
