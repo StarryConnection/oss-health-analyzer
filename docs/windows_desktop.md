@@ -2,7 +2,21 @@
 
 Windows 桌面版用 pywebview 显示本地工作台，并在同一进程内启动 loopback-only FastAPI 服务。它不需要 Vite 或 Node.js 才能运行；Node.js 只用于开发与构建前端。
 
-## 当前交付：0.3.0 软件增强首轮
+## 当前交付：0.9.2 候选模型P2修复包（2026-10-19）
+
+新包：[ProjectHealthStudio.exe](../dist/windows-candidate-p2-20261019-ca4d669-01/ProjectHealthStudio.exe)，17,591,520 bytes，SHA256 `44dfbf4570406590b760acfb9afc0a06d8846bc099f9ce3ac755460e0e6dabc0`。来自clean源码`ca4d66974e01334a4801dda6358a09be594a3762`，build ID `plan61-20261019T095608Z-b7bf0597`；同目录保留原构建身份文件，旧包不覆盖。
+
+包含四项P2修复，实际完成原生比较表/CSV与HTML系统保存及取消、真实目录切换后空argv启动记忆；三轮EXE父/GUI均exit0/0。独立Edge/Chrome各16组动态补验通过，含受控恢复中取消/TTL到期、比较分项/失败presence/冻结下载及离线；仅两个Chromium产品，不外推跨引擎。自动Python1284通过/5环境skip、前端495通过/0skip。无参数记忆使用隔离配置验证，用户真实偏好保持原样；候选仍未真实校准。完整命令、构建警告补充及限制见[0.9.2交付报告](experiments/candidate_p2_delivery_2026-10-19.md)。
+
+```powershell
+& '.\dist\windows-candidate-p2-20261019-ca4d669-01\ProjectHealthStudio.exe'
+# 单次指定用户自己的现有工作区：
+& '.\dist\windows-candidate-p2-20261019-ca4d669-01\ProjectHealthStudio.exe' --project-root 'D:\现有成果工作区'
+```
+
+以下0.3.0及更早内容保留为各轮历史，不作为当前包身份。
+
+## 历史交付：0.3.0 软件增强首轮
 
 计划62–64及70首轮已完成：来源覆盖、逐月评分解释、CSV/离线可打印HTML导出与集成交付。新包使用原生另存为，取消不写文件，失败提供脱敏反馈，单份UTF-8内容上限8MiB。Python620项、前端62项、19个浏览器场景通过；默认渲染EXE实测状态切换、评分键盘操作、820×600最小窗口（工具捕获808×594）、单月/多月保存、取消、文件占用失败及同配置重开。离线HTML的11页A4打印逐页审阅，两次默认实例父子均自然0，保护清单无差异、专用端口释放。证据及边缘布局/打印边界见[本轮验收记录](experiments/software_enhancement_acceptance_2026-10-11.md)，功能使用见[增强指南](software_enhancements.md)。
 

@@ -1,3 +1,10 @@
+# 2026-10-19：P2新包交付及动态补验完成
+
+- 版本提交ca4d669同步0.9.2；主树用户dirty保留，从独立clean build/cp2w运行原打包脚本，产物复制到新dist/windows-candidate-p2-20261019-ca4d669-01。PE/源码/sidecar/EXE及实际服务JS/CSS身份一致，SHA44dfbf45…；默认全量Python1284/5环境skip、前端495/0skip。
+- 独立Luna/max浏览器Edge/Chrome各16组通过：安全边界暂停后真实恢复取消，首运行保留/当前取消/后续未处理；真实preview expiry时间置过去后UI确认拒绝，重选可用；比较分项/失败presence/冻结CSV/HTML真下载及离线、1440/390均验。原生文件选择边界模拟明确，不混作桌面；41个ERR_ABORTED/6条404或503均已分类，不写“无请求错误”。
+- 主代理新EXE真实原生目录切换生成隔离偏好、CSV/HTML系统保存及取消、随后完全argv=[]启动恢复2合成运行；三轮bootloader/GUI持OS句柄自然0/0，原生HTML两浏览器离线0外部请求。
+- 独立交付证据审查OK with notes；tzdata在构建日志但未进warn-file清单，补证据澄清而非篡改原manifest。113保护项、10合成文件不变，所有8个浏览器历史/最终端口及4个原生端口复核释放。用户既存勾选不暂存、不提交。[完整交付与限制](docs/experiments/candidate_p2_delivery_2026-10-19.md)。以下保留历史。
+
 # 2026-10-19：四项P2修复与源码验收完成
 
 - 比较候选分项明细从已验证解释提取，页面/冻结CSV/HTML保留权重贡献；presence按每运行可信flag区分，成功项flag矛盾也拒绝；旧报告真实/合成计数纠错；归档取消门禁改明确布尔并补正式10状态渲染回归。

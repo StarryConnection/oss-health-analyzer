@@ -1,3 +1,7 @@
+# P2 0.9.2桌面交付与动态补验完成（2026-10-19）
+
+按[交付计划](docs/plans/candidate_p2_delivery_2026-10-19.md)完成用户两项目标；版本唯一产品变更，clean `ca4d669`新包`dist/windows-candidate-p2-20261019-ca4d669-01`，EXE SHA44dfbf45…，旧包保留。独立Edge/Chrome各16组恢复中取消/受控TTL/候选比较/失败presence/冻结下载离线通过；主代理新EXE原生比较及系统CSV/HTML保存与取消、真实工作区切换、空argv记忆通过，三轮父/GUI均0/0。默认全量1284/5环境skip、npm495/0skip；独立构建/原生证据复核OK with notes，tzdata记录清单遗漏已澄清，不改原EXE/manifest。113保护项与10合成文件不变，用户dirty未提交，所有记录端口释放。跨引擎/原生恢复中取消/自然等待TTL/真实模型校准不外推。[完整交付](docs/experiments/candidate_p2_delivery_2026-10-19.md)。以下保留历史。
+
 # 四项P2修复完成（2026-10-19）
 
 按[实施记录](docs/plans/candidate_p2_remediation_2026-10-19.md)完成四项P2，主代理唯一源码writer，Luna/max独立定位/审查/浏览器QA。业务提交`bfd7aee`、`47ad224`、`728d653`、复查补丁`8c7926f`、`a1856ff`；完整差异复查OK。最终默认全量Python1284通过/5环境skip、前端495通过/0skip，其余全0；P2-4独立浏览器7/7通过，恢复中取消及TTL过期只计自动覆盖。109保护项不变、2项明确授权修改，无非预期变化；用户既存勾选逐字节不变。无新EXE/原生或联网/模型校准结论，旧包不含修复。[完整验收](docs/experiments/candidate_p2_acceptance_2026-10-19.md)。以下保留历史。
