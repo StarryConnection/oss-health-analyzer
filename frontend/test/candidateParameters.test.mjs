@@ -34,6 +34,17 @@ test("different supported candidate parameters stay separately readable but neve
   assert.equal(frozen.selections[1].models.candidate.signatureMaterial.model, second.candidateHealth.signature_material.model);
 });
 
+test("large integer thresholds remain lossless in frozen parameter and material projections", () => {
+  const snapshot = structuredClone(oracle.cases.find(item => item.case === "large-min-310digits").snapshot);
+  const expected = validateCandidateSnapshot(snapshot).parameters.candidate_scoring.min_samples;
+  const frozen = buildComparisonExportSnapshot({ mode: "repositories", items: [
+    { status: "success", run: run(snapshot), snapshot }
+  ], generatedAt: "2026-10-19T00:00:00.000Z" });
+  assert.equal(frozen.selections[0].models.candidate.parameters.candidate_scoring.min_samples, expected);
+  assert.equal(frozen.selections[0].models.candidate.signatureMaterial.model, snapshot.candidateHealth.signature_material.model);
+  assert.ok(comparisonRowsAsCsv(frozen).includes(expected));
+});
+
 test("minimum_weight controls eligibility, min_samples controls each sample gate", () => {
   const subset = (weight, min, samples) => oracle.cases.find(item => item.case === `weight${weight}-min${min}-samples${samples}-activeNone`).snapshot;
   assert.notEqual(validateCandidateSnapshot(subset(0.6, 3, 3)).periods[0].score, null);

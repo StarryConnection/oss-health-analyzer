@@ -253,8 +253,8 @@ function candidateModelParameters(model, canonicalModel = null) {
     let material = null;
     if (canonicalModel !== null) {
       material = parseCanonicalModel(canonicalModel);
-      // A large integer may already have been normalised to a decimal string in a frozen projection.
-      if (samples !== Number(material.literal) && samples !== material.projected) return null;
+      // Raw HTTP models must contain a JSON number, not the decimal-string output projection.
+      if (typeof samples !== "number" || samples !== Number(material.literal)) return null;
       samples = material.projected;
     } else if (!Number.isSafeInteger(samples) || samples < 3) return null;
     if (scoring.version !== 1 || scoring.curve !== "rational-anchor75-v1" ||

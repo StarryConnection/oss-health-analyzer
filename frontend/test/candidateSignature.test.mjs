@@ -17,6 +17,8 @@ for (const item of parameterOracle.cases) {
     if (item.case.startsWith("large-min-")) {
       assert.equal(typeof min, "string");
       assert.ok(snapshot.candidateExplanation.periods[0].inputs.some(input => input.rule.includes(min)));
+      snapshot.candidateHealth.model.candidate_scoring.min_samples = min;
+      assert.throws(() => validateCandidateSnapshot(snapshot), error => error.code === "candidate_parameters_invalid");
     }
   });
 }
