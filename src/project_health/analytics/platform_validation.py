@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import csv
 from collections import Counter, defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timezone
 import hashlib
 import io
@@ -39,6 +39,7 @@ REPORT_SCHEMA_VERSION = 2
 STUDY_KIND = "platform-health-validation-study"
 REPORT_KIND = "platform-health-validation-report"
 PROTOCOL_VERSION = "platform-validation-v1"
+MODEL_QUALITY_PROTOCOL_VERSION = "model-quality-v1"
 REFERENCE_VERSION = "reference-bundle-v1"
 SPLIT_VERSION = 1
 ASSIGNMENT_VERSION = "explicit-group-temporal-v1"
@@ -83,6 +84,7 @@ _REFERENCE_ORIGINS = frozenset(
 )
 _MODEL_NAMES = ("baseline-v1", "calibrated-v1")
 _MODEL_FILES = {"baseline-v1": "health.json", "calibrated-v1": "health-calibrated.json"}
+_CANDIDATE_FILE = "health-candidate-v1.json"
 _COMPONENTS = ("activity", "collaboration", "responsiveness")
 _MAX_STUDY_BYTES = 1024 * 1024
 _MAX_REFERENCE_ROWS = 50_000
@@ -168,6 +170,43 @@ def evaluate_platform_validation(
         raise PlatformValidationError("historical_model_parameters_invalid") from exc
     except (OSError, UnicodeDecodeError, ValueError, TypeError, KeyError, OverflowError, csv.Error) as exc:
         raise PlatformValidationError("study_or_curated_input_invalid") from exc
+
+
+def evaluate_study(
+    study_manifest: Path,
+    curated_root: Path,
+    references: Path | None = None,
+    *,
+    model_quality_handler: Callable[..., dict[str, Any]] | None = None,
+    development_freeze: Path | None = None,
+    output_file: Path | None = None,
+    generated_at: datetime | None = None,
+) -> dict[str, Any]:
+    """Dispatch only the frozen v1 protocol or the fixed model-quality-v1 evaluator."""
+
+    study_path = Path(study_manifest)
+    if study_path.name != "study-manifest.json":
+        raise PlatformValidationError("study_filename_invalid")
+    study = _parse_json_object(_read_plain_file(study_path, _MAX_STUDY_BYTES), "study")
+    protocol = study.get("protocol_version")
+    if protocol == PROTOCOL_VERSION:
+        if development_freeze is not None:
+            raise PlatformValidationError("development_freeze_not_supported_for_legacy_protocol")
+        return evaluate_platform_validation(
+            study_path, curated_root, references, generated_at=generated_at
+        )
+    if protocol != MODEL_QUALITY_PROTOCOL_VERSION:
+        raise PlatformValidationError("protocol_version_unsupported")
+    if model_quality_handler is None:
+        raise PlatformValidationError("model_quality_handler_required")
+    return model_quality_handler(
+        study_path,
+        curated_root,
+        references,
+        development_freeze=development_freeze,
+        output_file=output_file,
+        generated_at=generated_at,
+    )
 
 
 def write_platform_validation_report(report: Mapping[str, Any], output_file: Path) -> Path:
@@ -351,7 +390,12 @@ def _validate_study(value: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _read_selected_sample(curated_root: Path, sample: Mapping[str, Any]) -> dict[str, Any]:
+def _read_selected_sample(
+    curated_root: Path,
+    sample: Mapping[str, Any],
+    *,
+    include_candidate: bool = False,
+) -> dict[str, Any]:
     from project_health.application.curated_import import (
         _MODEL_FIELDS,
         _contained_without_reparse,
@@ -364,7 +408,10 @@ def _read_selected_sample(curated_root: Path, sample: Mapping[str, Any]) -> dict
     run_dir = curated_root / sample["repository_dir"] / sample["source_run_id"]
     if not _contained_without_reparse(run_dir, curated_root) or not run_dir.is_dir():
         raise PlatformValidationError("curated_run_missing_or_unsafe")
-    for name in ("summary.json", "metrics.jsonl", *_MODEL_FILES.values()):
+    expected_files = ("summary.json", "metrics.jsonl", *_MODEL_FILES.values())
+    if include_candidate:
+        expected_files += (_CANDIDATE_FILE,)
+    for name in expected_files:
         path = run_dir / name
         if not _contained_without_reparse(path, curated_root):
             raise PlatformValidationError("curated_file_path_unsafe")
@@ -399,6 +446,7 @@ def _read_selected_sample(curated_root: Path, sample: Mapping[str, Any]) -> dict
         source_status = "partial"
 
     model_documents: dict[str, dict[str, Any] | None] = {}
+    sample_material = [summary_bytes, metric_bytes]
     for model_name, filename in _MODEL_FILES.items():
         path = run_dir / filename
         if not os.path.lexists(path):
@@ -407,6 +455,7 @@ def _read_selected_sample(curated_root: Path, sample: Mapping[str, Any]) -> dict
             model_documents[model_name] = None
             continue
         health_bytes, _ = _read_source_file(path)
+        sample_material.append(health_bytes)
         health = _parse_object(health_bytes, filename)
         _validate_health_document(health, summary, metric_rows, model_name)
         model = health.get("model")
@@ -472,12 +521,71 @@ def _read_selected_sample(curated_root: Path, sample: Mapping[str, Any]) -> dict
             )
         ),
         "models": model_documents,
+        **(
+            {
+                **_read_candidate_sample(
+                    run_dir, curated_root, summary, metric_rows, sample, sample_material
+                ),
+                "_summary": summary,
+                "_metric_rows": metric_rows,
+            }
+            if include_candidate
+            else {}
+        ),
+    }
+
+
+def _read_candidate_sample(
+    run_dir: Path,
+    curated_root: Path,
+    summary: Mapping[str, Any],
+    metric_rows: Sequence[Mapping[str, Any]],
+    sample: Mapping[str, Any],
+    sample_material: list[bytes],
+) -> dict[str, Any]:
+    from project_health.application.curated_import import (
+        _contained_without_reparse,
+        _parse_object,
+        _read_source_file,
+        _validate_health_document,
+    )
+
+    path = run_dir / _CANDIDATE_FILE
+    if not _contained_without_reparse(path, curated_root):
+        raise PlatformValidationError("curated_file_path_unsafe")
+    if not os.path.lexists(path):
+        return {
+            "candidate_document": None,
+            "candidate_period": None,
+            "source_evidence_sha256": hashlib.sha256(b"\0".join(sample_material)).hexdigest(),
+        }
+    health_bytes, _ = _read_source_file(path)
+    sample_material.append(health_bytes)
+    health = _parse_object(health_bytes, _CANDIDATE_FILE)
+    try:
+        _validate_health_document(health, summary, list(metric_rows), "candidate-v1")
+    except Exception as exc:
+        raise PlatformValidationError("candidate_health_invalid") from exc
+    period = next(
+        (item for item in health.get("periods", []) if item.get("period") == sample["period"]),
+        None,
+    )
+    return {
+        "candidate_document": health,
+        "candidate_period": period,
+        "source_evidence_sha256": hashlib.sha256(b"\0".join(sample_material)).hexdigest(),
     }
 
 
 def _read_references(path: Path | None, study: Mapping[str, Any]) -> dict[str, Any]:
     if path is None:
-        return {"available": False, "records": [], "row_counts": Counter(), "explicit_pending": set()}
+        return {
+            "available": False,
+            "records": [],
+            "reference_rows": [],
+            "row_counts": Counter(),
+            "explicit_pending": set(),
+        }
     reference_path = Path(path)
     if reference_path.name != "references.csv":
         raise PlatformValidationError("reference_filename_invalid")
@@ -494,6 +602,7 @@ def _read_references(path: Path | None, study: Mapping[str, Any]) -> dict[str, A
     sample_by_id = {sample["sample_id"]: sample for sample in study["samples"]}
     seen: set[tuple[str, str]] = set()
     records: list[dict[str, Any]] = []
+    reference_rows: list[dict[str, Any]] = []
     counts: Counter[str] = Counter()
     explicit_pending: set[str] = set()
     provided_samples: set[str] = set()
@@ -517,6 +626,7 @@ def _read_references(path: Path | None, study: Mapping[str, Any]) -> dict[str, A
             if sample_id in explicit_pending:
                 raise PlatformValidationError("duplicate_pending_reference")
             explicit_pending.add(sample_id)
+            reference_rows.append({"sample_id": sample_id, "status": "pending"})
             counts["pending_rows"] += 1
             continue
         if state != "provided":
@@ -540,6 +650,15 @@ def _read_references(path: Path | None, study: Mapping[str, Any]) -> dict[str, A
             raise PlatformValidationError("duplicate_reference_annotator")
         seen.add(key)
         provided_samples.add(sample_id)
+        reference_rows.append(
+            {
+                "sample_id": sample_id,
+                "status": "provided",
+                "origin": origin,
+                "expert_level": level,
+                "annotator": annotator,
+            }
+        )
         counts[f"{origin}_rows"] += 1
         if origin == "independent_human" or origin == "synthetic_fixture":
             sample = sample_by_id[sample_id]
@@ -551,6 +670,7 @@ def _read_references(path: Path | None, study: Mapping[str, Any]) -> dict[str, A
                     "confidence": confidence,
                     "reason": "",
                     "annotator": annotator,
+                    "origin": origin,
                 }
             )
     if explicit_pending & provided_samples:
@@ -558,6 +678,7 @@ def _read_references(path: Path | None, study: Mapping[str, Any]) -> dict[str, A
     return {
         "available": True,
         "records": records,
+        "reference_rows": reference_rows,
         "row_counts": counts,
         "explicit_pending": explicit_pending,
     }
@@ -1064,6 +1185,7 @@ def _exact_integer(value: Any) -> bool:
 
 __all__ = [
     "ASSIGNMENT_VERSION",
+    "MODEL_QUALITY_PROTOCOL_VERSION",
     "PROTOCOL_VERSION",
     "REFERENCE_FIELDS",
     "REFERENCE_VERSION",
@@ -1074,6 +1196,7 @@ __all__ = [
     "STUDY_SCHEMA_VERSION",
     "PlatformValidationError",
     "evaluate_platform_validation",
+    "evaluate_study",
     "repository_group_key",
     "write_platform_validation_report",
 ]
