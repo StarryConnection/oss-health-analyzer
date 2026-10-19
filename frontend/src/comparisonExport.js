@@ -1359,6 +1359,7 @@ function renderRawModels(selection) {
     `<p>状态：${escapeHtml(candidate.candidateStatus)}；calibration_status：${escapeHtml(candidate.calibrationStatus)}；` +
     `provisional：${escapeHtml(candidate.provisional)}。未替代 calibrated-v1。</p>` +
     `<p>内嵌完整模型参数（含 candidate_scoring）：</p><pre>${escapeHtml(JSON.stringify(candidate.parameters, null, 2))}</pre>` +
+    `<details><summary>模型签名核验材料</summary><pre>${escapeHtml(JSON.stringify(candidate.signatureMaterial, null, 2))}</pre></details>` +
     `<ul>${candidate.limitations.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul>${periods}</section>`;
 }
 

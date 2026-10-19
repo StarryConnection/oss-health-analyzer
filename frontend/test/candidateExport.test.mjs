@@ -165,6 +165,31 @@ test("frozen candidate comparison retains actual evidence and is detached from l
   assert.equal(comparisonExportModule.comparisonHtmlReport(frozen), html);
 });
 
+test("empty candidate window retains model canonical material in offline HTML and CSV", () => {
+  const fixture = JSON.parse(readFileSync(new URL("./fixtures/candidate-export-empty-window.json", import.meta.url), "utf8"));
+  assert.equal(fixture.synthetic_fixture, true);
+  const snapshot = fixture.snapshot;
+  assert.deepEqual(snapshot.candidateHealth.periods, []);
+  const frozen = comparisonExportModule.buildComparisonExportSnapshot({
+    mode: "repositories", startPeriod: snapshot.startPeriod, endPeriod: snapshot.endPeriod,
+    items: [{ status: "success", run: { schema_version: 1, repo: snapshot.repo,
+      source_run_id: snapshot.runId, candidate_health_available: true }, snapshot }],
+    generatedAt: "2026-10-19T00:00:00.000Z"
+  });
+  const material = snapshot.candidateHealth.signature_material;
+  assert.deepEqual(frozen.selections[0].models.candidate.signatureMaterial, material);
+  const html = comparisonExportModule.comparisonHtmlReport(frozen);
+  const csv = comparisonExportModule.comparisonRowsAsCsv(frozen);
+  const escaped = JSON.stringify(material, null, 2).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+  assert.ok(html.includes("模型签名核验材料"));
+  assert.ok(html.includes(escaped));
+  const csvMaterial = { model: material.model, periods: material.periods, version: material.version };
+  assert.ok(csv.includes(`"${JSON.stringify(csvMaterial).replaceAll('"', '""')}"`));
+  snapshot.candidateHealth.signature_material.model = "later mutation";
+  assert.equal(comparisonExportModule.comparisonHtmlReport(frozen), html);
+  assert.equal(comparisonExportModule.comparisonRowsAsCsv(frozen), csv);
+});
+
 test("a candidate-flagged read failure is never frozen as a legacy export", () => {
   const run = (repo, runId) => ({
     schema_version: 1,

@@ -1,0 +1,647 @@
+{
+  "synthetic_fixture": true,
+  "producer": "Current real ASGI API; nine HTTP200 endpoints; empty 2099-01 window",
+  "snapshot": {
+    "schemaVersion": 1,
+    "repositoryIdentity": null,
+    "repo": "synthetic/pr_halfway_even",
+    "runId": "run-candidate",
+    "startPeriod": "2099-01",
+    "endPeriod": "2099-01",
+    "summary": {
+      "schema_version": 1,
+      "repo": "synthetic/pr_halfway_even",
+      "source_run_id": "run-candidate",
+      "generated_at": "2026-06-01T00:00:00Z",
+      "granularity": "month",
+      "period_start": "2026-01-01T00:00:00Z",
+      "period_end": "2026-02-01T00:00:00Z",
+      "period_count": 1,
+      "totals": {
+        "commit_count": 10,
+        "issue_opened_count": 10,
+        "issue_closed_count": 0,
+        "pr_opened_count": 10,
+        "pr_closed_count": 32,
+        "pr_merged_count": 9,
+        "release_count": 1,
+        "pr_merge_rate": 0.2812,
+        "issue_closed_duration_sample_count": 3,
+        "pr_merged_duration_sample_count": 3,
+        "active_contributor_peak": 5
+      },
+      "snapshot": {
+        "contributor_count": 5,
+        "contribution_total": 50,
+        "collected_at": null
+      },
+      "source": {
+        "schema_version": 1,
+        "requested_window": {
+          "start": "2026-01-01T00:00:00Z",
+          "end_exclusive": "2026-02-01T00:00:00Z"
+        },
+        "resources": {
+          "commits": {
+            "collection": {
+              "status": "success",
+              "page_count": 1,
+              "fetched": 0,
+              "written": 0,
+              "skipped": 0
+            },
+            "processing": {
+              "status": "success",
+              "input_records": 0,
+              "written": 0,
+              "invalid": 0,
+              "duplicates": 0,
+              "skipped": 0,
+              "invalid_reasons": {}
+            }
+          },
+          "issues": {
+            "collection": {
+              "status": "success",
+              "page_count": 1,
+              "fetched": 0,
+              "written": 0,
+              "skipped": 0
+            },
+            "processing": {
+              "status": "success",
+              "input_records": 0,
+              "written": 0,
+              "invalid": 0,
+              "duplicates": 0,
+              "skipped": 0,
+              "invalid_reasons": {}
+            }
+          },
+          "pull_requests": {
+            "collection": {
+              "status": "success",
+              "page_count": 1,
+              "fetched": 0,
+              "written": 0,
+              "skipped": 0
+            },
+            "processing": {
+              "status": "success",
+              "input_records": 0,
+              "written": 0,
+              "invalid": 0,
+              "duplicates": 0,
+              "skipped": 0,
+              "invalid_reasons": {}
+            }
+          },
+          "contributors": {
+            "collection": {
+              "status": "success",
+              "page_count": 1,
+              "fetched": 0,
+              "written": 0,
+              "skipped": 0
+            },
+            "processing": {
+              "status": "success",
+              "input_records": 0,
+              "written": 0,
+              "invalid": 0,
+              "duplicates": 0,
+              "skipped": 0,
+              "invalid_reasons": {}
+            }
+          },
+          "releases": {
+            "collection": {
+              "status": "success",
+              "page_count": 1,
+              "fetched": 0,
+              "written": 0,
+              "skipped": 0
+            },
+            "processing": {
+              "status": "success",
+              "input_records": 0,
+              "written": 0,
+              "invalid": 0,
+              "duplicates": 0,
+              "skipped": 0,
+              "invalid_reasons": {}
+            }
+          }
+        }
+      }
+    },
+    "metrics": {
+      "repo": "synthetic/pr_halfway_even",
+      "source_run_id": "run-candidate",
+      "period_start": null,
+      "period_end": null,
+      "period_count": 0,
+      "items": []
+    },
+    "coverage": {
+      "version": 1,
+      "repo": "synthetic/pr_halfway_even",
+      "source_run_id": "run-candidate",
+      "requested_window": {
+        "start": "2026-01-01T00:00:00Z",
+        "end_exclusive": "2026-02-01T00:00:00Z"
+      },
+      "status": "missing",
+      "periods": [],
+      "resources": {
+        "commits": {
+          "status": "full",
+          "collection": {
+            "status": "success",
+            "page_count": 1,
+            "fetched": 0,
+            "written": 0,
+            "skipped": 0
+          },
+          "processing": {
+            "status": "success",
+            "input_records": 0,
+            "written": 0,
+            "invalid": 0,
+            "duplicates": 0,
+            "skipped": 0,
+            "invalid_reasons": {}
+          },
+          "reasons": []
+        },
+        "issues": {
+          "status": "full",
+          "collection": {
+            "status": "success",
+            "page_count": 1,
+            "fetched": 0,
+            "written": 0,
+            "skipped": 0
+          },
+          "processing": {
+            "status": "success",
+            "input_records": 0,
+            "written": 0,
+            "invalid": 0,
+            "duplicates": 0,
+            "skipped": 0,
+            "invalid_reasons": {}
+          },
+          "reasons": []
+        },
+        "pull_requests": {
+          "status": "full",
+          "collection": {
+            "status": "success",
+            "page_count": 1,
+            "fetched": 0,
+            "written": 0,
+            "skipped": 0
+          },
+          "processing": {
+            "status": "success",
+            "input_records": 0,
+            "written": 0,
+            "invalid": 0,
+            "duplicates": 0,
+            "skipped": 0,
+            "invalid_reasons": {}
+          },
+          "reasons": []
+        },
+        "contributors": {
+          "status": "full",
+          "collection": {
+            "status": "success",
+            "page_count": 1,
+            "fetched": 0,
+            "written": 0,
+            "skipped": 0
+          },
+          "processing": {
+            "status": "success",
+            "input_records": 0,
+            "written": 0,
+            "invalid": 0,
+            "duplicates": 0,
+            "skipped": 0,
+            "invalid_reasons": {}
+          },
+          "reasons": []
+        },
+        "releases": {
+          "status": "full",
+          "collection": {
+            "status": "success",
+            "page_count": 1,
+            "fetched": 0,
+            "written": 0,
+            "skipped": 0
+          },
+          "processing": {
+            "status": "success",
+            "input_records": 0,
+            "written": 0,
+            "invalid": 0,
+            "duplicates": 0,
+            "skipped": 0,
+            "invalid_reasons": {}
+          },
+          "reasons": []
+        }
+      },
+      "limitations": [
+        {
+          "code": "scope_limited_to_supported_resources"
+        }
+      ]
+    },
+    "health": {
+      "schema_version": 1,
+      "repo": "synthetic/pr_halfway_even",
+      "source_run_id": "run-candidate",
+      "generated_at": "2026-10-18T10:40:03.573015Z",
+      "model": {
+        "name": "baseline-v1",
+        "score_range": [
+          0.0,
+          100.0
+        ],
+        "component_weights": {
+          "activity": 0.4,
+          "collaboration": 0.35,
+          "responsiveness": 0.25
+        },
+        "activity_caps": {
+          "commit_count": 10,
+          "issue_opened_count": 10,
+          "pr_opened_count": 10,
+          "release_count": 1
+        },
+        "active_contributor_cap": 5,
+        "duration_cap_days": 30.0,
+        "level_thresholds": {
+          "healthy": 80.0,
+          "stable": 60.0,
+          "warning": 40.0
+        },
+        "trend_threshold": 5.0
+      },
+      "period_start": null,
+      "period_end": null,
+      "period_count": 0,
+      "scored_period_count": 0,
+      "overall_score": null,
+      "overall_level": "unknown",
+      "latest_score": null,
+      "latest_period": null,
+      "trend": {
+        "direction": "unknown",
+        "score_change": null,
+        "from_period": null,
+        "to_period": null
+      },
+      "periods": []
+    },
+    "healthExplanation": {
+      "repo": "synthetic/pr_halfway_even",
+      "source_run_id": "run-candidate",
+      "version": 1,
+      "model_id": "baseline-v1",
+      "configuration_source": "embedded",
+      "provisional": null,
+      "limitations": [
+        "源健康度结果未提供 provisional 标记，本解释不推断其状态。",
+        "本解释还原内嵌参数下的数值计算过程，不代表模型校准可信度。",
+        "其余 5 项月度指标仅用于展示或样本基数，不直接参与分项评分。"
+      ],
+      "non_scoring_metrics": [
+        {
+          "key": "issue_closed_count",
+          "label": "Issue 关闭数",
+          "role": "仅作展示，不直接参与分项评分。"
+        },
+        {
+          "key": "pr_closed_count",
+          "label": "PR 关闭数",
+          "role": "作为 PR 合并率的分母，不直接参与分项评分。"
+        },
+        {
+          "key": "pr_merged_count",
+          "label": "PR 合并数",
+          "role": "作为 PR 合并率的分子，不直接参与分项评分。"
+        },
+        {
+          "key": "issue_closed_duration_sample_count",
+          "label": "Issue 关闭时长样本数",
+          "role": "说明时长样本是否可用，不直接计分。"
+        },
+        {
+          "key": "pr_merged_duration_sample_count",
+          "label": "PR 合并时长样本数",
+          "role": "说明时长样本是否可用，不直接计分。"
+        }
+      ],
+      "periods": []
+    },
+    "calibratedHealth": {
+      "schema_version": 1,
+      "repo": "synthetic/pr_halfway_even",
+      "source_run_id": "run-candidate",
+      "generated_at": "2026-10-19T01:44:15.001742Z",
+      "model": {
+        "name": "calibrated-v1",
+        "score_range": [
+          0.0,
+          100.0
+        ],
+        "component_weights": {
+          "activity": 0.35,
+          "collaboration": 0.35,
+          "responsiveness": 0.3
+        },
+        "activity_caps": {
+          "commit_count": 10,
+          "issue_opened_count": 10,
+          "pr_opened_count": 10,
+          "release_count": 1
+        },
+        "active_contributor_cap": 5,
+        "duration_cap_days": 30.0,
+        "level_thresholds": {
+          "healthy": 80.0,
+          "stable": 60.0,
+          "warning": 40.0
+        },
+        "trend_threshold": 5.0
+      },
+      "period_start": null,
+      "period_end": null,
+      "period_count": 0,
+      "scored_period_count": 0,
+      "overall_score": null,
+      "overall_level": "unknown",
+      "latest_score": null,
+      "latest_period": null,
+      "trend": {
+        "direction": "unknown",
+        "score_change": null,
+        "from_period": null,
+        "to_period": null
+      },
+      "periods": []
+    },
+    "calibratedExplanation": {
+      "repo": "synthetic/pr_halfway_even",
+      "source_run_id": "run-candidate",
+      "version": 1,
+      "model_id": "calibrated-v1",
+      "configuration_source": "embedded",
+      "provisional": null,
+      "limitations": [
+        "源健康度结果未提供 provisional 标记，本解释不推断其状态。",
+        "本解释还原内嵌参数下的数值计算过程，不代表模型校准可信度。",
+        "其余 5 项月度指标仅用于展示或样本基数，不直接参与分项评分。"
+      ],
+      "non_scoring_metrics": [
+        {
+          "key": "issue_closed_count",
+          "label": "Issue 关闭数",
+          "role": "仅作展示，不直接参与分项评分。"
+        },
+        {
+          "key": "pr_closed_count",
+          "label": "PR 关闭数",
+          "role": "作为 PR 合并率的分母，不直接参与分项评分。"
+        },
+        {
+          "key": "pr_merged_count",
+          "label": "PR 合并数",
+          "role": "作为 PR 合并率的分子，不直接参与分项评分。"
+        },
+        {
+          "key": "issue_closed_duration_sample_count",
+          "label": "Issue 关闭时长样本数",
+          "role": "说明时长样本是否可用，不直接计分。"
+        },
+        {
+          "key": "pr_merged_duration_sample_count",
+          "label": "PR 合并时长样本数",
+          "role": "说明时长样本是否可用，不直接计分。"
+        }
+      ],
+      "periods": []
+    },
+    "candidateHealth": {
+      "schema_version": 1,
+      "repo": "synthetic/pr_halfway_even",
+      "source_run_id": "run-candidate",
+      "generated_at": "2026-10-18T10:40:03Z",
+      "model": {
+        "name": "candidate-v1",
+        "score_range": [
+          0.0,
+          100.0
+        ],
+        "component_weights": {
+          "activity": 0.4,
+          "collaboration": 0.35,
+          "responsiveness": 0.25
+        },
+        "activity_caps": {
+          "commit_count": 10,
+          "issue_opened_count": 10,
+          "pr_opened_count": 10,
+          "release_count": 1
+        },
+        "active_contributor_cap": 5,
+        "duration_cap_days": 30.0,
+        "level_thresholds": {
+          "healthy": 80.0,
+          "stable": 60.0,
+          "warning": 40.0
+        },
+        "trend_threshold": 5.0,
+        "candidate_scoring": {
+          "version": 1,
+          "curve": "rational-anchor75-v1",
+          "min_samples": 3,
+          "minimum_weight": 0.6,
+          "history_months": 3
+        }
+      },
+      "period_start": null,
+      "period_end": null,
+      "period_count": 0,
+      "scored_period_count": 0,
+      "overall_score": null,
+      "overall_level": "unknown",
+      "latest_score": null,
+      "latest_period": null,
+      "trend": {
+        "direction": "unknown",
+        "score_change": null,
+        "from_period": null,
+        "to_period": null
+      },
+      "periods": [],
+      "provisional": true,
+      "candidate": {
+        "version": 1,
+        "status": "candidate",
+        "calibration_status": "unvalidated",
+        "parameter_signature": "76ece312ddbbe687b0703e31e6170f9f6b75af895d4dd718681d1f28464745b9"
+      },
+      "source": {
+        "schema_version": 1,
+        "requested_window": {
+          "start": "2026-01-01T00:00:00Z",
+          "end_exclusive": "2026-02-01T00:00:00Z"
+        },
+        "resources": {
+          "commits": {
+            "collection": {
+              "status": "success",
+              "page_count": 1,
+              "fetched": 0,
+              "written": 0,
+              "skipped": 0
+            },
+            "processing": {
+              "status": "success",
+              "input_records": 0,
+              "written": 0,
+              "invalid": 0,
+              "duplicates": 0,
+              "skipped": 0,
+              "invalid_reasons": {}
+            }
+          },
+          "issues": {
+            "collection": {
+              "status": "success",
+              "page_count": 1,
+              "fetched": 0,
+              "written": 0,
+              "skipped": 0
+            },
+            "processing": {
+              "status": "success",
+              "input_records": 0,
+              "written": 0,
+              "invalid": 0,
+              "duplicates": 0,
+              "skipped": 0,
+              "invalid_reasons": {}
+            }
+          },
+          "pull_requests": {
+            "collection": {
+              "status": "success",
+              "page_count": 1,
+              "fetched": 0,
+              "written": 0,
+              "skipped": 0
+            },
+            "processing": {
+              "status": "success",
+              "input_records": 0,
+              "written": 0,
+              "invalid": 0,
+              "duplicates": 0,
+              "skipped": 0,
+              "invalid_reasons": {}
+            }
+          },
+          "contributors": {
+            "collection": {
+              "status": "success",
+              "page_count": 1,
+              "fetched": 0,
+              "written": 0,
+              "skipped": 0
+            },
+            "processing": {
+              "status": "success",
+              "input_records": 0,
+              "written": 0,
+              "invalid": 0,
+              "duplicates": 0,
+              "skipped": 0,
+              "invalid_reasons": {}
+            }
+          },
+          "releases": {
+            "collection": {
+              "status": "success",
+              "page_count": 1,
+              "fetched": 0,
+              "written": 0,
+              "skipped": 0
+            },
+            "processing": {
+              "status": "success",
+              "input_records": 0,
+              "written": 0,
+              "invalid": 0,
+              "duplicates": 0,
+              "skipped": 0,
+              "invalid_reasons": {}
+            }
+          }
+        }
+      },
+      "signature_material": {
+        "version": 1,
+        "model": "{\"active_contributor_cap\":5,\"activity_caps\":{\"commit_count\":10,\"issue_opened_count\":10,\"pr_opened_count\":10,\"release_count\":1},\"candidate_scoring\":{\"curve\":\"rational-anchor75-v1\",\"history_months\":3,\"min_samples\":3,\"minimum_weight\":0.6,\"version\":1},\"component_weights\":{\"activity\":0.4,\"collaboration\":0.35,\"responsiveness\":0.25},\"duration_cap_days\":30.0,\"level_thresholds\":{\"healthy\":80.0,\"stable\":60.0,\"warning\":40.0},\"name\":\"candidate-v1\",\"score_range\":[0.0,100.0],\"trend_threshold\":5.0}",
+        "periods": {}
+      }
+    },
+    "candidateExplanation": {
+      "repo": "synthetic/pr_halfway_even",
+      "source_run_id": "run-candidate",
+      "version": 1,
+      "model_id": "candidate-v1",
+      "configuration_source": "embedded",
+      "provisional": true,
+      "limitations": [
+        "candidate-v1 是未完成真实准确性与平台校准的候选模型。",
+        "计数曲线参考量是工程锚点，不代表拟合阈值或真实效果。",
+        "响应分描述在采集的创建时间范围内观察到、按关闭／合并月归属的完成耗时，不代表首次响应时间。"
+      ],
+      "non_scoring_metrics": [
+        {
+          "key": "issue_closed_count",
+          "label": "Issue 关闭数",
+          "role": "仅作展示，不直接参与分项评分。"
+        },
+        {
+          "key": "pr_closed_count",
+          "label": "PR 关闭数",
+          "role": "作为合并率样本分母；不足样本阈值时不计入协作分。"
+        },
+        {
+          "key": "pr_merged_count",
+          "label": "PR 合并数",
+          "role": "作为合并率样本分子。"
+        },
+        {
+          "key": "issue_closed_duration_sample_count",
+          "label": "Issue 关闭时长样本数",
+          "role": "用于判断响应分样本门槛。"
+        },
+        {
+          "key": "pr_merged_duration_sample_count",
+          "label": "PR 合并时长样本数",
+          "role": "用于判断响应分样本门槛。"
+        }
+      ],
+      "periods": []
+    }
+  }
+}
