@@ -1,6 +1,6 @@
 # 健康度可信度/趋势预警优化执行（2026-10-19）
 
-按[批准计划](docs/plans/model_optimization.md)从master/790ea7e执行，主代理独占共享源码与管理记录，Luna/max按边界只读核对。M1已完成：24公开聚合副本、28月/3可评分、100保护SHA不变、12公开身份实测；开发/验证时间和量表/工程门槛已冻结。4项定向测试通过；外层venv缺dotenv首次失败保留，改用已有全局Python，不安装。家族/暴露独立性与真人参考仍pending，M2起尚待执行，不先接v2。证据 `build/acceptance/model-quality-20261019-1308/`；[实施与限制](docs/experiments/model_quality_2026-10-19.md)。用户两份旧计划和历史worktree不动。以下保留历史。
+按[批准计划](docs/plans/model_optimization.md)从master/790ea7e执行，主代理独占共享源码与管理记录，Luna/max按边界只读核对。M1已完成：24公开聚合副本、28月/3可评分、100保护SHA不变、12公开身份实测；开发/验证时间和量表/工程门槛已冻结。4项定向测试通过；外层venv缺dotenv首次失败保留，改用已有全局Python，不安装。家族/暴露独立性与真人参考仍pending。M2预警seam已提交3f03ccd，首审5项发现修复后独立复查OK with notes；与既有模型/协议及driver边界80 passed/1环境skip，保护100项不变；新研究协议/原型评估仍在独立evaluation-wt实现，整体M2未完成，不先接产品/v2。证据 `build/acceptance/model-quality-20261019-1308/`；[实施与限制](docs/experiments/model_quality_2026-10-19.md)。用户两份旧计划和历史worktree不动。以下保留历史。
 
 # P2 0.9.2桌面交付与动态补验完成（2026-10-19）
 
