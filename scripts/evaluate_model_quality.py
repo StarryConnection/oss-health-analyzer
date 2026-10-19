@@ -18,7 +18,8 @@ from project_health.analytics.health import load_model_config
 from project_health.analytics.platform_validation import write_platform_validation_report
 from project_health.ingestion.github_client import GitHubClient
 from project_health.application.curated_import import (
-    _is_link_or_junction, _parse_object, _read_source_file, _validate_metrics_run,
+    _contained_without_reparse, _is_link_or_junction, _parse_object,
+    _read_source_file, _validate_metrics_run,
 )
 
 DEVELOPMENT = ("pallets/flask", "fastapi/fastapi", "psf/requests", "django/django",
@@ -92,9 +93,14 @@ def public_metadata(repo: str) -> dict[str, Any]:
 
 
 def baseline(repo_root: Path, output_root: Path, *, metadata: bool = False) -> dict[str, Any]:
-    repo_root, output_root = repo_root.resolve(), output_root.resolve()
-    if not output_root.is_relative_to(repo_root / "build" / "acceptance"):
-        raise ValueError("output must be a new repository build/acceptance child")
+    repo_root = repo_root.resolve()
+    requested_output = output_root.absolute()
+    allowed_root = repo_root / "build" / "acceptance"
+    if (_is_link_or_junction(allowed_root)
+            or not _contained_without_reparse(requested_output, allowed_root)
+            or requested_output == allowed_root):
+        raise ValueError("output must be a non-linked repository build/acceptance child")
+    output_root = requested_output.resolve()
     # The supervisor may already have created a report directory; never overwrite artifacts.
     if (output_root / "baseline.json").exists():
         raise ValueError("baseline output already exists")
@@ -115,7 +121,10 @@ def baseline(repo_root: Path, output_root: Path, *, metadata: bool = False) -> d
     config = load_model_config("candidate-v1", repo_root / "config/health_models.json")
     runs, months = [], []
     for item in manifest["runs"]:
-        source_dir = Path(item["directory"]).resolve()
+        requested_source = Path(item["directory"])
+        if _is_link_or_junction(old_root) or not _contained_without_reparse(requested_source, old_root):
+            raise ValueError("previous input directory is not safe")
+        source_dir = requested_source.resolve()
         if not source_dir.is_relative_to(old_root) or _is_link_or_junction(source_dir):
             raise ValueError("previous input directory is not safe")
         target_dir = output_root / "inputs" / source_dir.parent.name / source_dir.name
@@ -125,6 +134,8 @@ def baseline(repo_root: Path, output_root: Path, *, metadata: bool = False) -> d
                 raise ValueError("non-aggregate input is forbidden")
             source = source_dir / file["name"]
             original = Path(file["source"])
+            if not _contained_without_reparse(original, repo_root):
+                raise ValueError("original aggregate path is outside the safe repository")
             payload, _ = _read_source_file(source)
             original_payload, _ = _read_source_file(original)
             if digest(payload) != file["sha256"] or payload != original_payload:
