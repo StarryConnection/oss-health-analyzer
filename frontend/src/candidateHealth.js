@@ -8,7 +8,7 @@ import {
 } from "./workspace.js";
 
 const MODEL_ID = "candidate-v1";
-const PARAMETER_SIGNATURE = "76ece312ddbbe687b0703e31e6170f9f6b75af895d4dd718681d1f28464745b9";
+const MAX_SIGNATURE_MATERIAL_BYTES = 16 * 1024 * 1024;
 const COMPONENTS = Object.freeze(["activity", "collaboration", "responsiveness"]);
 const COMPONENT_WEIGHTS = Object.freeze({ activity: 0.4, collaboration: 0.35, responsiveness: 0.25 });
 const ACTIVITY_ITEMS = Object.freeze([
@@ -134,7 +134,7 @@ function stableJson(value) {
     if (!isRecord(item) || ancestors.has(item)) throw new TypeError("non-JSON value");
     const nested = new Set(ancestors);
     nested.add(item);
-    const result = {};
+    const result = Object.create(null);
     for (const key of Object.keys(item).sort()) {
       if (item[key] === undefined) throw new TypeError("undefined JSON value");
       result[key] = normalize(item[key], nested);
@@ -226,24 +226,59 @@ function signature(value) {
   return typeof value === "string" && SIGNATURE_PATTERN.test(value);
 }
 
-function candidateModelParameters(model) {
+// Keep an unbounded Python integer parameter lossless in the projection. Only the
+// min_samples token needs this treatment; candidate metrics retain their existing safe-count gate.
+function parseCanonicalModel(text) {
+  if (typeof text !== "string") throw new TypeError("canonical model text is required");
+  const matches = [...text.matchAll(/"min_samples":(0|[1-9]\d*)(?=[,}])/g)];
+  if (matches.length !== 1) throw new TypeError("invalid canonical min_samples");
+  const literal = matches[0][1];
+  const integer = BigInt(literal);
+  if (integer < 3n) throw new TypeError("invalid min_samples");
+  const projected = integer <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(literal) : literal;
+  const replacement = `"min_samples":${JSON.stringify(projected)}`;
+  const parsed = JSON.parse(text.replace(matches[0][0], replacement));
+  return { parsed, literal, projected };
+}
+
+function candidateModelParameters(model, canonicalModel = null) {
   if (!sameKeys(model, Object.keys(FROZEN_PARAMETERS)) ||
       !sameKeys(model.component_weights, Object.keys(FROZEN_PARAMETERS.component_weights)) ||
       !sameKeys(model.activity_caps, Object.keys(FROZEN_PARAMETERS.activity_caps)) ||
       !sameKeys(model.level_thresholds, Object.keys(FROZEN_PARAMETERS.level_thresholds)) ||
-      !sameKeys(model.candidate_scoring, Object.keys(FROZEN_PARAMETERS.candidate_scoring))) {
-    return null;
-  }
+      !sameKeys(model.candidate_scoring, Object.keys(FROZEN_PARAMETERS.candidate_scoring))) return null;
   try {
-    return stableJson(model) === stableJson(FROZEN_PARAMETERS)
-      ? JSON.parse(stableJson(FROZEN_PARAMETERS))
-      : null;
+    const scoring = model.candidate_scoring;
+    let samples = scoring.min_samples;
+    let material = null;
+    if (canonicalModel !== null) {
+      material = parseCanonicalModel(canonicalModel);
+      // A large integer may already have been normalised to a decimal string in a frozen projection.
+      if (samples !== Number(material.literal) && samples !== material.projected) return null;
+      samples = material.projected;
+    } else if (!Number.isSafeInteger(samples) || samples < 3) return null;
+    if (scoring.version !== 1 || scoring.curve !== "rational-anchor75-v1" ||
+        scoring.history_months !== 3 || !finite(scoring.minimum_weight) ||
+        scoring.minimum_weight < 0.6 || scoring.minimum_weight > 1) return null;
+    const projected = { ...model, candidate_scoring: { ...scoring, min_samples: samples } };
+    const { candidate_scoring: ignored, ...base } = projected;
+    const { candidate_scoring: defaults, ...frozenBase } = FROZEN_PARAMETERS;
+    if (stableJson(base) !== stableJson(frozenBase) ||
+        (material && stableJson(projected) !== stableJson(material.parsed))) return null;
+    return JSON.parse(stableJson(projected));
   } catch {
     return null;
   }
 }
 
 export { candidateModelParameters };
+
+/** Transport-only proof for one already-validated month; never written back to curated files. */
+export function candidatePeriodSignatureMaterial(health, period = null) {
+  const material = health.signature_material;
+  return { version: material.version, model: material.model,
+    periods: period === null ? {} : { [period]: material.periods[period] } };
+}
 
 function monthStart(period) {
   if (typeof period !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) fail("invalid_candidate_period");
@@ -337,7 +372,10 @@ function subitemRecord(name, resource, value, score, available, reason, formula,
   return { value, score, sample_count: sampleCount, available, reason, signature: sha256(stableJson(signatureValue)) };
 }
 
-function buildExpectedPeriod(snapshot, row, healthPeriod) {
+function buildExpectedPeriod(snapshot, row, healthPeriod, parameters, parameterSignature) {
+  const scoring = parameters.candidate_scoring;
+  const minSamples = String(scoring.min_samples);
+  const qualifies = count => count !== null && BigInt(count) >= BigInt(minSamples);
   const source = sourceDocument(snapshot.summary);
   const sourceVersion = isRecord(source) ? source.schema_version : null;
   const sourceKnown = sourceVersion === snapshot.schemaVersion;
@@ -376,7 +414,7 @@ function buildExpectedPeriod(snapshot, row, healthPeriod) {
   const merged = row.pr_merged_count;
   const mergeKnown = closed !== null && merged !== null;
   const mergeValue = mergeKnown ? (closed ? merged / closed : 0) : null;
-  const mergeQualified = mergeKnown && closed >= 3;
+  const mergeQualified = mergeKnown && qualifies(closed);
   const mergeScore = mergeQualified ? round(mergeValue * 100) : null;
   let mergeReason = null;
   if (!sourceKnown) mergeReason = "source_metadata_unavailable";
@@ -385,7 +423,7 @@ function buildExpectedPeriod(snapshot, row, healthPeriod) {
   else if (!mergeQualified) mergeReason = "insufficient_samples";
   subitems.pr_merge_rate = subitemRecord(
     "pr_merge_rate", "pull_requests", mergeValue, mergeScore, mergeReason === null,
-    mergeReason, "merged/closed;min_samples:3", closed
+    mergeReason, `merged/closed;min_samples:${minSamples}`, closed
   );
 
   for (const [field, samplesField, resource] of DURATION_ITEMS) {
@@ -394,10 +432,10 @@ function buildExpectedPeriod(snapshot, row, healthPeriod) {
     let reason = resourceFacts[resource];
     if (!sourceKnown) reason = "source_metadata_unavailable";
     else if (reason === null && (samples === null || duration === null)) reason = "duration_metric_missing";
-    else if (reason === null && samples < 3) reason = "insufficient_samples";
+    else if (reason === null && !qualifies(samples)) reason = "insufficient_samples";
     subitems[field] = subitemRecord(
       field, resource, duration, durationScore(duration), sourceKnown && reason === null && duration !== null,
-      reason, `max(0,1-days/30)*100;min_samples:3`, samples
+      reason, `max(0,1-days/30)*100;min_samples:${minSamples}`, samples
     );
   }
 
@@ -433,7 +471,7 @@ function buildExpectedPeriod(snapshot, row, healthPeriod) {
   const availableWeight = fsum(COMPONENTS.map(name => components[name].available ? COMPONENT_WEIGHTS[name] : 0));
   const limitation = !sourceKnown ? "source_metadata_unavailable"
     : !activityAvailable ? "activity_component_unavailable"
-      : availableWeight < 0.6 ? "minimum_available_weight_not_met" : null;
+      : availableWeight < scoring.minimum_weight ? "minimum_available_weight_not_met" : null;
   const score = limitation === null
     ? round(fsum(COMPONENTS.map(name => components[name].available ? components[name].score * COMPONENT_WEIGHTS[name] : 0)) / availableWeight)
     : null;
@@ -441,7 +479,7 @@ function buildExpectedPeriod(snapshot, row, healthPeriod) {
   const inputSignature = sha256(stableJson({
     version: 1,
     source_schema_version: sourceVersion,
-    parameter_signature: PARAMETER_SIGNATURE,
+    parameter_signature: parameterSignature,
     items: subitemSignatures
   }));
   const expectedEvidence = {
@@ -556,59 +594,38 @@ function comparableWithPrevious(period, expected) {
     COMPONENTS.every(name => basis.component_signatures[name] === expected.evidence.components[name].signature);
 }
 
-// The saved period signature hashes the canonical JSON produced by Python, which keeps the
-// int/float distinction that JSON.parse discards. Scores, weights and history values are always
-// Python floats, so integral ones are re-rendered as "N.0"; raw metrics are signed as ints by the
-// pipeline, with the float rendering kept as a tolerance for a document whose counts arrived as floats.
-const SIGNATURE_FLOAT_INPUTS = new Set([
-  "pr_merge_rate", "issue_closed_median_days", "pr_merged_median_days"
-]);
-const SIGNATURE_VARIANTS = Object.freeze(["canonical", "metrics_float", "metrics_int"]);
-
-function signatureCanonical(period, variant) {
-  const tokens = [];
-  function styleOf(path) {
-    if (path === "evidence.version") return "int";
-    const metrics = /^evidence\.subitems\.([A-Za-z_]+)\.(value|sample_count)$/.exec(path);
-    if (!metrics) return "float";
-    if (variant === "metrics_float") return "float";
-    if (variant === "metrics_int") return "int";
-    if (metrics[2] === "sample_count") return "int";
-    return SIGNATURE_FLOAT_INPUTS.has(metrics[1]) ? "float" : "int";
+function signatureMaterial(health) {
+  const material = health.signature_material;
+  if (material == null) fail("candidate_signature_material_missing");
+  if (isRecord(material) && material.version !== 1) fail("candidate_signature_material_unsupported");
+  if (!sameKeys(material, ["version", "model", "periods"]) || material.version !== 1 ||
+      typeof material.model !== "string" ||
+      !sameKeys(material.periods, health.periods.map(period => period.period)) ||
+      Object.values(material.periods).some(text => typeof text !== "string")) {
+    fail("candidate_signature_material_invalid");
   }
-  function walk(value, path) {
-    if (value === null || typeof value === "boolean" || typeof value === "string") return value;
-    if (typeof value === "number") {
-      if (!Number.isFinite(value)) throw new TypeError("non-finite JSON number");
-      const style = styleOf(path);
-      const text = style === "float" && Number.isInteger(value) ? `${value}.0` : String(value);
-      const marker = `@@${tokens.length}@@`;
-      tokens.push(text);
-      return marker;
-    }
-    if (Array.isArray(value)) return value.map((item, index) => walk(item, `${path}[${index}]`));
-    if (!isRecord(value)) throw new TypeError("non-JSON value");
-    const result = {};
-    for (const key of Object.keys(value).sort()) {
-      result[key] = walk(value[key], path ? `${path}.${key}` : key);
-    }
-    return result;
+  const encoder = new TextEncoder();
+  let bytes = 0;
+  for (const text of [material.model, ...Object.values(material.periods)]) {
+    // Early character gate avoids encoding an already obviously oversized string.
+    if (text.length > MAX_SIGNATURE_MATERIAL_BYTES) fail("candidate_signature_material_invalid");
+    bytes += encoder.encode(text).length;
+    if (bytes > MAX_SIGNATURE_MATERIAL_BYTES) fail("candidate_signature_material_invalid");
   }
-  const template = JSON.stringify(walk(period, ""));
-  return template.replace(/"@@(\d+)@@"/g, (_, index) => tokens[Number(index)]);
+  return material;
 }
 
-function validatePeriodSignature(period) {
+function validatePeriodSignature(period, canonicalPeriod) {
   const value = { ...period, evidence: { ...period.evidence } };
   delete value.evidence.period_signature;
-  let matched = false;
   try {
-    matched = SIGNATURE_VARIANTS.some(variant =>
-      sha256(signatureCanonical(value, variant)) === period.evidence.period_signature);
+    if (sha256(canonicalPeriod) !== period.evidence.period_signature ||
+        stableJson(JSON.parse(canonicalPeriod)) !== stableJson(value)) {
+      fail("candidate_period_signature_mismatch");
+    }
   } catch {
-    matched = false;
+    fail("candidate_period_signature_mismatch");
   }
-  if (!matched) fail("candidate_period_signature_mismatch");
 }
 
 function validatePeriodTrend(period, expected) {
@@ -892,11 +909,13 @@ export function validateCandidateSnapshot(snapshot) {
       !sameKeys(health.candidate, ["version", "status", "calibration_status", "parameter_signature"]) ||
       health.candidate.version !== 1 || health.candidate.status !== "candidate" ||
       health.candidate.calibration_status !== "unvalidated" ||
-      health.candidate.parameter_signature !== PARAMETER_SIGNATURE) {
+      !signature(health.candidate.parameter_signature)) {
     fail("candidate_identity_or_metadata_invalid");
   }
-  const parameters = candidateModelParameters(health.model);
-  if (!parameters || health.candidate.parameter_signature !== PARAMETER_SIGNATURE) {
+  const material = signatureMaterial(health);
+  const parameters = candidateModelParameters(health.model, material.model);
+  const parameterSignature = sha256(material.model);
+  if (!parameters || health.candidate.parameter_signature !== parameterSignature) {
     fail("candidate_parameters_invalid");
   }
   const summarySource = sourceDocument(snapshot.summary);
@@ -925,11 +944,12 @@ export function validateCandidateSnapshot(snapshot) {
   for (let index = 0; index < health.periods.length; index += 1) {
     const period = health.periods[index];
     const row = rows.get(period.period);
-    if (!row || period.period_start !== row.period_start || period.period_end !== row.period_end ||
+    if (!row || !sameKeys(period, ["period", "period_start", "period_end", "score", "level", "components", "trend", "score_change", "drivers", "evidence"]) ||
+        period.period_start !== row.period_start || period.period_end !== row.period_end ||
         !isRecord(period.components) || !sameKeys(period.components, COMPONENTS)) {
       fail("candidate_metrics_period_mismatch");
     }
-    const expected = buildExpectedPeriod(snapshot, row, period);
+    const expected = buildExpectedPeriod(snapshot, row, period, parameters, parameterSignature);
     assertEvidenceMatches(period.evidence, expected.evidence);
     if (!sameNumber(period.score, expected.score) ||
         !COMPONENTS.every(name => sameNumber(period.components[name], expected.components[name])) ||
@@ -967,7 +987,7 @@ export function validateCandidateSnapshot(snapshot) {
   }
   // The saved period hash is a catch-all: run it last so a tampered field still reports its
   // specific mismatch reason above.
-  for (const period of health.periods) validatePeriodSignature(period);
+  for (const period of health.periods) validatePeriodSignature(period, material.periods[period.period]);
   return deepFreeze({
     modelId: MODEL_ID,
     parameters,

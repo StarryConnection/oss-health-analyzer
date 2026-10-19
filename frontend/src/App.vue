@@ -1525,10 +1525,12 @@ function applyCandidateHealthRead(candidateRead, run, query, repositoryId) {
       candidateHealth: healthDocument,
       candidateExplanation: explanationDocument
     });
-  } catch {
+  } catch (error) {
     candidateHealthReadFailed.value = true;
     candidateExplanationReadFailed.value = true;
-    candidateHealthError.value = "candidate-v1 冻结证据未通过完整性校验；已拒绝显示并阻止导出。";
+    candidateHealthError.value = ["candidate_signature_material_missing", "candidate_signature_material_unsupported"].includes(error?.code)
+      ? "candidate-v1 签名核验协议缺失或版本不支持；请重新读取配套服务或使用本轮新包，已阻止导出。"
+      : "candidate-v1 冻结证据未通过完整性校验；已拒绝显示并阻止导出。";
     return;
   }
   candidateHealth.value = healthDocument;

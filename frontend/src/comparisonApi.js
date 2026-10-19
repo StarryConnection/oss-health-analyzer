@@ -24,6 +24,7 @@ const ERROR_MESSAGES = Object.freeze({
   artifact_not_found: "所需运行成果不存在或无法读取。",
   incomplete_health_pair: "健康结果与对应解释未成对，无法读取该模型。",
   candidate_missing: "运行列表标记候选已生成，但候选健康结果或解释缺失；请刷新后仅重试此项。",
+  candidate_protocol_unavailable: "candidate-v1 签名核验协议缺失或版本不支持；请重新读取配套服务或使用本轮新包。",
   invalid_response: "运行成果的身份、窗口或模型信息未通过校验。",
   read_failed: "本地运行成果读取失败，请只重试此项。"
 });
@@ -239,7 +240,10 @@ export async function readRunSnapshot(runValue, {
   };
   try {
     buildRunEvidenceSnapshot(snapshot);
-  } catch {
+  } catch (error) {
+    if (["candidate_signature_material_missing", "candidate_signature_material_unsupported"].includes(error?.code)) {
+      throw new ComparisonReadError("candidate_protocol_unavailable");
+    }
     throw new ComparisonReadError("invalid_response");
   }
   throwForSignal(signal);

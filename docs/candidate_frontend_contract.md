@@ -1,5 +1,15 @@
 # M4 候选前端接缝契约
 
+## P1 专项更新（2026-10-19）
+
+以下修复仅覆盖三项 P1；完整协议见 [签名材料接缝](candidate_p1_transport_contract.md)。原 M4 描述中的默认参数固定相等/猜测类型重建哈希已被本节取代，不改变旧成果字节与保存签名。
+
+- candidate health HTTP 响应增加 `signature_material`（版本1、原始 canonical model/period 文本），v1/v2 都在严格加载及筛选后附加；内部读取/解释与磁盘、归档不加此字段。新 UI 缺材料/版本不支持时要求重读配套服务，不猜测兼容。
+- 前端重算原字符串 SHA 并交叉核对解析内容，同时保留输入/分项/月分/汇总/解释/身份/来源/Commit 门禁；仅证明一致性，不证明来源真实性。
+- 候选专用 `candidateNumbers.js` 实现 binary64 精确舍入（ties-to-even）与精确求和；不能以扩大容差或删校验代替 Python 语义一致。
+- `candidateModelParameters(model, canonicalModelText?)` 允许实际 min_samples≥3 整数及 minimum_weight∈[0.6,1]；基础模型其余字段固定。min_samples 超出 JS 精确整数范围时，校验/冻结参数投影使用材料中的精确十进制字符串（不改磁盘整数），资格判断用 BigInt、公式用完整十进制文本，参数 SHA 仍对原始 Python JSON 计算。
+- 冻结导出只在候选列末尾追加 `candidate_signature_material_json`，保留可复核文本；不扩大原生 8 MiB 保存上限，不修四项 P2（比较表权重/贡献、presence、旧报告统计、归档取消）。
+
 基线d650a9d，后端M3已验证。按[批准计划](plans/next_iteration_scope.md)接入可选candidate-v1，不替换baseline／calibrated，不增加真实采集或模型训练。
 
 ## 固定数据接口

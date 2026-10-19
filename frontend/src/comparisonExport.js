@@ -1,5 +1,5 @@
 import { buildComparisonSnapshot, COMPARISON_METRICS } from "./comparison.js";
-import { validateCandidateSnapshot, candidateModelParameters } from "./candidateHealth.js";
+import { validateCandidateSnapshot, candidateModelParameters, candidatePeriodSignatureMaterial } from "./candidateHealth.js";
 import { commitTimeBasisEvidence, commitTimeBasisLabel, commitTimeBasisSourceEvidence,
   resolveSnapshotCommitTimeBasis } from "./commitTimeBasis.js";
 import { METRIC_COLUMNS } from "./export.js";
@@ -605,7 +605,8 @@ function candidateModelPeriods(health, explanation) {
         ? Object.fromEntries(Object.entries(evidence.subitems).map(([key, item]) => [key, item.sample_count ?? null]))
         : null,
       availableWeight: evidence?.available_weight ?? null,
-      historyBasis: evidence?.history_basis ? jsonCopy(evidence.history_basis) : null
+      historyBasis: evidence?.history_basis ? jsonCopy(evidence.history_basis) : null,
+      signatureMaterial: candidatePeriodSignatureMaterial(health, period)
     };
   });
 }
@@ -632,7 +633,7 @@ function projectRawModels(snapshot, includeCandidate = false) {
     if (!health) {
       result.candidate = null;
     } else {
-      const parameters = candidateModelParameters(health.model);
+      const parameters = candidateModelParameters(health.model, health.signature_material?.model);
       if (!parameters) fail("invalid_candidate_parameters");
       result.candidate = {
         status: "available",
@@ -641,6 +642,7 @@ function projectRawModels(snapshot, includeCandidate = false) {
         calibrationStatus: health.candidate.calibration_status,
         provisional: health.provisional,
         parameterSignature: health.candidate.parameter_signature,
+        signatureMaterial: candidatePeriodSignatureMaterial(health),
         parameters: jsonCopy(parameters),
         configuredComponents: Object.keys(parameters.component_weights).sort(),
         configurationSource: explanation.configuration_source === "embedded" ? "embedded" : "unknown",
@@ -1105,7 +1107,7 @@ const CANDIDATE_CSV_HEADERS = Object.freeze([
   "candidate_model_id", "candidate_model_parameters_json", "candidate_status",
   "candidate_calibration_status", "candidate_provisional", "candidate_evidence_json",
   "candidate_explanation_json", "candidate_sample_counts_json", "candidate_available_weight",
-  "candidate_history_basis_json", "candidate_limitations_json", "candidate_presence"
+  "candidate_history_basis_json", "candidate_limitations_json", "candidate_presence", "candidate_signature_material_json"
 ]);
 
 function csvHeaders(projection) {
@@ -1194,7 +1196,8 @@ function candidateCsvFields(model, period = null) {
     candidate_sample_counts_json: period?.sampleCounts ?? null,
     candidate_available_weight: period?.availableWeight ?? null,
     candidate_history_basis_json: period?.historyBasis ?? null,
-    candidate_limitations_json: model?.limitations ?? null
+    candidate_limitations_json: model?.limitations ?? null,
+    candidate_signature_material_json: period?.signatureMaterial ?? model?.signatureMaterial ?? null
   };
 }
 
@@ -1350,7 +1353,8 @@ function renderRawModels(selection) {
     `<p>有效权重：${escapeHtml(period.availableWeight)}；历史基期：${escapeHtml(JSON.stringify(period.historyBasis))}</p>` +
     `<p>样本数：${escapeHtml(JSON.stringify(period.sampleCounts))}</p>` +
     `<p>候选证据：</p><pre>${escapeHtml(JSON.stringify(period.evidence, null, 2))}</pre>` +
-    `<p>评分解释：</p><pre>${escapeHtml(JSON.stringify(period.explanation, null, 2))}</pre></article>`).join("");
+    `<p>评分解释：</p><pre>${escapeHtml(JSON.stringify(period.explanation, null, 2))}</pre>` +
+    `<details><summary>签名核验材料</summary><pre>${escapeHtml(JSON.stringify(period.signatureMaterial, null, 2))}</pre></details></article>`).join("");
   return legacy + `<section><h4>candidate-v1 · 候选／未完成真实校准</h4>` +
     `<p>状态：${escapeHtml(candidate.candidateStatus)}；calibration_status：${escapeHtml(candidate.calibrationStatus)}；` +
     `provisional：${escapeHtml(candidate.provisional)}。未替代 calibrated-v1。</p>` +

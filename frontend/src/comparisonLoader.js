@@ -136,7 +136,9 @@ function safeError(error, run) {
     ? error.code
     : "";
   let message = "该运行成果读取失败，可只重试此项。";
-  if (status === 401) {
+  if (code === "candidate_protocol_unavailable") {
+    message = "candidate-v1 签名核验协议缺失或版本不支持；请重新读取配套服务或使用本轮新包。";
+  } else if (status === 401) {
     message = "本机读取会话已失效，请重新打开工作区。";
   } else if (status === 403) {
     message = "本机会话无权读取该运行成果（403）。";

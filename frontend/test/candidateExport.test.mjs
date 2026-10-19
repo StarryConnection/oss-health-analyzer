@@ -123,7 +123,7 @@ test("production-shaped synthetic candidate exports preserve old column prefix a
   delete legacy.candidateExplanation;
   const oldHeader = exportModule.generateDashboardExport("csv", legacy).content.split("\r\n")[0];
   assert.ok(csv.split("\r\n")[0].startsWith(oldHeader + ","));
-  for (const field of ["candidate_model_parameters_json", "candidate_evidence_json", "candidate_sample_counts_json", "candidate_history_basis_json"]) {
+  for (const field of ["candidate_model_parameters_json", "candidate_evidence_json", "candidate_sample_counts_json", "candidate_history_basis_json", "candidate_signature_material_json"]) {
     assert.ok(csv.includes(field), field);
   }
   assert.ok(csv.includes("candidate-v1"));
@@ -131,6 +131,10 @@ test("production-shaped synthetic candidate exports preserve old column prefix a
   assert.ok(html.includes("未完成真实校准"));
   assert.ok(html.includes("2026-01"));
   assert.ok(html.includes("rational-anchor75-v1"));
+  const month = snapshot.candidateHealth.periods[0].period;
+  const material = { ...snapshot.candidateHealth.signature_material, periods: { [month]: snapshot.candidateHealth.signature_material.periods[month] } };
+  assert.ok(csv.includes(`"${JSON.stringify(material).replaceAll('"', '""')}"`));
+  assert.ok(html.includes("签名核验材料"));
 });
 
 test("frozen candidate comparison retains actual evidence and is detached from later input changes", () => {
@@ -145,11 +149,18 @@ test("frozen candidate comparison retains actual evidence and is detached from l
   assert.equal(frozen.selections[0].models.candidate.modelId, "candidate-v1");
   const csv = comparisonExportModule.comparisonRowsAsCsv(frozen);
   const html = comparisonExportModule.comparisonHtmlReport(frozen);
+  const month = snapshot.candidateHealth.periods[0].period;
+  assert.deepEqual(frozen.selections[0].models.candidate.periods[0].signatureMaterial,
+    { ...snapshot.candidateHealth.signature_material, periods: { [month]: snapshot.candidateHealth.signature_material.periods[month] } });
+  assert.ok(csv.includes("candidate_signature_material_json"));
+  assert.ok(html.includes("签名核验材料"));
   assert.ok(csv.includes("candidate-v1"));
   assert.ok(html.includes("未完成真实校准"));
   assert.ok(html.includes("2026-01"));
   snapshot.candidateHealth.periods[0].score = 0;
   snapshot.candidateExplanation.periods[0].score = 0;
+  snapshot.candidateHealth.signature_material.model = "tampered later";
+  snapshot.candidateHealth.signature_material.periods[month] = "{}";
   assert.equal(comparisonExportModule.comparisonRowsAsCsv(frozen), csv);
   assert.equal(comparisonExportModule.comparisonHtmlReport(frozen), html);
 });

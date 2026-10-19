@@ -45,7 +45,9 @@ test("候选读取有独立代次、切换重读与卸载取消保护", () => {
   assert.match(APP, /candidateHealthGeneration \+= 1/);
   assert.match(APP, /onBeforeUnmount\(\(\) => \{\s*candidateHealthAbortController\?\.abort\(\)/);
   assert.match(APP, /validateCandidateSnapshot\(\{/);
-  assert.match(APP, /candidateHealthError\.value = "candidate-v1 冻结证据未通过完整性校验/);
+  assert.match(APP, /candidateHealthError\.value = \["candidate_signature_material_missing", "candidate_signature_material_unsupported"\]\.includes\(error\?\.code\)/);
+  assert.match(APP, /请重新读取配套服务或使用本轮新包，已阻止导出/);
+  assert.match(APP, /: "candidate-v1 冻结证据未通过完整性校验/);
 });
 
 test("候选读取失败、404错配和无候选分别呈现；冻结快照总含固定候选键", () => {

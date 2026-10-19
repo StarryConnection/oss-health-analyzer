@@ -1,5 +1,5 @@
 // Export only the successful dashboard snapshot. No requests or score calculation.
-import { validateCandidateSnapshot, candidateModelParameters } from "./candidateHealth.js";
+import { validateCandidateSnapshot, candidateModelParameters, candidatePeriodSignatureMaterial } from "./candidateHealth.js";
 import {
   coverageEvidenceLabel,
   isV2RepositoryIdentity,
@@ -253,13 +253,13 @@ const CANDIDATE_CSV_HEADERS = [
   "candidate_activity_score", "candidate_collaboration_score", "candidate_responsiveness_score",
   "candidate_explanation_available", "candidate_explanation_reason", "candidate_evidence_json",
   "candidate_sample_counts_json", "candidate_available_weight", "candidate_history_basis_json",
-  "candidate_limitations_json"
+  "candidate_limitations_json", "candidate_signature_material_json"
 ];
 
 function candidatePeriodData(snapshot, period) {
   const document = snapshot.candidateHealth;
   if (!document) return null;
-  const parameters = candidateModelParameters(document.model);
+  const parameters = candidateModelParameters(document.model, document.signature_material?.model);
   if (!parameters) throw new Error("候选模型参数未通过验证，已阻止导出。");
   const health = periodExplanation(document, period);
   const explanation = periodExplanation(snapshot.candidateExplanation, period);
@@ -279,7 +279,8 @@ function candidatePeriodData(snapshot, period) {
     sampleCounts,
     availableWeight: evidence?.available_weight ?? null,
     historyBasis: evidence?.history_basis ?? null,
-    limitations: snapshot.candidateExplanation?.limitations ?? []
+    limitations: snapshot.candidateExplanation?.limitations ?? [],
+    signatureMaterial: candidatePeriodSignatureMaterial(document, period)
   };
 }
 
@@ -292,7 +293,7 @@ function candidateCsvCells(snapshot, period) {
     ...COMPONENTS.map(key => candidate.health?.components?.[key]),
     candidate.explanation?.available ?? false, candidate.explanation?.reason ?? null,
     candidate.evidence, candidate.sampleCounts, candidate.availableWeight,
-    candidate.historyBasis, candidate.limitations
+    candidate.historyBasis, candidate.limitations, candidate.signatureMaterial
   ];
 }
 
@@ -509,7 +510,7 @@ function renderHtml(snapshot, rows) {
 
 function renderCandidateHtml(snapshot, rows) {
   const candidate = snapshot.candidateHealth;
-  const parameters = candidateModelParameters(candidate.model);
+  const parameters = candidateModelParameters(candidate.model, candidate.signature_material?.model);
   if (!parameters) throw new Error("候选模型参数未通过验证，已阻止导出。");
   const explanation = snapshot.candidateExplanation;
   const periods = rows.map(row => {
@@ -522,6 +523,7 @@ function renderCandidateHtml(snapshot, rows) {
       `<p>可用权重：${escapeHtml(data.availableWeight)}；历史基期：${escapeHtml(JSON.stringify(data.historyBasis))}</p>` +
       `<p>样本数：${escapeHtml(JSON.stringify(data.sampleCounts))}</p>` +
       `<p>候选证据：</p><pre>${escapeHtml(JSON.stringify(data.evidence, null, 2))}</pre>` +
+      `<details><summary>签名核验材料</summary><pre>${escapeHtml(JSON.stringify(data.signatureMaterial, null, 2))}</pre></details>` +
       `<table><thead><tr><th>输入</th><th>值</th><th>样本数</th><th>参考量</th><th>输入分</th><th>限制／原因</th></tr></thead>` +
       `<tbody>${inputs}</tbody></table></article>`;
   }).join("");
