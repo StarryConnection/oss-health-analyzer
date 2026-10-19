@@ -10,7 +10,7 @@
     <div class="archive-actions">
       <button class="secondary-button" type="button" :disabled="busy || !actionAllowed || !selectedRuns.length || selectedRuns.length > 32" @click="prepareBackup">{{ busy === 'backup' ? '正在生成归档' : '生成所选归档' }}</button>
       <button class="secondary-button" type="button" :disabled="busy || !actionAllowed || !nativeReady" @click="chooseArchive">选择 ZIP 并预览恢复</button>
-      <button v-if="preview && !restored" class="secondary-button" type="button" :disabled="cancelling || (busy && busy !== 'restore')" @click="cancelRestore">{{ cancelling ? '正在请求取消' : busy === 'restore' ? '取消恢复' : '取消预览' }}</button>
+      <button v-if="preview && !restored" class="secondary-button" type="button" :disabled="cancelling || (busy !== '' && busy !== 'restore')" @click="cancelRestore">{{ cancelling ? '正在请求取消' : busy === 'restore' ? '取消恢复' : '取消预览' }}</button>
     </div>
     <p v-if="error" class="workspace-inline-alert" role="alert">{{ error }}</p>
     <p v-if="message" class="workspace-inline-success" role="status">{{ message }}</p>
