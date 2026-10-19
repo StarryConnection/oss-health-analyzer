@@ -1,3 +1,4 @@
+import { pythonRound as round, pythonFsum as fsum } from "./candidateNumbers.js";
 import {
   isHealthDocumentFor,
   isHealthExplanationFor,
@@ -207,10 +208,6 @@ const SHA256_CONSTANTS = Uint32Array.from([
   0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
 ]);
 
-function round(value, digits = 2) {
-  return Number(value.toFixed(digits));
-}
-
 function countScore(value, anchor) {
   if (value === null) return null;
   if (value === 0) return 0;
@@ -222,7 +219,7 @@ function durationScore(value) {
 }
 
 function average(values) {
-  return values.length ? round(values.reduce((sum, value) => sum + value, 0) / values.length) : null;
+  return values.length ? round(fsum(values) / values.length) : null;
 }
 
 function signature(value) {
@@ -433,12 +430,12 @@ function buildExpectedPeriod(snapshot, row, healthPeriod) {
     collaboration: { score: collaborationScore, available: collaborationAvailable, reason: collaborationReason, signature: collaborationSignature },
     responsiveness: { score: responseScore, available: responseAvailable, reason: responseReason, signature: responseSignature }
   };
-  const availableWeight = COMPONENTS.reduce((sum, name) => sum + (components[name].available ? COMPONENT_WEIGHTS[name] : 0), 0);
+  const availableWeight = fsum(COMPONENTS.map(name => components[name].available ? COMPONENT_WEIGHTS[name] : 0));
   const limitation = !sourceKnown ? "source_metadata_unavailable"
     : !activityAvailable ? "activity_component_unavailable"
       : availableWeight < 0.6 ? "minimum_available_weight_not_met" : null;
   const score = limitation === null
-    ? round(COMPONENTS.reduce((sum, name) => sum + (components[name].available ? components[name].score * COMPONENT_WEIGHTS[name] : 0), 0) / availableWeight)
+    ? round(fsum(COMPONENTS.map(name => components[name].available ? components[name].score * COMPONENT_WEIGHTS[name] : 0)) / availableWeight)
     : null;
   const subitemSignatures = Object.fromEntries(SUBITEM_KEYS.map(key => [key, subitems[key].signature]));
   const inputSignature = sha256(stableJson({
@@ -776,7 +773,7 @@ function validateExplanation(period, explanation, expected, parameters, weight) 
     }
     if (rawContribution !== null) contributions.push(rawContribution);
   }
-  const contributionSum = contributions.length ? round(contributions.reduce((sum, value) => sum + value, 0), 6) : null;
+  const contributionSum = contributions.length ? round(fsum(contributions), 6) : null;
   const roundingDifference = contributionSum !== null && expected.score !== null
     ? round(expected.score - contributionSum, 6)
     : null;
@@ -809,10 +806,10 @@ function validateExplanationChange(period, change, expected, weight, roundingDif
   }
   let previousRounding = null;
   if (comparable) {
-    const previousSum = round(COMPONENTS.reduce((sum, name) => {
+    const previousSum = round(fsum(COMPONENTS.map(name => {
       const score = basis.components[name];
-      return score === null || weight <= 0 ? sum : sum + score * (COMPONENT_WEIGHTS[name] / weight);
-    }, 0), 6);
+      return score === null || weight <= 0 ? 0 : score * (COMPONENT_WEIGHTS[name] / weight);
+    })), 6);
     previousRounding = round(basis.score - previousSum, 6);
   }
   if (!sameNumber(change.score_delta, comparable ? period.score_change : null) ||
