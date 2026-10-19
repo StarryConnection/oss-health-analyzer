@@ -1,3 +1,7 @@
+# 健康度可信度/趋势预警优化执行（2026-10-19）
+
+按[批准计划](docs/plans/model_optimization.md)从master/790ea7e执行，主代理独占共享源码与管理记录，Luna/max按边界只读核对。M1已完成：24公开聚合副本、28月/3可评分、100保护SHA不变、12公开身份实测；开发/验证时间和量表/工程门槛已冻结。4项定向测试通过；外层venv缺dotenv首次失败保留，改用已有全局Python，不安装。家族/暴露独立性与真人参考仍pending，M2起尚待执行，不先接v2。证据 `build/acceptance/model-quality-20261019-1308/`；[实施与限制](docs/experiments/model_quality_2026-10-19.md)。用户两份旧计划和历史worktree不动。以下保留历史。
+
 # P2 0.9.2桌面交付与动态补验完成（2026-10-19）
 
 按[交付计划](docs/plans/candidate_p2_delivery_2026-10-19.md)完成用户两项目标；版本唯一产品变更，clean `ca4d669`新包`dist/windows-candidate-p2-20261019-ca4d669-01`，EXE SHA44dfbf45…，旧包保留。独立Edge/Chrome各16组恢复中取消/受控TTL/候选比较/失败presence/冻结下载离线通过；主代理新EXE原生比较及系统CSV/HTML保存与取消、真实工作区切换、空argv记忆通过，三轮父/GUI均0/0。默认全量1284/5环境skip、npm495/0skip；独立构建/原生证据复核OK with notes，tzdata记录清单遗漏已澄清，不改原EXE/manifest。113保护项与10合成文件不变，用户dirty未提交，所有记录端口释放。跨引擎/原生恢复中取消/自然等待TTL/真实模型校准不外推。[完整交付](docs/experiments/candidate_p2_delivery_2026-10-19.md)。以下保留历史。
