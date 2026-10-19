@@ -1,3 +1,11 @@
+# 2026-10-19：三项P1专项通过（非整体通过）
+
+- 数值/签名材料/实际内嵌参数三项P1完成；完整差异独立审查发现空窗口HTML漏模型材料，6fe2660修复后独立复查放行。原168+2合法回归与29额外合成case通过，旧文件/签名/评分不变。
+- clean发布源码fc1e13a最终默认全量exit0：Python1284 passed/5 symlink环境skip、npm477 passed/0 skip，双PS/compile/CLI/build/desktop边界全0。
+- 0.9.1同源包 `dist/windows-candidate-p1-20261019-fc1e13a-01`，SHA `01e13f2a…`；主代理浏览器17项、390补图、原生8份CSV/HTML保存及取消、73515B ZIP恢复11运行/55文件全SHA一致、6份HTML离线重开通过。浏览器worker额度失败，明确非独立动态QA；未换模型。
+- 三次原生父/GUI实际OS退出均0/0，10端口独占释放；111保护项与新/恢复各55文件不变，旧用户计划勾选未提交。恢复owner包装器曾超时，不代替实际OS句柄结论。
+- [专项验收](docs/experiments/candidate_p1_acceptance_2026-10-19.md)与[四项P2交接](docs/plans/candidate_p2_handoff_2026-10-19.md)。候选仍未校准，四P2未修，上一轮整体BLOCK不改为全通过。以下保留历史。
+
 # 2026-10-18：候选模型M4/M5交付
 
 - 前端闭环：三条lane并入主树，`npm test` 262 passed／0 skipped、独立vite 614模块构建通过、旧`frontend/dist`未覆盖。只读审查1×P1+2×P2（解释参考量/变化未校验、period_signature未重算、候选读取失败冻结状态），全部修复并补负例回归。
