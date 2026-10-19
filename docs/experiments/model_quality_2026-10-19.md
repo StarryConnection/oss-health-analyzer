@@ -39,7 +39,9 @@ M1基线/协议冻结完成；M2实现与独立审查进行中，M3及后续尚�
 - 新评估协议独立首审BLOCK：4项P1（参数合池、开发预选prototype绕门槛、共识/校验依赖未进源码冻结、未强制批准月份几何）及2项P2（解析内容与SHA双读错配、报告路径可冲突揭盲receipt）。主代理确认六项有效，参数合池d88d1a3已修，其余及原始freeze SHA统一在c40955f修复；首审全文见 `m2-evaluation-review-round1.md`。
 - 新严格scope字段/`--study-design`绑定M1文件原始SHA、签名、名单、12+12月及历史3月边界；无预冻结文件的新开发只接受当前最近完整月，已有M1冻结可跨月等待真人。evaluator显式冻结15个语义依赖源码；参考及freeze解析与SHA使用同一快照；路径冲突在消费揭盲前拒绝。未改M1已签名协议，具体实现接口见[使用说明](../model_quality_usage.md)。
 - 修复第一次定向9 failed/23 passed（归一化window实际为datetime却误用字符串比较），保留原日志并按已有类型修正；随后32 passed。最终扩大M2定向 **107 passed/1环境skip/exit0**，3.81秒（`m2-evaluation-review-fixes-final.log`），另真实CLI两协议空合成研究/不可覆盖输出 **2 passed/exit0**；保护100项再核对全同。以上均为软件验证，不是真人/真实效果。
-- 已提供b15986d至c40955f完整差异与六项修复差异，供Luna/max只读复查及补旧v1接缝差异审查；复查进行中，M2整体尚未标完成。
+- 已提供b15986d至c40955f完整差异，Luna/max补审旧v1接缝未发现回归；第二轮六项总体成立，但仍BLOCK两项：无身份scope可正式进入研究、开发manifest摘要仍双读。b9d1797已修：无scope或只有路径级scope只能真实诊断；正式选择/冻结/揭盲均要求身份授权及匹配当前字节。v2完整身份与GitHub registry逐字段核对；v1须有显式审计的稳定ID+整运行快照绑定，不能凭名字自动补身份。
+- 原M1设计保持不变，从已核12公开metadata生成 `research/design-identity-freeze.json`，含父设计/metadata SHA和12个完整GitHub身份；当前无v1运行绑定，不能据此声称真实数据正式合格。后续只有受控官方采集与审计后，才可生成新的绑定scope。开发manifest解析与receipt SHA复用首次字节快照。
+- 此轮扩大联合定向 **117 passed/1同类环境skip/exit0**，4.94秒（`m2-authority-final.log`）；提交b9d1797后事务/身份定向32 passed/1环境skip，2.46秒。100保护SHA再次全同。第三轮有界只读复查进行中，M2整体未标完成。
 - 研究driver新增输出/输入祖先链接检查，防止resolve掩盖链接；保护100项再次实测全同，M1基线输出不变。
 
 ## 待补证据/未完成
