@@ -234,6 +234,36 @@ test("a candidate-flagged read failure is never frozen as a legacy export", () =
   assert.ok(comparisonExportModule.comparisonHtmlReport(frozen).includes("not_read"));
 });
 
+test("successful export items require the same candidate flag agreement as the loader", () => {
+  for (const flag of [undefined, false, true]) {
+    for (const present of [false, true]) {
+      const snapshot = generatedSnapshot();
+      if (!present) { delete snapshot.candidateHealth; delete snapshot.candidateExplanation; }
+      const build = () => comparisonExportModule.buildComparisonExportSnapshot({
+        mode: "repositories", startPeriod: snapshot.startPeriod, endPeriod: snapshot.endPeriod,
+        items: [{ status: "success", snapshot,
+          run: { schema_version: 1, repo: snapshot.repo, source_run_id: snapshot.runId,
+            ...(flag === undefined ? {} : { candidate_health_available: flag }) } }],
+        generatedAt: "2026-10-19T00:00:00.000Z"
+      });
+      if ((flag === true) !== present) {
+        assert.throws(build, error => error?.code === "candidate_presence_mismatch");
+      } else {
+        const frozen = build();
+        assert.doesNotThrow(() => comparisonExportModule.comparisonRowsAsCsv(frozen));
+        assert.doesNotThrow(() => comparisonExportModule.comparisonHtmlReport(frozen));
+        if (present) {
+          const forged = structuredClone(frozen);
+          forged.selections[0].candidateHealthAvailable = false;
+          for (const render of [comparisonExportModule.comparisonRowsAsCsv, comparisonExportModule.comparisonHtmlReport]) {
+            assert.throws(() => render(forged), error => error?.code === "candidate_export_missing_frozen_model");
+          }
+        }
+      }
+    }
+  }
+});
+
 for (const flag of [undefined, false, true]) {
   for (const status of [404, 503]) {
     test(`failed candidate presence follows its own trusted flag (${flag}, HTTP ${status})`, () => {

@@ -795,6 +795,9 @@ export function buildComparisonExportSnapshot({
     if (item.runIdentity != null && item.runIdentity !== runIdentity(run)) fail("invalid_run_identity");
     if (item.status === "success") {
       validateSnapshot(item.snapshot, run, window);
+      if ((run.candidate_health_available === true) !== (item.snapshot.candidateHealth != null)) {
+        fail("candidate_presence_mismatch");
+      }
     } else if (item.snapshot != null) {
       fail("unexpected_non_success_snapshot");
     }
@@ -1032,6 +1035,7 @@ function checkedProjection(value) {
         typeof selection.candidateHealthAvailable !== "boolean") ||
       value.selections.some(selection => selection.status === "success" &&
         ((selection.candidatePresence === "present") !== (selection.models.candidate != null) ||
+          selection.candidateHealthAvailable !== (selection.candidatePresence === "present") ||
           !["present", "not_generated"].includes(selection.candidatePresence))) ||
       value.selections.some(selection => selection.status !== "success" &&
         (selection.models.candidate !== null || selection.candidatePresence !==
