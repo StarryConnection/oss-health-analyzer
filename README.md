@@ -8,6 +8,8 @@
 
 ## 当前状态
 
+2026-10-19 **四项P2已修复，非整体产品/模型有效性全部通过**：比较表与导出保留候选真实权重/贡献；失败项按每运行flag区分未生成/未读取，并校验成功项flag一致性；旧报告真实/合成统计纠错；归档空闲取消预览恢复可用。业务源码`a1856ff`，最终默认全量Python **1284通过/5环境skip**、前端 **495通过/0skip**，独立完整差异复查OK，P2-4独立浏览器7/7通过（宽窄、真实点击、票据、任务门禁/刷新）。未打新EXE，旧0.9.1包不含这些P2修复；候选仍未校准。见[本轮验收与未验项](docs/experiments/candidate_p2_acceptance_2026-10-19.md)。以下为各轮历史状态。
+
 2026-10-19 **三项P1专项通过，非整体产品通过**：候选数值/签名兼容/合法实际参数贯穿已修，完整独立代码审查及修复复查放行；clean `fc1e13a` 的 **0.9.1** 新包位于 `dist/windows-candidate-p1-20261019-fc1e13a-01/ProjectHealthStudio.exe`，SHA `01e13f2a…`。最终默认全量 **Python1284通过/5环境skip、前端477通过/0skip**；主代理浏览器17项、真实原生8份保存、11运行/55文件归档恢复与离线重开完成。浏览器worker额度失败，动态补验明确非独立；四项P2未修，候选仍未完成真实/平台校准。见[专项验收与包身份](docs/experiments/candidate_p1_acceptance_2026-10-19.md)、[下一会话四P2交接](docs/plans/candidate_p2_handoff_2026-10-19.md)。以下10月18日为当时历史，该轮后续重新验收BLOCK，不因本次P1通过改称整体全通过。
 
 2026-10-18候选模型交付：`candidate-v1` 作为**可选附加模型**接入（默认看板仍是 `baseline-v1` + `calibrated-v1`，候选区默认隐藏，始终标注“候选／未完成真实校准”）。默认全量入口 exit0：Python **1278 passed／5 环境skip**、前端 **262 passed**，compile/CLI/生产构建/桌面边界通过；浏览器验收 **12/12**。产品版本 **0.9.0**，新包 `dist/windows-model-candidate-20261018-15dcb37-01/ProjectHealthStudio.exe` 来自 clean `15dcb37`（EXE SHA `530ebdd4…`），72 保护项与 35 workspace 文件 SHA 三次核对未变。**限制**：28 个真实月份只有 3 个满足证据门槛，候选不能用于排名或宣称准确率；原生保存对话框与包内归档恢复预览**未验**；M5 独立只读审查因两次子代理额度耗尽未执行，改为主代理自查。详见[候选交付与验收](docs/experiments/model_candidate_acceptance_2026-10-18.md)。

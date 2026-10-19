@@ -1,5 +1,12 @@
 # M4 候选前端接缝契约
 
+## P2 补充（2026-10-19）
+
+- 候选比较单元格保留原`components`分数对象，新增`componentDetails`数组，从已验证的同运行同月候选解释读取有效权重、贡献与不可用原因。页面和冻结导出共用，不重算分数或改变比较/来源门槛；缺失仍null。
+- 候选冻结投影版本2每个选择项保留布尔`candidateHealthAvailable`（可信运行flag严格等于true），成功项必须与候选快照存在性一致，否则`candidate_presence_mismatch`。成功项presence为present/not_generated；非成功项有flag为not_read、无flag为not_generated，失败项不会删掉。
+- 冻结校验再次核对flag/presence/model对应关系；CSV的`candidate_presence`与HTML按同一冻结值显示。只有候选读取失败而无任何成功候选证据时仍拒绝降级；旧无候选投影不增加这些字段。
+- 四项P2修复与验证见[本轮报告](experiments/candidate_p2_acceptance_2026-10-19.md)。下方P1“未修P2”及M4补充描述保留其历史范围，当前以本节为准；8MiB上限与candidate/provisional/unvalidated不变。
+
 ## P1 专项更新（2026-10-19）
 
 以下修复仅覆盖三项 P1；完整协议见 [签名材料接缝](candidate_p1_transport_contract.md)。原 M4 描述中的默认参数固定相等/猜测类型重建哈希已被本节取代，不改变旧成果字节与保存签名。
