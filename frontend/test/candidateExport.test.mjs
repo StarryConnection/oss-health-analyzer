@@ -271,7 +271,11 @@ test("comparing two candidate runs freezes the candidate model instead of crashi
   assert.deepEqual(cell.componentKeys, ["activity", "collaboration", "responsiveness"]);
   assert.deepEqual(cell.availableComponentKeys, ["activity", "collaboration", "responsiveness"]);
   assert.equal(cell.components.length, 3);
-  assert.equal(cell.components[0].effectiveWeight, null);
+  for (const component of cell.components) {
+    const detail = snapshot.candidateExplanation.periods[0].components.find(row => row.key === component.key);
+    assert.equal(component.effectiveWeight, detail.effective_weight);
+    assert.equal(component.contribution, detail.contribution);
+  }
   const csv = comparisonExportModule.comparisonRowsAsCsv(frozen);
   assert.ok(csv.includes("candidate-v1"));
 });

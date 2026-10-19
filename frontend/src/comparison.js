@@ -695,6 +695,16 @@ function candidateCell(snapshot, period) {
     componentSignatures: item?.componentSignatures ?? null,
     componentKeys,
     components: Object.fromEntries(MODEL_COMPONENTS.map(name => [name, components[name] ?? null])),
+    // normalizeSnapshot has already validated this run's paired candidate explanation.
+    componentDetails: (snapshot.candidateExplanation?.periods.find(row => row.period === period)?.components ?? [])
+      .map(detail => ({
+        key: detail.key,
+        score: detail.score,
+        available: detail.available,
+        effectiveWeight: detail.effective_weight ?? null,
+        contribution: detail.contribution ?? null,
+        reason: detail.unavailable_reason ?? null
+      })),
     availableWeight: item?.availableWeight ?? null,
     totalScoreLimitation: item?.totalScoreLimitation ?? null,
     historyBasis: item?.historyBasis ?? null

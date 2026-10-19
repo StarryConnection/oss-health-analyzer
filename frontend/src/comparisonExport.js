@@ -675,8 +675,8 @@ function failureDetails(item) {
   };
 }
 
-// Legacy model cells carry component arrays; the candidate comparison carries a
-// component-name → score object without per-component weights or contributions.
+// Keep the candidate score object intact; its validated explanation details carry
+// weights and contributions for the same run and month.
 function cellComponents(item) {
   if (Array.isArray(item.components)) {
     return {
@@ -687,14 +687,15 @@ function cellComponents(item) {
   }
   const components = isRecord(item.components) ? item.components : {};
   const keys = Object.keys(components).sort();
+  const details = new Map((item.componentDetails ?? []).map(detail => [detail.key, detail]));
   return {
     entries: keys.map(key => ({
       key,
       score: components[key],
       available: components[key] !== null,
-      effectiveWeight: null,
-      contribution: null,
-      reason: null
+      effectiveWeight: details.get(key)?.effectiveWeight ?? null,
+      contribution: details.get(key)?.contribution ?? null,
+      reason: details.get(key)?.reason ?? null
     })),
     keys,
     availableKeys: keys.filter(key => components[key] !== null)

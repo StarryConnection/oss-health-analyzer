@@ -459,10 +459,10 @@
                     <template v-if="scoreCell('candidate', period.period, entry.runIdentity)">
                       <strong>{{ scoreValue(scoreCell('candidate', period.period, entry.runIdentity)) }}</strong>
                       <span class="comparison-cell-state">{{ scoreCellState(scoreCell('candidate', period.period, entry.runIdentity)) }}</span>
-                      <details v-if="scoreCell('candidate', period.period, entry.runIdentity)?.components?.length">
+                      <details v-if="scoreCell('candidate', period.period, entry.runIdentity)?.componentDetails?.length">
                         <summary>查看候选分项与有效权重</summary>
                         <ul class="comparison-component-list">
-                          <li v-for="component in scoreCell('candidate', period.period, entry.runIdentity).components" :key="component.key">
+                          <li v-for="component in scoreCell('candidate', period.period, entry.runIdentity).componentDetails" :key="component.key">
                             {{ componentLabel(component.key) }}：{{ component.score === null ? '不可用' : formatNumber(component.score) }}；有效权重{{ formatWeight(component.effectiveWeight) }}；贡献{{ formatNumberOrUnknown(component.contribution) }}<span v-if="component.reason">；{{ reasonLabel(component.reason) }}</span>
                           </li>
                         </ul>
