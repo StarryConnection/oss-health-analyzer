@@ -234,6 +234,52 @@ test("a candidate-flagged read failure is never frozen as a legacy export", () =
   assert.ok(comparisonExportModule.comparisonHtmlReport(frozen).includes("not_read"));
 });
 
+for (const flag of [undefined, false, true]) {
+  for (const status of [404, 503]) {
+    test(`failed candidate presence follows its own trusted flag (${flag}, HTTP ${status})`, () => {
+      const snapshot = generatedSnapshot();
+      const failedRun = { schema_version: 1, repo: "synthetic/other", source_run_id: "other-run",
+        ...(flag === undefined ? {} : { candidate_health_available: flag }) };
+      const frozen = comparisonExportModule.buildComparisonExportSnapshot({
+        mode: "repositories", startPeriod: snapshot.startPeriod, endPeriod: snapshot.endPeriod,
+        items: [
+          { status: "success", run: { schema_version: 1, repo: snapshot.repo,
+            source_run_id: snapshot.runId, candidate_health_available: true }, snapshot },
+          { status: "error", run: failedRun, error: { status } }
+        ], generatedAt: "2026-10-19T00:00:00.000Z"
+      });
+      const expected = flag === true ? "not_read" : "not_generated";
+      assert.equal(frozen.schemaVersion, 2);
+      assert.equal(frozen.selections.length, 2);
+      assert.equal(frozen.selections[1].candidateHealthAvailable, flag === true);
+      assert.equal(frozen.selections[1].candidatePresence, expected);
+      assert.equal(frozen.selections[1].failure.httpStatus, status);
+      assert.equal(frozen.selections[1].models.candidate, null);
+      assert.equal(frozen.comparison.rankingEnabled, false);
+      const csv = comparisonExportModule.comparisonRowsAsCsv(frozen);
+      const html = comparisonExportModule.comparisonHtmlReport(frozen);
+      assert.ok(csv.includes(expected));
+      assert.ok(html.includes(expected));
+      assert.ok(!csv.includes(flag === true ? "not_generated" : "not_read"));
+      assert.ok(!html.includes(flag === true ? "not_generated" : "not_read"));
+      failedRun.candidate_health_available = flag !== true;
+      assert.equal(comparisonExportModule.comparisonRowsAsCsv(frozen), csv);
+      assert.equal(comparisonExportModule.comparisonHtmlReport(frozen), html);
+      for (const mutate of [
+        selection => { selection.candidatePresence = flag === true ? "not_generated" : "not_read"; },
+        selection => { selection.candidateHealthAvailable = flag !== true; },
+        selection => { delete selection.candidateHealthAvailable; }
+      ]) {
+        const forged = structuredClone(frozen);
+        mutate(forged.selections[1]);
+        for (const render of [comparisonExportModule.comparisonRowsAsCsv, comparisonExportModule.comparisonHtmlReport]) {
+          assert.throws(() => render(forged), error => error?.code === "candidate_export_missing_frozen_model");
+        }
+      }
+    });
+  }
+}
+
 test("comparing two candidate runs freezes the candidate model instead of crashing", () => {
   const snapshot = generatedSnapshot();
   const second = structuredClone(snapshot);

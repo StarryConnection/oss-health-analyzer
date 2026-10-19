@@ -904,8 +904,12 @@ export function buildComparisonExportSnapshot({
       sourceEvidence: projectSourceEvidence(snapshot),
       models: snapshot ? projectRawModels(snapshot, hasCandidate)
         : { baseline: null, calibrated: null, ...(hasCandidate ? { candidate: null } : {}) },
-      ...(hasCandidate ? { candidatePresence: !snapshot ? "not_read"
-        : snapshot.candidateHealth ? "present" : "not_generated" } : {}),      months,
+      ...(hasCandidate ? {
+        candidateHealthAvailable: run.candidate_health_available === true,
+        candidatePresence: snapshot?.candidateHealth ? "present"
+          : !snapshot && run.candidate_health_available === true ? "not_read" : "not_generated"
+      } : {}),
+      months,
       comparisonItemIndex: successIndex ?? null
     };
   });
@@ -1024,12 +1028,14 @@ function checkedProjection(value) {
     }
   } else if (!candidateSelections.length || invalidCandidateSelection ||
       !Object.hasOwn(value.comparison.models ?? {}, "candidate") ||
-      value.selections.some(selection => !Object.hasOwn(selection?.models ?? {}, "candidate")) ||
+      value.selections.some(selection => !Object.hasOwn(selection?.models ?? {}, "candidate") ||
+        typeof selection.candidateHealthAvailable !== "boolean") ||
       value.selections.some(selection => selection.status === "success" &&
         ((selection.candidatePresence === "present") !== (selection.models.candidate != null) ||
           !["present", "not_generated"].includes(selection.candidatePresence))) ||
       value.selections.some(selection => selection.status !== "success" &&
-        selection.candidatePresence !== "not_read")) {
+        (selection.models.candidate !== null || selection.candidatePresence !==
+          (selection.candidateHealthAvailable ? "not_read" : "not_generated")))) {
     fail("candidate_export_missing_frozen_model");
   }
   const hasDirectComparison = value.comparison.status !== "unavailable" ||
