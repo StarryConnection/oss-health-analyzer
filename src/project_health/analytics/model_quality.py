@@ -590,7 +590,7 @@ _EVALUATOR_SOURCES = (
     "analytics/platform_validation_cli.py", "analytics/candidate_health.py",
     "analytics/research_health.py", "analytics/annotations.py", "analytics/health.py",
     "analytics/coverage.py", "analytics/resource_provenance.py",
-    "api/curated.py", "application/curated_import.py", "platforms.py", "commit_time.py",
+    "api/curated.py", "api/platform_curated.py", "application/curated_import.py", "platforms.py", "commit_time.py",
     "ingestion/resource_reuse.py", "ingestion/platform_window.py",
 )
 

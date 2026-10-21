@@ -37,7 +37,7 @@ python -m project_health.analytics.platform_validation_cli `
 
 验证正式资格满足后，先以create-only创建manifest目录下的 `.study-id.validation-reveal.json`，再计算效果/写报告。换普通output不能重跑；后续失败也保留揭盲事实。报告路径与receipt冲突在消费前拒绝。receipt只有本地完整性保证，不是数字签名；复制manifest到别目录不是防恶意操作者的强锁。
 
-参考CSV与开发receipt只读取一个字节快照，解析和SHA来自同一快照。冻结模型使用完整内嵌参数签名，配对组含左右签名、组件和子项口径，不能凑不同配置过60月门槛。evaluator摘要覆盖明列的15个语义依赖源码（含共识、严格读入、来源/身份/时间与评分），任一改变会拒绝旧冻结，不能在修改算法后沿用已揭盲研究。
+参考CSV与开发receipt只读取一个字节快照，解析和SHA来自同一快照。冻结模型使用完整内嵌参数签名，配对组含左右签名、组件和子项口径，不能凑不同配置过60月门槛。evaluator摘要覆盖明列的16个语义依赖源码（含共识、严格读入、平台v2校验、来源/身份/时间与评分；M5补入api/platform_curated.py），任一改变会拒绝旧冻结，不能在修改算法后沿用已揭盲研究。
 
 ## 当前证据限制
 

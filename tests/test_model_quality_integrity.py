@@ -63,9 +63,10 @@ def test_explicit_m1_design_keeps_endpoint_and_cohort_frozen_during_human_wait(t
         quality._check_study_scope(changed, path)
 
 
-def test_changed_consensus_dependency_rejects_old_freeze_without_touching_source(tmp_path, monkeypatch):
+@pytest.mark.parametrize("relative", ["analytics/annotations.py", "api/platform_curated.py"])
+def test_changed_semantic_dependency_rejects_old_freeze_without_touching_source(tmp_path, monkeypatch, relative):
     quality, study, curated, refs, freeze = _reveal_fixture(tmp_path, monkeypatch)
-    annotations = Path(quality.__file__).parents[1] / "analytics" / "annotations.py"
+    annotations = Path(quality.__file__).parents[1] / relative
     original_read = Path.read_bytes
     def changed_read(path):
         body = original_read(path)
