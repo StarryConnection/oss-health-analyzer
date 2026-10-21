@@ -2,7 +2,7 @@
 
 ## 当前结论
 
-M1/M2完成；M3公开试采与盲评材料完成，独立真人参考仍pending；M4及后续尚未完成。没有准确率、真实健康校准或线上预测改善结论。按[批准计划](../plans/model_optimization.md)串行执行。
+M1–M3完成；M4已执行开发诊断并按证据不足停止选参/正式验证分支。M5/M6尚未完成。独立真人参考仍pending，没有模型效果提升结论。没有准确率、真实健康校准或线上预测改善结论。按[批准计划](../plans/model_optimization.md)串行执行。
 
 ## M1：基线与保护
 
@@ -54,9 +54,18 @@ M1/M2完成；M3公开试采与盲评材料完成，独立真人参考仍pending
 - 材料worker与pilot reviewer均因 `Codex error: The usage limit has been reached` 失败。未换模型、未重置额度；保留references-wt的9126962提交及三行未提交patch `m3-reference-worker-partial.patch`。用户继续后主代理接管：限定集成d562187，完成盲表去除split/run元信息，修复历史上下文原来固定在首3月而非逐月滚动的问题并补回归。M3独立审查缺项，不算通过。
 - 主代理动态验证：pilot预算/身份10 passed；材料+pilot联合18 passed/exit0，0.67秒；真实生成/24pending/两份144空标签校验通过。旧100项保护全同；新14项curated/scope清单与34项新生成数据流式SHA已冻结（合并后38个新增唯一文件，含34个raw/processed/curated及4个scope/metadata）。不把旧28月与新30月合池宣称准确性提升。
 
+## M4：开发诊断与预注册停止条件（2026-10-21）
+
+- 源码先冻结c298032再执行离线研究；无重采、无读取验证组、无读取旧私人标注。实际耗时1.093秒，远低于20分钟软预算。
+- 本次仅2个已暴露开发仓，24个评价月（另各3月背景）；24月来源/窗口/指标均完整，身份及新v1字节绑定通过。家族未审计，保守置同一未知池，不虚构独立家族；真人/可用共识0，24条pending。`outputs/m4/development-evaluation.json` 为insufficient/not_assessed/unvalidated，未选参数、未创建/消费正式揭盲receipt。
+- 逐仓仅做9组评分敏感性及6组关注/持续阈值描述，没有按结果挑赢家；旧模型/配置/全部冻结输入不变。月分准确率/F1/区间保持不可用，不推出candidate-v2。
+- 固定activity-alert-v1回放两个开发仓均无满足定义的未来两月持续低活跃代理事件；可用起点Flask8、FastAPI10，关注信号未对应目标事件，描述性precision均0，recall/提前量为null。这不是独立验证，也不能以少样本点值估计真实误报能力或健康风险；它明确不足以宣传提前预警。
+- 产物：`outputs/m4/decision.json`、两仓*-activity-alerts.json / *-replay.json / *-sensitivity.json。M4相关32项定向通过；旧100项和新38项唯一数据/scope文件SHA前后核对全同。
+- 按批准计划停止评分优化/正式验证分支；M5只允许证据说明与标注“未验证”的下降诊断，不修改默认模型、不接v2、不宣称准确率或预测改善。后续若补真人/独立样本，应另建新冻结研究，不反复试开本轮留出。
+
 ## 待补证据/未完成
 
 - 验证仓既往调参暴露与维护者家族核实，未取得独立性证据时正式质量门槛不能通过。
 - 已有两仓各15月真实公开新序列；无独立自愿真人参考，验证仓未采、家族/暴露审计未具备。
-- M2已实现、定向验证并通过独立审查，源码修复冻结至b9d1797；新增 `analytics/model_quality.py` 是已批准的实现布局调整，旧platform_validation保留最小严格读入接缝/显式dispatch。M3材料及条件试采完成；M4诊断/停止条件判断、M5产品与M6验收待执行。
+- M2已实现、定向验证并通过独立审查，源码修复冻结至b9d1797；新增 `analytics/model_quality.py` 是已批准的实现布局调整，旧platform_validation保留最小严格读入接缝/显式dispatch。M3及M4不足时停止分支已执行；M5限定诊断产品与M6验收待执行。
 - 本轮未运行全量Python/前端测试，未做浏览器、原生、新EXE或线上前瞻验证；旧轮次数字不作为本轮结果。
