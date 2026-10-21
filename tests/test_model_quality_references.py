@@ -145,7 +145,7 @@ def _create_run(
     (run_dir / "metrics.jsonl").write_text(
         "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows), encoding="utf-8"
     )
-    # These files are deliberate traps: M3 reference preparation must not read them.
+    # These opaque bytes must only be hashed, never parsed or exposed as labels.
     for filename in ("health.json", "health-calibrated.json", "health-candidate-v1.json"):
         (run_dir / filename).write_text(
             '{"model":"DO_NOT_READ_MODEL_ID","score":999,"weight":0.99}', encoding="utf-8"
@@ -155,24 +155,43 @@ def _create_run(
 
 def _write_pilot(root: Path, successful: dict[str, tuple[str, int]] | None = None) -> None:
     successful = successful or {}
-    items = []
-    for repo in references.ALL_REPOSITORIES:
+    design_bytes = (root / "research/design-identity-freeze.json").read_bytes()
+    design = json.loads(design_bytes)
+    items, bindings = [], {}
+    for repo in references.PILOT_REPOSITORIES:
         if repo in successful:
             path, count = successful[repo]
+            run_id = path.rsplit("/", 1)[-1]
+            material = [(root / path / name).read_bytes() for name in
+                        ("summary.json", "metrics.jsonl", *references._MODEL_FILES.values(), references._CANDIDATE_FILE)]
+            source_digest = references._sha256(b"\0".join(material))
+            summary = json.loads(material[0])
+            rows = [json.loads(line) for line in material[1].splitlines()]
             items.append({
-                "repo": repo,
-                "status": "success",
-                "source_run_id": path.rsplit("/", 1)[-1],
-                "curated_directory": path,
-                "source_status": "success",
-                "period_count": count,
+                "repo": repo, "status": "success", "source_run_id": run_id,
+                "curated_directory": path, "period_count": count,
+                "source_status": references.coverage_summary_status(summary, rows),
+                "source_evidence_sha256": source_digest,
             })
+            bindings[references._canonical_sha256({"repo": repo, "source_run_id": run_id})] = {
+                "repository_identity": design["identity_registry"][repo],
+                "source_evidence_sha256": source_digest,
+            }
         else:
             items.append({"repo": repo, "status": "failed"})
+    report = {"schema_version": 1, "kind": "model-quality-public-pilot",
+              "scope_design_sha256": references._sha256(design_bytes),
+              "repositories": list(references.PILOT_REPOSITORIES),
+              "status": "partial_failure", "items": items}
+    if bindings:
+        frozen = {**design, "parent_identity_scope_sha256": references._sha256(design_bytes),
+                  "legacy_run_bindings": bindings}
+        frozen.pop("design_signature")
+        frozen["design_signature"] = references._canonical_sha256(frozen)
+        (root / "research/design-pilot-inputs-freeze.json").write_text(json.dumps(frozen), encoding="utf-8")
+        report["bound_scope"] = "research/design-pilot-inputs-freeze.json"
     (root / "outputs").mkdir(parents=True, exist_ok=True)
-    (root / "outputs" / "m3-pilot.json").write_text(
-        json.dumps({"status": "partial_failure", "items": items}), encoding="utf-8"
-    )
+    (root / "outputs/m3-pilot.json").write_text(json.dumps(report), encoding="utf-8")
 
 
 def _csv_rows(path: Path) -> tuple[list[str], list[dict[str, str]]]:
@@ -369,3 +388,66 @@ def test_csv_formula_injection_is_escaped() -> None:
     assert "' =HYPERLINK" in text
     parsed = list(csv.DictReader(io.StringIO(text, newline="")))
     assert parsed[0]["cell"].startswith("' ")
+
+
+@pytest.mark.parametrize("field,value", [("schema_version", True), ("schema_version", 2),
+    ("kind", "different-pilot"), ("scope_design_sha256", "a" * 64),
+    ("repositories", list(references.DEVELOPMENT_REPOSITORIES))])
+def test_report_envelope_is_bound_to_fixed_pilot(tmp_path, field, value):
+    root = tmp_path / "evidence"
+    _design(root); _write_pilot(root)
+    path = root / "outputs/m3-pilot.json"
+    report = json.loads(path.read_text()); report[field] = value
+    path.write_text(json.dumps(report), encoding="utf-8")
+    with pytest.raises(references.ReferencePreparationError, match="frozen scope"):
+        references.prepare_references(root)
+    assert not (root / "research/references").exists()
+
+
+@pytest.mark.parametrize("repo", [references.DEVELOPMENT_REPOSITORIES[2], references.VALIDATION_REPOSITORIES[0]])
+def test_success_cannot_import_uncollected_development_or_validation_repo(tmp_path, repo):
+    root = tmp_path / "evidence"
+    _design(root); _write_pilot(root)
+    path = root / "outputs/m3-pilot.json"
+    report = json.loads(path.read_text()); report["items"][0] = {"repo": repo, "status": "success"}
+    path.write_text(json.dumps(report), encoding="utf-8")
+    with pytest.raises(references.ReferencePreparationError, match="unknown or duplicated"):
+        references.prepare_references(root)
+    assert not (root / "research/references").exists()
+
+
+@pytest.mark.parametrize("filename", ["summary.json", "metrics.jsonl", "health.json", "health-calibrated.json", "health-candidate-v1.json"])
+def test_every_frozen_source_byte_is_checked_before_material_creation(tmp_path, filename):
+    root = tmp_path / "evidence"
+    _design(root); repo = references.PILOT_REPOSITORIES[0]
+    relative, count = _create_run(root, repo); _write_pilot(root, {repo: (relative, count)})
+    path = root / relative / filename
+    body = path.read_bytes()
+    path.write_bytes(b" " + body if filename == "metrics.jsonl" else body + b"\n")  # Valid JSON whitespace, not an extra JSONL row.
+    with pytest.raises(references.ReferencePreparationError, match="frozen bytes"):
+        references.prepare_references(root)
+    assert not (root / "research/references").exists()
+
+
+@pytest.mark.parametrize("change", ["parent", "identity", "binding_digest", "missing_binding", "signature", "missing_file", "redirect"])
+def test_m3_freeze_binding_cannot_be_replaced_or_redirected(tmp_path, change):
+    root = tmp_path / "evidence"
+    _design(root); repo = references.PILOT_REPOSITORIES[0]
+    relative, count = _create_run(root, repo); _write_pilot(root, {repo: (relative, count)})
+    path = root / "research/design-pilot-inputs-freeze.json"
+    frozen = json.loads(path.read_text())
+    key = next(iter(frozen["legacy_run_bindings"]))
+    if change == "parent": frozen["parent_identity_scope_sha256"] = "a" * 64
+    elif change == "identity": frozen["legacy_run_bindings"][key]["repository_identity"] = frozen["identity_registry"][references.PILOT_REPOSITORIES[1]]
+    elif change == "binding_digest": frozen["legacy_run_bindings"][key]["source_evidence_sha256"] = "a" * 64
+    elif change == "missing_binding": frozen["legacy_run_bindings"] = {}
+    elif change == "signature": frozen["design_signature"] = "a" * 64
+    elif change == "missing_file": path.unlink()
+    elif change == "redirect":
+        report_path = root / "outputs/m3-pilot.json"; report = json.loads(report_path.read_text())
+        report["bound_scope"] = "../different.json"; report_path.write_text(json.dumps(report), encoding="utf-8")
+    if change not in {"signature", "missing_file", "redirect"}:
+        frozen.pop("design_signature"); frozen["design_signature"] = references._canonical_sha256(frozen)
+    if change not in {"missing_file", "redirect"}: path.write_text(json.dumps(frozen), encoding="utf-8")
+    with pytest.raises(references.ReferencePreparationError): references.prepare_references(root)
+    assert not (root / "research/references").exists()

@@ -1,8 +1,8 @@
 """Prepare new blind human-reference worksheets from an M1 freeze and M3 pilot.
 
-This offline helper reads only the frozen identity design, the pilot report, and
-summary.json / metrics.jsonl from successful, fixed-path pilot runs. It never
-reads model-health files, labels, raw/processed data, or environment files.
+This offline helper binds the identity design, pilot report and M3 input freeze.
+Worksheets use only summary/metrics; model files are opaque bytes in the frozen
+run digest, never parsed as scores or labels. No raw, annotations or env files.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from project_health.analytics.coverage import build_coverage, coverage_summary_status
-from project_health.analytics.platform_validation import REFERENCE_FIELDS
+from project_health.analytics.platform_validation import REFERENCE_FIELDS, _MODEL_FILES, _CANDIDATE_FILE
 from project_health.application.curated_import import (
     _contained_without_reparse,
     _is_link_or_junction,
@@ -38,6 +38,7 @@ VALIDATION_REPOSITORIES = (
     "python-attrs/attrs", "agronholm/anyio",
 )
 ALL_REPOSITORIES = DEVELOPMENT_REPOSITORIES + VALIDATION_REPOSITORIES
+PILOT_REPOSITORIES = DEVELOPMENT_REPOSITORIES[:2]
 METRIC_FIELDS = (*_COUNT_FIELDS, *_NUMBER_FIELDS)
 _SAFE_RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 _MONTH = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
@@ -206,20 +207,56 @@ def _repo_dir(repo: str) -> str:
     return f"{owner}__{name}"
 
 
-def _safe_report(value: dict[str, Any]) -> dict[str, Any]:
-    if not isinstance(value.get("status"), str) or not isinstance(value.get("items"), list):
-        raise ReferencePreparationError("pilot report structure is invalid")
+def _safe_report(value: dict[str, Any], design_sha256: str) -> dict[str, Any]:
+    if (type(value.get("schema_version")) is not int or value["schema_version"] != 1
+            or value.get("kind") != "model-quality-public-pilot"
+            or value.get("scope_design_sha256") != design_sha256
+            or value.get("repositories") != list(PILOT_REPOSITORIES)
+            or value.get("status") not in {"success", "partial_failure", "skipped"}
+            or not isinstance(value.get("items"), list)):
+        raise ReferencePreparationError("pilot report structure or frozen scope is invalid")
     indexed: dict[str, Mapping[str, Any]] = {}
     for item in value["items"]:
         if not isinstance(item, Mapping):
             raise ReferencePreparationError("pilot report item is invalid")
         repo, status = item.get("repo"), item.get("status")
-        if not isinstance(repo, str) or repo not in ALL_REPOSITORIES or repo in indexed:
+        if not isinstance(repo, str) or repo not in PILOT_REPOSITORIES or repo in indexed:
             raise ReferencePreparationError("pilot report repository is unknown or duplicated")
         if not isinstance(status, str) or status not in {"success", "failed", "skipped", "not_started", "cancelled"}:
             raise ReferencePreparationError("pilot report item status is invalid")
         indexed[repo] = item
+    if ((value["status"] == "success" and (list(indexed) != list(PILOT_REPOSITORIES)
+            or any(item["status"] != "success" for item in indexed.values())))
+            or (value["status"] == "skipped" and indexed)):
+        raise ReferencePreparationError("pilot report status disagrees with its items")
     return indexed
+
+
+def _bound_inputs(root: Path, design: dict[str, Any], design_sha256: str,
+                  report: dict[str, Any], pilot: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    successful = {repo: item for repo, item in pilot.items() if item["status"] == "success"}
+    if not successful:
+        if "bound_scope" in report:
+            raise ReferencePreparationError("empty pilot unexpectedly declares bound inputs")
+        return {}, None
+    relative = "research/design-pilot-inputs-freeze.json"
+    if report.get("bound_scope") != relative:
+        raise ReferencePreparationError("successful pilot requires the fixed M3 input freeze")
+    payload = _read_plain_file(root / relative, root, _MAX_JSON_BYTES)
+    frozen = _validate_design(_parse_object(payload, "design-pilot-inputs-freeze.json"))
+    bindings = frozen.get("legacy_run_bindings")
+    unsigned = dict(frozen)
+    for key in ("design_signature", "legacy_run_bindings", "parent_identity_scope_sha256"):
+        unsigned.pop(key, None)
+    parent = dict(design)
+    for key in ("design_signature", "legacy_run_bindings"):
+        parent.pop(key, None)
+    expected_keys = {_canonical_sha256({"repo": repo, "source_run_id": item.get("source_run_id")})
+                     for repo, item in successful.items()}
+    if (unsigned != parent or frozen.get("parent_identity_scope_sha256") != design_sha256
+            or not isinstance(bindings, dict) or set(bindings) != expected_keys):
+        raise ReferencePreparationError("M3 input freeze differs from the identity design or selected runs")
+    return bindings, _sha256(payload)
 
 
 def _safe_metric_value(value: Any) -> str:
@@ -288,6 +325,8 @@ def _read_success_run(
     curated_root: Path,
     item: Mapping[str, Any],
     repo: str,
+    bindings: Mapping[str, Any],
+    expected_identity: Mapping[str, Any],
 ) -> dict[str, Any]:
     run_id = item.get("source_run_id")
     if not isinstance(run_id, str) or _SAFE_RUN_ID.fullmatch(run_id) is None:
@@ -295,6 +334,13 @@ def _read_success_run(
     relative = f"research/pilot/curated/{_repo_dir(repo)}/{run_id}"
     if item.get("curated_directory") != relative:
         raise ReferencePreparationError("pilot curated directory is not the fixed repo/run path")
+    binding = bindings.get(_canonical_sha256({"repo": repo, "source_run_id": run_id}))
+    if (not isinstance(binding, Mapping) or set(binding) != {"repository_identity", "source_evidence_sha256"}
+            or binding["repository_identity"] != expected_identity
+            or not isinstance(item.get("source_evidence_sha256"), str)
+            or re.fullmatch(r"[a-f0-9]{64}", item["source_evidence_sha256"]) is None
+            or binding["source_evidence_sha256"] != item["source_evidence_sha256"]):
+        raise ReferencePreparationError("pilot run lacks its frozen identity and byte binding")
     run_dir = evidence_root / relative
     if (
         not _contained_without_reparse(run_dir, curated_root)
@@ -322,13 +368,22 @@ def _read_success_run(
         raise ReferencePreparationError("pilot source status is missing")
     source_status, period_statuses = _period_statuses(summary, rows)
     metric_by_period = {row["period"]: row for row in rows}
-    if summary.get("schema_version") not in {1, 2}:
-        raise ReferencePreparationError("curated schema version is unsupported")
+    if summary.get("schema_version") != 1:
+        raise ReferencePreparationError("pilot requires the collected GitHub v1 schema")
+    # Match the M3 evaluator's exact five-file digest, using these same metric bytes.
+    # Health bytes are never parsed or exposed to either reviewer worksheet.
+    material = [summary_bytes, metrics_bytes]
+    for filename in (*_MODEL_FILES.values(), _CANDIDATE_FILE):
+        material.append(_read_plain_file(run_dir / filename, curated_root, _MAX_JSON_BYTES))
+    source_digest = _sha256(b"\0".join(material))
+    if source_digest != binding["source_evidence_sha256"] or source_status != item["source_status"]:
+        raise ReferencePreparationError("pilot snapshot differs from its frozen bytes or source status")
     return {
         "repo": repo,
         "source_run_id": run_id,
         "relative_curated_directory": relative,
         "schema_version": summary["schema_version"],
+        "source_evidence_sha256": source_digest,
         "summary_sha256": _sha256(summary_bytes),
         "metrics_sha256": _sha256(metrics_bytes),
         "period_count": len(rows),
@@ -453,6 +508,7 @@ def _build_rows(
                         "run_coverage_status": run_status,
                         "period_coverage_status": period_status,
                         "metric_row_present": metric_row is not None,
+                        "source_evidence_sha256": run["source_evidence_sha256"],
                         "summary_sha256": run["summary_sha256"],
                         "metrics_sha256": run["metrics_sha256"],
                         "identity_and_exposure_audit": "not_asserted_by_reference_preparation",
@@ -486,14 +542,17 @@ def prepare_references(evidence_root: Path) -> Path:
     design_bytes = _read_plain_file(design_path, root, _MAX_JSON_BYTES)
     pilot_bytes = _read_plain_file(pilot_path, root, _MAX_JSON_BYTES)
     design = _validate_design(_parse_object(design_bytes, "design-identity-freeze.json"))
-    pilot = _safe_report(_parse_object(pilot_bytes, "m3-pilot.json"))
+    report = _parse_object(pilot_bytes, "m3-pilot.json")
+    pilot = _safe_report(report, _sha256(design_bytes))
+    bindings, inputs_sha256 = _bound_inputs(root, design, _sha256(design_bytes), report, pilot)
     curated_root = root / "research" / "pilot" / "curated"
     if _is_link_or_junction(curated_root) or not _contained_without_reparse(curated_root, root):
         raise ReferencePreparationError("fixed curated root is unsafe")
     selected_runs: dict[str, dict[str, Any]] = {}
     for repo, item in pilot.items():
         if item.get("status") == "success":
-            selected_runs[repo] = _read_success_run(root, curated_root, item, repo)
+            selected_runs[repo] = _read_success_run(root, curated_root, item, repo,
+                                                  bindings, design["identity_registry"][repo])
 
     planned, worksheets, official, sample_index = _build_rows(design, selected_runs)
     if len(planned) != 144 or len(worksheets) != 144:
@@ -514,6 +573,7 @@ def prepare_references(evidence_root: Path) -> Path:
         "kind": "model-quality-reference-sample-index",
         "design_signature": design["design_signature"],
         "pilot_report_sha256": _sha256(pilot_bytes),
+        "pilot_inputs_freeze_sha256": inputs_sha256,
         "successful_run_count": len(selected_runs),
         "selected_evaluation_sample_count": len(sample_index),
         "samples": sample_index,
@@ -522,7 +582,7 @@ def prepare_references(evidence_root: Path) -> Path:
     output_files["selected-samples.json"] = (
         json.dumps(index, ensure_ascii=False, indent=2, sort_keys=True, allow_nan=False) + "\n"
     ).encode("utf-8")
-    readme = """# 盲评材料说明\n\n本目录按冻结名单和时间窗生成：development、validation各6个仓库，每仓12个评价月，共144个计划样本。每个样本另列此前连续3个月的公开指标作为背景；背景月份不进入人工评价样本，也只取同一已选run，不拼接不同run。\n\n`reviewer-1.csv` 与 `reviewer-2.csv` 提供相同证据；只有 `reviewer_slot` 不同。材料仅展示13项公开月度原始指标、覆盖状态与历史上下文，不显示任何模型标识、模型分数、权重、等级阈值或他人答案。`null` 表示该指标明确不可用，`0` 是采集到的真实零值，空的当前指标表示该月缺少metrics行；`assignment_status`、覆盖状态和逐字段 `null` 清单分别保留这些差异。`not_collected`、`metric_missing`、`source_unknown`、`source_partial` 不可改写为0或健康判断；`source_full_metrics_present` 仅表示指标行与窗口来源完整，不是健康结论。\n\n`material_preparation_source` 标记AI整理的公开聚合数据；它不是AI标签或真人参考。人工栏 `expert_level`、`confidence`、`reason`、`annotator_token` 预留为空；未收到自愿独立评审前不填标签、身份、置信度或理由。评审理由应留在受控原始标注，不写入聚合报告。同票、unknown和分歧样本后续可按协议排除/处理。\n\n`planned-assignment.csv` 始终列出全部144个计划样本。`references.csv` 严格使用平台六列格式，只为M3报告中实际成功选定run的12个评价月生成 `pending` 行；缺metrics行仍显式pending，未采集样本不进入官方参考文件；没有成功run时只有表头。该文件留给后续真实盲评记录，不能把pending当标签。\n\n`selected-samples.json` 供M4核对运行、schema、样本月份和相对curated目录，并附摘要/metrics字节哈希。它只作本地完整性索引；本脚本不读取health文件、不证明仓库家族独立或调参暴露情况，也不自动断言身份/独立性审计通过。\n\n指标是既有curated公开聚合口径：月度commit、issue/PR活动、release、活跃贡献者、PR合并率及已关闭/合并项目的耗时样本与中位数。持续时间是完成项的生命周期，不是首次响应；缺失、采集窗口、身份质量和公开API限制可能影响解释。它们不能单独证明项目健康、维护质量或因果关系。\n""".encode("utf-8")
+    readme = """# 盲评材料说明\n\n本目录按冻结名单和时间窗生成：development、validation各6个仓库，每仓12个评价月，共144个计划样本。每个样本另列此前连续3个月的公开指标作为背景；背景月份不进入人工评价样本，也只取同一已选run，不拼接不同run。\n\n`reviewer-1.csv` 与 `reviewer-2.csv` 提供相同证据；只有 `reviewer_slot` 不同。材料仅展示13项公开月度原始指标、覆盖状态与历史上下文，不显示任何模型标识、模型分数、权重、等级阈值或他人答案。`null` 表示该指标明确不可用，`0` 是采集到的真实零值，空的当前指标表示该月缺少metrics行；`assignment_status`、覆盖状态和逐字段 `null` 清单分别保留这些差异。`not_collected`、`metric_missing`、`source_unknown`、`source_partial` 不可改写为0或健康判断；`source_full_metrics_present` 仅表示指标行与窗口来源完整，不是健康结论。\n\n`material_preparation_source` 标记AI整理的公开聚合数据；它不是AI标签或真人参考。人工栏 `expert_level`、`confidence`、`reason`、`annotator_token` 预留为空；未收到自愿独立评审前不填标签、身份、置信度或理由。评审理由应留在受控原始标注，不写入聚合报告。同票、unknown和分歧样本后续可按协议排除/处理。\n\n`planned-assignment.csv` 始终列出全部144个计划样本。`references.csv` 严格使用平台六列格式，只为M3报告中实际成功选定run的12个评价月生成 `pending` 行；缺metrics行仍显式pending，未采集样本不进入官方参考文件；没有成功run时只有表头。该文件留给后续真实盲评记录，不能把pending当标签。\n\n`selected-samples.json` 供M4核对运行、schema、样本月份和相对curated目录，并附摘要/metrics字节哈希。它只作本地完整性索引；本脚本仅将health文件作为不解析的字节纳入M3冻结整运行摘要，不把模型/分数带入盲表；不证明仓库家族独立或调参暴露情况，也不自动断言身份/独立性审计通过。\n\n指标是既有curated公开聚合口径：月度commit、issue/PR活动、release、活跃贡献者、PR合并率及已关闭/合并项目的耗时样本与中位数。持续时间是完成项的生命周期，不是首次响应；缺失、采集窗口、身份质量和公开API限制可能影响解释。它们不能单独证明项目健康、维护质量或因果关系。\n""".encode("utf-8")
     output_files["README.md"] = readme
     target.mkdir(mode=0o700, exist_ok=False)
     for name, payload in output_files.items():
