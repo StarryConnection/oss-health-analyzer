@@ -697,10 +697,15 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
 
     def detail_handler(kind: str):
         def read_detail(repository_id: str, run_id: str, start_period: str | None = None,
-                        end_period: str | None = None, model: str = "baseline-v1") -> dict[str, object]:
+                        end_period: str | None = None, model: str = "baseline-v1",
+                        rule_version: str = "activity-alert-v1") -> dict[str, object]:
             from .platform_curated import get_platform_detail
             try:
                 runtime.ensure_workspace_paths_safe()
+                if kind == "activity-alerts":
+                    from .activity_alerts import get_activity_alerts_detail
+                    return get_activity_alerts_detail(run_id, repository_id=repository_id,
+                        start_period=start_period, end_period=end_period, rule_version=rule_version)
                 return get_platform_detail(repository_id, run_id, kind, start_period, end_period, model)
             except curated.CuratedDataError as exc:
                 raise HTTPException(exc.status_code, detail=exc.detail) from exc
@@ -709,7 +714,7 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
         return read_detail
 
     for detail_kind in ("summary", "metrics", "health", "coverage", "health-explanation",
-                        "contributor-structure"):
+                        "contributor-structure", "activity-alerts"):
         router.add_api_route("/repositories/{repository_id}/runs/{run_id}/" + detail_kind,
                              detail_handler(detail_kind), methods=["GET"], name="platform_" + detail_kind)
 

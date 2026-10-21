@@ -370,6 +370,21 @@ def curated_health_explanation(
         raise _handle_curated_error(exc) from exc
 
 
+@read_router.get(
+    "/api/v1/projects/{owner}/{repo}/runs/{run_id}/activity-alerts",
+    response_model=dict[str, object], tags=["curated"],
+)
+def curated_activity_alerts(owner: str, repo: str, run_id: str,
+        start_period: str | None = None, end_period: str | None = None,
+        rule_version: str = "activity-alert-v1") -> dict[str, object]:
+    from .activity_alerts import get_activity_alerts_detail
+    try:
+        return get_activity_alerts_detail(run_id, owner=owner, repo=repo,
+            start_period=start_period, end_period=end_period, rule_version=rule_version)
+    except CuratedDataError as exc:
+        raise _handle_curated_error(exc) from exc
+
+
 def create_app(control_runtime: ControlRuntime | None = None) -> FastAPI:
     """Create the API, registering mutating routes only for an app runtime."""
 

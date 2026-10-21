@@ -277,6 +277,10 @@
             <span v-else class="range-caption">{{ rangeCaption }}</span>
           </div>
 
+          <aside class="health-notice" role="note" aria-label="评分证据与质量限制">
+            <span class="notice-icon" aria-hidden="true">!</span>
+            <div><strong>评分质量未验证</strong><span>来源完整、有效权重达标只表示具备算法证据，不代表评分准确。独立真人参考仍不足；不把缺失补零，不启用 candidate-v2，默认模型保持不变。</span></div>
+          </aside>
           <CoveragePanel
             :coverage="coverage"
             :resource-provenance="summary?.source?.resource_provenance"
@@ -474,6 +478,14 @@
           </p>
         </section>
 
+        <ActivityAlertsPanel
+          :key="viewPreferenceWorkspaceId + selectedKey"
+          :run="selectedRun"
+          :allowed="dashboardDataAllowed"
+          :scope-key="viewPreferenceWorkspaceId"
+          :start-period="startPeriod"
+          :end-period="endPeriod"
+        />
         <InsightPanel :summary="dashboardInsights" :loading="loading" @evidence="openInsightEvidence" />
         <ContributorStructurePanel
           :structure="dashboardDataAllowed ? contributorStructure : null"
@@ -726,6 +738,7 @@ import HiveWarehousePanel from "./components/HiveWarehousePanel.vue";
 import ScoreExplanation from "./components/ScoreExplanation.vue";
 import ContributorStructurePanel from "./components/ContributorStructurePanel.vue";
 import InsightPanel from "./components/InsightPanel.vue";
+import ActivityAlertsPanel from "./components/ActivityAlertsPanel.vue";
 import {
   contributorStructureMatchesRun,
   contributorStructureNotice

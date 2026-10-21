@@ -22,10 +22,12 @@
           <li v-for="(limitation, index) in explanation.limitations" :key="index">{{ scoreExplanationMessage(limitation) }}</li>
         </ul>
         <p class="score-state">下列解释按月展示。当前范围总分是月度分数的平均值，不把月度贡献直接相加作为区间总分。</p>
+        <p class="score-state">证据与质量必须分开：输入、来源和有效权重只能说明分数如何形成；来源完整不代表评分准确，缺失不补零。当前仍缺独立真人参考，评分质量未验证；未启用 candidate-v2，也未更改默认模型。</p>
 
         <p v-if="!periods.length" class="score-state">当前范围没有可展示的月度解释。</p>
         <article v-for="row in periods" :key="row.key" :id="`${modelLabel}-period-${row.period}`" tabindex="-1" class="score-period">
           <h3>{{ row.periodLabel }}</h3>
+          <p v-if="isCandidateModel && row.candidateEvidence" class="score-state">可用原始权重：{{ formatNumber(row.candidateEvidence.available_weight) }}；内嵌门槛：{{ formatNumber(healthDocument?.model?.candidate_scoring?.minimum_weight) }}。这是证据覆盖，不是准确率、概率或置信区间。</p>
           <p v-if="row.available === false" class="score-state">{{ scoreExplanationMessage(row.reason) }}</p>
           <template v-else>
             <dl class="score-totals">
@@ -180,6 +182,7 @@ const periods = computed(() => {
     ...row,
     key: String(row?.period || index),
     periodLabel: row?.period || `第 ${index + 1} 个月`,
+    candidateEvidence: healthByPeriod.get(row?.period)?.evidence || null,
     historyBasis: healthByPeriod.get(row?.period)?.evidence?.history_basis || null
   }));
 });

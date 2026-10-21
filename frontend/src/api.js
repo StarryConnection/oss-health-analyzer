@@ -16,7 +16,7 @@ export class ApiError extends Error {
 
 async function requestJson(
   path,
-  { timeoutMs = REQUEST_TIMEOUT_MS, method = "GET", headers = {}, body, signal } = {}
+  { timeoutMs = REQUEST_TIMEOUT_MS, method = "GET", headers = {}, body, signal, cache } = {}
 ) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
@@ -29,6 +29,7 @@ async function requestJson(
     }
     response = await fetch(API_BASE_URL + path, {
       method,
+      ...(cache ? { cache } : {}),
       headers: {
         Accept: "application/json",
         ...headers
@@ -172,6 +173,17 @@ export function fetchCoverage(repo, runId, { startPeriod = "", endPeriod = "", s
   return requestJson(
     withPeriodQuery(projectPath(repo, runId, "coverage"), startPeriod, endPeriod), { signal }
   );
+}
+
+export function fetchActivityAlerts(run, { startPeriod = "", endPeriod = "", signal } = {}) {
+  const params = new URLSearchParams({ rule_version: "activity-alert-v1" });
+  if (startPeriod) params.set("start_period", startPeriod);
+  if (endPeriod) params.set("end_period", endPeriod);
+  const identity = run?.repository_identity;
+  if (run?.schema_version === 2) {
+    return requestControlJson(repositoryRunPath(identity?.repository_id, run.source_run_id, "activity-alerts") + "?" + params, { signal, cache: "no-store" });
+  }
+  return requestJson(projectPath(run?.repo, run?.source_run_id, "activity-alerts") + "?" + params, { signal, cache: "no-store" });
 }
 
 export function fetchExperimentReports() {
@@ -470,7 +482,7 @@ export function importCuratedResults(previewId) {
   });
 }
 
-async function requestControlJson(path, { method = "GET", payload, timeoutMs = REQUEST_TIMEOUT_MS, signal } = {}) {
+async function requestControlJson(path, { method = "GET", payload, timeoutMs = REQUEST_TIMEOUT_MS, signal, cache } = {}) {
   if (!isSameOriginControlBase()) {
     throw new ApiError(
       "本地控制 API 必须与当前页面同源。请检查前端 API 地址配置。",
@@ -494,7 +506,7 @@ async function requestControlJson(path, { method = "GET", payload, timeoutMs = R
     headers["Content-Type"] = "application/json";
     body = JSON.stringify(payload);
   }
-  return requestJson("/control" + path, { method, headers, body, timeoutMs, signal });
+  return requestJson("/control" + path, { method, headers, body, timeoutMs, signal, cache });
 }
 
 export function isSameOriginControlBase(

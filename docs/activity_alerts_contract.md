@@ -24,6 +24,15 @@
 
 接口对完整快照重建后再筛选；未知rule version拒绝，不读当前用户配置调阈值。规则内置且不可变，公式/阈值升级需新ID并保留旧实现；导出带完整参数/锚点。无新持久化成果文件或归档版本，MySQL不支持且不回退别的数据根。坏源文件报错，合法证据不足返回unknown，二者不同。
 
+## 产品读取与冻结导出（M5）
+
+- files v1：`GET /api/v1/projects/{owner}/{repo}/runs/{run_id}/activity-alerts`；已有 schema v2 平台成果经会话保护的 `/api/v1/control/repositories/{repository_id}/runs/{run_id}/activity-alerts`。后者保留工作区/同源/会话边界，不开放平台公共读入口。
+- 两者接受 `start_period` / `end_period` 与显式 `rule_version=activity-alert-v1`。严格读取同一组 summary/metrics 字节、校验身份与整运行指标，再对完整历史计算一次固定规则并投影。无bootstrap、搜索、联网或保存新模型。未知版本/坏日期400，缺运行404，坏来源500；MySQL501且不回退默认根。
+- 传输附 `transport_schema_version=1`、`count_encoding=decimal-string-if-unsafe-v1` 和原样请求 `selection`。超过 JS 安全整数的观测/基期计数使用十进制字符串；null与0保留区别。摘要基于服务端规范值，标识输入一致性，不是来源认证或真人验证。
+- 前端核对版本、完整参数、repo/run、v2六字段身份及月份范围，冻结只读响应；切换工作区/运行/日期取消并丢弃旧响应，诊断GET使用no-store。展示、CSV、HTML均消费同一冻结对象，不重算规则或健康分。CSV对公式文本和超过15位整数作文本安全前缀，完整原始证据仍在JSON证据单元格；HTML对所有证据转义。
+- v1只按既有GitHub来源证据策略解释，没有v2完整远程/作者身份审计；界面明确说明。默认月分、calibrated-v1、candidate-v1、fact-summary-v1及旧成果不改，不推出candidate-v2。诊断不落新的curated文件，既有严格导入/归档合同无需扩展，恢复后由相同聚合输入与固定规则重建。
+- 原生CSV/HTML复用既有保存桥；本轮原生实测在M6单独登记，不把普通浏览器下载算作系统保存对话框验收。
+
 ## 研究参数与代理目标
 
 开发侧最多关注阈值60/70/80%×严重40/50%共6组；恢复80%与连续2月不变。只有在开发冻结、独立回放过关后才能采用选中参数固化新规则；未满足条件就以本文件工程初值作为activity-alert-v1，不称提前预测。
