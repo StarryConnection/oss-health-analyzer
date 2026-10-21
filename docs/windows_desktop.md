@@ -2,7 +2,21 @@
 
 Windows 桌面版用 pywebview 显示本地工作台，并在同一进程内启动 loopback-only FastAPI 服务。它不需要 Vite 或 Node.js 才能运行；Node.js 只用于开发与构建前端。
 
-## 当前交付：0.9.2 候选模型P2修复包（2026-10-19）
+## 当前交付：0.10.0 证据说明与未验证活动诊断（2026-10-21）
+
+[ProjectHealthStudio.exe](../dist/windows-model-quality-0100-20261021-39df5c7/ProjectHealthStudio.exe)，17,611,107 bytes，SHA256 `2e3be34351a8e62843358a5c33c17fe2bfc029b2658dd7fcb70e532d46dd6d4d`。clean源码`39df5c79bb0a45c02e72e30787b61a4cebf04c16`，build ID `plan61-20261021T153119Z-27147c1b`；PE版本和sidecar核对通过，旧包保留。
+
+新增评分证据说明、独立activity-alert-v1及冻结导出，不改默认模型、旧分数或归档版本。两开发仓/24评价月仍无独立真人参考，未证明更准或能提前预测，不推出candidate-v2。独立代码复查放行；Python1426通过/6权限skip、前端515通过，独立明暗/390px/异常恢复视觉12项及最终包系统保存、双格式取消、同源重开/相同规则通过。范围、首次失败、先期包与最终包区分及资源释放见[完整报告](experiments/model_quality_2026-10-19.md)。
+
+```powershell
+& '.\dist\windows-model-quality-0100-20261021-39df5c7\ProjectHealthStudio.exe'
+# 显式打开自己的已有工作区，不重新采集或改写历史结果：
+& '.\dist\windows-model-quality-0100-20261021-39df5c7\ProjectHealthStudio.exe' --project-root 'D:\现有成果工作区'
+```
+
+包内不附带测试数据或凭据；空工作区显示空态是正常情况。以下为历史交付与通用构建说明，不覆盖旧包。
+
+## 历史交付：0.9.2 候选模型P2修复包（2026-10-19）
 
 新包：[ProjectHealthStudio.exe](../dist/windows-candidate-p2-20261019-ca4d669-01/ProjectHealthStudio.exe)，17,591,520 bytes，SHA256 `44dfbf4570406590b760acfb9afc0a06d8846bc099f9ce3ac755460e0e6dabc0`。来自clean源码`ca4d66974e01334a4801dda6358a09be594a3762`，build ID `plan61-20261019T095608Z-b7bf0597`；同目录保留原构建身份文件，旧包不覆盖。
 

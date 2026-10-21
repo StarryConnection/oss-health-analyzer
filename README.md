@@ -8,6 +8,10 @@
 
 ## 当前状态
 
+2026-10-21 **0.10.0证据说明与未验证活动诊断交付完成，未证明模型效果改善**：[新EXE](dist/windows-model-quality-0100-20261021-39df5c7/ProjectHealthStudio.exe)来自clean `39df5c7`，SHA `2e3be343…`。固定activity-alert-v1与月分分离，展示证据/权重、冻结基期及CSV/HTML；默认旧模型不变，不推出candidate-v2。实际仅两个开发仓、24评价月、真人参考0，按协议停止选参/正式揭盲。Python1426通过/6权限skip、前端515通过；独立静态复查放行、独立有界视觉12项、最终包原生保存/取消/重开与保护/资源释放完成。完整包身份、过程失败与未验项见[本轮报告](docs/experiments/model_quality_2026-10-19.md)及[诊断契约](docs/activity_alerts_contract.md)。
+
+以下为各轮历史状态，不以旧统计替代本轮工程或研究结论。
+
 2026-10-19 **0.9.2新桌面包及本轮动态补验完成**：[新EXE](dist/windows-candidate-p2-20261019-ca4d669-01/ProjectHealthStudio.exe)来自clean `ca4d669`，SHA `44dfbf45…`，包含四项P2修复。独立Edge/Chrome各16组通过（恢复中取消、受控TTL到期、候选比较/失败presence/冻结CSV与HTML及离线），新包实际原生保存/取消、目录切换与完全空argv启动记忆通过；三轮父/GUI均0/0。最终默认全量Python1284通过/5环境skip、前端495通过/0skip，113保护项不变。只代表本轮指定范围与两个Chromium产品，不推导跨引擎或模型真实有效性；原包与真实偏好不变。见[交付身份、命令及限制](docs/experiments/candidate_p2_delivery_2026-10-19.md)。
 
 2026-10-19 **四项P2已修复，非整体产品/模型有效性全部通过**：比较表与导出保留候选真实权重/贡献；失败项按每运行flag区分未生成/未读取，并校验成功项flag一致性；旧报告真实/合成统计纠错；归档空闲取消预览恢复可用。业务源码`a1856ff`，最终默认全量Python **1284通过/5环境skip**、前端 **495通过/0skip**，独立完整差异复查OK，P2-4独立浏览器7/7通过（宽窄、真实点击、票据、任务门禁/刷新）。未打新EXE，旧0.9.1包不含这些P2修复；候选仍未校准。见[本轮验收与未验项](docs/experiments/candidate_p2_acceptance_2026-10-19.md)。以下为各轮历史状态。

@@ -113,7 +113,7 @@
 - [x] **M3 证据补充**：有条件隔离公开补采；准备盲评材料并接纳自愿真人参考。无凭据/无真人/超预算如实标记，不以伪标签继续校准。
 - [x] **M4 开发与一次验证**：仅开发侧运行至多9+6组，冻结选中参数/代码/签名后才揭盲验证；生成月分与预警两份独立结论。缺数据或未改善则停止优化分支，交付诊断和限制。
 - [x] **M5 产品闭环**：数据/行为通过后接入证据说明及独立规则诊断；月分质量通过才执行v2契约/管线/API/导入归档/前端闭环。不得倒置顺序。
-- [ ] **M6 验收交付**：定向及全量回归、独立审查、真实浏览器、clean新包与同源原生复验；分阶段限定提交，不暂存用户旧改动。交付研究报告、实际测试/包身份、未验项、SHA保护与资源释放结果。
+- [x] **M6 验收交付**：定向及全量回归、独立审查、真实浏览器、clean新包与同源原生复验；分阶段限定提交，不暂存用户旧改动。交付研究报告、实际测试/包身份、未验项、SHA保护与资源释放结果。
 
 批准后从M1启动；先报告“数据和参考是否足够”，不先承诺准确率涨幅。调参验证失败是有效研究结果，不自动触发新一轮扩数据/改门槛。
 
@@ -134,7 +134,7 @@
 1. `python -m pytest -c <仓库>/pytest.ini <仓库>/tests/test_model_quality.py <仓库>/tests/test_activity_alerts.py <仓库>/tests/test_platform_validation.py <仓库>/tests/test_candidate_evaluation.py -q -rs`；随后跑API及受影响测试。
 2. `python -m project_health.analytics.platform_validation_cli --help`；新协议用独立study-manifest/references/curated-root执行，旧协议固定fixture结构回归。
 3. 集成时 `python -m pytest -c <仓库>/pytest.ini <仓库>/tests -q -rs`，相关compileall与CLI help；前端 `npm --prefix <仓库>/frontend test`，生产构建用 `npm --prefix <仓库>/frontend run build -- --outDir <本轮独立目录>`，不覆盖frontend/dist。
-4. 记录真实命令、exit、计数、skip/失败原因和耗时；本轮尚未运行以上任何测试，旧1284/495等历史数字不计本轮结果。
+4. 记录真实命令、exit、计数、skip/失败原因和耗时；计划编制时尚未运行这些测试；实际执行、首次失败及最终身份见[实施报告](../experiments/model_quality_2026-10-19.md)，旧1284/495等历史数字不计本轮结果。
 
 ### 浏览器、桌面与保护
 
