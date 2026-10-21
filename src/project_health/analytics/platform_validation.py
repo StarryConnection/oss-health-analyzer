@@ -189,6 +189,9 @@ def evaluate_study(
     if study_path.name != "study-manifest.json":
         raise PlatformValidationError("study_filename_invalid")
     study = _parse_json_object(_read_plain_file(study_path, _MAX_STUDY_BYTES), "study")
+    # Preserve the legacy CLI's malformed-manifest error before protocol dispatch.
+    if "protocol_version" not in study:
+        raise PlatformValidationError("study_fields_invalid")
     protocol = study.get("protocol_version")
     if protocol == PROTOCOL_VERSION:
         if development_freeze is not None or study_design is not None:

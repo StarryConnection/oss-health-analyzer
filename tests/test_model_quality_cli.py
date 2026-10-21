@@ -66,3 +66,19 @@ def test_empty_synthetic_cli_keeps_protocol_and_new_only_output(tmp_path, protoc
                              text=True, encoding="utf-8", timeout=30)
     assert repeat.returncode == 2
     assert output.read_bytes() == stored
+
+
+@pytest.mark.parametrize("protocol,code", [(None, "study_fields_invalid"), ("unknown-v99", "protocol_version_unsupported")])
+def test_dispatch_rejects_missing_or_unknown_protocol_before_either_handler(tmp_path, monkeypatch, protocol, code):
+    from project_health.analytics import platform_validation as validation
+    value = {"schema_version": 99, "unknown": True}
+    if protocol is not None:
+        value["protocol_version"] = protocol
+    study = tmp_path / "study-manifest.json"
+    study.write_text(json.dumps(value), encoding="utf-8")
+    def forbidden(*args, **kwargs):
+        pytest.fail("invalid manifest reached an evaluator")
+    monkeypatch.setattr(validation, "evaluate_platform_validation", forbidden)
+    with pytest.raises(validation.PlatformValidationError) as raised:
+        validation.evaluate_study(study, tmp_path, model_quality_handler=forbidden)
+    assert raised.value.code == code
