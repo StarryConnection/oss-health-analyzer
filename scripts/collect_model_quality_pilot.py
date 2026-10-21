@@ -88,24 +88,45 @@ def _assert_public_identity(metadata, expected):
         raise ValueError("public repository identity no longer matches frozen scope")
 
 
+def _owned_path(root: Path, path: str | Path) -> Path:
+    candidate = root / path
+    if not _contained_without_reparse(candidate, root):
+        raise ValueError("pilot evidence path is unsafe")
+    return candidate
+
+
+def _write_owned(root: Path, path: str, value: dict) -> None:
+    target = _owned_path(root, path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    _owned_path(root, path)  # Recheck the now-existing parent before atomic creation.
+    write_new(target, value)
+
+
 def collect_pilot(repo_root: Path, evidence_root: Path, *, token_loader=_load_token,
                   client_factory=BudgetedClient) -> dict:
     repo_root = repo_root.resolve()
-    if not _contained_without_reparse(evidence_root.absolute(), repo_root / "build/acceptance"):
+    evidence_root = evidence_root.absolute()
+    if not _contained_without_reparse(evidence_root, repo_root / "build/acceptance"):
         raise ValueError("pilot output must stay inside the owned acceptance directory")
-    target = evidence_root / "outputs/m3-pilot.json"
+    # Validate every fixed descendant before reading inputs or loading credentials.
+    for relative in ("protection-before.json", "research/design-identity-freeze.json",
+                     "research/design-freeze.json", "research/public-identities.json",
+                     "research/design-pilot-inputs-freeze.json", "research/pilot/raw",
+                     "research/pilot/processed", "research/pilot/curated", "outputs/m3-pilot.json"):
+        _owned_path(evidence_root, relative)
+    target = _owned_path(evidence_root, "outputs/m3-pilot.json")
     if target.exists():
         raise ValueError("pilot result already exists; no automatic re-collection")
     verify_protection(evidence_root)
-    body, _ = _read_source_file(evidence_root / "research/design-identity-freeze.json")
+    body, _ = _read_source_file(_owned_path(evidence_root, "research/design-identity-freeze.json"))
     design = json.loads(body)
     scope = _check_study_scope({"scope_design_sha256": digest(body), "synthetic_fixture": False,
         "phase": "development", "latest_complete_period": design["latest_complete_period"], "samples": []},
-        evidence_root / "research/design-identity-freeze.json")
+        _owned_path(evidence_root, "research/design-identity-freeze.json"))
     if scope is None:
         raise ValueError("M1 full public identity registry is required before collection")
-    parent, _ = _read_source_file(evidence_root / "research/design-freeze.json")
-    metadata, _ = _read_source_file(evidence_root / "research/public-identities.json")
+    parent, _ = _read_source_file(_owned_path(evidence_root, "research/design-freeze.json"))
+    metadata, _ = _read_source_file(_owned_path(evidence_root, "research/public-identities.json"))
     if digest(parent) != design["parent_design_sha256"] or digest(metadata) != design["public_metadata_sha256"]:
         raise ValueError("M1 parent design or public metadata changed")
     allowed = list(DEVELOPMENT[:2])
@@ -120,12 +141,12 @@ def collect_pilot(repo_root: Path, evidence_root: Path, *, token_loader=_load_to
     token = token_loader(repo_root)
     if not token:
         result.update(status="skipped", reason="github_credential_unavailable")
-        write_new(target, result)
+        _write_owned(evidence_root, "outputs/m3-pilot.json", result)
         return result
-    base = evidence_root / "research/pilot"
+    base = _owned_path(evidence_root, "research/pilot")
     base.mkdir(parents=True, exist_ok=False)
     for name in ("raw", "processed", "curated"):
-        (base / name).mkdir()
+        _owned_path(evidence_root, base / name).mkdir()
     budget = Budget(900)
     client = client_factory(token, budget)
     collector = RepositoryCollector(client)
@@ -135,16 +156,17 @@ def collect_pilot(repo_root: Path, evidence_root: Path, *, token_loader=_load_to
     for repo in allowed:
         collector.last_run_dir = None  # preflight failure must not inherit the preceding repository's run
         item = {"repo": repo, "status": "not_started"}
-        began = time.monotonic()
+        began = budget.clock()
         try:
             budget.check()
             expected = scope["identity_registry"][repo]
             _assert_public_identity(client.get_json(f"/repos/{repo}"), expected)
             request = CollectionRequest.from_strings(repo=repo, since=start, until=end,
                 output_dir=base / "raw", per_page=100, max_pages=100)
+            _owned_path(evidence_root, base / "raw")
             run = collector.collect(request, cancel_requested=budget.expired)
             _assert_public_identity(client.get_json(f"/repos/{repo}"), expected)
-            manifest_bytes, _ = _read_source_file(run / "manifest.json")
+            manifest_bytes, _ = _read_source_file(_owned_path(evidence_root, run / "manifest.json"))
             manifest = json.loads(manifest_bytes)
             embedded = manifest.get("resource_reuse", {}).get("request", {}).get("repository_identity")
             if manifest.get("status") != "success" or manifest.get("api_url") != "https://api.github.com" or embedded != expected:
@@ -152,16 +174,25 @@ def collect_pilot(repo_root: Path, evidence_root: Path, *, token_loader=_load_to
             item.update(source_run_id=run.name, collection_status="success",
                         resources={name: {key: value.get(key) for key in ("status", "requests", "fetched", "written")}
                                    for name, value in manifest["resources"].items()})
-            processed = process_run(run, base / "processed")
-            curated = calculate_metrics(processed, base / "curated")
+            budget.check()
+            processed = process_run(_owned_path(evidence_root, run),
+                                    _owned_path(evidence_root, base / "processed"))
+            budget.check()
+            curated = calculate_metrics(_owned_path(evidence_root, processed),
+                                        _owned_path(evidence_root, base / "curated"))
+            budget.check()
             for model in ("baseline-v1", "calibrated-v1", "candidate-v1"):
-                calculate_health(curated, model_name=model, config_file=repo_root / "config/health_models.json")
+                calculate_health(_owned_path(evidence_root, curated), model_name=model,
+                                 config_file=repo_root / "config/health_models.json")
+                budget.check()
             sample = {"sample_id": "pilot-audit", "repo": repo, "source_run_id": run.name,
                       "period": design["development"]["start"], "curated_schema_version": 1,
                       "repository_identity": None, "repository_dir": curated.parent.name,
                       "group_key": repository_group_key(curated_schema_version=1, repo=repo),
                       "partition": "development"}
-            checked = _read_selected_sample(base / "curated", sample, include_candidate=True)
+            checked = _read_selected_sample(_owned_path(evidence_root, base / "curated"),
+                                            sample, include_candidate=True)
+            budget.check()
             key = _canonical_sha256({"repo": repo, "source_run_id": run.name})
             bindings[key] = {"repository_identity": expected,
                              "source_evidence_sha256": checked["source_evidence_sha256"]}
@@ -171,30 +202,35 @@ def collect_pilot(repo_root: Path, evidence_root: Path, *, token_loader=_load_to
                         source_evidence_sha256=checked["source_evidence_sha256"])
         except Exception as exc:
             # Do not serialize arbitrary HTTP/OS exception text or credential values.
+            budget.expired()
             item.update(status="failed", error_type=type(exc).__name__,
                         http_status=getattr(exc, "status", None), budget_limited=budget.limit_reached)
             if collector.last_run_dir is not None and "source_run_id" not in item:
                 item["source_run_id"] = collector.last_run_dir.name
-            result["items"].append({**item, "elapsed_seconds": round(time.monotonic() - began, 3)})
+            result["items"].append({**item, "elapsed_seconds": round(budget.clock() - began, 3)})
             result.update(status="partial_failure", reason="pilot_failure_remaining_not_started")
             break
-        item["elapsed_seconds"] = round(time.monotonic() - began, 3)
+        item["elapsed_seconds"] = round(budget.clock() - began, 3)
         result["items"].append(item)
     else:
         result["status"] = "success"
-    result.update(elapsed_seconds=round(time.monotonic() - budget.started, 3),
-                  soft_budget_seconds=900, budget_limited=budget.limit_reached,
-                  computation_scope="normalization_metrics_and_existing_models_only")
     if bindings:
         frozen = dict(scope)
         frozen.pop("design_signature", None)
         frozen["parent_identity_scope_sha256"] = digest(body)
         frozen["legacy_run_bindings"] = bindings
         frozen["design_signature"] = _canonical_sha256(frozen)
-        write_new(evidence_root / "research/design-pilot-inputs-freeze.json", frozen)
+        _write_owned(evidence_root, "research/design-pilot-inputs-freeze.json", frozen)
         result["bound_scope"] = "research/design-pilot-inputs-freeze.json"
+    _owned_path(evidence_root, "protection-before.json")
     verify_protection(evidence_root)
-    write_new(target, result)
+    budget.expired()
+    result.update(elapsed_seconds=round(budget.clock() - budget.started, 3),
+                  soft_budget_seconds=900, budget_limited=budget.limit_reached,
+                  computation_scope="normalization_metrics_and_existing_models_only")
+    if budget.limit_reached:
+        result.update(status="partial_failure", reason="pilot_budget_exhausted")
+    _write_owned(evidence_root, "outputs/m3-pilot.json", result)
     return result
 
 
