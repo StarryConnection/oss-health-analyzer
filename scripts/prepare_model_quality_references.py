@@ -349,8 +349,7 @@ def _history_columns() -> list[str]:
 
 def _worksheet_fields() -> list[str]:
     return [
-        "reviewer_slot", "sample_id", "repo", "split", "period", "assignment_status", "assignment_reason",
-        "source_run_id", "curated_schema_version", "relative_curated_directory",
+        "reviewer_slot", "sample_id", "repo", "period", "assignment_status", "assignment_reason",
         "run_coverage_status", "period_coverage_status", "metric_row_present", "metric_null_fields",
         "material_preparation_source", *METRIC_FIELDS, *_history_columns(),
         "expert_level", "confidence", "reason", "annotator_token",
@@ -376,14 +375,10 @@ def _build_rows(
     for split in ("development", "validation"):
         block = design[split]
         evaluation_periods = _month_range(block["start"], block["end"])
-        history_periods = [
-            _month_offset(block["start"], -3),
-            _month_offset(block["start"], -2),
-            _month_offset(block["start"], -1),
-        ]
         for repo in block["repositories"]:
             run = selected_runs.get(repo)
             for period in evaluation_periods:
+                history_periods = [_month_offset(period, delta) for delta in (-3, -2, -1)]
                 sample_id = _sample_id(repo, period)
                 metric_row = run["metric_by_period"].get(period) if run else None
                 period_status = (

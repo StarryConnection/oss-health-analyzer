@@ -226,7 +226,10 @@ def test_success_run_creates_only_12_official_periods_with_same_run_history_cont
     assert sample["assignment_status"] == "source_full_metrics_present"
     assert sample["material_preparation_source"] == references._MATERIAL_SOURCE
     assert all(sample[field] == "" for field in ("expert_level", "confidence", "reason", "annotator_token"))
-    assert sum(row["repo"] == repo and row["split"] == "development" for row in rows) == 12
+    assert sum(row["repo"] == repo for row in rows) == 12
+    assert "split" not in rows[0] and "source_run_id" not in rows[0]
+    final = next(row for row in rows if row["repo"] == repo and row["period"] == "2025-09")
+    assert [final[f"history_{i}_period"] for i in (1, 2, 3)] == ["2025-06", "2025-07", "2025-08"]
     assert not any("DO_NOT_READ_MODEL_ID" in (output / name).read_text(encoding="utf-8-sig")
                    for name in ("reviewer-1.csv", "reviewer-2.csv", "references.csv", "planned-assignment.csv"))
 

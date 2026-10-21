@@ -2,7 +2,7 @@
 
 ## 当前结论
 
-M1基线/协议冻结与M2实现/独立审查完成；M3及后续尚未完成。没有准确率、真实健康校准或线上预测改善结论。按[批准计划](../plans/model_optimization.md)串行执行。
+M1/M2完成；M3公开试采与盲评材料完成，独立真人参考仍pending；M4及后续尚未完成。没有准确率、真实健康校准或线上预测改善结论。按[批准计划](../plans/model_optimization.md)串行执行。
 
 ## M1：基线与保护
 
@@ -44,9 +44,19 @@ M1基线/协议冻结与M2实现/独立审查完成；M3及后续尚未完成。
 - 此轮扩大联合定向 **117 passed/1同类环境skip/exit0**，4.94秒（`m2-authority-final.log`）；提交b9d1797后事务/身份定向32 passed/1环境skip，2.46秒。100保护SHA再次全同。第三轮有界只读复查 `m2-evaluation-review-round1.5f3be739.03c0c083.md` 为OK with notes，无剩余P1/P2；旧v1接缝补审未发现回归，动态结果由主代理执行而非reviewer复跑。M2实现冻结，允许进入M3。
 - 研究driver新增输出/输入祖先链接检查，防止resolve掩盖链接；保护100项再次实测全同，M1基线输出不变。
 
+## M3：受控公开试采与盲评材料
+
+- 凭据仅按既有dotenv合同在短寿命进程中使用；主代理未查看.env内容，不记录值、不传CLI参数、不修改凭据/账户设置。
+- 只试采批准的两个开发仓：Flask运行20261019T151636443195Z、FastAPI运行20261019T151707201595Z，各15月（2024-07..2025-09），五资源采集/标准化/三模型与严格curated校验成功，source full。总耗时188.157秒，未触及900秒软预算/100页上限；两仓资源分页14/76页，不把页数冒称精确HTTP请求数。完整报告 `outputs/m3-pilot.json`，过程exit0。
+- 生成新 `research/design-pilot-inputs-freeze.json`，以采集前后公开身份核验、原collector的resource_reuse身份及整运行字节绑定两个v1运行。未给未知旧成果补身份；M1原文件保留。
+- 不启动其余10仓：当前没有真人参考/独立家族审计，仅扩大采集不能满足正式门槛；这是有意保留条件范围，不是采集失败。
+- 盲评材料实际生成 `research/references/`：两份互盲工作表各144行、计划表144行、官方references.csv仅24条实际开发评价月pending；所有真人标签/置信度/理由/token为空。历史三月只取各评价月的此前3月，同run，不含模型名、分数、权重或他人答案；未采样本不伪造0。
+- 材料worker与pilot reviewer均因 `Codex error: The usage limit has been reached` 失败。未换模型、未重置额度；保留references-wt的9126962提交及三行未提交patch `m3-reference-worker-partial.patch`。用户继续后主代理接管：限定集成d562187，完成盲表去除split/run元信息，修复历史上下文原来固定在首3月而非逐月滚动的问题并补回归。M3独立审查缺项，不算通过。
+- 主代理动态验证：pilot预算/身份10 passed；材料+pilot联合18 passed/exit0，0.67秒；真实生成/24pending/两份144空标签校验通过。旧100项保护全同；新14项curated/scope清单与34项新生成数据流式SHA已冻结（合并后38个新增唯一文件，含34个raw/processed/curated及4个scope/metadata）。不把旧28月与新30月合池宣称准确性提升。
+
 ## 待补证据/未完成
 
 - 验证仓既往调参暴露与维护者家族核实，未取得独立性证据时正式质量门槛不能通过。
-- 尚无本轮活动补采、完整长序列或独立自愿真人参考。
-- M2已实现、定向验证并通过独立审查，源码修复冻结至b9d1797；新增 `analytics/model_quality.py` 是已批准的实现布局调整，旧platform_validation保留最小严格读入接缝/显式dispatch。M3参考材料、M4一次验证、M5产品与M6验收待执行。
+- 已有两仓各15月真实公开新序列；无独立自愿真人参考，验证仓未采、家族/暴露审计未具备。
+- M2已实现、定向验证并通过独立审查，源码修复冻结至b9d1797；新增 `analytics/model_quality.py` 是已批准的实现布局调整，旧platform_validation保留最小严格读入接缝/显式dispatch。M3材料及条件试采完成；M4诊断/停止条件判断、M5产品与M6验收待执行。
 - 本轮未运行全量Python/前端测试，未做浏览器、原生、新EXE或线上前瞻验证；旧轮次数字不作为本轮结果。
