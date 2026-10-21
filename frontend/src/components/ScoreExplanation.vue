@@ -258,6 +258,7 @@ function formatNumber(value, unit = "") {
 
 <style scoped>
 .score-explanation {
+  min-width: 0;
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--panel);
@@ -289,6 +290,8 @@ function formatNumber(value, unit = "") {
 
 .score-explanation-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 14px;
   padding: 0 18px 18px;
 }
@@ -332,6 +335,8 @@ function formatNumber(value, unit = "") {
 
 .score-period {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 10px;
   padding-top: 12px;
   border-top: 1px solid var(--line);
@@ -363,11 +368,15 @@ function formatNumber(value, unit = "") {
 
 .score-data-group {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 7px;
 }
 
 .score-data-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 6px;
   margin: 0;
 }
