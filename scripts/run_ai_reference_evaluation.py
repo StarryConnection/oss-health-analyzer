@@ -249,10 +249,66 @@ def _run_records(records: dict, manifest: dict) -> dict:
                 or record.get("input_task_sha256") != manifest["task_sha256"]
                 or record.get("status") not in {"complete", "failed"}):
             raise ai.AIReferenceError("run_record_not_isolated_or_bound")
+        if record["status"] == "complete":
+            required = {"resolved_model": "openai-codex/gpt-6-luna", "thinking": "max",
+                        "input_task_present_unchanged": True, "disable_ambient_extensions": True}
+            numbers = {"user_message_count": 1, "assistant_message_count": 1, "turn_count": 1, "exit_code": 0}
+            if (any(record.get(key) != value or type(record.get(key)) is not type(value) for key, value in required.items())
+                    or any(type(record.get(key)) is not int or record[key] != value for key, value in numbers.items())
+                    or any(not _is_sha256(record.get(key)) for key in
+                           ("raw_sha256", "runtime_sha256", "actual_user_message_sha256"))):
+                raise ai.AIReferenceError("completed_run_actual_properties_unverified")
         ids.append(record["run_id"])
     if len(set(ids)) != 3 or len(set(ai.TOKENS.values())) != 3:
         raise ai.AIReferenceError("judge_run_or_token_reused")
     return records
+
+
+def _is_sha256(value: Any) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+
+
+def _expected_user_message(task: str, original_output_path: str) -> str:
+    """Exact known benign runtime routing wrapper, not arbitrary extra context."""
+    if (not isinstance(original_output_path, str) or not original_output_path
+            or any(c in original_output_path for c in ("\n", "\r", "\0"))):
+        raise ai.AIReferenceError("runtime_output_route_invalid")
+    return ("Task: " + task + "\n\n---\n**Output:**\nReturn the complete artifact in your final response.\n"
+            "The runtime will persist it to exactly this path: " + original_output_path + "\n"
+            "Do not call contact_supervisor merely because no write-capable tool is available.\n"
+            "This path is authoritative for this run.\n"
+            "Ignore any other output filename or output path mentioned elsewhere, including output destinations in the system prompt or the task instructions.")
+
+
+def _read_vote_packet(votes_dir: Path, judge: str, record: dict, task: str) -> tuple[dict, dict]:
+    # Read once: the hash checked against the captured run is the same payload parsed below.
+    payload = _read(votes_dir, judge + ".json")
+    if ai.digest(payload) != record["raw_sha256"]:
+        raise ai.AIReferenceError("vote_raw_hash_mismatch:" + judge)
+    runtime_bytes = _read(votes_dir, judge + ".runtime.json")
+    message_bytes = _read(votes_dir, judge + ".user-message.txt")
+    if (ai.digest(runtime_bytes) != record["runtime_sha256"]
+            or ai.digest(message_bytes) != record["actual_user_message_sha256"]):
+        raise ai.AIReferenceError("runtime_evidence_hash_mismatch:" + judge)
+    runtime = _json(runtime_bytes, "runtime evidence")
+    bound_keys = ("run_id", "context", "requested_model", "resolved_model", "thinking", "tools_used_count",
+                  "user_message_count", "assistant_message_count", "turn_count", "exit_code", "disable_ambient_extensions")
+    if (runtime.get("source") != "native_subagent_status_and_session_projection"
+            or runtime.get("judge") != judge or runtime.get("state") != "complete"
+            or runtime.get("step_state") != "complete" or runtime.get("skills") != []
+            or runtime.get("raw_output_sha256") != record["raw_sha256"]
+            or not _is_sha256(runtime.get("native_status_sha256"))
+            or not _is_sha256(runtime.get("native_session_sha256"))
+            or any(runtime.get(key) != record[key] or type(runtime.get(key)) is not type(record[key]) for key in bound_keys)):
+        raise ai.AIReferenceError("runtime_properties_mismatch:" + judge)
+    message = message_bytes.decode("utf-8")
+    expected = _expected_user_message(task, runtime.get("original_output_path"))
+    if message != expected:
+        raise ai.AIReferenceError("runtime_input_boundary_unverified:" + judge)
+    document, repair = _parse_vote(payload)
+    return document, {"status": "complete", "raw_sha256": ai.digest(payload), "format_repair": repair,
+                      "runtime_sha256": ai.digest(runtime_bytes), "actual_user_message_sha256": ai.digest(message_bytes),
+                      "runtime_input_boundary": "exact_frozen_task_plus_known_output_routing_wrapper"}
 
 
 def _parse_vote(payload: bytes) -> tuple[dict, str | None]:
@@ -311,9 +367,8 @@ def evaluate_bundle(frozen: Path, expected_sha: str, votes_dir: Path, output: Pa
             documents[judge] = None
             raw_integrity[judge] = {"status": "failed", "raw_sha256": None}
         else:
-            payload = _read(votes_dir, judge + ".json")
-            documents[judge], repair = _parse_vote(payload)
-            raw_integrity[judge] = {"status": "complete", "raw_sha256": ai.digest(payload), "format_repair": repair}
+            documents[judge], raw_integrity[judge] = _read_vote_packet(
+                votes_dir, judge, records[judge], _read(frozen, "grading-task.txt").decode("utf-8"))
     aggregate = ai.aggregate_votes(cards, documents)
     source_ids = {row["sample_id"]: row["source_sample_id"] for row in mapping["samples"]}
     ref_rows = ai.reference_rows(aggregate, source_ids)
@@ -360,7 +415,8 @@ def evaluate_bundle(frozen: Path, expected_sha: str, votes_dir: Path, output: Pa
                             "implementation_changed_since_input_freeze": implementation_hashes() != manifest["implementation_at_freeze"]},
               "limitations": ["known_exposed_development_data_only", "same_model_sessions_not_independent_models",
                               "no_true_health_accuracy_claim", "no_bootstrap_or_significance", "no_parameters_selected",
-                              "numeric_citations_validated_not_all_natural_language_semantics"]}
+                              "numeric_citations_validated_not_all_natural_language_semantics",
+                              "runtime_evidence_is_local_attestation_not_remote_signature"]}
     disagreement_rows = []
     for row in aggregate["consensus"]:
         if row["kind"] != "unanimous_known":

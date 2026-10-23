@@ -222,5 +222,8 @@ def test_run_record_isolation_and_model_binding(field, value):
 
 def test_duplicate_run_ids_are_not_three_reviews():
     r = {j: {'run_id': 'same', 'context': 'fresh', 'tools_used_count': 0, 'requested_model': 'openai-codex/gpt-6-luna:max',
-             'input_task_sha256': 'sha', 'status': 'complete'} for j in ai.JUDGES}
+             'input_task_sha256': 'sha', 'status': 'complete', 'resolved_model': 'openai-codex/gpt-6-luna',
+             'thinking': 'max', 'input_task_present_unchanged': True, 'disable_ambient_extensions': True,
+             'user_message_count': 1, 'assistant_message_count': 1, 'turn_count': 1, 'exit_code': 0,
+             'raw_sha256': 'a' * 64, 'runtime_sha256': 'b' * 64, 'actual_user_message_sha256': 'c' * 64} for j in ai.JUDGES}
     with pytest.raises(ai.AIReferenceError, match='reused'): _run_records(r, {'task_sha256': 'sha'})
