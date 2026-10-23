@@ -8,6 +8,12 @@
 
 接口、冻结/一次揭盲边界见[研究使用说明](../../../docs/model_quality_usage.md)，状态机见[活动诊断契约](../../../docs/activity_alerts_contract.md)，实际数据/预算/交付与未验项见[实施报告](../../../docs/experiments/model_quality_2026-10-19.md)。不读取私人旧标注、不用AI标签代替自愿真人。
 
+## AI-only弱参考附录（2026-10-24）
+
+新增`ai_reference.py`与独立离线入口`scripts/run_ai_reference_evaluation.py`，在隔离cwd生成匿名卡、验收AI原票/实际会话、固定多数及同参数/组件/子项分层对照。不改原正式协议或默认评分；AI参考全部ai_generated，正式真人共识仍排除它们。三份实际评审72票中65合法/7引用不符invalid，20多数/4unknown；缺risk不报macro-F1。该结果不是独立真人效度或真实准确率。
+
+实际来源、独立审查、1523/6权限skip、8输出复算、数据保护与可复制命令见[实验报告](../../../docs/experiments/ai_reference_2026-10-24.md)。复算使用保留原票，不再调用AI或联网；原始输入与票据不随Git源码分发。
+
 ## 核心数据流程
 
 ```powershell
