@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from datetime import datetime, timezone
+from fractions import Fraction
 from hashlib import sha256
 import json
 import math
@@ -458,8 +459,10 @@ def _validate_merge_rate_consistency(row: Mapping[str, Any]) -> None:
     stored = row.get("pr_merge_rate")
     if closed is None or merged is None:
         return
+    if merged > closed:
+        raise CandidateHealthError("metrics PR merge rate is inconsistent")
     expected = round(merged / closed, 4) if closed else None
-    if stored != expected or merged > closed:
+    if stored != expected:
         raise CandidateHealthError("metrics PR merge rate is inconsistent")
 
 
@@ -604,7 +607,7 @@ def _score_month(
     merged = row.get("pr_merged_count")
     merge_fact_reason = resource_facts["pull_requests"]["reason"]
     merge_data_known = closed is not None and merged is not None
-    merge_value = (merged / closed) if merge_data_known and closed else (0.0 if merge_data_known else None)
+    merge_value = float(merged / closed) if merge_data_known and closed else (0.0 if merge_data_known else None)
     sample_qualified = merge_data_known and closed >= scoring["min_samples"]
     merge_score = round(float(merge_value) * 100, 2) if sample_qualified else None
     if not source_known:
@@ -1331,7 +1334,9 @@ def _row_from_evidence(period: Mapping[str, Any]) -> dict[str, Any]:
     closed = merge["sample_count"]
     rate = merge["value"]
     row["pr_closed_count"] = closed
-    row["pr_merged_count"] = None if rate is None or closed is None else rate * closed
+    # Preserve the exact stored float ratio without coercing a huge count to
+    # float. This synthetic count is used only for internal consistency rebuild.
+    row["pr_merged_count"] = None if rate is None or closed is None else Fraction(rate) * closed
     for duration_field, sample_field in (
         ("issue_closed_median_days", "issue_closed_duration_sample_count"),
         ("pr_merged_median_days", "pr_merged_duration_sample_count"),

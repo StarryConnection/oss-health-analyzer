@@ -6,9 +6,11 @@ import json
 import math
 import re
 import statistics
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from fractions import Fraction
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -68,6 +70,15 @@ _DEFAULT_CONFIG_FILE = (
 
 class HealthError(RuntimeError):
     """Raised when a curated metrics run cannot be scored."""
+
+
+def _is_finite_number(value: Any) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except OverflowError:
+        return False
 
 
 @dataclass(frozen=True)
@@ -321,10 +332,8 @@ def _validated_number_mapping(
     for key in expected_keys:
         number = value.get(key)
         if (
-            isinstance(number, bool)
-            or not isinstance(number, (int, float))
-            or not math.isfinite(float(number))
-            or not minimum <= float(number) <= maximum
+            not _is_finite_number(number)
+            or not minimum <= number <= maximum
         ):
             raise HealthError(f"{field_name}.{key} is invalid")
         result[key] = float(number)
@@ -356,10 +365,8 @@ def _validate_positive_integer(value: Any, field_name: str) -> None:
 
 def _validate_positive_number(value: Any, field_name: str) -> None:
     if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(float(value))
-        or float(value) <= 0
+        not _is_finite_number(value)
+        or value <= 0
     ):
         raise HealthError(f"{field_name} must be a positive number")
 
@@ -589,7 +596,7 @@ def _validate_metric_row(
             continue
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise HealthError(f"{location} {field_name} must be a number or null")
-        if not math.isfinite(float(value)) or value < 0:
+        if not _is_finite_number(value) or value < 0:
             raise HealthError(f"{location} {field_name} must be non-negative and finite")
         if field_name == "pr_merge_rate" and value > 1:
             raise HealthError(f"{location} pr_merge_rate must be between 0 and 1")
@@ -812,13 +819,27 @@ def _weighted_score(
     ]
     if not available:
         return None
-    weighted_total = sum(value * weight for value, weight in available)
     weight_total = sum(weight for _, weight in available)
+    if weight_total <= 0:
+        return None
+    if weight_total < sys.float_info.min:
+        # Normalize before multiplying when the available weights are subnormal.
+        return _rounded(math.fsum(value * (weight / weight_total) for value, weight in available))
+    # Keep ordinary arithmetic/rounding identical to existing frozen results.
+    weighted_total = sum(value * weight for value, weight in available)
     return _rounded(weighted_total / weight_total)
 
 
 def _capped_score(value: int | float, cap: int | float) -> float:
-    return _rounded(min(float(value) / cap, 1.0) * 100)
+    if value >= cap:
+        return SCORE_MAX
+    try:
+        ratio = value / cap
+    except OverflowError:
+        # A finite float divided by an unbounded integer cap cannot coerce the
+        # denominator to float. The exact ratio is <1, so its float is bounded.
+        ratio = float(Fraction(value) / Fraction(cap))
+    return _rounded(ratio * 100)
 
 
 def _duration_score(
