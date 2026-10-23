@@ -1,6 +1,6 @@
-# 2026-10-24：模型数值边界修复启动
+# 2026-10-24：模型数值边界修复完成
 
-基线9ed4aa3，208保护文件不变。Luna/max两条只读核查已回收，父代理8种合成探针复现，原日志保留；不把审查当动态测试。已按既有公式修复：零可用权重null、subnormal权重先归一化、计数先封顶/安全比值、非法浮点统一HealthError、候选大PR内部有理数重建及非法merged>closed提前拒绝。新47项回归先红灯25失败/19通过；定向98通过，含API大PR文档/解释和CLI可控错误。30个已准公开月×三模型六文档/90月模型记录严格校验与除生成时间外全字段重建相同，208保护不变。全量与独立复查待执行，不调AI赢家/默认权重、不重评或修改上轮票据。详见[本轮范围](docs/plans/model_numerical_hardening.md)。
+基线9ed4aa3，208保护文件不变。Luna/max两条只读核查已回收，父代理8种合成探针复现，原日志保留；不把审查当动态测试。已按既有公式修复：零可用权重null、subnormal权重先归一化、计数先封顶/安全比值、非法浮点统一HealthError、候选大PR内部有理数重建及非法merged>closed提前拒绝。新47项回归先红灯25失败/19通过；定向98通过，含API大PR文档/解释和CLI可控错误。30个已准公开月×三模型六文档/90月模型记录严格校验与除生成时间外全字段重建相同，208保护不变。4e18ce6实现；全量1570通过/6既有symlink权限skip/2第三方warnings，120.82秒；compile/health与验证CLI help通过。独立修复复查e8c593d8为OK with notes / No issues found（只读未复跑测试）。208保护不变，限定源码交付；不调AI赢家/默认权重、不重评或修改上轮票据、不更换EXE。[本轮结果](docs/experiments/model_numerical_hardening_2026-10-24.md)。详见[本轮范围](docs/plans/model_numerical_hardening.md)。
 
 # 历史：2026-10-24：AI-only A1–A5限定交付完成
 

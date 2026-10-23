@@ -8,6 +8,8 @@
 
 ## 当前状态
 
+2026-10-24 **模型数值边界修复完成（源码4e18ce6，尚未重打EXE）**：修复零可用权重除零、subnormal权重下溢、巨大计数/cap及候选PR证据重建溢出、无效参数错误类型。公式/权重/阈值不变，六份旧文档90月模型记录除生成时间外全部字段保持；定向98、全量1570通过/6既有权限skip，独立复查OK with notes，208保护相同。只改善实现稳健性，不宣称真实准确率提升；[报告与限制](docs/experiments/model_numerical_hardening_2026-10-24.md)。
+
 2026-10-24 **AI-only弱参考附录完成，不要求再找真人，但不宣称真实健康准确率**：三份隔离Luna/max各评24月，72原票中65合法、7历史引用错无效；20月形成AI多数、4月unknown，risk类缺失故macro-F1为null。原票未重抽/改写。新增离线报告器原票/实际会话绑定已独立复查放行，Python1523通过/6既有权限skip；8输出副本复算与148保护通过。仅新增研究附录，不改默认模型、旧参考或0.10.0包，不推candidate-v2。见[实际结果及复验命令](docs/experiments/ai_reference_2026-10-24.md)。
 
 2026-10-21 **0.10.0证据说明与未验证活动诊断交付完成，未证明模型效果改善**：[新EXE](dist/windows-model-quality-0100-20261021-39df5c7/ProjectHealthStudio.exe)来自clean `39df5c7`，SHA `2e3be343…`。固定activity-alert-v1与月分分离，展示证据/权重、冻结基期及CSV/HTML；默认旧模型不变，不推出candidate-v2。实际仅两个开发仓、24评价月、真人参考0，按协议停止选参/正式揭盲。Python1426通过/6权限skip、前端515通过；独立静态复查放行、独立有界视觉12项、最终包原生保存/取消/重开与保护/资源释放完成。完整包身份、过程失败与未验项见[本轮报告](docs/experiments/model_quality_2026-10-19.md)及[诊断契约](docs/activity_alerts_contract.md)。
