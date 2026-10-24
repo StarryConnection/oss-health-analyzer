@@ -2,7 +2,21 @@
 
 Windows 桌面版用 pywebview 显示本地工作台，并在同一进程内启动 loopback-only FastAPI 服务。它不需要 Vite 或 Node.js 才能运行；Node.js 只用于开发与构建前端。
 
-## 当前交付：0.10.0 证据说明与未验证活动诊断（2026-10-21）
+## 当前限定交付：0.10.1 数值修复包（2026-10-24）
+
+[ProjectHealthStudio.exe](../dist/windows-numeric-0101-20261024-od101/ProjectHealthStudio.exe)，17,609,856 bytes；SHA256 `4d3849475a30a91ae6f6a9b68a22740fe7496c3bd137efe6d6cbde9ebdc47604`。来源clean `69da7a25196c5984f50114564100cb6496638ff4`，build ID `plan61-20261024T100923Z-0ac51432`；已含`4e18ce6`数值修复，PE/sidecar/实际服务资源一致，不覆盖旧包。
+
+Python1570通过/6权限skip/2既有warnings、前端515通过，D1独立审查OK；独立Edge宽窄/明暗/错误恢复及普通candidate补验、最终EXE真实CSV/HTML保存与取消、冻结后切筛选、占用原件保护、工作区切换与同隔离配置空argv恢复已验。5轮父/GUI均0/0，7端口释放。**D4独立最终证据复核OK with notes / No issues found，D0–D4限定交付完成。** 401位PR合成可由包内API评分/解释，但前端完整性拒绝并阻止展示导出；不承诺任意大整数GUI，不替换默认模型，不宣称准确率提高。详见[验收/原失败/保护与限制](experiments/optimization_delivery_2026-10-24.md)。
+
+```powershell
+& '.\dist\windows-numeric-0101-20261024-od101\ProjectHealthStudio.exe'
+# 若默认是空工作区，可显式打开自己的已有成果，不触发新采集：
+& '.\dist\windows-numeric-0101-20261024-od101\ProjectHealthStudio.exe' --project-root 'D:\现有成果工作区'
+```
+
+包内不附带测试数据/凭据；本轮不改用户真实偏好，默认空态不代表成果丢失。以下均为历史交付和通用说明。
+
+## 历史交付：0.10.0 证据说明与未验证活动诊断（2026-10-21）
 
 [ProjectHealthStudio.exe](../dist/windows-model-quality-0100-20261021-39df5c7/ProjectHealthStudio.exe)，17,611,107 bytes，SHA256 `2e3be34351a8e62843358a5c33c17fe2bfc029b2658dd7fcb70e532d46dd6d4d`。clean源码`39df5c79bb0a45c02e72e30787b61a4cebf04c16`，build ID `plan61-20261021T153119Z-27147c1b`；PE版本和sidecar核对通过，旧包保留。
 

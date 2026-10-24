@@ -1,4 +1,8 @@
-# 2026-10-24：模型数值边界修复完成
+# 2026-10-24：0.10.1数值修复包限定交付完成
+
+已按批准计划默认D0–D4推进，Q1/P1/R1未选。69da7a2四版本同步后从新clean树构建，最终包SHA4d384947…、build plan61-20261024T100923Z-0ac51432；D0–D3限定门槛已核验，D4独立最终证据复核OK with notes / No issues found，限定交付收口。定向80、默认Python1570/6skip与前端515；冻结F全量1570/6skip/2warnings，六文档90月模型兼容。独立浏览器/普通candidate补验及最终包原生保存/双取消/占用保护、ZIP往返、A/B切换、空argv同偏好重开完成，5轮父/GUI0/0、7端口释放。184保护不变，24项禁读排除；旧用户计划/worktree/包保留。401位输入前端拒绝是明确可表示性限制，不称任意大数GUI支持或真实效度提高。[本轮验收](docs/experiments/optimization_delivery_2026-10-24.md)。
+
+# 历史：2026-10-24：模型数值边界修复完成
 
 基线9ed4aa3，208保护文件不变。Luna/max两条只读核查已回收，父代理8种合成探针复现，原日志保留；不把审查当动态测试。已按既有公式修复：零可用权重null、subnormal权重先归一化、计数先封顶/安全比值、非法浮点统一HealthError、候选大PR内部有理数重建及非法merged>closed提前拒绝。新47项回归先红灯25失败/19通过；定向98通过，含API大PR文档/解释和CLI可控错误。30个已准公开月×三模型六文档/90月模型记录严格校验与除生成时间外全字段重建相同，208保护不变。4e18ce6实现；全量1570通过/6既有symlink权限skip/2第三方warnings，120.82秒；compile/health与验证CLI help通过。独立修复复查e8c593d8为OK with notes / No issues found（只读未复跑测试）。208保护不变，限定源码交付；不调AI赢家/默认权重、不重评或修改上轮票据、不更换EXE。[本轮结果](docs/experiments/model_numerical_hardening_2026-10-24.md)。详见[本轮范围](docs/plans/model_numerical_hardening.md)。
 

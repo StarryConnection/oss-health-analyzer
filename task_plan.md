@@ -1,4 +1,10 @@
-# 模型数值边界修复完成（2026-10-24，H1–H4）
+# 0.10.1 数值修复包D0–D4限定交付完成（2026-10-24）
+
+用户已批准[交付计划](docs/plans/project_optimization_delivery_2026-10-24.md)默认D0–D4及0.10.1；Q1/P1/R1未选入。D0–D3限定门槛已核验，D4独立证据复核OK with notes / No issues found，白名单文档交付收口。版本提交69da7a2，clean新树包含4e18ce6；新包`dist/windows-numeric-0101-20261024-od101`，SHA4d384947…、17,609,856 bytes。
+
+定向80、默认完整Python1570/6权限skip、前端515及其余阶段exit0；冻结F另跑1570/6skip/2warnings，六文档90模型月兼容。独立浏览器普通candidate补验通过，401位PR前端失败关闭按计划可表示性限制保留；最终EXE保存/双取消/冻结筛选/占用保护、原生导入与ZIP同内容恢复、A/B切换及空argv同偏好重开已核，5轮父/GUI0/0，7端口释放。184保护不变、24项raw/processed禁读排除，19旧worktree保留加1新树；用户两旧计划不暂存。[证据、首失败与限制](docs/experiments/optimization_delivery_2026-10-24.md)。
+
+# 历史：模型数值边界修复完成（2026-10-24，H1–H4）
 
 用户要求继续完善模型问题。按[本轮计划](docs/plans/model_numerical_hardening.md)，先修可证明的数值/输入缺陷，不凭AI弱参考改权重。起点9ed4aa3，用户两旧计划不暂存、19历史worktree保留；证据model-hardening-20261024-040551-8bfd82，208唯一保护初验相同。两个只读Luna/max核查及父代理8种合成探针确认零可用权重除零、subnormal下溢、计数/cap溢出、非法数值错误类型、候选大PR重建与无效比值溢出。主代理独占health.py/candidate_health.py及回归测试；H1/H2完成：47新回归、红灯25失败/19通过，修复后定向98通过；六份旧文档/90月模型记录严格校验与除生成时间外全字段重建相同、208保护不变。实现4e18ce6；H3全量1570通过/6既有权限skip/2第三方warnings、compile与两CLI help通过，独立复查OK with notes / No issues found。H4限定交付，208保护不变，旧分数和AI票据不改，当前EXE不含源码修复。[报告与未验项](docs/experiments/model_numerical_hardening_2026-10-24.md)。无新采、AI重评、参数/阈值/默认/旧包变更。
 

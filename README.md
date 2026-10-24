@@ -8,6 +8,10 @@
 
 ## 当前状态
 
+2026-10-24 **0.10.1数值修复包限定交付完成（D0–D4）**：[新EXE](dist/windows-numeric-0101-20261024-od101/ProjectHealthStudio.exe)来自clean `69da7a2`，SHA `4d384947…`，已纳入`4e18ce6`。Python1570通过/6权限skip/2既有warnings、前端515通过；D4独立证据复核OK with notes、无发现，独立浏览器及普通candidate补验、最终包原生保存/双取消/占用保护、A/B切换和空argv恢复已核验，5轮父/GUI均0/0、7端口释放，184项保护不变（另24项raw/processed按禁读排除）。401位PR包内API正常但前端失败关闭，明确不支持任意大整数GUI；未证明真实模型更准。范围、原失败与当前复核状态见[本轮报告](docs/experiments/optimization_delivery_2026-10-24.md)。
+
+以下为各轮历史状态；0.10.0旧包继续保留，不以历史“尚未重打EXE”覆盖当前进度。
+
 2026-10-24 **模型数值边界修复完成（源码4e18ce6，尚未重打EXE）**：修复零可用权重除零、subnormal权重下溢、巨大计数/cap及候选PR证据重建溢出、无效参数错误类型。公式/权重/阈值不变，六份旧文档90月模型记录除生成时间外全部字段保持；定向98、全量1570通过/6既有权限skip，独立复查OK with notes，208保护相同。只改善实现稳健性，不宣称真实准确率提升；[报告与限制](docs/experiments/model_numerical_hardening_2026-10-24.md)。
 
 2026-10-24 **AI-only弱参考附录完成，不要求再找真人，但不宣称真实健康准确率**：三份隔离Luna/max各评24月，72原票中65合法、7历史引用错无效；20月形成AI多数、4月unknown，risk类缺失故macro-F1为null。原票未重抽/改写。新增离线报告器原票/实际会话绑定已独立复查放行，Python1523通过/6既有权限skip；8输出副本复算与148保护通过。仅新增研究附录，不改默认模型、旧参考或0.10.0包，不推candidate-v2。见[实际结果及复验命令](docs/experiments/ai_reference_2026-10-24.md)。
