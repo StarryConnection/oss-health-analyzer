@@ -1,0 +1,297 @@
+"""Explicit, disposable monthly projections of existing local run files.
+
+The original processed/curated files remain authoritative. Event partitions use
+UTC event_time; contributor rows are snapshots and never acquire an event month.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import stat
+from collections import OrderedDict
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterator
+
+from project_health.processing.normalizer import RESOURCE_FILES
+from project_health.api import curated
+
+
+class PartitionError(ValueError):
+    """Invalid source, destination, or partition selection."""
+
+
+_MONTH = re.compile(r"^[0-9]{4}-(0[1-9]|1[0-2])$")
+_RESOURCES = {name: name[:-1] if name != "pull_requests" else "pull_request" for name in RESOURCE_FILES}
+
+
+def _month(value: Any) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise PartitionError("event_time must be a timestamp with timezone")
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        if parsed.utcoffset() is None:
+            raise ValueError("timezone missing")
+        return parsed.astimezone(timezone.utc).strftime("%Y-%m")
+    except (ValueError, OverflowError) as exc:
+        raise PartitionError("event_time must be a timestamp with timezone") from exc
+
+
+def _check_path(path: Path) -> None:
+    """Reject links and Windows reparse points in every existing component."""
+    if ".." in path.parts:
+        raise PartitionError("parent traversal is not allowed")
+    current = Path(os.path.abspath(path))
+    while True:
+        try:
+            info = current.lstat()
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            raise PartitionError("unable to inspect path") from exc
+        else:
+            if stat.S_ISLNK(info.st_mode) or (getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)):
+                raise PartitionError("links and reparse points are not allowed")
+        if current == current.parent:
+            return
+        current = current.parent
+
+
+def _file(directory: Path, name: str) -> Path:
+    path = directory / name
+    _check_path(path)
+    if not path.is_file():
+        raise PartitionError(f"missing or unsafe source file: {name}")
+    return path
+
+
+def _object(path: Path) -> dict[str, Any]:
+    with path.open(encoding="utf-8") as handle:
+        value = json.load(handle)
+    if not isinstance(value, dict):
+        raise PartitionError(f"expected object: {path.name}")
+    return value
+
+
+def _digest(path: Path) -> str:
+    _file(path.parent, path.name)
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _records(path: Path, digest: Any, *, reject_blank: bool = False) -> Iterator[dict[str, Any]]:
+    _file(path.parent, path.name)
+    with path.open("rb") as handle:
+        for line in handle:
+            digest.update(line)
+            if not line.strip():
+                if reject_blank:
+                    raise PartitionError("blank metric row")
+                continue
+            value = json.loads(line.decode("utf-8"))
+            if not isinstance(value, dict):
+                raise PartitionError(f"expected JSON object in {path.name}")
+            yield value
+
+
+def _verify_sources(paths: dict[str, Path], baseline: dict[str, str]) -> None:
+    for name, path in paths.items():
+        if _digest(path) != baseline[name]:
+            raise PartitionError(f"source file changed: {name}")
+
+
+def create_monthly_projection(source: Path, destination: Path, *, kind: str) -> Path:
+    """Create a new projection from one processed or curated run.
+
+    The destination's parent must already exist and the destination must not
+    exist or overlap the source. On failure only the newly created directory
+    is retained without a completed index. This is a derived index, not a replacement for source files.
+    """
+    source, destination = Path(source), Path(destination)
+    if kind not in {"processed", "metrics"}:
+        raise PartitionError("kind must be processed or metrics")
+    _check_path(source)
+    _check_path(destination)
+    if not source.is_dir():
+        raise PartitionError("source must be an existing non-symlink directory")
+    if destination.is_symlink() or destination.exists():
+        raise PartitionError("destination already exists")
+    if not destination.parent.is_dir():
+        raise PartitionError("destination parent must exist")
+    source_resolved, dest_resolved = source.resolve(), destination.resolve()
+    if source_resolved in dest_resolved.parents or dest_resolved in source_resolved.parents or source_resolved == dest_resolved:
+        raise PartitionError("source and destination must not overlap")
+
+    metadata_name = "manifest.json" if kind == "processed" else "summary.json"
+    files = RESOURCE_FILES if kind == "processed" else {"metrics": "metrics.jsonl"}
+    paths = {key: _file(source, name) for key, name in files.items()}
+    source_paths = {metadata_name: _file(source, metadata_name), **{path.name: path for path in paths.values()}}
+    baseline = {name: _digest(path) for name, path in source_paths.items()}
+    destination.mkdir(exist_ok=False)
+    metadata_bytes = source_paths[metadata_name].read_bytes()
+    if hashlib.sha256(metadata_bytes).hexdigest() != baseline[metadata_name]:
+        raise PartitionError(f"source file changed: {metadata_name}")
+    metadata = json.loads(metadata_bytes)
+    if not isinstance(metadata, dict):
+        raise PartitionError("source metadata must be an object")
+    if kind == "processed":
+        if metadata.get("status") != "success":
+            raise PartitionError("processed source status must be success")
+        resources = metadata.get("resources")
+        if not isinstance(resources, dict):
+            raise PartitionError("processed resources are missing")
+        for resource in files:
+            stats = resources.get(resource)
+            if not isinstance(stats, dict) or stats.get("status") != "success" or isinstance(stats.get("written"), bool) or not isinstance(stats.get("written"), int) or stats["written"] < 0:
+                raise PartitionError(f"invalid processed resource: {resource}")
+    else:
+        try:
+            curated._validate_summary(metadata)
+            curated._read_metrics(paths["metrics"], metadata)
+        except curated.CuratedDataError as exc:
+            raise PartitionError("invalid curated metrics or summary") from exc
+    _verify_sources(source_paths, baseline)
+    counts: dict[str, int] = {}
+    for resource, path in paths.items():
+        handles = OrderedDict()
+        seen = set()
+        record_count = 0
+        actual_digest = hashlib.sha256()
+        first_period = last_period = None
+        try:
+            for record in _records(path, actual_digest, reject_blank=kind == "metrics"):
+                if kind == "metrics":
+                    try:
+                        curated._validate_metric_row(record, metadata, record_count + 1)
+                    except curated.CuratedDataError as exc:
+                        raise PartitionError("invalid projected metric row") from exc
+                    if last_period is not None and last_period != record["period_start"]:
+                        raise PartitionError("projected metric periods are not contiguous")
+                    if first_period is None:
+                        first_period = record["period_start"]
+                    last_period = record["period_end"]
+                    period = record.get("period")
+                    if not isinstance(period, str) or not _MONTH.fullmatch(period) or period.startswith("0000"):
+                        raise PartitionError("metrics period must be YYYY-MM")
+                    if _month(record.get("period_start")) != period:
+                        raise PartitionError("metrics period_start does not match period")
+                    relative = Path("months") / period / "metrics.jsonl"
+                else:
+                    if record.get("resource") != _RESOURCES[resource]:
+                        raise PartitionError(f"resource mismatch in {path.name}")
+                    if resource == "contributors":
+                        if record.get("event_time") is not None:
+                            raise PartitionError("contributor event_time must be null")
+                        relative = Path("snapshots") / "contributors.jsonl"
+                    else:
+                        relative = Path("months") / _month(record.get("event_time")) / path.name
+                key = relative.as_posix()
+                if key not in handles:
+                    target = destination / relative
+                    _check_path(target)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    _check_path(target)
+                    if len(handles) >= 32:
+                        _, old_handle = handles.popitem(last=False)
+                        old_handle.close()
+                    handles[key] = target.open("a" if key in seen else "x", encoding="utf-8", newline="\n")
+                    seen.add(key)
+                else:
+                    handles.move_to_end(key)
+                handles[key].write(json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n")
+                counts[key] = counts.get(key, 0) + 1
+                record_count += 1
+        finally:
+            for handle in handles.values():
+                handle.close()
+        if actual_digest.hexdigest() != baseline[path.name]:
+            raise PartitionError(f"source file changed: {path.name}")
+        if kind == "metrics":
+            if record_count != metadata["period_count"]:
+                raise PartitionError("projected metric count does not match summary")
+            if record_count:
+                try:
+                    matches = (curated._parse_timestamp(first_period, "period_start") == curated._parse_timestamp(metadata["period_start"], "summary period_start") and curated._parse_timestamp(last_period, "period_end") == curated._parse_timestamp(metadata["period_end"], "summary period_end"))
+                except curated.CuratedDataError as exc:
+                    raise PartitionError("invalid projected metric range") from exc
+                if not matches:
+                    raise PartitionError("projected metric range does not match summary")
+            elif metadata["period_start"] is not None or metadata["period_end"] is not None:
+                raise PartitionError("projected empty metric range does not match summary")
+        if kind == "processed" and record_count != resources[resource]["written"]:
+            raise PartitionError(f"processed resource count mismatch: {resource}")
+    files_index = {}
+    for relative, count in counts.items():
+        path = destination / relative
+        _check_path(path)
+        files_index[relative] = {"rows": count, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+    _verify_sources(source_paths, baseline)
+    index = {"version": 1, "kind": kind, "source_metadata": metadata, "source_sha256": baseline, "files": files_index}
+    partial = destination / "projection.json.partial"
+    _check_path(partial)
+    with partial.open("x", encoding="utf-8", newline="\n") as handle:
+        json.dump(index, handle, ensure_ascii=False, indent=2)
+        handle.write("\n")
+    _check_path(partial)
+    _check_path(destination / "projection.json")
+    partial.rename(destination / "projection.json")
+    return destination
+
+
+def _read_partition(projection: Path, index: dict[str, Any], relative: Path) -> list[dict[str, Any]]:
+    files = index.get("files")
+    if not isinstance(files, dict):
+        raise PartitionError("invalid projection file index")
+    key = relative.as_posix()
+    path = projection / relative
+    _check_path(path)
+    present = path.exists()
+    if key not in files:
+        if present:
+            raise PartitionError("undeclared partition file")
+        return []
+    entry = files[key]
+    if not isinstance(entry, dict) or isinstance(entry.get("rows"), bool) or not isinstance(entry.get("rows"), int) or entry["rows"] < 0 or not isinstance(entry.get("sha256"), str):
+        raise PartitionError("invalid partition index entry")
+    if not present:
+        raise PartitionError("declared partition file is missing")
+    _file(path.parent, path.name)
+    try:
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != entry["sha256"]:
+            raise PartitionError("partition checksum mismatch")
+        records = [json.loads(line) for line in data.decode("utf-8").splitlines() if line.strip()]
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise PartitionError("unable to read partition") from exc
+    if len(records) != entry["rows"] or any(not isinstance(record, dict) for record in records):
+        raise PartitionError("partition row count or content mismatch")
+    return records
+
+
+def read_month(projection: Path, month: str, resource: str) -> list[dict[str, Any]]:
+    """Read one UTC month; an absent partition means no projected rows."""
+    if not isinstance(month, str) or not _MONTH.fullmatch(month) or month.startswith("0000"):
+        raise PartitionError("month must be YYYY-MM")
+    index = _object(_file(Path(projection), "projection.json"))
+    kind = index.get("kind")
+    if kind == "metrics" and resource == "metrics":
+        filename = "metrics.jsonl"
+    elif kind == "processed" and resource in RESOURCE_FILES and resource != "contributors":
+        filename = RESOURCE_FILES[resource]
+    else:
+        raise PartitionError("invalid monthly resource")
+    return _read_partition(Path(projection), index, Path("months") / month / filename)
+
+
+def read_contributor_snapshot(projection: Path) -> list[dict[str, Any]]:
+    """Read the unpartitioned contributor collection snapshot."""
+    projection = Path(projection)
+    index = _object(_file(projection, "projection.json"))
+    if index.get("kind") != "processed":
+        raise PartitionError("snapshot requires a processed projection")
+    return _read_partition(projection, index, Path("snapshots") / "contributors.jsonl")
