@@ -1,0 +1,12 @@
+{
+  "batch_id": "synthetic-example",
+  "period": "2026-01",
+  "allow_imputed": false,
+  "dimensions": {
+    "DA": {"count_metric": true, "reverse": false, "observations": {"sample-a": 1, "sample-b": 2, "sample-c": 4, "sample-d": 8, "sample-e": 16}},
+    "IM": {"count_metric": false, "reverse": true, "observations": {"sample-a": 30, "sample-b": 20, "sample-c": 10, "sample-d": 5, "sample-e": 1}},
+    "PR": {"count_metric": false, "reverse": false, "observations": {"sample-a": 0.1, "sample-b": 0.3, "sample-c": 0.5, "sample-d": 0.7, "sample-e": 0.9}},
+    "CA": {"count_metric": true, "reverse": false, "observations": {"sample-a": 1, "sample-b": 2, "sample-c": 3, "sample-d": 4, "sample-e": 5}},
+    "RM": {"count_metric": true, "reverse": false, "observations": {"sample-a": 0, "sample-b": 1, "sample-c": 2, "sample-d": 3, "sample-e": 4}}
+  }
+}
