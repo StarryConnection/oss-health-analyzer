@@ -1,3 +1,7 @@
+# 2026-11-05：修订版开题对齐实施中
+
+用户要求以修订版开题报告为标准开始完善毕设。当前阶段 A：对照八项必做功能冻结实际口径并安排不重叠任务；后续阶段与约束见 [实施计划](docs/plans/proposal_alignment_2026-11-05.md)。不覆盖旧用户计划、数据或已交付包。
+
 # 0.10.1 数值修复包D0–D4限定交付完成（2026-10-24）
 
 用户已批准[交付计划](docs/plans/project_optimization_delivery_2026-10-24.md)默认D0–D4及0.10.1；Q1/P1/R1未选入。D0–D3限定门槛已核验，D4独立证据复核OK with notes / No issues found，白名单文档交付收口。版本提交69da7a2，clean新树包含4e18ce6；新包`dist/windows-numeric-0101-20261024-od101`，SHA4d384947…、17,609,856 bytes。
