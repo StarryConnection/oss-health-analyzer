@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping
+from decimal import Decimal, localcontext
 from typing import Any
 
 from .proposal_ahp import DIMENSIONS, evaluate_proposal_matrix
@@ -215,3 +216,74 @@ def high_risk_marker(history: list[Mapping[str, Any]]) -> bool | None:
     if any(last_three[i + 1][0] != last_three[i][0] + 1 for i in range(2)):
         return None
     return last_three[0][1] > last_three[1][1] > last_three[2][1]
+
+
+def classify_trend(
+    previous: int | float | None,
+    current: int | float | None,
+    *,
+    stable_threshold: int | float,
+    fast_decline_threshold: int | float,
+    comparable: bool,
+) -> dict[str, Any]:
+    """Classify score change with explicitly supplied thresholds.
+
+    The proposal does not define the two thresholds. Callers must establish
+    whether scores use comparable metrics, weights, reference bounds, and
+    periods; this function never infers comparability from numbers alone.
+    """
+    def finite_number(value: Any, label: str) -> float:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"invalid {label}")
+        try:
+            result = float(value)
+        except OverflowError as exc:
+            raise ValueError(f"invalid {label}") from exc
+        if not math.isfinite(result):
+            raise ValueError(f"invalid {label}")
+        return result
+
+    stable = finite_number(stable_threshold, "stable threshold")
+    fast = finite_number(fast_decline_threshold, "fast decline threshold")
+    if not 0 <= stable < fast <= 100:
+        raise ValueError("thresholds must satisfy 0 <= stable < fast <= 100")
+    if not isinstance(comparable, bool):
+        raise ValueError("comparable must be a boolean")
+    values = []
+    for label, value in (("previous score", previous), ("current score", current)):
+        if value is None:
+            values.append(None)
+        else:
+            number = finite_number(value, label)
+            if not 0 <= number <= 100:
+                raise ValueError(f"invalid {label}")
+            values.append(number)
+    basis = {"previous_score": values[0], "current_score": values[1],
+             "stable_threshold": stable, "fast_decline_threshold": fast,
+             "comparable": comparable, "comparison_basis": "caller_declared"}
+    if any(value is None for value in values):
+        return {"trend": "unknown", "change": None, "change_decimal": None,
+                "reason": "missing_score", **basis}
+    if not comparable:
+        return {"trend": "unknown", "change": None, "change_decimal": None,
+                "reason": "not_comparable", **basis}
+    # Compare the user-visible decimal values rather than a binary subtraction
+    # artifact; size the decimal context for exact subtraction even when one
+    # finite float is subnormal and the other is close to 100.
+    previous_exact, current_exact = Decimal(str(values[0])), Decimal(str(values[1]))
+    stable_exact, fast_exact = Decimal(str(stable)), Decimal(str(fast))
+    operands = (previous_exact, current_exact, stable_exact, fast_exact)
+    with localcontext() as context:
+        context.prec = max(28, max(value.adjusted() for value in operands)
+                           - min(value.as_tuple().exponent for value in operands) + 4)
+        change_exact = current_exact - previous_exact
+    if change_exact > stable_exact:
+        trend = "up"
+    elif change_exact >= -stable_exact:
+        trend = "stable"
+    elif change_exact > -fast_exact:
+        trend = "slow_decline"
+    else:
+        trend = "fast_decline"
+    return {"trend": trend, "change": float(change_exact),
+            "change_decimal": str(change_exact), "reason": None, **basis}

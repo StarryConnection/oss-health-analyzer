@@ -1,7 +1,7 @@
 import pytest
 
 from project_health.analytics.proposal_ahp import DIMENSIONS
-from project_health.analytics.proposal_health import high_risk_marker, score_dimensions, score_normalized_batches, score_observations
+from project_health.analytics.proposal_health import classify_trend, high_risk_marker, score_dimensions, score_normalized_batches, score_observations
 from project_health.analytics.proposal_normalization import normalize_batch
 
 
@@ -104,3 +104,52 @@ def test_combine_five_project_batches_without_losing_reference_quality():
                                     period="2026-02", batch_id="batch-1")
     with pytest.raises(ValueError, match="batch ID and period"):
         score_normalized_batches(batches, allow_imputed=False)
+
+
+@pytest.mark.parametrize("current,expected", [
+    (56, "up"), (55, "stable"), (45, "stable"), (44, "slow_decline"),
+    (40, "fast_decline"), (0, "fast_decline"),
+])
+def test_four_trends_use_explicit_caller_thresholds(current, expected):
+    result = classify_trend(50, current, stable_threshold=5,
+                            fast_decline_threshold=10, comparable=True)
+    assert result["trend"] == expected
+    assert result["change"] == current - 50
+
+
+def test_trend_rejects_implicit_thresholds_and_incomparable_scores():
+    assert classify_trend(None, 20, stable_threshold=2, fast_decline_threshold=5,
+                          comparable=True)["reason"] == "missing_score"
+    result = classify_trend(30, 20, stable_threshold=2, fast_decline_threshold=5,
+                            comparable=False)
+    assert result["trend"] == "unknown"
+    assert result["change"] is None
+    assert result["reason"] == "not_comparable"
+    assert result["stable_threshold"] == 2
+    assert result["fast_decline_threshold"] == 5
+    assert result["comparable"] is False
+    assert result["previous_score"] == 30
+    assert result["current_score"] == 20
+    assert result["comparison_basis"] == "caller_declared"
+    for stable, fast in ((5, 5), (-1, 5), (1, 101)):
+        with pytest.raises(ValueError):
+            classify_trend(30, 20, stable_threshold=stable,
+                           fast_decline_threshold=fast, comparable=True)
+
+
+def test_decimal_trend_thresholds_do_not_drift_at_the_boundary():
+    kwargs = {"stable_threshold": 0.1, "fast_decline_threshold": 1, "comparable": True}
+    assert classify_trend(50, 50.1, **kwargs)["trend"] == "stable"
+    assert classify_trend(50, 49.9, **kwargs)["trend"] == "stable"
+    assert classify_trend(50, 50.100000000001, **kwargs)["trend"] == "up"
+    assert classify_trend(50, 49.899999999999, **kwargs)["trend"] == "slow_decline"
+    extreme = classify_trend(0.1, 1e-300, stable_threshold=0,
+                             fast_decline_threshold=0.1, comparable=True)
+    assert extreme["trend"] == "slow_decline"
+    assert extreme["change_decimal"] != "-0.1"
+
+
+@pytest.mark.parametrize("invalid", [True, float("nan"), float("inf"), -1, 101])
+def test_trend_rejects_invalid_scores(invalid):
+    with pytest.raises(ValueError):
+        classify_trend(50, invalid, stable_threshold=1, fast_decline_threshold=5, comparable=True)
