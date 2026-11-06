@@ -105,6 +105,19 @@ def score_observations(
     return result
 
 
+def classify_score(score: float | None) -> str | None:
+    """Classify the actual aggregate score without recomputing its value."""
+    if score is None:
+        return None
+    if score >= 80:
+        return "非常健康"
+    if score >= 60:
+        return "健康"
+    if score >= 40:
+        return "一般"
+    return "存在维护风险"
+
+
 def score_dimensions(
     dimensions: Mapping[str, Mapping[str, Any]], *, allow_imputed: bool
 ) -> dict[str, Any]:
@@ -151,16 +164,7 @@ def score_dimensions(
     score = None if reason else math.fsum(
         details[name]["score"] * weights[name] for name in DIMENSIONS
     )
-    if score is None:
-        level = None
-    elif score >= 80:
-        level = "非常健康"
-    elif score >= 60:
-        level = "健康"
-    elif score >= 40:
-        level = "一般"
-    else:
-        level = "存在维护风险"
+    level = classify_score(score)
     return {
         "score": score,
         "level": level,

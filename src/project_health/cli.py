@@ -67,6 +67,12 @@ def build_parser() -> argparse.ArgumentParser:
     proposal_score.add_argument("--config", required=True, type=Path, help="explicit proposal scoring configuration")
     proposal_score.set_defaults(handler=_proposal_score_command)
 
+    proposal_sensitivity = subparsers.add_parser(
+        "proposal-sensitivity", help="compare weights on an existing proposal scoring result"
+    )
+    proposal_sensitivity.add_argument("--input-file", required=True, type=Path, help="proposal batch result JSON")
+    proposal_sensitivity.set_defaults(handler=_proposal_sensitivity_command)
+
     analyze = subparsers.add_parser(
         "analyze",
         help="analyze one platform repository or one existing local batch",
@@ -220,6 +226,12 @@ def _proposal_score_command(args: argparse.Namespace) -> int:
     from .analytics.proposal_curated_cli import main as proposal_main
 
     return proposal_main(["--config", str(args.config)])
+
+
+def _proposal_sensitivity_command(args: argparse.Namespace) -> int:
+    from .analytics.proposal_sensitivity import main as sensitivity_main
+
+    return sensitivity_main(["--input-file", str(args.input_file)])
 
 
 def _doctor_command(args: argparse.Namespace) -> int:
