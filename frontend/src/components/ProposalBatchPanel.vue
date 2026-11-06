@@ -1,7 +1,7 @@
 <template>
   <section class="proposal panel" aria-labelledby="proposal-title">
     <h2 id="proposal-title">五维探索批次</h2>
-    <p>单月探索结果，评分准确性尚未验证。每个维度选择一个已有指标；多指标尚未实现。补零可能影响其他项目，逆向指标补零可能得到高分。</p>
+    <p>单月探索结果，评分准确性尚未验证。每个维度选择一个已有指标；多指标尚未实现。默认允许补零参与总分，也可选择不允许。补零可能影响其他项目，逆向指标补零可能得到高分。</p>
     <p>少于 5 个项目时，须为每个维度提供明确历史基期。历史数据由您提供，系统不验证其真实性或适用性；计数指标须使用裁剪并经 log1p 转换后的值，其他指标使用裁剪后的原单位值。</p>
     <form @submit.prevent="calculate">
       <div class="proposal-grid">
@@ -48,7 +48,7 @@ import { runFromAnalysisItem, runIdentity } from "../workspace.js";
 
 const props = defineProps({ workspaceId: { type: String, default: "" }, runs: { type: Array, default: () => [] }, calculateBatch: { type: Function, required: true } });
 const dimensionList = [{ key: "DA", label: "开发活跃度" }, { key: "IM", label: "Issue 维护效率" }, { key: "PR", label: "Pull Request 协作" }, { key: "CA", label: "社区活跃度" }, { key: "RM", label: "版本维护" }];
-const form = reactive({ batchId: "", period: "", allowImputed: "", selected: [], dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, { metric: "", direction: "", history: "", historyId: "" }])) });
+const form = reactive({ batchId: "", period: "", allowImputed: "yes", selected: [], dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, { metric: "", direction: "", history: "", historyId: "" }])) });
 const validRuns = computed(() => props.runs.map(runFromAnalysisItem).filter(Boolean).map(run => ({ key: runIdentity(run), label: `${run.repo} · ${run.schema_version === 2 ? `${run.repository_identity.platform} · ${run.repository_identity.instance_url}` : 'GitHub（旧成果）'} · ${run.source_run_id}` })));
 const loading = ref(false), result = ref(null), error = ref(""), status = ref("");
 let controller = null, generation = 0;
