@@ -73,6 +73,12 @@ def build_parser() -> argparse.ArgumentParser:
     proposal_sensitivity.add_argument("--input-file", required=True, type=Path, help="proposal batch result JSON")
     proposal_sensitivity.set_defaults(handler=_proposal_sensitivity_command)
 
+    proposal_trend = subparsers.add_parser(
+        "proposal-trend", help="evaluate monthly trends on an explicit frozen historical basis"
+    )
+    proposal_trend.add_argument("--input-file", required=True, type=Path, help="fixed-basis trend input JSON")
+    proposal_trend.set_defaults(handler=_proposal_trend_command)
+
     analyze = subparsers.add_parser(
         "analyze",
         help="analyze one platform repository or one existing local batch",
@@ -232,6 +238,12 @@ def _proposal_sensitivity_command(args: argparse.Namespace) -> int:
     from .analytics.proposal_sensitivity import main as sensitivity_main
 
     return sensitivity_main(["--input-file", str(args.input_file)])
+
+
+def _proposal_trend_command(args: argparse.Namespace) -> int:
+    from .analytics.proposal_fixed_trend import main as trend_main
+
+    return trend_main(["--input-file", str(args.input_file)])
 
 
 def _doctor_command(args: argparse.Namespace) -> int:

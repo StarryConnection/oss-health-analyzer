@@ -8,7 +8,7 @@
 
 ## 当前状态
 
-2026-11-06 **修订版开题对齐进行中**：源码中的比较页面已提供单月五维探索评分，默认允许补零计入总分并标记，可切换；补充了[权重敏感性命令](docs/proposal_sensitivity.md)及[成果评分说明](docs/proposal_curated_scoring.md)。页面与真实本地 API 已用合成工作区联调，五维指标组合、跨月趋势和真实准确性仍待完善。页级检查点尚未接入正式采集，月度投影不是 MySQL 分区；旧 0.10.1 桌面包不包含后续源码更新。剩余工作见[对齐计划](docs/plans/proposal_remaining_alignment_2026-11-06.md)。
+2026-11-06 **修订版开题对齐进行中**：源码中的比较页面提供单月五维探索评分，维度内子指标等权平均，默认允许补零计入总分并标记，可切换；另有[权重敏感性命令](docs/proposal_sensitivity.md)、[固定历史基期趋势命令](docs/proposal_fixed_trend.md)及[成果评分说明](docs/proposal_curated_scoring.md)。固定基期趋势命令目前尚未接入成果库或页面；指标来源及真实准确性仍待完善。页级检查点尚未接入正式采集，月度投影不是 MySQL 分区；旧 0.10.1 桌面包不包含后续源码更新。剩余工作见[对齐计划](docs/plans/proposal_remaining_alignment_2026-11-06.md)。
 
 2026-10-24 **0.10.1数值修复包限定交付完成（D0–D4）**：[新EXE](dist/windows-numeric-0101-20261024-od101/ProjectHealthStudio.exe)来自clean `69da7a2`，SHA `4d384947…`，已纳入`4e18ce6`。Python1570通过/6权限skip/2既有warnings、前端515通过；D4独立证据复核OK with notes、无发现，独立浏览器及普通candidate补验、最终包原生保存/双取消/占用保护、A/B切换和空argv恢复已核验，5轮父/GUI均0/0、7端口释放，184项保护不变（另24项raw/processed按禁读排除）。401位PR包内API正常但前端失败关闭，明确不支持任意大整数GUI；未证明真实模型更准。范围、原失败与当前复核状态见[本轮报告](docs/experiments/optimization_delivery_2026-10-24.md)。
 

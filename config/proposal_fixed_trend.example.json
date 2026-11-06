@@ -1,0 +1,20 @@
+{
+  "baseline_id": "synthetic-fixed-basis",
+  "baseline_end": "2023-12",
+  "baseline_source": "Synthetic demonstration values, not measured history",
+  "allow_imputed": true,
+  "stable_threshold": 2,
+  "fast_decline_threshold": 5,
+  "dimensions": {
+    "DA": [{"metric": "DA_demo", "count_metric": false, "reverse": false, "iqr_lower": 0, "iqr_upper": 100, "reference_min": 0, "reference_max": 100}],
+    "IM": [{"metric": "IM_demo", "count_metric": false, "reverse": false, "iqr_lower": 0, "iqr_upper": 100, "reference_min": 0, "reference_max": 100}],
+    "PR": [{"metric": "PR_demo", "count_metric": false, "reverse": false, "iqr_lower": 0, "iqr_upper": 100, "reference_min": 0, "reference_max": 100}],
+    "CA": [{"metric": "CA_demo", "count_metric": false, "reverse": false, "iqr_lower": 0, "iqr_upper": 100, "reference_min": 0, "reference_max": 100}],
+    "RM": [{"metric": "RM_demo", "count_metric": false, "reverse": false, "iqr_lower": 0, "iqr_upper": 100, "reference_min": 0, "reference_max": 100}]
+  },
+  "months": [
+    {"period": "2024-01", "values": {"DA": {"DA_demo": 80}, "IM": {"IM_demo": 80}, "PR": {"PR_demo": 80}, "CA": {"CA_demo": 80}, "RM": {"RM_demo": 80}}},
+    {"period": "2024-02", "values": {"DA": {"DA_demo": 60}, "IM": {"IM_demo": 60}, "PR": {"PR_demo": 60}, "CA": {"CA_demo": 60}, "RM": {"RM_demo": 60}}},
+    {"period": "2024-03", "values": {"DA": {"DA_demo": 30}, "IM": {"IM_demo": 30}, "PR": {"PR_demo": 30}, "CA": {"CA_demo": 30}, "RM": {"RM_demo": 30}}}
+  ]
+}
