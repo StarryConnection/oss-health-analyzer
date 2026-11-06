@@ -35,3 +35,9 @@ python -m project_health.analytics.proposal_cli --input-file config/proposal_bat
 最终合成定向测试 **67 passed／1 skipped**，跳过项为 Windows 符号链接权限；日志 `build/acceptance/proposal-alignment-20261105/targeted-tests-r3.log`。额外旧采集和资源复用邻近测试 46 项通过、2 条现有第三方弃用警告。自动测试、独立浏览器、原生桌面、真实联网与研究有效性分别记录，本阶段没有完整全量回归、原生新包、真实采集或真实模型准确率结论。测试日志和截图为 Git 忽略的本地文件。
 
 后续仍需完成批次数据来源、五维指标与基期契约、评分及雷达接入、实际页级恢复、原始数据和 MySQL 分区、真实质量研究、整体验收和论文对齐；以 [实施计划](../plans/proposal_alignment_2026-11-05.md) 跟踪。
+
+2026-11-06 补充：新增显式读取已有 curated 成果的评分入口 `python -m project_health proposal-score --config <配置>`，必须由调用者指定项目、月份、每维指标方向及是否允许补零计分；来源覆盖和文件摘要一并返回。使用范围及限制见 [已有成果评分说明](../proposal_curated_scoring.md)。该入口与报告中的完整五维多指标模型、桌面界面及真实研究验证仍有差距。
+
+本轮另增加 [本地月度投影命令](../monthly_partitions_cli.md) 和四类趋势计算；趋势稳定/快速下降阈值及可比性必须由调用者显式提供，精确比较依据保存在 `change_decimal`。页检查点 v3 记录完整页、已消费前缀和停止原因；完整页流独立验证分页链接，但检查点与结果文件的联合提交、认证主体以及真实采集任务接线仍未完成。
+
+本轮定向：评分相关 **53 passed／1 symlink skip**；本地月投影 **15 passed／1 junction skip**；页流与既有采集 **62 passed**；检查点 **50 passed／1 symlink skip／1 硬链接用例未选中**。硬链接用例随后在授权的独立环境中 **1 passed**；包含旧资源复用、任务及检查点的隔离复验 **79 passed／1 symlink skip／2 现有弃用警告**；既有统一 CLI **50 passed**。默认环境中的旧任务接口单例曾挂起并被中断，随后在独立环境中单独通过；混合代码编辑期间启动的那次合并测试被中断，不作通过依据。未进行完整全量回归、真实联网、MySQL 或新桌面包验收。
