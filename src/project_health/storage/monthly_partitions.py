@@ -243,6 +243,52 @@ def create_monthly_projection(source: Path, destination: Path, *, kind: str) -> 
     return destination
 
 
+def _read_index(projection: Path) -> dict[str, Any]:
+    index = _object(_file(projection, "projection.json"))
+    if type(index.get("version")) is not int or index["version"] != 1:
+        raise PartitionError("unsupported projection version")
+    kind = index.get("kind")
+    metadata = index.get("source_metadata")
+    hashes = index.get("source_sha256")
+    files = index.get("files")
+    if kind not in ("processed", "metrics") or not isinstance(metadata, dict) or not isinstance(hashes, dict) or not isinstance(files, dict):
+        raise PartitionError("invalid projection index")
+    expected = ({"manifest.json", *RESOURCE_FILES.values()} if kind == "processed" else {"summary.json", "metrics.jsonl"})
+    if set(hashes) != expected or any(not isinstance(value, str) or re.fullmatch(r"[0-9a-f]{64}", value) is None for value in hashes.values()):
+        raise PartitionError("invalid projection source hashes")
+    if kind == "processed":
+        resources = metadata.get("resources")
+        if metadata.get("status") != "success" or not isinstance(resources, dict):
+            raise PartitionError("invalid projection source metadata")
+        for resource in RESOURCE_FILES:
+            stats = resources.get(resource)
+            if not isinstance(stats, dict) or stats.get("status") != "success" or type(stats.get("written")) is not int or stats["written"] < 0:
+                raise PartitionError("invalid projection source metadata")
+    else:
+        try:
+            curated._validate_summary(metadata)
+        except curated.CuratedDataError as exc:
+            raise PartitionError("invalid projection source metadata") from exc
+    allowed = set(RESOURCE_FILES.values()) - {"contributors.jsonl"} if kind == "processed" else {"metrics.jsonl"}
+    row_counts = {name: 0 for name in (RESOURCE_FILES.values() if kind == "processed" else ("metrics.jsonl",))}
+    for name, entry in files.items():
+        if not isinstance(name, str):
+            raise PartitionError("invalid projection file index")
+        parts = name.split("/")
+        snapshot = kind == "processed" and parts == ["snapshots", "contributors.jsonl"]
+        monthly = (len(parts) == 3 and parts[0] == "months" and _MONTH.fullmatch(parts[1]) is not None and not parts[1].startswith("0000") and parts[2] in allowed)
+        if not (snapshot or monthly) or not isinstance(entry, dict) or type(entry.get("rows")) is not int or entry["rows"] < 0 or not isinstance(entry.get("sha256"), str) or re.fullmatch(r"[0-9a-f]{64}", entry["sha256"]) is None:
+            raise PartitionError("invalid projection file index")
+        row_counts[parts[-1]] += entry["rows"]
+    if kind == "processed":
+        for resource, filename in RESOURCE_FILES.items():
+            if row_counts[filename] != metadata["resources"][resource]["written"]:
+                raise PartitionError("projection row count does not match source resource")
+    elif row_counts["metrics.jsonl"] != metadata["period_count"]:
+        raise PartitionError("projection row count does not match source metrics")
+    return index
+
+
 def _read_partition(projection: Path, index: dict[str, Any], relative: Path) -> list[dict[str, Any]]:
     files = index.get("files")
     if not isinstance(files, dict):
@@ -277,7 +323,7 @@ def read_month(projection: Path, month: str, resource: str) -> list[dict[str, An
     """Read one UTC month; an absent partition means no projected rows."""
     if not isinstance(month, str) or not _MONTH.fullmatch(month) or month.startswith("0000"):
         raise PartitionError("month must be YYYY-MM")
-    index = _object(_file(Path(projection), "projection.json"))
+    index = _read_index(Path(projection))
     kind = index.get("kind")
     if kind == "metrics" and resource == "metrics":
         filename = "metrics.jsonl"
@@ -291,7 +337,7 @@ def read_month(projection: Path, month: str, resource: str) -> list[dict[str, An
 def read_contributor_snapshot(projection: Path) -> list[dict[str, Any]]:
     """Read the unpartitioned contributor collection snapshot."""
     projection = Path(projection)
-    index = _object(_file(projection, "projection.json"))
+    index = _read_index(projection)
     if index.get("kind") != "processed":
         raise PartitionError("snapshot requires a processed projection")
     return _read_partition(projection, index, Path("snapshots") / "contributors.jsonl")

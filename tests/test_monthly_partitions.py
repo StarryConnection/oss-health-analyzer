@@ -169,6 +169,8 @@ def test_partition_integrity_and_unregistered_file(tmp_path):
     index_path.write_text(json.dumps(index), encoding='utf-8')
     with pytest.raises(PartitionError, match='row count'):
         read_month(output, '2026-01', 'commits')
+    index['files']['months/2026-01/commits.jsonl']['rows'] = 1
+    index_path.write_text(json.dumps(index), encoding='utf-8')
     partition.unlink()
     with pytest.raises(PartitionError, match='missing'):
         read_month(output, '2026-01', 'commits')
