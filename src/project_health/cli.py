@@ -60,6 +60,13 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--json", action="store_true", help="print machine-readable JSON")
     doctor.set_defaults(handler=_doctor_command)
 
+    proposal_score = subparsers.add_parser(
+        "proposal-score",
+        help="score explicitly selected local curated runs without network access",
+    )
+    proposal_score.add_argument("--config", required=True, type=Path, help="explicit proposal scoring configuration")
+    proposal_score.set_defaults(handler=_proposal_score_command)
+
     analyze = subparsers.add_parser(
         "analyze",
         help="analyze one platform repository or one existing local batch",
@@ -206,6 +213,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     handler: Callable[[argparse.Namespace], int] = args.handler
     return handler(args)
+
+
+def _proposal_score_command(args: argparse.Namespace) -> int:
+    # The standalone handler requires an explicit policy and never loads .env.
+    from .analytics.proposal_curated_cli import main as proposal_main
+
+    return proposal_main(["--config", str(args.config)])
 
 
 def _doctor_command(args: argparse.Namespace) -> int:
