@@ -1,7 +1,7 @@
 """Build explicit proposal batches from validated, read-only curated runs.
 
-One existing metric per dimension only; multi-metric dimensions are not
-implemented. Coverage must be full for the selected month. Full coverage is
+Each dimension may select one or more existing metrics.
+Coverage must be full for the selected month. Full coverage is
 not proof of model validity or of complete platform-wide event collection.
 No project, metric, direction, imputation policy or history is inferred.
 """
@@ -53,16 +53,30 @@ def build_proposal_batch(
     if not isinstance(dimensions, Mapping) or set(dimensions) != set(DIMENSIONS):
         raise ProposalCuratedError("exactly five dimension selections are required")
     specs = {}
+    selections = {}
     for name in DIMENSIONS:
         spec = dimensions[name]
-        if not isinstance(spec, Mapping) or set(spec) not in ({"metric", "reverse"}, {"metric", "reverse", "historical_values", "historical_baseline_id"}):
-            raise ProposalCuratedError(f"one metric and direction are required for {name}")
-        metric = spec["metric"]
-        if not isinstance(metric, str) or metric not in _METRICS or not isinstance(spec["reverse"], bool):
-            raise ProposalCuratedError(f"invalid metric or direction for {name}")
-        specs[name] = {"observations": {}, "count_metric": _METRICS[metric] == "count", "reverse": spec["reverse"]}
-        if "historical_values" in spec:
-            specs[name].update(historical_values=spec["historical_values"], historical_baseline_id=spec["historical_baseline_id"])
+        multi = isinstance(spec, Mapping) and set(spec) == {"metrics"}
+        items = spec["metrics"] if multi else [spec]
+        if not isinstance(items, list) or not 1 <= len(items) <= len(_METRICS):
+            raise ProposalCuratedError(f"invalid metric selections for {name}")
+        built, chosen, seen_metrics = [], [], set()
+        for item in items:
+            if not isinstance(item, Mapping) or set(item) not in ({"metric", "reverse"}, {"metric", "reverse", "historical_values", "historical_baseline_id"}):
+                raise ProposalCuratedError(f"metric and direction are required for {name}")
+            metric = item["metric"]
+            if not isinstance(metric, str) or metric not in _METRICS or not isinstance(item["reverse"], bool):
+                raise ProposalCuratedError(f"invalid metric or direction for {name}")
+            if metric in seen_metrics:
+                raise ProposalCuratedError(f"duplicate metric for {name}")
+            seen_metrics.add(metric)
+            entry = {"observations": {}, "count_metric": _METRICS[metric] == "count", "reverse": item["reverse"]}
+            if "historical_values" in item:
+                entry.update(historical_values=item["historical_values"], historical_baseline_id=item["historical_baseline_id"])
+            built.append(entry)
+            chosen.append({"metric": metric, "unit": _METRICS[metric], "reverse": item["reverse"]})
+        specs[name] = {"metrics": [dict(entry, metric=choice["metric"], unit=choice["unit"]) for entry, choice in zip(built, chosen)]} if multi else built[0]
+        selections[name] = {"metrics": chosen} if multi else chosen[0]
     sources = {}
     seen = set()
     seen_paths: dict[str, set[str]] = {}
@@ -96,7 +110,12 @@ def build_proposal_batch(
         if len(matches) != 1 or matches[0]["status"] != "full" or not matches[0]["has_metrics"] or len(selected) != 1:
             raise ProposalCuratedError("selected month lacks full validated coverage")
         for name in DIMENSIONS:
-            specs[name]["observations"][project] = selected[0][dimensions[name]["metric"]]
+            entries = specs[name].get("metrics")
+            if entries is None:
+                specs[name]["observations"][project] = selected[0][selections[name]["metric"]]
+            else:
+                for entry in entries:
+                    entry["observations"][project] = selected[0][entry["metric"]]
         snapshots.append((directory, summary_fingerprint, hashlib.sha256(summary_bytes).digest(),
                           metrics_fingerprint, hashlib.sha256(metrics_bytes).digest()))
         sources[project] = {
@@ -125,8 +144,8 @@ def build_proposal_batch(
         raise ProposalCuratedError("curated source is unavailable or invalid") from exc
     return {"batch": {"batch_id": batch_id, "period": period, "allow_imputed": allow_imputed, "dimensions": specs},
             "sources": sources,
-            "metric_selections": {name: {"metric": dimensions[name]["metric"], "unit": _METRICS[dimensions[name]["metric"]], "reverse": dimensions[name]["reverse"]} for name in DIMENSIONS},
-            "limitations": ["Each dimension uses exactly one caller-selected metric; multiple metrics are not implemented.",
+            "metric_selections": selections,
+            "limitations": [("Metrics within each dimension have equal weights." if any("metrics" in specs[name] for name in DIMENSIONS) else "Each dimension uses exactly one caller-selected metric; multiple metrics are not implemented."),
                             "Full source coverage does not establish metric suitability or score accuracy.",
                             "Historical renames across legacy and platform identities cannot be verified from path alone.",
                             "Rechecks do not guarantee an atomic multi-file or multi-project snapshot."]}

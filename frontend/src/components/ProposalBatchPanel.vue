@@ -1,8 +1,8 @@
 <template>
   <section class="proposal panel" aria-labelledby="proposal-title">
     <h2 id="proposal-title">五维探索批次</h2>
-    <p>单月探索结果，评分准确性尚未验证。每个维度选择一个已有指标；多指标尚未实现。默认允许补零参与总分，也可选择不允许。补零可能影响其他项目，逆向指标补零可能得到高分。</p>
-    <p>少于 5 个项目时，须为每个维度提供明确历史基期。历史数据由您提供，系统不验证其真实性或适用性；计数指标须使用裁剪并经 log1p 转换后的值，其他指标使用裁剪后的原单位值。</p>
+    <p>单月探索结果，评分准确性尚未验证。每个维度可选择多个不同指标，维度分数为各指标等权平均；任一指标不可评分时该维度不可评分。默认允许补零参与总分，也可选择不允许。补零可能影响其他项目，逆向指标补零可能得到高分。</p>
+    <p>少于 5 个项目时，须为每个指标提供明确历史基期。历史数据由您提供，系统不验证其真实性或适用性；计数指标须使用裁剪并经 log1p 转换后的值，其他指标使用裁剪后的原单位值。</p>
     <form @submit.prevent="calculate">
       <div class="proposal-grid">
         <label>批次名称<input v-model="form.batchId" maxlength="128" required></label>
@@ -15,12 +15,17 @@
       </fieldset>
       <fieldset v-for="dimension in dimensionList" :key="dimension.key">
         <legend>{{ dimension.key }} · {{ dimension.label }}</legend>
-        <div class="proposal-grid">
-          <label>指标<select v-model="form.dimensions[dimension.key].metric" required><option value="" disabled>请选择</option><option v-for="metric in METRICS" :key="metric[0]" :value="metric[0]">{{ metric[1] }}</option></select></label>
-          <label>方向<select v-model="form.dimensions[dimension.key].direction" required><option value="" disabled>请选择</option><option value="higher">数值越高得分越高</option><option value="lower">数值越低得分越高</option></select></label>
-          <label>历史基期名称<input v-model="form.dimensions[dimension.key].historyId" maxlength="128" :required="form.selected.length > 0 && form.selected.length < 5"></label>
-          <label>历史值（逗号或空格分隔）<input v-model="form.dimensions[dimension.key].history" :required="form.selected.length > 0 && form.selected.length < 5"></label>
-        </div>
+        <fieldset v-for="(entry, index) in form.dimensions[dimension.key]" :key="entry.id" class="metric-row">
+          <legend>指标 {{ index + 1 }}</legend>
+          <div class="proposal-grid">
+            <label>指标<select v-model="entry.metric" required><option value="" disabled>请选择</option><option v-for="metric in METRICS" :key="metric[0]" :value="metric[0]">{{ metric[1] }}</option></select></label>
+            <label>方向<select v-model="entry.direction" required><option value="" disabled>请选择</option><option value="higher">数值越高得分越高</option><option value="lower">数值越低得分越高</option></select></label>
+            <label>历史基期名称<input v-model="entry.historyId" maxlength="128" :required="form.selected.length > 0 && form.selected.length < 5"></label>
+            <label>历史值（逗号或空格分隔）<input v-model="entry.history" :required="form.selected.length > 0 && form.selected.length < 5"></label>
+          </div>
+          <button type="button" :disabled="form.dimensions[dimension.key].length === 1" :aria-label="`删除 ${dimension.key} 的指标 ${index + 1}`" @click="removeMetric(dimension.key, index)">删除指标</button>
+        </fieldset>
+        <button type="button" :disabled="form.dimensions[dimension.key].length >= METRICS.length" :aria-label="`为 ${dimension.key} 添加指标`" @click="addMetric(dimension.key)">添加指标</button>
       </fieldset>
       <div class="actions"><button type="submit" :disabled="loading || !validRuns.length">{{ loading ? "计算中…" : "计算探索批次" }}</button><button v-if="loading" type="button" @click="cancel">取消</button></div>
     </form>
@@ -30,11 +35,14 @@
       <p>补零影响批次四分位数及其他项目的归一化；逆向指标补零可能得到高分。允许补零参与总分：{{ result.allowImputed ? '是' : '否' }}。</p>
       <p v-if="result.data.batch_imputed_dimensions?.length">补零影响的维度：{{ result.data.batch_imputed_dimensions.join('、') }}</p>
       <ul v-if="result.data.limitations?.length"><li v-for="(limitation, index) in result.data.limitations" :key="index">{{ limitationText(limitation) }}</li></ul>
-      <details><summary>批次归一化和基期</summary><div v-for="key in DIMENSIONS" :key="key"><h4>{{ key }} · {{ result.data.metric_selections?.[key]?.metric }}（{{ result.data.metric_selections?.[key]?.unit }}）</h4><p>四分位截断：{{ number(result.data.batch_parameters?.[key]?.iqr_lower) }} 至 {{ number(result.data.batch_parameters?.[key]?.iqr_upper) }}；参考来源：{{ result.data.batch_parameters?.[key]?.reference?.source === 'historical' ? '调用者历史基期（未验证）' : '本批次' }}；范围 {{ number(result.data.batch_parameters?.[key]?.reference?.minimum) }} 至 {{ number(result.data.batch_parameters?.[key]?.reference?.maximum) }}。</p></div></details>
+      <details><summary>批次归一化和基期</summary><div v-for="key in DIMENSIONS" :key="key"><h4>{{ key }}</h4><div v-for="item in batchMetrics(result.data, key)" :key="item.metric"><p>{{ metricLabel(item.metric) }}（{{ item.unit || '单位不可用' }}）：四分位截断 {{ number(item.parameters?.iqr_lower) }} 至 {{ number(item.parameters?.iqr_upper) }}；参考来源：{{ item.parameters?.reference?.source === 'historical' ? '调用者历史基期（未验证）' : '本批次' }}；范围 {{ number(item.parameters?.reference?.minimum) }} 至 {{ number(item.parameters?.reference?.maximum) }}。</p></div></div></details>
       <article v-for="project in result.projects" :key="project.id" class="project-result">
         <h3>{{ project.label }}</h3><p>总分：{{ number(project.value.score) }} · {{ project.value.level || '不可用' }}<span v-if="project.value.unavailable_reason">（{{ reasonText(project.value.unavailable_reason) }}）</span></p>
         <HealthRadar :scores="radarScores(project.value)" model-label="探索模型" :period-label="result.data.period" />
-        <ul><li v-for="key in DIMENSIONS" :key="key">{{ key }}：原值 {{ number(project.value.dimensions?.[key]?.normalization?.original) }}，质量 {{ quality(project.value.dimensions?.[key]?.quality) }}，得分 {{ number(project.value.dimensions?.[key]?.score) }}</li></ul>
+        <div v-for="key in DIMENSIONS" :key="key" class="dimension-result">
+          <h4>{{ key }} · 等权维度得分 {{ number(project.value.dimensions?.[key]?.score) }}</h4>
+          <ul><li v-for="item in projectMetrics(project.value.dimensions?.[key], result.data, key)" :key="item.metric">{{ metricLabel(item.metric) }}：原值 {{ number(item.normalization?.original) }}，质量 {{ quality(item.normalization?.quality) }}，得分 {{ number(item.normalization?.score) }}<span v-if="item.normalization?.unavailable_reason">（{{ reasonText(item.normalization.unavailable_reason) }}）</span></li></ul>
+        </div>
         <details><summary>来源证据</summary><p>仓库：{{ result.data.sources?.[project.id]?.repo }}；运行：{{ result.data.sources?.[project.id]?.source_run_id }}；月份覆盖：{{ result.data.sources?.[project.id]?.period_coverage?.status }}。</p><p>完整覆盖仅表示所选来源证据满足检查，不代表评分准确。</p><p>摘要 SHA-256：{{ result.data.sources?.[project.id]?.summary_sha256 }}；指标 SHA-256：{{ result.data.sources?.[project.id]?.metrics_sha256 }}</p><ul><li v-for="(limitation, index) in result.data.sources?.[project.id]?.limitations || []" :key="index">{{ limitation.code }} {{ limitation.resource || '' }}</li></ul></details>
       </article>
     </div>
@@ -48,13 +56,17 @@ import { runFromAnalysisItem, runIdentity } from "../workspace.js";
 
 const props = defineProps({ workspaceId: { type: String, default: "" }, runs: { type: Array, default: () => [] }, calculateBatch: { type: Function, required: true } });
 const dimensionList = [{ key: "DA", label: "开发活跃度" }, { key: "IM", label: "Issue 维护效率" }, { key: "PR", label: "Pull Request 协作" }, { key: "CA", label: "社区活跃度" }, { key: "RM", label: "版本维护" }];
-const form = reactive({ batchId: "", period: "", allowImputed: "yes", selected: [], dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, { metric: "", direction: "", history: "", historyId: "" }])) });
+let nextMetricId = 0;
+function newMetric() { return { id: ++nextMetricId, metric: "", direction: "", history: "", historyId: "" }; }
+const form = reactive({ batchId: "", period: "", allowImputed: "yes", selected: [], dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, [newMetric()]])) });
 const validRuns = computed(() => props.runs.map(runFromAnalysisItem).filter(Boolean).map(run => ({ key: runIdentity(run), label: `${run.repo} · ${run.schema_version === 2 ? `${run.repository_identity.platform} · ${run.repository_identity.instance_url}` : 'GitHub（旧成果）'} · ${run.source_run_id}` })));
 const loading = ref(false), result = ref(null), error = ref(""), status = ref("");
 let controller = null, generation = 0;
 function invalidate() { generation++; controller?.abort(); controller = null; loading.value = false; result.value = null; error.value = ""; status.value = ""; }
 watch([form, () => props.workspaceId, () => props.runs], invalidate, { deep: true, flush: "sync" });
 onBeforeUnmount(invalidate);
+function addMetric(key) { if (form.dimensions[key].length < METRICS.length) form.dimensions[key].push(newMetric()); }
+function removeMetric(key, index) { if (form.dimensions[key].length > 1) form.dimensions[key].splice(index, 1); }
 function cancel() { invalidate(); status.value = "已取消。"; }
 async function calculate() {
   let payload;
@@ -81,6 +93,8 @@ function reasonText(reason) {
 }
 function limitationText(value) {
   const translations = {
+    "Metrics within each dimension have equal weights.": "每个维度内的所选指标等权计算。",
+    "Dimension quality prioritizes missing over negative; individual metric qualities are retained.": "同时存在缺失和负值时，维度标记优先显示缺失，具体指标的质量标记仍单独保留。",
     "Inputs, metric choices and historical baseline are caller supplied and not independently verified.": "输入、指标选择和历史基期由使用者提供，尚未独立验证。",
     "Imputed values participate in batch IQR calculations and may affect other projects.": "补零值参与批次四分位计算，可能影响其他项目。",
     "This is an exploratory result; model accuracy has not been established.": "这是探索性结果，模型准确性尚未验证。",
@@ -90,6 +104,17 @@ function limitationText(value) {
     "Rechecks do not guarantee an atomic multi-file or multi-project snapshot.": "重新检查不保证多个文件和项目构成同一时刻的快照。"
   };
   return translations[value] || "还有未识别的限制，请查看原始评分结果。";
+}
+function metricLabel(key) { return METRICS.find(item => item[0] === key)?.[1] || key || "指标不可用"; }
+function batchMetrics(data, key) {
+  const selection = data.metric_selections?.[key];
+  const parameters = data.batch_parameters?.[key];
+  if (Array.isArray(selection?.metrics)) return selection.metrics.map((item, index) => ({ ...item, parameters: parameters?.metrics?.[index] }));
+  return [{ metric: selection?.metric, unit: selection?.unit, parameters }];
+}
+function projectMetrics(dimension, data, key) {
+  if (Array.isArray(dimension?.metrics)) return dimension.metrics;
+  return [{ metric: data.metric_selections?.[key]?.metric, normalization: { ...dimension?.normalization, quality: dimension?.quality, score: dimension?.score } }];
 }
 function quality(value) { return ({ observed: "原始值", missing_filled_zero: "缺失补零", negative_filled_zero: "负值补零" })[value] || "未知"; }
 function radarScores(project) { return Object.fromEntries(DIMENSIONS.map(key => [key, project.dimensions?.[key]?.score ?? null])); }
@@ -101,6 +126,8 @@ function radarScores(project) { return Object.fromEntries(DIMENSIONS.map(key => 
 .proposal label { display: grid; gap: 5px; min-width: 0; }
 .proposal input:not([type=checkbox]), .proposal select { width: 100%; min-width: 0; padding: 7px; }
 .proposal fieldset { margin: 16px 0; min-width: 0; }
+.metric-row { padding: 12px; }
+.metric-row button { margin-top: 10px; }
 .run-list { display: grid; gap: 8px; max-height: 240px; overflow: auto; }
 .run-list label { display: flex; align-items: baseline; overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }

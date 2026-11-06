@@ -152,3 +152,80 @@ def test_cli_json_and_sanitized_error(tmp_path):
     result = subprocess.run([sys.executable, "-m", "project_health.analytics.proposal_sensitivity", "--input-file", str(missing)],
                             capture_output=True, text=True, encoding="utf-8")
     assert result.returncode == 1 and "sensitive-name" not in result.stderr
+
+
+def multimetric_batch(allow_imputed=True):
+    observations = {name: value for name, value in zip("abcdef", [0, 1, 2, 3, 4, None])}
+    first = {"metric": "commit_count", "unit": "count", "observations": observations,
+             "count_metric": True, "reverse": False}
+    second = {"metric": "release_count", "unit": "count", "observations": dict(zip("abcdef", [3, 4, 8, 2, 1, -1])),
+              "count_metric": True, "reverse": True}
+    dimensions = {name: {"metrics": [deepcopy(first), deepcopy(second)]} for name in DIMENSIONS}
+    return evaluate_batch({"batch_id": "multi", "period": "2024-01", "allow_imputed": allow_imputed, "dimensions": dimensions})
+
+
+def test_multimetric_real_output_quality_and_policies():
+    result = analyze_batch(multimetric_batch())
+    assert len(result["scenario_weights"]) == 12
+    entry = result["projects"]["f"]
+    assert entry["status"] == "scored"
+    assert [x["quality"] for x in entry["metric_inputs"]["DA"]] == ["missing_filled_zero", "negative_filled_zero"]
+    assert entry["metric_inputs"]["DA"][0]["original"] is None
+    assert analyze_batch(multimetric_batch(False))["projects"]["f"]["status"] == "unknown"
+
+
+def test_multimetric_forgery_and_unavailable():
+    source = multimetric_batch()
+    edits = [
+        lambda b: b["projects"]["a"]["dimensions"]["DA"]["metrics"][0]["normalization"].__setitem__("filled", 50),
+        lambda b: b["projects"]["a"]["dimensions"]["DA"].__setitem__("score", 50),
+        lambda b: b["projects"]["a"]["dimensions"]["DA"]["metrics"][0].__setitem__("metric", "forged"),
+        lambda b: b["batch_parameters"]["DA"]["metrics"][0].__setitem__("iqr_upper", 500),
+        lambda b: b["batch_parameters"]["DA"]["metrics"][0]["reference"].__setitem__("maximum", 500),
+        lambda b: b["projects"]["f"]["dimensions"]["DA"].__setitem__("quality", "negative_filled_zero"),
+    ]
+    for edit in edits:
+        forged = deepcopy(source); edit(forged)
+        with pytest.raises(ValueError):
+            analyze_batch(forged)
+    observations = {str(i): 1 for i in range(5)}
+    data = {"batch_id": "same", "period": "2024-01", "allow_imputed": True,
+            "dimensions": {name: {"metrics": [{"metric": "commit_count", "unit": "count", "observations": observations,
+                                                "count_metric": True, "reverse": False}]} for name in DIMENSIONS}}
+    assert all(p["status"] == "unknown" for p in analyze_batch(evaluate_batch(data))["projects"].values())
+
+
+def test_curated_multimetric_response(tmp_path):
+    from test_curated_backup import _make_v1_run
+    from test_proposal_curated import add_source, selections
+    from project_health.analytics.proposal_curated_cli import evaluate_curated_config
+    runs = {}
+    for name in ("a", "b"):
+        run = _make_v1_run(tmp_path, repo=f"example/{name}")
+        add_source(run)
+        runs[name] = str(run)
+    dimensions = selections()
+    dimensions["DA"] = {"metrics": [dimensions["DA"], {"metric": "release_count", "reverse": True,
+                        "historical_values": [0.0, 2.0], "historical_baseline_id": "synthetic"}]}
+    output = evaluate_curated_config({"batch_id": "curated", "period": "2025-01", "allow_imputed": True,
+                                      "runs": runs, "dimensions": dimensions})
+    result = analyze_batch(output)
+    assert result["projects"]["a"]["metric_inputs"]["DA"][1]["metric"] == "release_count"
+    assert "cannot be independently verified" in result["limitations"][2]
+    forged = deepcopy(output)
+    forged["metric_selections"]["DA"]["metrics"][0]["metric"] = "forged"
+    with pytest.raises(ValueError, match="selections"):
+        analyze_batch(forged)
+    forged = deepcopy(output)
+    forged["batch_parameters"]["DA"]["metrics"][0]["reference"]["sample_sha256"] = "not-a-hash"
+    with pytest.raises(ValueError, match="historical"):
+        analyze_batch(forged)
+    forged = deepcopy(output)
+    del forged["batch_parameters"]["DA"]["metrics"][0]["reverse"]
+    with pytest.raises(ValueError, match="direction"):
+        analyze_batch(forged)
+    path = tmp_path / "malformed.json"
+    path.write_text(json.dumps(forged), encoding="utf-8")
+    command = subprocess.run([sys.executable, "-m", "project_health", "proposal-sensitivity", "--input-file", str(path)],
+                             capture_output=True, text=True, encoding="utf-8")
+    assert command.returncode == 1 and "Traceback" not in command.stderr

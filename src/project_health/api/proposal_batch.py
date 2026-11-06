@@ -60,13 +60,24 @@ class DimensionSelection(BaseModel):
         return self
 
 
+class MultiDimensionSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    metrics: Annotated[list[DimensionSelection], Field(min_length=1, max_length=13)]
+
+    @model_validator(mode="after")
+    def unique_metrics(self):
+        if len({item.metric for item in self.metrics}) != len(self.metrics):
+            raise ValueError("duplicate metric")
+        return self
+
+
 class ProposalBatchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     workspace_id: Annotated[StrictStr, Field(pattern=r"^workspace-[a-f0-9]{64}$")]
     projects: Annotated[list[ProjectSelection], Field(min_length=1, max_length=50)]
     period: Annotated[StrictStr, Field(min_length=7, max_length=7)]
     batch_id: Annotated[StrictStr, Field(min_length=1, max_length=128)]
-    dimensions: Annotated[dict[str, DimensionSelection], Field(min_length=5, max_length=5)]
+    dimensions: Annotated[dict[str, DimensionSelection | MultiDimensionSelection], Field(min_length=5, max_length=5)]
     allow_imputed: StrictBool
 
 

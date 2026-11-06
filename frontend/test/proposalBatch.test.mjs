@@ -10,7 +10,7 @@ const args = { workspaceId, runs: [run], selected: ["owner/repo::run-1"], period
 test("builds explicit selection and history without implicit policy", () => {
   const payload = makePayload(args);
   assert.deepEqual(payload.projects, [{ project_id: "project-1", schema_version: 1, run_id: "run-1", owner: "owner", repo: "repo" }]);
-  assert.deepEqual(payload.dimensions.DA, { metric: "commit_count", reverse: true, historical_values: [0, 1.25], historical_baseline_id: "synthetic" });
+  assert.deepEqual(payload.dimensions.DA, { metrics: [{ metric: "commit_count", reverse: true, historical_values: [0, 1.25], historical_baseline_id: "synthetic" }] });
   assert.equal(payload.allow_imputed, false);
   assert.throws(() => makePayload({ ...args, allowImputed: "" }), /补零/);
   assert.throws(() => makePayload({ ...args, dimensions: { ...dimensions, DA: { metric: "commit_count", direction: "higher" } } }), /历史/);
@@ -38,4 +38,28 @@ test("platform run identity is sent without a local path", async () => {
   const platform = { repo: "team/repo", source_run_id: "run-2", schema_version: 2, repository_identity: { platform: "gitee", instance_url: "https://gitee.com", remote_id: "3", path: "team/repo", visibility: "public", repository_id: "gitee-" + "b".repeat(64) } };
   const payload = makePayload({ ...args, runs: [platform], selected: [runIdentity(platform)] });
   assert.deepEqual(payload.projects[0], { project_id: "project-1", schema_version: 2, run_id: "run-2", repository_id: platform.repository_identity.repository_id });
+});
+
+
+test("multiple indicators keep individual direction and baseline and reject duplicates", () => {
+  const second = { metric: "issue_closed_median_days", direction: "higher", historyId: "days", history: "2,5" };
+  const multi = { ...dimensions, DA: [dimensions.DA, second] };
+  const payload = makePayload({ ...args, dimensions: multi });
+  assert.deepEqual(payload.dimensions.DA.metrics[1], { metric: "issue_closed_median_days", reverse: false, historical_values: [2,5], historical_baseline_id: "days" });
+  assert.throws(() => makePayload({ ...args, dimensions: { ...multi, DA: [dimensions.DA, dimensions.DA] } }), /不能重复/);
+  assert.throws(() => makePayload({ ...args, dimensions: { ...multi, DA: [dimensions.DA, { ...second, history: "" }] } }), /第 2 项需要/);
+  assert.throws(() => makePayload({ ...args, dimensions: { ...multi, DA: [] } }), /1 至/);
+});
+
+test("response accepts a matching multi-indicator structure and legacy single indicator", () => {
+  const second = { metric: "issue_closed_median_days", direction: "higher", historyId: "days", history: "2,5" };
+  const payload = makePayload({ ...args, dimensions: { ...dimensions, DA: [dimensions.DA, second] } });
+  const projects = { "project-1": { dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, { metrics: payload.dimensions[key].metrics.map(item => ({ metric: item.metric, reverse: item.reverse, normalization: { original: null, quality: "missing_filled_zero", score: 0 } })) }])) } };
+  const result = { period: payload.period, batch_id: payload.batch_id, projects, sources: { "project-1": {} }, metric_selections: Object.fromEntries(DIMENSIONS.map(key => [key, { metrics: payload.dimensions[key].metrics }])), batch_parameters: Object.fromEntries(DIMENSIONS.map(key => [key, { metrics: payload.dimensions[key].metrics }])) };
+  const response = { experimental: true, workspace_id: workspaceId, result };
+  assert.equal(validateResponse(response, payload), result);
+  projects['project-1'].dimensions.DA.metrics.pop();
+  assert.throws(() => validateResponse(response, payload), /指标不匹配/);
+  delete projects['project-1'].dimensions.DA.metrics;
+  assert.throws(() => validateResponse(response, payload), /缺少多指标/);
 });

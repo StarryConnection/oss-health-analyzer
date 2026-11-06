@@ -35,19 +35,26 @@ export function makePayload({ workspaceId, runs, selected, period, batchId, allo
   });
   const specs = {};
   for (const key of DIMENSIONS) {
-    const entry = dimensions[key];
-    if (!entry || !METRICS.some(([id]) => id === entry.metric) || !["higher", "lower"].includes(entry.direction)) throw new Error(`请选择 ${key} 的指标和方向。`);
-    const spec = { metric: entry.metric, reverse: entry.direction === "lower" };
-    const history = (entry.history || "").trim();
-    const id = (entry.historyId || "").trim();
-    if (selected.length < 5 || history || id) {
-      if (!history || !id || id.length > 128) throw new Error(`${key} 需要同时提供历史基期名称和数据。`);
-      const parts = history.split(/[\s,，]+/);
-      if (parts.length < 2 || parts.length > 10000 || parts.some(v => !/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(v) || !Number.isFinite(Number(v)))) throw new Error(`${key} 历史数据需要至少两个有限非负数。`);
-      spec.historical_values = parts.map(Number);
-      spec.historical_baseline_id = id;
-    }
-    specs[key] = spec;
+    const rows = Array.isArray(dimensions[key]) ? dimensions[key] : [dimensions[key]];
+    if (!rows.length || rows.length > METRICS.length) throw new Error(`${key} 需要选择 1 至 ${METRICS.length} 个指标。`);
+    const used = new Set();
+    const metrics = rows.map((entry, index) => {
+      if (!entry || !METRICS.some(([id]) => id === entry.metric) || !["higher", "lower"].includes(entry.direction)) throw new Error(`请选择 ${key} 第 ${index + 1} 项的指标和方向。`);
+      if (used.has(entry.metric)) throw new Error(`${key} 的指标不能重复。`);
+      used.add(entry.metric);
+      const spec = { metric: entry.metric, reverse: entry.direction === "lower" };
+      const history = (entry.history || "").trim();
+      const id = (entry.historyId || "").trim();
+      if (selected.length < 5 || history || id) {
+        if (!history || !id || id.length > 128) throw new Error(`${key} 第 ${index + 1} 项需要同时提供历史基期名称和数据。`);
+        const parts = history.split(/[\s,，]+/);
+        if (parts.length < 2 || parts.length > 10000 || parts.some(v => !/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(v) || !Number.isFinite(Number(v)))) throw new Error(`${key} 第 ${index + 1} 项历史数据需要至少两个有限非负数。`);
+        spec.historical_values = parts.map(Number);
+        spec.historical_baseline_id = id;
+      }
+      return spec;
+    });
+    specs[key] = { metrics };
   }
   return { workspace_id: workspaceId, batch_id: batchId.trim(), period, allow_imputed: allowImputed === "yes", projects, dimensions: specs };
 }
@@ -57,5 +64,16 @@ export function validateResponse(response, payload) {
   const expected = payload.projects.map(p => p.project_id).sort();
   if (response?.experimental !== true || response.workspace_id !== payload.workspace_id || result?.period !== payload.period || result?.batch_id !== payload.batch_id || !result.projects || !result.sources || JSON.stringify(Object.keys(result.projects).sort()) !== JSON.stringify(expected) || JSON.stringify(Object.keys(result.sources).sort()) !== JSON.stringify(expected)) throw new Error("结果身份不匹配，请重新计算。");
   if (expected.some(id => !result.projects[id] || typeof result.projects[id] !== "object" || !result.projects[id].dimensions || DIMENSIONS.some(key => !result.projects[id].dimensions[key] || typeof result.projects[id].dimensions[key] !== "object") || !result.sources[id] || typeof result.sources[id] !== "object")) throw new Error("结果结构无效，请重新计算。");
+  for (const id of expected) {
+    for (const key of DIMENSIONS) {
+      const dimension = result.projects[id].dimensions[key];
+      const requested = payload.dimensions[key].metrics;
+      if (Array.isArray(dimension.metrics)) {
+        const selections = result.metric_selections?.[key]?.metrics;
+        const parameters = result.batch_parameters?.[key]?.metrics;
+        if (!Array.isArray(selections) || !Array.isArray(parameters) || selections.length !== requested.length || parameters.length !== requested.length || dimension.metrics.length !== requested.length || dimension.metrics.some((item, index) => !item || item.metric !== requested[index].metric || item.reverse !== requested[index].reverse || !item.normalization || typeof item.normalization !== "object" || Array.isArray(item.normalization) || selections[index]?.metric !== item.metric || selections[index]?.reverse !== item.reverse || parameters[index]?.metric !== item.metric)) throw new Error("结果指标不匹配，请重新计算。");
+      } else if (requested.length !== 1) throw new Error("结果缺少多指标明细，请重新计算。");
+    }
+  }
   return result;
 }
