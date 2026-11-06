@@ -279,6 +279,12 @@ export function fetchControlRuns({ signal } = {}) {
   return requestControlJson("/runs", { signal, timeoutMs: CURATED_OPERATION_TIMEOUT_MS });
 }
 
+export function calculateProposalBatch(payload, { signal } = {}) {
+  return requestControlJson("/proposal/batch", {
+    method: "POST", payload, signal, timeoutMs: CURATED_OPERATION_TIMEOUT_MS
+  });
+}
+
 function repositoryRunPath(repositoryId, runId, resource) {
   return (
     "/repositories/" + encodeURIComponent(repositoryId) +

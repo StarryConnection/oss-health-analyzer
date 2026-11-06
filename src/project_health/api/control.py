@@ -574,6 +574,9 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
         dependencies=[Depends(authorize_control_request)],
     )
 
+    from .proposal_batch import create_proposal_batch_router
+    router.include_router(create_proposal_batch_router(runtime))
+
     @router.get("/capabilities", response_model=dict[str, object])
     def capabilities() -> dict[str, object]:
         paths = getattr(runtime.runner, "paths", AnalysisPaths())

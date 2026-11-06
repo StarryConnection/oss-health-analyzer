@@ -697,6 +697,8 @@
           :export-available="!pywebviewPresent || pywebviewSaveAvailable"
           @open-evidence="openComparisonEvidence" @export-snapshot="prepareComparisonExport" />
       </KeepAlive>
+      <ProposalBatchPanel v-if="activeView === 'comparison'" :runs="runs"
+        :workspace-id="viewPreferenceWorkspaceId || ''" :calculate-batch="calculateProposalBatch" />
       <section v-if="pendingComparisonExport" class="panel comparison-export-actions" aria-label="保存冻结的比较快照">
         <div><strong>当前比较快照已冻结</strong><p>后续选择或月份变更不会修改本次待保存的内容。选择 {{ pendingComparisonExport.comparison.selectedCount }} 项，成功 {{ pendingComparisonExport.comparison.successfulCount }} 项。</p></div>
         <button type="button" class="primary-button" :disabled="comparisonExportBusy" @click="saveComparisonExport('csv')">保存比较 CSV</button>
@@ -748,6 +750,7 @@ import { insightEvidenceTarget } from "./insightPresentation.js";
 import UsageGuide from "./components/UsageGuide.vue";
 import WorkspacePanel from "./components/WorkspacePanel.vue";
 import ComparisonPanel from "./components/ComparisonPanel.vue";
+import ProposalBatchPanel from "./components/ProposalBatchPanel.vue";
 import { readRunSnapshot } from "./comparisonApi.js";
 import { validateCandidateSnapshot } from "./candidateHealth.js";
 import { buildComparisonExportSnapshot, comparisonRowsAsCsv, comparisonHtmlReport,
@@ -786,6 +789,7 @@ import {
 } from "./workspace.js";
 import {
   ApiError,
+  calculateProposalBatch,
   fetchControlRuns,
   fetchControlLibrary,
   fetchAnnotationReport,

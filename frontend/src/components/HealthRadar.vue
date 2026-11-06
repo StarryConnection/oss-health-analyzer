@@ -6,7 +6,7 @@
     <p v-else class="radar-empty">五维评分不完整，暂不绘制雷达图。</p>
     <dl class="radar-values">
       <div v-for="item in values" :key="item.key">
-        <dt>{{ item.key }} · {{ item.label }}</dt><dd>{{ item.value === null ? '不可用' : item.value }}</dd>
+        <dt>{{ item.key }} · {{ item.label }}</dt><dd>{{ displayScore(item.value) }}</dd>
       </div>
     </dl>
   </section>
@@ -35,6 +35,11 @@ const values = computed(() => dimensions.map((dimension) => {
 }));
 const complete = computed(() => values.value.every((item) => item.value !== null));
 const chartLabel = computed(() => values.value.map((item) => `${item.label} ${item.value} 分`).join("，"));
+function displayScore(value) {
+  if (value === null) return "不可用";
+  const rounded = Number(value.toFixed(3));
+  return rounded === value ? String(value) : `约 ${rounded}`;
+}
 const chartRoot = ref(null);
 let chart = null;
 let disposed = false;
