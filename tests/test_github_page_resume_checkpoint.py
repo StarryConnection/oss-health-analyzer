@@ -293,3 +293,148 @@ def test_lost_committed_index_is_uncertain_and_preserves_pages(tmp_path: Path) -
     assert page.read_bytes() == original
     assert list(tmp_path.glob("issues.page-*.json")) == [page]
     assert not (tmp_path / "issues.pages.index.json").exists()
+
+
+def test_interrupted_page_consumption_resume_and_boundary(tmp_path: Path) -> None:
+    store = checkpoint(tmp_path)
+    page = [{"id": 1}, {"id": 2}, {"id": 3}]
+    store.commit_page(url=FIRST, records=page, next_url=SECOND, consumed=1,
+                      termination="interrupted", stats={"requests": 1, "fetched": 3, "consumed": 1, "written": 1, "skipped": 0})
+    saved = checkpoint(tmp_path).load()
+    assert saved["termination"] == "interrupted"
+    assert saved["pages"][-1]["records"][saved["pages"][-1]["consumed"]:] == page[1:]
+    with pytest.raises(PageCheckpointError):
+        store.commit_page(url=SECOND, records=[], next_url=None,
+                          stats={"requests": 2, "fetched": 3, "written": 1, "skipped": 0})
+    store.advance_page(consumed=2, termination="window_boundary",
+                       stats={"requests": 1, "fetched": 3, "consumed": 2, "written": 1, "skipped": 1})
+    recovered = checkpoint(tmp_path).load()
+    assert recovered["termination"] == "window_boundary"
+    assert recovered["pages"][-1]["records"][2:] == [{"id": 3}]
+    assert recovered["stats"] == {"requests": 1, "fetched": 3, "consumed": 2, "written": 1, "skipped": 1}
+    with pytest.raises(PageCheckpointError):
+        store.advance_page(consumed=3, termination="complete", stats=recovered["stats"])
+
+
+def test_interrupted_full_page_resumes_to_next_page(tmp_path: Path) -> None:
+    store = checkpoint(tmp_path)
+    store.commit_page(url=FIRST, records=[{"id": 1}], next_url=SECOND, consumed=0,
+                      termination="interrupted", stats={"requests": 1, "fetched": 1, "written": 0, "skipped": 0})
+    store.advance_page(consumed=1, termination="complete", stats={"requests": 1, "fetched": 1, "written": 1, "skipped": 0})
+    assert store.load()["termination"] == "ready"
+    store.commit_page(url=SECOND, records=[], next_url=None,
+                      stats={"requests": 2, "fetched": 1, "written": 1, "skipped": 0})
+    assert store.load()["termination"] == "exhausted"
+
+
+@pytest.mark.parametrize("consumed,termination,stats", [
+    (1, "complete", {"requests": 1, "fetched": 2, "consumed": 1, "written": 1, "skipped": 0}),
+    (0, "window_boundary", {"requests": 1, "fetched": 2, "consumed": 0, "written": 0, "skipped": 0}),
+    (3, "interrupted", {"requests": 1, "fetched": 2, "consumed": 3, "written": 3, "skipped": 0}),
+    (1, "interrupted", {"requests": 1, "fetched": 2, "consumed": 2, "written": 1, "skipped": 1}),
+])
+def test_rejects_inconsistent_consumption(tmp_path: Path, consumed: int, termination: str, stats: dict) -> None:
+    with pytest.raises(PageCheckpointError):
+        checkpoint(tmp_path).commit_page(url=FIRST, records=[{"id": 1}, {"id": 2}], next_url=SECOND,
+                                         consumed=consumed, termination=termination, stats=stats)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_advance_crash_keeps_previous_prefix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = checkpoint(tmp_path)
+    store.commit_page(url=FIRST, records=[{"id": 1}, {"id": 2}], next_url=SECOND, consumed=1,
+                      termination="interrupted", stats={"requests": 1, "fetched": 2, "written": 1, "skipped": 0})
+    before = store.load()
+    def fail(*args: object) -> None:
+        raise OSError("before index commit")
+    monkeypatch.setattr(os, "replace", fail)
+    with pytest.raises(PageCheckpointError):
+        store.advance_page(consumed=2, termination="complete", stats={"requests": 1, "fetched": 2, "written": 2, "skipped": 0})
+    assert checkpoint(tmp_path).load() == before
+
+
+def test_v1_checkpoint_is_read_only(tmp_path: Path) -> None:
+    import hashlib
+    page = {"url": FIRST, "records": [{"id": 1}], "next_url": SECOND,
+            "stats": {"requests": 1, "fetched": 1, "written": 1, "skipped": 0}}
+    canonical = lambda v: json.dumps(v, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    raw = canonical(page)
+    name = "issues.page-" + "f" * 32 + ".json"
+    (tmp_path / name).write_bytes(raw)
+    index = {"version": 1, "resource": "issues", "identity": IDENTITY, "initial_url": FIRST,
+             "pages": [{"name": name, "sha256": hashlib.sha256(raw).hexdigest()}],
+             "next_url": SECOND, "stats": page["stats"]}
+    (tmp_path / "issues.pages.index.json").write_bytes(canonical({"state": index, "sha256": hashlib.sha256(canonical(index)).hexdigest()}))
+    store = checkpoint(tmp_path)
+    assert store.load()["version"] == 1
+    with pytest.raises(PageCheckpointError, match="read-only"):
+        store.commit_page(url=SECOND, records=[], next_url=None, stats=page["stats"])
+
+
+def test_digest_valid_but_inconsistent_consumption_rejected(tmp_path: Path) -> None:
+    import hashlib
+    store = checkpoint(tmp_path)
+    store.commit_page(url=FIRST, records=[{"id": 1}, {"id": 2}], next_url=SECOND, consumed=1,
+                      termination="interrupted", stats={"requests": 1, "fetched": 2, "written": 1, "skipped": 0})
+    index_path = tmp_path / "issues.pages.index.json"
+    envelope = json.loads(index_path.read_text(encoding="utf-8"))
+    ref = envelope["state"]["pages"][0]
+    ref["consumed"] = 2
+    canonical = lambda value: json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    envelope["sha256"] = hashlib.sha256(canonical(envelope["state"])).hexdigest()
+    index_path.write_bytes(canonical(envelope))
+    with pytest.raises(PageCheckpointError, match="consumption"):
+        checkpoint(tmp_path).load()
+
+
+def test_advance_after_index_replace_recovers_new_prefix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = checkpoint(tmp_path)
+    store.commit_page(url=FIRST, records=[{"id": 1}, {"id": 2}], next_url=SECOND, consumed=1,
+                      termination="interrupted", stats={"requests": 1, "fetched": 2, "written": 1, "skipped": 0})
+    real_replace = os.replace
+    def fail_after(source: object, target: object) -> None:
+        real_replace(source, target)
+        raise OSError("after index commit")
+    monkeypatch.setattr(os, "replace", fail_after)
+    with pytest.raises(PageCheckpointError):
+        store.advance_page(consumed=2, termination="complete", stats={"requests": 1, "fetched": 2, "written": 2, "skipped": 0})
+    saved = checkpoint(tmp_path).load()
+    assert saved["termination"] == "ready"
+    assert saved["pages"][-1]["consumed"] == 2
+    assert saved["pages"][-1]["records"] == [{"id": 1}, {"id": 2}]
+
+
+def test_advancing_consumption_reuses_immutable_page(tmp_path: Path) -> None:
+    store = checkpoint(tmp_path)
+    store.commit_page(url=FIRST, records=[{"id": n} for n in range(10)], next_url=SECOND,
+                      consumed=0, termination="interrupted", stats={"requests": 1, "fetched": 10, "written": 0, "skipped": 0})
+    original_pages = {p.name: p.read_bytes() for p in tmp_path.glob("issues.page-*.json")}
+    for n in range(1, 11):
+        store.advance_page(consumed=n, termination="complete" if n == 10 else "interrupted",
+                           stats={"requests": 1, "fetched": 10, "written": n, "skipped": 0})
+    assert {p.name: p.read_bytes() for p in tmp_path.glob("issues.page-*.json")} == original_pages
+    assert store.load()["pages"][-1]["consumed"] == 10
+    assert store.load()["termination"] == "ready"
+
+
+def test_v2_checkpoint_is_read_only(tmp_path: Path) -> None:
+    import hashlib
+    stats = {"requests": 1, "fetched": 2, "consumed": 1, "written": 1, "skipped": 0}
+    page = {"url": FIRST, "records": [{"id": 1}, {"id": 2}], "next_url": SECOND,
+            "stats": stats, "consumed": 1, "termination": "interrupted"}
+    canonical = lambda v: json.dumps(v, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    raw = canonical(page)
+    name = "issues.page-" + "e" * 32 + ".json"
+    (tmp_path / name).write_bytes(raw)
+    index = {"version": 2, "resource": "issues", "identity": IDENTITY, "initial_url": FIRST,
+             "pages": [{"name": name, "sha256": hashlib.sha256(raw).hexdigest()}],
+             "next_url": SECOND, "stats": stats, "termination": "interrupted"}
+    index_path = tmp_path / "issues.pages.index.json"
+    index_path.write_bytes(canonical({"state": index, "sha256": hashlib.sha256(canonical(index)).hexdigest()}))
+    old_index = index_path.read_bytes()
+    store = checkpoint(tmp_path)
+    assert store.load()["pages"][0] == page
+    with pytest.raises(PageCheckpointError):
+        store.advance_page(consumed=2, termination="complete", stats={**stats, "consumed": 2, "written": 2})
+    assert index_path.read_bytes() == old_index
+    assert (tmp_path / name).read_bytes() == raw

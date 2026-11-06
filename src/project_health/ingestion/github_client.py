@@ -70,6 +70,14 @@ class _SameOriginRedirectHandler(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+class _NoPageRedirectHandler(HTTPRedirectHandler):
+    """A page stream must not silently change the requested page URL."""
+
+    def redirect_request(self, req: Request, fp: Any, code: int, msg: str,
+                         headers: Any, newurl: str) -> Request:
+        raise HTTPError(req.full_url, code, "page stream redirect refused", headers, fp)
+
+
 class GitHubClient:
     """A serial, paginated JSON client for GitHub's REST API."""
 
@@ -159,6 +167,116 @@ class GitHubClient:
 
             url = self._next_url(headers.get("Link"), url)
 
+    def stream_pages(
+        self,
+        path: str,
+        *,
+        params: Mapping[str, str | int],
+        max_pages: int = 100,
+        resume_url: str | None = None,
+    ) -> Iterator[dict[str, Any]]:
+        """Yield validated complete HTTP pages, including request and next URLs.
+
+        The explicit resume URL must be derived from a separately validated
+        checkpoint for this exact request. The limit counts from page one, not
+        from the resume point. Redirects are refused for this stream. Identity,
+        current access, checkpoint trust and output atomicity are caller duties;
+        pages fetched at different times do not form a consistent snapshot.
+        """
+        # Reuse the checkpoint's exact URL/filter contract without changing the
+        # legacy record iterator. Import here avoids its module-level cycle.
+        from .github_page_checkpoint import _query, _url_ok
+
+        if type(max_pages) is not int or max_pages <= 0:
+            raise ValueError("max_pages must be greater than 0")
+        initial = self._build_url(path, params)
+        initial_query = _query(initial)
+        if (not _url_ok(initial, initial) or initial_query is None
+                or int(initial_query.get("page", "1")) != 1):
+            raise ValueError("invalid initial page request")
+        url = initial if resume_url is None else resume_url
+        if not _url_ok(url, initial):
+            raise ValueError("invalid resume page URL")
+        query = _query(url)
+        if query is None:
+            raise ValueError("invalid resume page URL")
+        page_number = int(query.get("page", "1"))
+        if page_number > max_pages:
+            raise ValueError("resume page exceeds pagination limit")
+        opener = build_opener(_NoPageRedirectHandler())
+        while url:
+            if page_number > max_pages:
+                raise GitHubApiError("pagination limit reached before the last page", url=url)
+            payload, headers = self._request_json(url, opener=opener)
+            if not isinstance(payload, list) or any(not isinstance(item, dict) for item in payload):
+                raise GitHubApiError("expected a complete list of JSON objects", url=url)
+            get_all = getattr(headers, "get_all", None)
+            if callable(get_all):
+                link_values = get_all("Link")
+                if link_values is not None and (not isinstance(link_values, list)
+                                                or any(not isinstance(value, str) for value in link_values)):
+                    raise GitHubApiError("invalid pagination Link header", url=url)
+                link_header = ",".join(link_values) if link_values is not None else None
+            else:
+                link_header = headers.get("Link")
+            next_url = None
+            last_page = None
+            seen_relations: set[str] = set()
+            if link_header is not None:
+                if not isinstance(link_header, str) or not link_header.strip():
+                    raise GitHubApiError("invalid pagination Link header", url=url)
+                for item in link_header.split(","):
+                    # Deliberately accept only unescaped URLs and relation tokens;
+                    # unknown or additional parameters fail closed.
+                    match = re.fullmatch(
+                        r'\s*<([^<>\s,"\\]+)>\s*;\s*rel\s*=\s*(?:"([A-Za-z ]+)"|([A-Za-z]+))\s*',
+                        item, flags=re.IGNORECASE,
+                    )
+                    if not match:
+                        raise GitHubApiError("invalid pagination Link header", url=url)
+                    relations = (match.group(2) or match.group(3)).lower().split()
+                    if not relations or any(relation not in {"first", "prev", "next", "last"} for relation in relations):
+                        raise GitHubApiError("unrecognized pagination relation", url=url)
+                    link_url = urljoin(url, match.group(1))
+                    if not _url_ok(link_url, initial):
+                        raise GitHubApiError("invalid pagination link", url=url)
+                    for relation in ("first", "prev"):
+                        if relation in relations:
+                            if relation in seen_relations or relations.count(relation) != 1:
+                                raise GitHubApiError("duplicate pagination relation", url=url)
+                            seen_relations.add(relation)
+                            relation_query = _query(link_url)
+                            if relation_query is None:
+                                raise GitHubApiError("invalid pagination relation", url=url)
+                            relation_page = int(relation_query.get("page", "1"))
+                            if (relation == "first" and relation_page != 1) or (
+                                relation == "prev" and (page_number <= 1 or relation_page != page_number - 1)
+                            ):
+                                raise GitHubApiError("inconsistent pagination relation", url=url)
+                    if "next" in relations:
+                        if next_url is not None or relations.count("next") != 1:
+                            raise GitHubApiError("duplicate pagination next link", url=url)
+                        next_url = link_url
+                    if "last" in relations:
+                        if last_page is not None or relations.count("last") != 1:
+                            raise GitHubApiError("duplicate pagination last link", url=url)
+                        last_query = _query(link_url)
+                        if last_query is None:
+                            raise GitHubApiError("invalid pagination last link", url=url)
+                        last_page = int(last_query.get("page", "1"))
+            if last_page is not None and (last_page < page_number or
+                    (next_url is None and last_page > page_number)):
+                raise GitHubApiError("inconsistent pagination last page", url=url)
+            if next_url is not None:
+                next_query = _query(next_url)
+                if (not _url_ok(next_url, initial) or next_query is None
+                        or int(next_query.get("page", "1")) != page_number + 1
+                        or (last_page is not None and int(next_query.get("page", "1")) > last_page)):
+                    raise GitHubApiError("invalid pagination next page", url=url)
+            yield {"url": url, "records": payload, "next_url": next_url}
+            url = next_url
+            page_number += 1
+
     def get_json(self, path: str) -> dict[str, Any]:
         """GET one JSON object through the same-origin authenticated transport."""
 
@@ -181,12 +299,12 @@ class GitHubClient:
                 url = f"{url}?{query}"
         return url
 
-    def _request_json(self, url: str) -> tuple[Any, Mapping[str, str]]:
+    def _request_json(self, url: str, *, opener: Any = None) -> tuple[Any, Mapping[str, str]]:
         request = Request(url, method="GET", headers=self._headers())
 
         for attempt in range(self.max_retries + 1):
             try:
-                with self._opener.open(request, timeout=self.timeout) as response:
+                with (opener if opener is not None else self._opener).open(request, timeout=self.timeout) as response:
                     status = getattr(response, "status", None)
                     if status is None:
                         status = response.getcode()
