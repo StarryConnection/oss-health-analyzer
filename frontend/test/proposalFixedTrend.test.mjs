@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parse, compileScript, compileTemplate } from "@vue/compiler-sfc";
 import { DIMENSIONS } from "../src/proposalBatch.js";
-import { buildTrendSeries, makeTrendPayload, validateTrendResponse } from "../src/proposalFixedTrend.js";
+import { buildTrendSeries, describeObservedChanges, makeTrendPayload, validateTrendResponse } from "../src/proposalFixedTrend.js";
 
 const workspaceId = "workspace-" + "a".repeat(64);
 const runs = [{ repo: "example/project", source_run_id: "run-1", schema_version: 1 }];
@@ -155,4 +155,66 @@ test("trend lines preserve points and break on changed quality or missing scores
   assert.deepEqual(buildTrendSeries([]), []);
   assert.deepEqual(buildTrendSeries([{ score: null }]), []);
   assert.deepEqual(buildTrendSeries([{ score: 0, trend: { comparable: false } }]), [[0]]);
+});
+
+
+test("contemporaneous raw observations retain units, zeros and inverse direction", () => {
+  const norm = (value, quality = "observed") => ({ original: value, quality });
+  const metric = (id, value, quality) => ({ metric: id, normalization: norm(value, quality) });
+  const rows = [
+    { period: "2025-01", trend: { comparable: false }, metrics: { DA: [metric("commit_count", 0), metric("pr_merge_rate", .5)], IM: [metric("issue_closed_median_days", 5)], PR: [metric("release_count", null, "missing_filled_zero")] } },
+    { period: "2025-02", trend: { comparable: true }, metrics: { DA: [metric("commit_count", 3), metric("pr_merge_rate", .5)], IM: [metric("issue_closed_median_days", 3)], PR: [metric("release_count", 0, "observed")] } },
+  ];
+  const basis = { dimensions: { DA: [{ metric: "commit_count", reverse: false }, { metric: "pr_merge_rate", reverse: false }], IM: [{ metric: "issue_closed_median_days", reverse: true }], PR: [{ metric: "release_count", reverse: false }] } };
+  const [first, next] = describeObservedChanges(rows, basis);
+  assert.equal(first.status, "first");
+  assert.equal(next.status, "compared");
+  assert.deepEqual(next.items.map(({metric, direction, amount, unit, status, reverse}) => ({metric, direction, amount, unit, status, reverse})), [
+    {metric:"commit_count", direction:"上升", amount:3, unit:"次", status:"observed", reverse:false},
+    {metric:"pr_merge_rate", direction:"无变化", amount:0, unit:"比例", status:"observed", reverse:false},
+    {metric:"issue_closed_median_days", direction:"下降", amount:2, unit:"天", status:"observed", reverse:true},
+    {metric:"release_count", direction:undefined, amount:undefined, unit:"次", status:"unavailable", reverse:false},
+  ]);
+});
+
+test("does not compare quality changes, gaps, missing or imputed values", () => {
+  const row = (period, comparable, original, quality = "observed") => ({ period, trend: { comparable }, metrics: { DA: [{ metric: "commit_count", normalization: { original, quality } }] } });
+  const basis = { dimensions: { DA: [{ metric: "commit_count", reverse: false }] } };
+  const rows = [row("2025-01", false, 1), row("2025-02", false, 2), row("2025-03", true, null, "missing_filled_zero"), row("2025-05", true, 5), row("2025-06", true, 6)];
+  const result = describeObservedChanges(rows, basis);
+  assert.equal(result[1].status, "not_comparable");
+  assert.equal(result[2].items[0].status, "unavailable");
+  assert.equal(result[3].status, "not_comparable");
+  assert.equal(result[4].items[0].amount, 1);
+  assert.deepEqual(describeObservedChanges([], basis), []);
+});
+
+test("large and subnormal raw differences are not rounded to zero", () => {
+  const row = (period, value) => ({ period, trend: { comparable: true }, metrics: { DA: [{ metric: "commit_count", normalization: { original: value, quality: "observed" } }] } });
+  const basis = { dimensions: { DA: [{ metric: "commit_count", reverse: false }] } };
+  const rows = [row("2025-01", 0), row("2025-02", Number.MIN_VALUE), row("2025-03", 1e308)];
+  for (const item of rows) item.metrics.DA[0].metric = "pr_merge_rate";
+  basis.dimensions.DA[0].metric = "pr_merge_rate";
+  const result = describeObservedChanges(rows, basis);
+  assert.equal(result[1].items[0].direction, "上升");
+  assert.equal(result[1].items[0].amount, Number.MIN_VALUE);
+  assert.equal(result[2].items[0].amount, 1e308);
+});
+
+
+test("count comparisons reject unsafe integers and preserve maximum safe integer", () => {
+  const row = (period, original, metric = "commit_count") => ({ period, trend: { comparable: true }, metrics: { DA: [{ metric, normalization: { original, quality: "observed" } }] } });
+  const basis = { dimensions: { DA: [{ metric: "commit_count", reverse: false }] } };
+  const max = Number.MAX_SAFE_INTEGER;
+  const data = describeObservedChanges([row("2025-01", max - 1), row("2025-02", max), row("2025-03", max + 1), row("2025-04", max + 2)], basis);
+  assert.equal(data[1].items[0].status, "observed");
+  assert.equal(data[1].items[0].direction, "上升");
+  assert.equal(data[1].items[0].amount, 1);
+  for (const month of data.slice(2)) {
+    assert.equal(month.items[0].status, "precision_unavailable");
+    assert.equal(month.items[0].direction, undefined);
+    assert.equal(month.items[0].amount, undefined);
+  }
+  const fraction = describeObservedChanges([row("2025-01", 1), row("2025-02", 1.5)], basis);
+  assert.equal(fraction[1].items[0].status, "precision_unavailable");
 });

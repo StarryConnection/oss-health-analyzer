@@ -40,9 +40,18 @@
       <p>缺失值或月份之间不可比较时折线断开；断点两侧的可用月份仍保留数据点，详细状态见下表。</p>
       <div v-if="result.months.some(row => row.score !== null)" ref="chartRoot" class="chart" role="img" aria-label="固定基期逐月综合分趋势图；缺失值及不可比较月份之间断线，数据点和详细数值见下表"></div>
       <p v-else role="status">没有可绘制的综合分；不可用值不按零显示。</p>
-      <div class="table-wrap" tabindex="0" aria-label="固定基期逐月结果，可横向滚动"><table><thead><tr><th>月份</th><th>综合分</th><th>变化与原因</th><th>高风险标记</th><th>缺失与补零</th></tr></thead>
+      <div class="table-wrap" tabindex="0" aria-label="固定基期逐月结果，可横向滚动"><table><thead><tr><th>月份</th><th>综合分</th><th>变化与可比性说明</th><th>高风险标记</th><th>缺失与补零</th></tr></thead>
         <tbody><tr v-for="row in result.months" :key="row.period"><th scope="row">{{ row.period }}</th><td>{{ number(row.score) }}</td><td>{{ trendLabel(row.trend?.trend) }}；变化 {{ number(row.trend?.change) }}<small v-if="row.trend?.reason">{{ reason(row.trend.reason) }}</small></td><td>{{ row.high_risk === null ? '未知' : row.high_risk ? '是' : '否' }}</td><td>{{ row.imputed_dimensions?.length ? row.imputed_dimensions.join('、') + ' 补零' : '未标记补零' }}<small v-if="row.unavailable_reason">{{ reason(row.unavailable_reason) }}</small></td></tr></tbody>
       </table></div>
+      <section aria-labelledby="observed-changes-title"><h3 id="observed-changes-title">同期可观察指标变化</h3>
+        <p>只比较连续且可比较月份中前后均为原始观测的指标。这里展示原始数值变化，不表示评分变化的原因，也不推断因果；逆向指标的数值方向与得分方向可能相反。</p>
+        <div v-for="month in observedChanges" :key="month.period"><h4>{{ month.period }}</h4>
+          <p v-if="month.status === 'first'">首月没有前一月可比较。</p>
+          <p v-else-if="month.status === 'not_comparable'">与前一月不可比较，不展示指标变化。</p>
+          <p v-else-if="month.status === 'empty'">没有可展示的指标。</p>
+          <ul v-else><li v-for="item in month.items" :key="item.dimension + ':' + item.metric">{{ item.dimension }} · {{ item.label }}<template v-if="item.reverse">（逆向指标）</template>：<template v-if="item.status === 'unavailable'">原始观测缺失或包含补零，无法比较。</template><template v-else-if="item.status === 'precision_unavailable'">数值超出可比较精度，无法判断变化。</template><template v-else>{{ item.direction }}<template v-if="item.direction !== '无变化'">，幅度 <template v-if="item.amount === null">超出数值显示范围</template><template v-else>约 {{ item.amount }} {{ item.unit }}</template></template>；{{ item.before }} → {{ item.after }} {{ item.unit }}。</template></li></ul>
+        </div>
+      </section>
       <details><summary>逐月维度及指标明细</summary><div v-for="row in result.months" :key="row.period"><h3>{{ row.period }}</h3><div v-for="key in DIMENSIONS" :key="key"><strong>{{ key }} · 等权得分 {{ number(row.dimensions?.[key]?.score) }}</strong><ul><li v-for="item in row.metrics?.[key] || []" :key="item.metric">{{ metricLabel(item.metric) }}：原值 {{ number(item.normalization?.original) }}，{{ quality(item.normalization?.quality) }}，得分 {{ number(item.normalization?.score) }}</li></ul></div></div></details>
       <details><summary>来源与基期证据（声明不等于认证）</summary><p>仓库 {{ result.source.repo }}；运行 {{ result.source.source_run_id }}；基期摘要 {{ result.basis_sha256 }}。</p><p>摘要 SHA-256：{{ result.source.summary_sha256 }}；指标 SHA-256：{{ result.source.metrics_sha256 }}。</p><p>API 要求所选月份的来源覆盖满足条件；覆盖不证明指标适用或评分准确。</p><pre>{{ JSON.stringify(result.source.period_coverage, null, 2) }}</pre></details>
     </div>
@@ -54,7 +63,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import * as echarts from "echarts";
 import { DIMENSIONS, METRICS } from "../proposalBatch.js";
 import { runFromAnalysisItem, runIdentity } from "../workspace.js";
-import { buildTrendSeries, makeTrendPayload, validateTrendResponse } from "../proposalFixedTrend.js";
+import { buildTrendSeries, describeObservedChanges, makeTrendPayload, validateTrendResponse } from "../proposalFixedTrend.js";
 
 const props = defineProps({ workspaceId: { type: String, default: "" }, runs: { type: Array, default: () => [] }, calculateTrend: { type: Function, required: true } });
 const dimensionList = [{ key: "DA", label: "开发活跃度" }, { key: "IM", label: "Issue 维护效率" }, { key: "PR", label: "Pull Request 协作" }, { key: "CA", label: "社区活跃度" }, { key: "RM", label: "版本维护" }];
@@ -63,6 +72,7 @@ function newMetric() { return { id: ++id, metric: "", direction: "", lower: "", 
 const form = reactive({ selected: "", start: "", end: "", baselineId: "", baselineSource: "", baselineEnd: "", allowImputed: "yes", stable: "2", fast: "5", dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, [newMetric()]])) });
 const validRuns = computed(() => props.runs.map(runFromAnalysisItem).filter(Boolean).map(run => ({ key: runIdentity(run), label: `${run.repo} · ${run.schema_version === 2 ? `${run.repository_identity.platform} · ${run.repository_identity.instance_url}` : 'GitHub（旧成果）'} · ${run.source_run_id}` })));
 const result = ref(null), loading = ref(false), error = ref(""), status = ref(""), chartRoot = ref(null);
+const observedChanges = computed(() => result.value ? describeObservedChanges(result.value.months, result.value.basis) : []);
 let generation = 0, controller = null, chart = null, disposed = false;
 function invalidate() { generation++; controller?.abort(); controller = null; loading.value = false; result.value = null; error.value = ""; status.value = ""; if (chart) { chart.dispose(); chart = null; } }
 watch([form, () => props.workspaceId, () => props.runs], invalidate, { deep: true, flush: "sync" });

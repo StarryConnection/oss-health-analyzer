@@ -117,6 +117,41 @@ function validateRow(row, payload, earlier) {
   return { score: row.score, signature };
 }
 
+// These are contemporaneous raw observations, not explanations of causation.
+export function describeObservedChanges(months, basis) {
+  return months.map((row, index) => {
+    const prior = months[index - 1];
+    if (!prior) return { period: row.period, status: "first", items: [] };
+    if (!MONTH.test(row.period || "") || !MONTH.test(prior.period || "") || monthIndex(row.period) !== monthIndex(prior.period) + 1 || row.trend?.comparable !== true) return { period: row.period, status: "not_comparable", items: [] };
+    const items = [];
+    for (const key of DIMENSIONS) {
+      const before = prior.metrics?.[key] || [];
+      for (const item of row.metrics?.[key] || []) {
+        const previous = before.find(value => value.metric === item.metric);
+        const currentNorm = item.normalization, previousNorm = previous?.normalization;
+        const spec = basis?.dimensions?.[key]?.find(value => value.metric === item.metric);
+        const text = METRICS.find(value => value[0] === item.metric)?.[1] || item.metric;
+        const unitMatch = text.match(/（([^）]+)）$/);
+        const unit = unitMatch?.[1] || (nonCount.has(item.metric) ? item.metric === "pr_merge_rate" ? "比例" : "天" : "个");
+        const base = { dimension: key, metric: item.metric, label: text.replace(/（[^）]+）$/, ""), unit, reverse: spec?.reverse === true };
+        if (!currentNorm || !previousNorm || currentNorm.quality !== "observed" || previousNorm.quality !== "observed" || !finite(currentNorm.original) || !finite(previousNorm.original) || currentNorm.original < 0 || previousNorm.original < 0) {
+          items.push({ ...base, status: "unavailable" });
+          continue;
+        }
+        const beforeValue = previousNorm.original, afterValue = currentNorm.original;
+        if (!nonCount.has(item.metric) && (!Number.isSafeInteger(beforeValue) || !Number.isSafeInteger(afterValue))) {
+          items.push({ ...base, status: "precision_unavailable" });
+          continue;
+        }
+        const direction = afterValue > beforeValue ? "上升" : afterValue < beforeValue ? "下降" : "无变化";
+        const amount = Math.abs(afterValue - beforeValue);
+        items.push({ ...base, status: "observed", before: beforeValue, after: afterValue, direction, amount: Number.isFinite(amount) ? amount : null });
+      }
+    }
+    return { period: row.period, status: items.length ? "compared" : "empty", items };
+  });
+}
+
 // Keep every score as a point while never connecting incomparable months.
 export function buildTrendSeries(months) {
   const segments = [];
