@@ -18,7 +18,7 @@ import hashlib
 import json
 import os
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 import tempfile
 from typing import Any
@@ -155,6 +155,9 @@ class GitHubPageCheckpoint:
     def _load(self) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         try:
             _safe_existing_path(self.run_dir, directory=True)
+            marker = self.run_dir / f"{self.resource}.pages.copy-in-progress"
+            if (marker.exists() or marker.is_symlink()) and not getattr(self, "_copy_active", False):
+                raise PageCheckpointError("checkpoint copy is incomplete")
             path = self.run_dir / self.filename
             legacy = self.run_dir / self.legacy_filename
             if legacy.exists() or legacy.is_symlink():
@@ -175,7 +178,7 @@ class GitHubPageCheckpoint:
             pages = []
             names: set[str] = set()
             for ref in refs:
-                ref_keys = {"name", "sha256", "consumed", "termination", "stats"} if index.get("version") == 3 else {"name", "sha256"}
+                ref_keys = {"name", "sha256", "consumed", "termination", "stats"} if index.get("version") in (3, 4) else {"name", "sha256"}
                 if (not isinstance(ref, dict) or set(ref) != ref_keys
                     or not isinstance(ref["name"], str)
                     or not re.fullmatch(rf"{re.escape(self.resource)}[.]page-[0-9a-f]{{32}}[.]json", ref["name"])
@@ -188,8 +191,9 @@ class GitHubPageCheckpoint:
                 if hashlib.sha256(raw).hexdigest() != ref["sha256"]:
                     raise PageCheckpointError("checkpoint page digest mismatch")
                 page = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
-                if index.get("version") == 3:
-                    if not isinstance(page, dict) or set(page) != {"url", "records", "next_url"}:
+                if index.get("version") in (3, 4):
+                    page_fields = {"url", "records", "next_url"} | ({"first_observed_at", "source", "origin_run_id"} if index.get("version") == 4 else set())
+                    if not isinstance(page, dict) or set(page) != page_fields:
                         raise PageCheckpointError("invalid immutable page data")
                     page.update({key: ref[key] for key in ("consumed", "termination", "stats")})
                 pages.append(page)
@@ -207,11 +211,11 @@ class GitHubPageCheckpoint:
         return self._load()[0]
 
     def _validate(self, state: Any) -> None:
-        if not isinstance(state, dict) or type(state.get("version")) is not int or state["version"] not in (1, 2, 3):
+        if not isinstance(state, dict) or type(state.get("version")) is not int or state["version"] not in (1, 2, 3, 4):
             raise PageCheckpointError("unsupported checkpoint version")
         version = state["version"]
         keys = {"version", "resource", "identity", "initial_url", "pages", "next_url", "stats"}
-        if version in (2, 3):
+        if version in (2, 3, 4):
             keys.add("termination")
         if set(state) != keys:
             raise PageCheckpointError("invalid checkpoint state")
@@ -222,16 +226,32 @@ class GitHubPageCheckpoint:
             raise PageCheckpointError("invalid checkpoint pages")
         expected_url: str | None = self.initial_url
         prior = {"requests": 0, "fetched": 0, "written": 0, "skipped": 0}
-        if version in (2, 3):
+        if version in (2, 3, 4):
             prior["consumed"] = 0
         seen_urls: set[str] = set()
         expected_termination = "ready"
+        prior_observed = None
         for i, page in enumerate(pages):
             page_keys = {"url", "records", "next_url", "stats"}
-            if version in (2, 3):
+            if version in (2, 3, 4):
                 page_keys |= {"consumed", "termination"}
+            if version == 4:
+                page_keys |= {"first_observed_at", "source", "origin_run_id"}
             if not isinstance(page, dict) or set(page) != page_keys or page["url"] != expected_url or not _url_ok(page["url"], self.initial_url) or page["url"] in seen_urls:
                 raise PageCheckpointError("invalid checkpoint page chain")
+            if version == 4:
+                stamp = page["first_observed_at"]
+                if (not isinstance(stamp, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", stamp)
+                        or page["source"] != "github_api" or not isinstance(page["origin_run_id"], str)
+                        or not re.fullmatch(r"[0-9a-f]{64}", page["origin_run_id"])):
+                    raise PageCheckpointError("invalid page provenance")
+                try:
+                    observed = datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+                except ValueError as exc:
+                    raise PageCheckpointError("invalid observation time") from exc
+                if observed > datetime.now(timezone.utc) or (prior_observed is not None and observed < prior_observed):
+                    raise PageCheckpointError("invalid observation time order")
+                prior_observed = observed
             seen_urls.add(page["url"])
             records, stats, next_url = page["records"], page["stats"], page["next_url"]
             if not isinstance(records, list) or any(not isinstance(record, dict) for record in records):
@@ -242,7 +262,7 @@ class GitHubPageCheckpoint:
                 current_query, next_query = _query(page["url"]), _query(next_url)
                 if current_query is None or next_query is None or int(next_query.get("page", "1")) != int(current_query.get("page", "1")) + 1:
                     raise PageCheckpointError("checkpoint page must advance by one")
-            required_stats = _V2_STATS if version in (2, 3) else _STATS
+            required_stats = _V2_STATS if version in (2, 3, 4) else _STATS
             if not isinstance(stats, dict) or set(stats) != required_stats or any(type(stats[k]) is not int or stats[k] < prior[k] for k in required_stats):
                 raise PageCheckpointError("invalid checkpoint statistics")
             if stats["requests"] != prior["requests"] + 1 or stats["fetched"] - prior["fetched"] != len(records):
@@ -264,7 +284,7 @@ class GitHubPageCheckpoint:
                     raise PageCheckpointError("page follows a stopped page")
                 expected_termination = termination if termination != "complete" else ("ready" if next_url else "exhausted")
             prior, expected_url = stats, next_url
-        if state["stats"] != prior or state["next_url"] != expected_url or (version in (2, 3) and state["termination"] != expected_termination):
+        if state["stats"] != prior or state["next_url"] != expected_url or (version in (2, 3, 4) and state["termination"] != expected_termination):
             raise PageCheckpointError("inconsistent checkpoint tail")
 
     @staticmethod
@@ -276,9 +296,13 @@ class GitHubPageCheckpoint:
             result["consumed"] = result["written"] + result["skipped"]
         return result
 
+    def _write_version(self) -> int:
+        return 3
+
     def commit_page(self, *, url: str, records: list[dict[str, Any]], next_url: str | None,
                     stats: dict[str, int], consumed: int | None = None,
-                    termination: str = "complete") -> None:
+                    termination: str = "complete", first_observed_at: str | None = None,
+                    origin_run_id: str | None = None) -> None:
         """Commit the full HTTP page and a consumed prefix (v3).
 
         ``interrupted`` permits resuming that prefix with ``advance_page``;
@@ -286,7 +310,7 @@ class GitHubPageCheckpoint:
         The remaining raw records stay available in ``load()["pages"][-1]``.
         """
         state, refs = self._load()
-        if state["version"] != 3:
+        if state["version"] != self._write_version():
             raise PageCheckpointError(f"version {state['version']} checkpoint is read-only")
         if state["termination"] != "ready" or state["next_url"] is None or url != state["next_url"]:
             raise PageCheckpointError("page does not follow checkpoint")
@@ -294,6 +318,10 @@ class GitHubPageCheckpoint:
             consumed = len(records)
         page = {"url": url, "records": records, "next_url": next_url,
                 "stats": self._v2_stats(stats), "consumed": consumed, "termination": termination}
+        if state["version"] == 4:
+            page.update(first_observed_at=first_observed_at, source="github_api", origin_run_id=origin_run_id)
+        elif first_observed_at is not None or origin_run_id is not None:
+            raise PageCheckpointError("provenance requires version 4")
         state["pages"].append(page)
         state["next_url"], state["stats"] = next_url, page["stats"]
         state["termination"] = termination if termination != "complete" else ("ready" if next_url else "exhausted")
@@ -303,7 +331,7 @@ class GitHubPageCheckpoint:
     def advance_page(self, *, consumed: int, termination: str, stats: dict[str, int]) -> None:
         """Atomically advance an interrupted page without fetching it again."""
         state, refs = self._load()
-        if state["version"] != 3 or state["termination"] != "interrupted":
+        if state["version"] != self._write_version() or state["termination"] != "interrupted":
             raise PageCheckpointError("no interrupted page to advance")
         old = state["pages"][-1]
         new_stats = self._v2_stats(stats)
@@ -323,7 +351,7 @@ class GitHubPageCheckpoint:
 
     def _write_page(self, state: dict[str, Any], refs: list[dict[str, Any]], page: dict[str, Any], *, replace_last: bool) -> None:
         try:
-            raw_page = _canonical({key: page[key] for key in ("url", "records", "next_url")})
+            raw_page = _canonical({key: page[key] for key in (("url", "records", "next_url", "first_observed_at", "source", "origin_run_id") if state["version"] == 4 else ("url", "records", "next_url"))})
             if len(raw_page) > _MAX_BYTES:
                 raise PageCheckpointError("checkpoint page exceeds size limit")
             _safe_existing_path(self.run_dir, directory=True)
@@ -363,3 +391,59 @@ class GitHubPageCheckpoint:
             raise
         except (OSError, _ReuseSourceChanged, ValueError, TypeError, RecursionError) as exc:
             raise PageCheckpointError("cannot commit checkpoint index") from exc
+
+
+class GitHubPageCheckpointV4(GitHubPageCheckpoint):
+    """Opt-in provenance checkpoint; single writer, digest is not authentication.
+
+    origin_run_id is a secret-free SHA-256 run identity. The caller records the
+    actual first UTC fetch time; neither the timestamp nor origin is attested.
+    Copies retain the original provenance; v1-v3 are never promoted.
+    """
+    def _empty(self) -> dict[str, Any]:
+        return {**super()._empty(), "version": 4}
+
+    def _write_version(self) -> int:
+        return 4
+
+    def copy_to(self, target: "GitHubPageCheckpointV4") -> None:
+        if not isinstance(target, GitHubPageCheckpointV4):
+            raise PageCheckpointError("version 4 target required")
+        state = self.load()
+        try:
+            _safe_existing_path(self.run_dir, directory=True)
+            _safe_existing_path(target.run_dir, directory=True)
+            same_directory = os.path.samefile(self.run_dir, target.run_dir)
+        except (OSError, _ReuseSourceChanged) as exc:
+            raise PageCheckpointError("unsafe checkpoint directory") from exc
+        if not state["pages"] or same_directory:
+            raise PageCheckpointError("nonempty source and distinct target required")
+        target_state = target.load()
+        target_index = target.run_dir / target.filename
+        if (state["version"] != 4 or target_state["version"] != 4 or target_state["pages"]
+                or target_index.exists() or target_index.is_symlink()):
+            raise PageCheckpointError("version 4 source and fresh target required")
+        if (self.resource, self.identity, self.initial_url) != (target.resource, target.identity, target.initial_url):
+            raise PageCheckpointError("checkpoint identity mismatch")
+        marker = target.run_dir / f"{target.resource}.pages.copy-in-progress"
+        try:
+            _safe_existing_path(target.run_dir, directory=True)
+            with marker.open("xb") as handle:
+                handle.write(b"copy in progress\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+        except (OSError, _ReuseSourceChanged) as exc:
+            raise PageCheckpointError("cannot begin checkpoint copy") from exc
+        target._copy_active = True
+        try:
+            for page in state["pages"]:
+                target.commit_page(url=page["url"], records=page["records"], next_url=page["next_url"],
+                                   stats=page["stats"], consumed=page["consumed"], termination=page["termination"],
+                                   first_observed_at=page["first_observed_at"], origin_run_id=page["origin_run_id"])
+            _safe_existing_path(target.run_dir, directory=True)
+            _safe_existing_child(target.run_dir, marker.name)
+            marker.unlink()
+        except (OSError, _ReuseSourceChanged) as exc:
+            raise PageCheckpointError("cannot complete checkpoint copy") from exc
+        finally:
+            target._copy_active = False
