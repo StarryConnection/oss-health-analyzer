@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -10,8 +12,9 @@ from .proposal_ahp import DIMENSIONS
 from .proposal_curated import _METRICS
 from .coverage import build_coverage
 from project_health.application.curated_import import _read_source_file, _validate_metrics_run
-from project_health.ingestion.platform_collector import _safe_existing_path
+from project_health.ingestion.platform_collector import _ReuseSourceChanged, _safe_existing_path
 from .proposal_fixed_trend import _month, evaluate_fixed_trend
+from .proposal_cli import _unique_object
 
 
 def evaluate_curated_trend(run: Path, data: Mapping[str, Any]) -> dict[str, Any]:
@@ -85,3 +88,22 @@ def evaluate_curated_trend(run: Path, data: Mapping[str, Any]) -> dict[str, Any]
                                   "Full recorded coverage does not prove complete collection or metric validity.",
                                   "Baseline cutoff and source are declarations; the absence of future leakage is not verified."])
     return result
+
+
+def export_curated_trend(run: Path, config: Path) -> int:
+    """Write a complete trend JSON to stdout without changing the source run."""
+    try:
+        if not run.is_absolute():
+            raise ValueError("an absolute run path is required")
+        with config.open("rb") as handle:
+            raw = handle.read(128 * 1024 + 1)
+        if len(raw) > 128 * 1024:
+            raise ValueError("config too large")
+        data = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_unique_object,
+                          parse_constant=lambda _: (_ for _ in ()).throw(ValueError("invalid JSON number")))
+        result = evaluate_curated_trend(run, data)
+        print(json.dumps(result, ensure_ascii=True, allow_nan=False, indent=2))
+    except (OSError, UnicodeError, ValueError, TypeError, OverflowError, RecursionError, KeyError, _ReuseSourceChanged):
+        print("Curated trend export failed: invalid or unreadable input, source, or coverage.", file=sys.stderr)
+        return 1
+    return 0

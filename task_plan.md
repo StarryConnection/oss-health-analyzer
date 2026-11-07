@@ -736,3 +736,9 @@ Plan 35 窄屏初始基线页面右侧越界 `40.796875px`；应用窄屏 CSS �
 
 - M5：`verify_local.ps1`默认全量exit0（Python 1278 passed／5既有skip、前端262、构建与边界通过）；clean `15dcb37`构建`dist/windows-model-candidate-20261018-15dcb37-01`，EXE SHA `530ebdd4…`、build ID `plan61-20261018T054414Z-16e161cf`；浏览器12/12、EXE同源候选接口200、重开恢复、打包归档7运行／35文件／55257B、关窗exit0与端口释放。未验：原生保存对话框、包内归档恢复预览；两次委派子代理额度耗尽，审查非独立。
 - M6：`docs/experiments/model_candidate_acceptance_2026-10-18.md`记录源码／包身份、实际退出码、门槛与真实有效性限制、证据路径和未验项；README／progress／findings同步，不替代历史或虚构通过。
+
+## 修订版开题对齐（2026-11-07）
+
+- 当前任务及未完成条件以 `docs/plans/proposal_remaining_alignment_2026-11-06.md` 为准。
+- [x] 单个本地成果固定基期趋势 JSON 标准输出及隔离自动回归。
+- [ ] 页续传来源链、活跃开发天数内容绑定、页面导出、多项目趋势、真实数据及原生验收，均不能由上述命令代替。

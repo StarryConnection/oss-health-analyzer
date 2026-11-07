@@ -654,4 +654,9 @@ A5独立首审的两项真实溯源缺口已确认：写摘要不等于强制匹
 - Source浏览器与正式EXE的JS hash不同，已分别验收；最终EXE/sidecar/API/UI全部匹配92c0115 clean及buildID。后续新增7测试和文档不改变产品源码与包内身份。
 - 旧PowerShell watcher的GetProcessById对象引用没有保证原生句柄；默认端口冲突出现observer0/0与启动句柄1矛盾。root查核[Microsoft参考源码](https://github.com/Microsoft/referencesource/blob/main/System/services/monitoring/system/diagnosticts/Process.cs)，子代理固定Handle/核创建时间/等待后读码，真实默认冲突1/1及主实例正常0/0交叉验证通过。所有旧码原样保留并降级。
 - `Get-NetTCPConnection`空集/CIM拒绝访问不能证明进程或端口消失。最终监听身份先以netstat/命令行/创建时间确认，再以固定句柄与独占绑定分别证明退出和端口释放；root另独立绑定8766/18766成功。
+
+## 2026-11-07：来源证据边界
+
+- 当前 processed 提交文件与 curated 月度结果没有内容摘要绑定，不能仅凭运行编号、月份和数量推断它们对应同一批提交。拟先对聚合实际消费的字节建立版本化摘要，再验证复用方读取的内容；哈希不认证能同时改写两边的本地写入者。
+- v4 分页检查点仍未进入正式采集；拟把首轮及续传均标记专用来源并保守视为部分覆盖，需同时验证本运行保留的完整页、请求身份和重建结果。远端分页漂移与本机时间真实性仍无法由摘要证明。
 - 夹具cleanup的标量/数组快照比较未验证，不扩大结论；精确任务JSON确已删除，root独立确认jobs JSON0和源/副本/旧EXE hash不变。reports/runtime中的1字节执行租约由初次启动创建，不是导入报告，保护脚本按jobs.py的精确稳定锁路径单独计数。

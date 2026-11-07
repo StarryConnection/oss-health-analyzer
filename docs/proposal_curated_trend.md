@@ -5,3 +5,24 @@
 仅当请求中的每个月均有完整覆盖和指标行才返回结果，否则整个请求返回不含路径的通用错误；指标值本身为 null 时由明确的补零策略控制总分资格，质量逐项保留。来源包含 run 身份、两个文件摘要及逐月覆盖；读取期间比较身份和摘要，不保证原子快照或发现先修改后恢复的竞态。
 
 每次请求读取并校验一次成果文件，在内存中检查各月覆盖与提取数据，再复读一次比对指纹和摘要；最多 24 月，整个请求持有工作区切换锁，因此大型成果仍可能延长请求与切换等待。固定基期及截止仅为用户声明，未核验其样本、来源或是否包含未来信息；阈值是探索性选择，结果不证明模型准确性。接口不写入成果或联网。
+
+## 本地 JSON 输出
+
+命令 `python -m project_health proposal-curated-trend --run <成果绝对路径> --config <配置文件>` 将单个本地成果的趋势 JSON 写到标准输出，不修改成果或读取凭据。配置文件须为 UTF-8 JSON，字段与上面的请求一致，但不包含 `workspace_id` 和 `project`：
+
+```json
+{
+  "start_period": "2025-01", "end_period": "2025-02",
+  "baseline_id": "synthetic", "baseline_end": "2024-12", "baseline_source": "仅用于演示的假设基期",
+  "allow_imputed": true, "stable_threshold": 2, "fast_decline_threshold": 5,
+  "dimensions": {
+    "DA": [{"metric": "commit_count", "reverse": false, "iqr_lower": 0, "iqr_upper": 100, "reference_min": 0, "reference_max": 4}],
+    "IM": [{"metric": "commit_count", "reverse": false, "iqr_lower": 0, "iqr_upper": 100, "reference_min": 0, "reference_max": 4}],
+    "PR": [{"metric": "commit_count", "reverse": false, "iqr_lower": 0, "iqr_upper": 100, "reference_min": 0, "reference_max": 4}],
+    "CA": [{"metric": "commit_count", "reverse": false, "iqr_lower": 0, "iqr_upper": 100, "reference_min": 0, "reference_max": 4}],
+    "RM": [{"metric": "commit_count", "reverse": false, "iqr_lower": 0, "iqr_upper": 100, "reference_min": 0, "reference_max": 4}]
+  }
+}
+```
+
+示例复用同一指标仅用于说明格式，不是五维指标的研究配置。用户可将成功输出保存到自行选择的新文件；重定向会由终端决定目标文件是否覆盖，请勿指向已有成果。输出含各月指标原值、质量、得分、固定基期、阈值、覆盖和源文件摘要，错误时无 JSON 输出。文件摘要用于识别内容，不构成来源认证。此命令是只读的命令行输出，尚非页面保存、多项目比较或自动持久化。

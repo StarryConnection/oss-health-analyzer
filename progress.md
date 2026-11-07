@@ -902,3 +902,8 @@ A5首独立审查ed8a42af发现P1原票摘要未强制比对、P2实际会话/�
 - 用户在本会话确认子代理及 `gpt-6-luna / max`；三个worker仅在只读审计中，未自行提交或启动服务。主代理维护记录、保护和集成。
 - 新建ignored验收根 `build/acceptance/enhancement-20261008-01a118ea/` 和空cwd。首次保护枚举由于历史thesis目录ACL失败，保留失败并改为带不可读范围的清单；初次宽范围AGENTS搜索遇归档ACL拒绝，后续缩小至实际仓库。
 - 应用coding-principles、ponytail、planning-with-files；后续前端/原生操作使用相应测试和Computer Use技能。未执行网络采集、容器/数据库或真实工作区写入。
+
+## 2026-11-07：修订版对齐继续
+
+- 新增单个本地成果固定基期趋势 JSON 标准输出命令，保留来源摘要、基期、指标质量及限制，失败不输出部分 JSON；隔离定向回归 12 passed、2 条第三方弃用警告。具体范围见 `docs/experiments/proposal_curated_trend_cli_2026-11-07.md`。
+- 页续传和活跃开发天数的来源证据链仍需实施；子代理达到使用额度，未完成独立代码审查。真实数据、联网、页面导出、原生 EXE 尚未验证。

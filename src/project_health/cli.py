@@ -79,6 +79,13 @@ def build_parser() -> argparse.ArgumentParser:
     proposal_trend.add_argument("--input-file", required=True, type=Path, help="fixed-basis trend input JSON")
     proposal_trend.set_defaults(handler=_proposal_trend_command)
 
+    curated_trend = subparsers.add_parser(
+        "proposal-curated-trend", help="export a fixed-basis trend from one local curated run as JSON"
+    )
+    curated_trend.add_argument("--run", required=True, type=Path, help="absolute path of the curated run")
+    curated_trend.add_argument("--config", required=True, type=Path, help="fixed-basis trend configuration JSON")
+    curated_trend.set_defaults(handler=_proposal_curated_trend_command)
+
     analyze = subparsers.add_parser(
         "analyze",
         help="analyze one platform repository or one existing local batch",
@@ -244,6 +251,12 @@ def _proposal_trend_command(args: argparse.Namespace) -> int:
     from .analytics.proposal_fixed_trend import main as trend_main
 
     return trend_main(["--input-file", str(args.input_file)])
+
+
+def _proposal_curated_trend_command(args: argparse.Namespace) -> int:
+    from .analytics.proposal_curated_trend import export_curated_trend
+
+    return export_curated_trend(args.run, args.config)
 
 
 def _doctor_command(args: argparse.Namespace) -> int:
