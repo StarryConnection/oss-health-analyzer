@@ -285,6 +285,12 @@ export function calculateProposalBatch(payload, { signal } = {}) {
   });
 }
 
+export function calculateProposalFixedTrend(payload, { signal } = {}) {
+  return requestControlJson("/proposal/fixed-trend", {
+    method: "POST", payload, signal, timeoutMs: CURATED_OPERATION_TIMEOUT_MS
+  });
+}
+
 function repositoryRunPath(repositoryId, runId, resource) {
   return (
     "/repositories/" + encodeURIComponent(repositoryId) +

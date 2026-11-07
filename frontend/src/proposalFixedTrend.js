@@ -1,0 +1,160 @@
+import { DIMENSIONS, METRICS } from "./proposalBatch.js";
+import { runFromAnalysisItem, runIdentity } from "./workspace.js";
+
+const MONTH = /^(?!0000)[0-9]{4}-(0[1-9]|1[0-2])$/;
+const numeric = (value, label) => {
+  if (!(typeof value === "number" || typeof value === "string" && value.trim()) || !Number.isFinite(Number(value))) throw new Error(`${label}需要有限数值。`);
+  return Number(value);
+};
+const monthIndex = value => Number(value.slice(0, 4)) * 12 + Number(value.slice(5));
+
+export function makeTrendPayload({ workspaceId, runs, form }) {
+  if (!/^workspace-[a-f0-9]{64}$/.test(workspaceId || "")) throw new Error("工作区身份不可用，请刷新资料库。");
+  const available = (runs || []).map(runFromAnalysisItem).filter(Boolean).filter(run => runIdentity(run) === form.selected);
+  if (available.length !== 1) throw new Error("请选择一个有效运行。");
+  const run = available[0];
+  if (![form.start, form.end, form.baselineEnd].every(value => MONTH.test(value || ""))) throw new Error("请选择有效的开始、结束和基期截止月份。");
+  const start = monthIndex(form.start), end = monthIndex(form.end);
+  if (end < start || end - start >= 24) throw new Error("月份范围须为 1 至 24 个连续月。");
+  if (monthIndex(form.baselineEnd) >= start) throw new Error("基期截止月须早于开始月。");
+  const baselineId = (form.baselineId || "").trim(), baselineSource = (form.baselineSource || "").trim();
+  if (!baselineId || !baselineSource || baselineId.length > 256 || baselineSource.length > 256) throw new Error("请填写基期名称和来源（各不超过 256 字）。");
+  const stable = numeric(form.stable, "稳定阈值"), fast = numeric(form.fast, "快速下降阈值");
+  if (!(0 <= stable && stable < fast && fast <= 100)) throw new Error("阈值须满足 0 ≤ 稳定阈值 < 快速下降阈值 ≤ 100。");
+  if (!["yes", "no"].includes(form.allowImputed)) throw new Error("请选择补零策略。");
+  const dimensions = {};
+  for (const key of DIMENSIONS) {
+    const entries = form.dimensions?.[key];
+    if (!Array.isArray(entries) || entries.length < 1 || entries.length > METRICS.length) throw new Error(`${key} 需要 1 至 13 个指标。`);
+    const used = new Set();
+    dimensions[key] = entries.map((entry, index) => {
+      const label = `${key} 第 ${index + 1} 项`;
+      if (!METRICS.some(([metric]) => metric === entry.metric) || !["higher", "lower"].includes(entry.direction)) throw new Error(`${label}请选择指标和方向。`);
+      if (used.has(entry.metric)) throw new Error(`${key} 的指标不能重复。`);
+      used.add(entry.metric);
+      const iqr_lower = numeric(entry.lower, `${label}裁剪下界`), iqr_upper = numeric(entry.upper, `${label}裁剪上界`);
+      const reference_min = numeric(entry.min, `${label}参考下界`), reference_max = numeric(entry.max, `${label}参考上界`);
+      if (iqr_lower > iqr_upper || iqr_upper < 0 || reference_min < 0 || reference_min > reference_max) throw new Error(`${label}的裁剪或参考上下界无效。`);
+      return { metric: entry.metric, reverse: entry.direction === "lower", iqr_lower, iqr_upper, reference_min, reference_max };
+    });
+  }
+  const project = { project_id: "project-1", schema_version: run.schema_version, run_id: run.source_run_id };
+  if (run.schema_version === 2) project.repository_id = run.repository_identity.repository_id;
+  else [project.owner, project.repo] = run.repo.split("/");
+  return { workspace_id: workspaceId, project, start_period: form.start, end_period: form.end,
+    baseline_id: baselineId, baseline_end: form.baselineEnd, baseline_source: baselineSource,
+    dimensions, allow_imputed: form.allowImputed === "yes", stable_threshold: stable, fast_decline_threshold: fast };
+}
+
+// These checks reject inconsistent response fields; they do not authenticate the
+// service or independently certify floating-point calculations or provenance.
+const finite = value => typeof value === "number" && Number.isFinite(value);
+const scoreValue = value => value === null || finite(value) && value >= 0 && value <= 100;
+const close = (left, right) => Math.abs(left - right) <= 1e-9 * Math.max(1, Math.abs(left), Math.abs(right));
+const qualities = ["observed", "missing_filled_zero", "negative_filled_zero"];
+const nonCount = new Set(["pr_merge_rate", "issue_closed_median_days", "pr_merged_median_days"]);
+const sameList = (actual, expected) => Array.isArray(actual) && actual.length === expected.length && actual.every((value, index) => value === expected[index]);
+function reject() { throw new Error("趋势结果字段不一致或无效。"); }
+function validateRow(row, payload, earlier) {
+  if (!scoreValue(row.score) || ![true, false, null].includes(row.high_risk) || row.allow_imputed !== payload.allow_imputed) reject();
+  const imputed = [], unavailable = [], signature = [];
+  for (const key of DIMENSIONS) {
+    const items = row.metrics?.[key], expected = payload.dimensions[key], dimension = row.dimensions?.[key];
+    if (!dimension || !scoreValue(dimension.score) || !qualities.includes(dimension.quality) || !finite(dimension.weight) || dimension.weight <= 0 || dimension.weight > 1 || !Array.isArray(items) || items.length !== expected.length) reject();
+    const scores = [], qualityList = [];
+    items.forEach((item, index) => {
+      const norm = item?.normalization, spec = expected[index];
+      if (!item || item.metric !== spec.metric || !norm || Array.isArray(norm) || typeof norm !== "object" || !(norm.original === null || finite(norm.original)) || !qualities.includes(norm.quality) || !scoreValue(norm.score)) reject();
+      const expectedQuality = norm.original === null ? "missing_filled_zero" : norm.original < 0 ? "negative_filled_zero" : "observed";
+      if (norm.quality !== expectedQuality || !finite(norm.filled) || !finite(norm.clipped) || !finite(norm.transformed) || norm.filled < 0 || norm.clipped < 0 || norm.transformed < 0 || norm.filled !== Math.max(0, norm.original ?? 0)) reject();
+      const clipped = Math.min(Math.max(norm.filled, spec.iqr_lower), spec.iqr_upper);
+      const transformed = nonCount.has(spec.metric) ? clipped : Math.log1p(clipped);
+      if (!finite(clipped) || !finite(transformed) || !close(norm.clipped, clipped) || !close(norm.transformed, transformed)) reject();
+      const isUnavailable = spec.reference_min === spec.reference_max;
+      if (isUnavailable !== (norm.score === null) || norm.unavailable_reason !== (isUnavailable ? "equal_reference_bounds" : null)) reject();
+      if (!isUnavailable) {
+        const fraction = Math.max(0, Math.min(1, (transformed - spec.reference_min) / (spec.reference_max - spec.reference_min)));
+        const calculated = 100 * (spec.reverse ? 1 - fraction : fraction);
+        if (!finite(calculated) || !close(norm.score, calculated)) reject();
+      }
+      qualityList.push(norm.quality); scores.push(norm.score); signature.push(`${key}:${item.metric}:${norm.quality}`);
+    });
+    const quality = qualityList.includes("missing_filled_zero") ? "missing_filled_zero" : qualityList.includes("negative_filled_zero") ? "negative_filled_zero" : "observed";
+    const noScore = scores.some(value => value === null);
+    if (dimension.quality !== quality || noScore !== (dimension.score === null) || dimension.unavailable_reason !== (noScore ? "unavailable_metrics" : null)) reject();
+    if (!noScore && !close(dimension.score, scores.reduce((sum, value) => sum + value, 0) / scores.length)) reject();
+    if (quality !== "observed") imputed.push(key);
+    if (noScore) unavailable.push(key);
+  }
+  if (!sameList(row.imputed_dimensions, imputed) || !sameList(row.unavailable_dimensions, unavailable)) reject();
+  const unavailableReason = unavailable.length ? "unavailable_dimensions" : imputed.length && !payload.allow_imputed ? "imputed_dimensions" : null;
+  if (row.unavailable_reason !== unavailableReason || (row.score === null) !== (unavailableReason !== null)) reject();
+  if (row.score === null ? row.level !== null : row.level !== (row.score >= 80 ? "非常健康" : row.score >= 60 ? "健康" : row.score >= 40 ? "一般" : "存在维护风险")) reject();
+  if (!close(DIMENSIONS.reduce((sum, key) => sum + row.dimensions[key].weight, 0), 1)) reject();
+  if (row.score !== null && !close(row.score, DIMENSIONS.reduce((sum, key) => sum + row.dimensions[key].score * row.dimensions[key].weight, 0))) reject();
+  const prior = earlier.at(-1), trend = row.trend;
+  const sameQuality = prior && JSON.stringify(prior.signature) === JSON.stringify(signature);
+  if (!trend || typeof trend !== "object" || !["unknown", "up", "stable", "slow_decline", "fast_decline"].includes(trend.trend) || trend.previous_score !== (prior?.score ?? null) || trend.current_score !== row.score || trend.stable_threshold !== payload.stable_threshold || trend.fast_decline_threshold !== payload.fast_decline_threshold || trend.comparison_basis !== "caller_declared" || trend.comparable !== Boolean(prior && sameQuality)) reject();
+  const unknownReason = !prior || prior.score === null || row.score === null ? "missing_score" : !sameQuality ? "quality_changed" : null;
+  if (unknownReason !== null) {
+    if (trend.trend !== "unknown" || trend.reason !== unknownReason || trend.change !== null || trend.change_decimal !== null) reject();
+  } else {
+    if (trend.trend === "unknown" || trend.reason !== null || !finite(trend.change) || typeof trend.change_decimal !== "string" || !trend.change_decimal.trim() || !Number.isFinite(Number(trend.change_decimal)) || !close(Number(trend.change_decimal), trend.change) || !close(trend.change, row.score - prior.score)) reject();
+    // Python classifies Decimal values; allow a small margin around thresholds.
+    const margin = 1e-9;
+    if ((trend.trend === "up" && trend.change < payload.stable_threshold - margin) ||
+        (trend.trend === "stable" && Math.abs(trend.change) > payload.stable_threshold + margin) ||
+        (trend.trend === "slow_decline" && (trend.change > -payload.stable_threshold + margin || trend.change < -payload.fast_decline_threshold - margin)) ||
+        (trend.trend === "fast_decline" && trend.change > -payload.fast_decline_threshold + margin)) reject();
+  }
+  let risk = null;
+  if (row.score !== null && row.score >= 40) risk = false;
+  else if (row.score !== null && earlier.length >= 2) {
+    const last = [...earlier.slice(-2), { score: row.score, signature }];
+    if (last.every(item => item.score !== null) && last.every(item => JSON.stringify(item.signature) === JSON.stringify(signature))) risk = last[0].score > last[1].score && last[1].score > last[2].score;
+  }
+  if (row.high_risk !== risk) reject();
+  return { score: row.score, signature };
+}
+
+// Keep every score as a point while never connecting incomparable months.
+export function buildTrendSeries(months) {
+  const segments = [];
+  let segment = null;
+  for (const [index, row] of months.entries()) {
+    if (row.score === null) { segment = null; continue; }
+    if (!segment || (index > 0 && row.trend?.comparable === false)) {
+      segment = Array(months.length).fill(null);
+      segments.push(segment);
+    }
+    segment[index] = row.score;
+  }
+  return segments;
+}
+
+export function validateTrendResponse(response, payload) {
+  const result = response?.result, source = result?.source, basis = result?.basis;
+  if (response?.experimental !== true || response.project_id !== payload.project.project_id || response.workspace_id !== payload.workspace_id || result?.model !== "proposal-fixed-history-trend-v1" || !source || !basis || !Array.isArray(result.months) || !result.thresholds || result.thresholds.status !== "exploratory") throw new Error("趋势结果结构或工作区不匹配。");
+  if (source.source_run_id !== payload.project.run_id || (payload.project.schema_version === 1 ? source.repo !== `${payload.project.owner}/${payload.project.repo}` : source.repository_identity?.repository_id !== payload.project.repository_id)) throw new Error("趋势结果的运行身份不匹配。");
+  if (basis.baseline_id !== payload.baseline_id || basis.baseline_end !== payload.baseline_end || basis.baseline_source !== payload.baseline_source || basis.allow_imputed !== payload.allow_imputed || result.thresholds.stable !== payload.stable_threshold || result.thresholds.fast_decline !== payload.fast_decline_threshold || result.thresholds.unit !== "score_points_per_month") throw new Error("趋势结果的基期或参数不匹配。");
+  if (typeof result.basis_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(result.basis_sha256) || !Array.isArray(source.period_coverage) || ![source.summary_sha256, source.metrics_sha256].every(value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value))) throw new Error("趋势结果缺少来源证据。");
+  for (const key of DIMENSIONS) {
+    const expected = payload.dimensions[key], actual = basis.dimensions?.[key];
+    if (!Array.isArray(actual) || actual.length !== expected.length || actual.some((item, index) => !item || ["metric", "reverse", "iqr_lower", "iqr_upper", "reference_min", "reference_max"].some(field => item[field] !== expected[index][field]) || item.count_metric !== !nonCount.has(item.metric))) throw new Error("趋势结果的指标基期不匹配。");
+  }
+  if (source.period_coverage.length !== result.months.length || !source.resource_coverage || typeof source.resource_coverage !== "object" || Array.isArray(source.resource_coverage)) reject();
+  for (const key of ["commits", "issues", "pull_requests", "contributors", "releases"]) {
+    const entry = source.resource_coverage[key];
+    if (!entry || !["full", "partial", "unknown", "missing"].includes(entry.status) || !Array.isArray(entry.reasons)) reject();
+  }
+  let previous = monthIndex(payload.start_period) - 1;
+  const earlier = [];
+  for (const [index, row] of result.months.entries()) {
+    const coverage = source.period_coverage[index];
+    if (!row || !MONTH.test(row.period || "") || monthIndex(row.period) !== previous + 1 || monthIndex(row.period) > monthIndex(payload.end_period) || coverage?.period !== row.period || coverage.status !== "full" || coverage.window_status !== "full" || coverage.has_metrics !== true) throw new Error("趋势月份数据无效。");
+    earlier.push(validateRow(row, payload, earlier));
+    previous++;
+  }
+  if (previous !== monthIndex(payload.end_period)) throw new Error("趋势月份不完整。");
+  return result;
+}

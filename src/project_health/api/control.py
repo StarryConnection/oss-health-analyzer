@@ -576,6 +576,8 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
 
     from .proposal_batch import create_proposal_batch_router
     router.include_router(create_proposal_batch_router(runtime))
+    from .proposal_fixed_trend import create_proposal_fixed_trend_router
+    router.include_router(create_proposal_fixed_trend_router(runtime))
 
     @router.get("/capabilities", response_model=dict[str, object])
     def capabilities() -> dict[str, object]:
