@@ -218,3 +218,24 @@ test("count comparisons reject unsafe integers and preserve maximum safe integer
   const fraction = describeObservedChanges([row("2025-01", 1), row("2025-02", 1.5)], basis);
   assert.equal(fraction[1].items[0].status, "precision_unavailable");
 });
+
+test("offline HTML escapes declarations and preserves zero, null and monthly evidence", async () => {
+  const { createFixedTrendHtml } = await import("../src/proposalFixedTrend.js");
+  const payload = makeTrendPayload(args);
+  const result = validateTrendResponse(validResponse(payload), payload);
+  result.basis.baseline_source = '<img src=x onerror="alert(1)">';
+  result.months[0].metrics.DA[0].normalization.original = null;
+  result.months[0].score = 0;
+  const artifact = createFixedTrendHtml(result);
+  assert.equal(artifact.format, "html");
+  assert.match(artifact.content, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
+  assert.doesNotMatch(artifact.content, /<img|<script/i);
+  assert.match(artifact.content, /<td>0<\/td>/);
+  assert.match(artifact.content, /<td>不可用<\/td>/);
+  assert.match(artifact.content, /尚未认证/);
+  assert.match(artifact.content, /未经实测校准/);
+  assert.match(artifact.content, /2025-02/);
+  assert.match(artifact.content, /Content-Security-Policy/);
+  assert.match(artifact.content, /提交数（次）/);
+  assert.match(artifact.content, /原始值/);
+});

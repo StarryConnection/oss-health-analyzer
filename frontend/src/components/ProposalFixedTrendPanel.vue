@@ -36,6 +36,8 @@
     <p v-if="!validRuns.length" role="status">资料库暂无可选择的运行。</p>
     <p v-if="status" role="status">{{ status }}</p><p v-if="error" role="alert">{{ error }}</p>
     <div v-if="result" class="results">
+      <button type="button" :disabled="saving" @click="saveTrend">{{ saving ? '正在保存…' : '保存离线 HTML' }}</button>
+      <p v-if="saveMessage" role="status">{{ saveMessage }}</p>
       <p>探索性趋势；阈值稳定 {{ result.thresholds.stable }}、快速下降 {{ result.thresholds.fast_decline }} 分/月，未经实测校准。基期“{{ result.basis.baseline_id }}”，来源“{{ result.basis.baseline_source }}”，截止 {{ result.basis.baseline_end }}：均为使用者声明，尚未认证。</p>
       <p>缺失值或月份之间不可比较时折线断开；断点两侧的可用月份仍保留数据点，详细状态见下表。</p>
       <div v-if="result.months.some(row => row.score !== null)" ref="chartRoot" class="chart" role="img" aria-label="固定基期逐月综合分趋势图；缺失值及不可比较月份之间断线，数据点和详细数值见下表"></div>
@@ -63,7 +65,8 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import * as echarts from "echarts";
 import { DIMENSIONS, METRICS } from "../proposalBatch.js";
 import { runFromAnalysisItem, runIdentity } from "../workspace.js";
-import { buildTrendSeries, describeObservedChanges, makeTrendPayload, validateTrendResponse } from "../proposalFixedTrend.js";
+import { saveDiagnosticHtmlArtifact } from "../diagnosticReportAction.js";
+import { buildTrendSeries, createFixedTrendHtml, describeObservedChanges, makeTrendPayload, validateTrendResponse } from "../proposalFixedTrend.js";
 
 const props = defineProps({ workspaceId: { type: String, default: "" }, runs: { type: Array, default: () => [] }, calculateTrend: { type: Function, required: true } });
 const dimensionList = [{ key: "DA", label: "开发活跃度" }, { key: "IM", label: "Issue 维护效率" }, { key: "PR", label: "Pull Request 协作" }, { key: "CA", label: "社区活跃度" }, { key: "RM", label: "版本维护" }];
@@ -72,9 +75,10 @@ function newMetric() { return { id: ++id, metric: "", direction: "", lower: "", 
 const form = reactive({ selected: "", start: "", end: "", baselineId: "", baselineSource: "", baselineEnd: "", allowImputed: "yes", stable: "2", fast: "5", dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, [newMetric()]])) });
 const validRuns = computed(() => props.runs.map(runFromAnalysisItem).filter(Boolean).map(run => ({ key: runIdentity(run), label: `${run.repo} · ${run.schema_version === 2 ? `${run.repository_identity.platform} · ${run.repository_identity.instance_url}` : 'GitHub（旧成果）'} · ${run.source_run_id}` })));
 const result = ref(null), loading = ref(false), error = ref(""), status = ref(""), chartRoot = ref(null);
+const saving = ref(false), saveMessage = ref("");
 const observedChanges = computed(() => result.value ? describeObservedChanges(result.value.months, result.value.basis) : []);
 let generation = 0, controller = null, chart = null, disposed = false;
-function invalidate() { generation++; controller?.abort(); controller = null; loading.value = false; result.value = null; error.value = ""; status.value = ""; if (chart) { chart.dispose(); chart = null; } }
+function invalidate() { generation++; controller?.abort(); controller = null; loading.value = false; result.value = null; error.value = ""; status.value = ""; saveMessage.value = ""; if (chart) { chart.dispose(); chart = null; } }
 watch([form, () => props.workspaceId, () => props.runs], invalidate, { deep: true, flush: "sync" });
 onBeforeUnmount(() => { disposed = true; invalidate(); window.removeEventListener("resize", resizeChart); });
 window.addEventListener("resize", resizeChart);
@@ -82,6 +86,16 @@ function resizeChart() { chart?.resize(); }
 function addMetric(key) { if (form.dimensions[key].length < METRICS.length) form.dimensions[key].push(newMetric()); }
 function removeMetric(key, index) { if (form.dimensions[key].length > 1) form.dimensions[key].splice(index, 1); }
 function cancel() { invalidate(); status.value = "已取消。"; }
+async function saveTrend() {
+  if (!result.value || saving.value) return;
+  const ticket = generation;
+  saving.value = true;
+  try {
+    const outcome = await saveDiagnosticHtmlArtifact(createFixedTrendHtml(result.value));
+    if (ticket === generation) saveMessage.value = outcome.message || ({ saved: "已保存。", downloaded: "已交给浏览器下载，请检查下载结果。", cancelled: "已取消保存。" }[outcome.status] || "保存失败。");
+  } catch { if (ticket === generation) saveMessage.value = "保存失败，请重试。"; }
+  finally { saving.value = false; }
+}
 async function calculate() {
   let payload;
   try { payload = makeTrendPayload({ workspaceId: props.workspaceId, runs: props.runs, form }); }
