@@ -1,4 +1,4 @@
-"""Atomic, isolated GitHub page checkpoint primitive (not wired to collection).
+"""Atomic GitHub page checkpoint primitive for the opt-in experimental collector.
 
 Callers must supply a secret-free request identity that binds the repository ID,
 window, resource, pagination parameters and authenticated principal. The caller

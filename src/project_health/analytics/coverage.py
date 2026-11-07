@@ -111,7 +111,7 @@ def validate_source(
         has_reused = (
             isinstance(provenance_resources, Mapping)
             and any(
-                isinstance(entry, Mapping) and entry.get("source") == "reused"
+                isinstance(entry, Mapping) and entry.get("source") in {"reused", "page_resumed"}
                 for entry in provenance_resources.values()
             )
         )
@@ -136,6 +136,11 @@ def validate_source(
             raise ValueError("summary source resource provenance is invalid") from exc
 
     window = source.get("requested_window")
+    page_entry = canonical_source.get("resource_provenance", {}).get("resources", {}).get("commits", {})
+    if page_entry.get("source") == "page_resumed":
+        request = page_entry["request"]
+        if not isinstance(window, Mapping) or window.get("start") != request["window_start"] or window.get("end_exclusive") != request["window_end_exclusive"]:
+            raise ValueError("page provenance window mismatch")
     if not isinstance(window, Mapping) or set(window) != _WINDOW_FIELDS:
         raise ValueError("summary source requested_window is invalid")
     start = _parse_utc_timestamp(window.get("start"), "source window start")
@@ -390,6 +395,8 @@ def coverage_summary_status(
         repository_identity=summary.get("repository_identity"),
         repo=summary.get("repo"),
     )
+    if any(item.get("source") == "page_resumed" for item in source.get("resource_provenance", {}).get("resources", {}).values()):
+        return "partial"
     if source["schema_version"] == 2:
         start, end = _source_bounds(source)
         if not _is_month_boundary(start) or not _is_month_boundary(end):
@@ -483,6 +490,7 @@ def build_coverage(
             for period in all_periods
             if _period_selected(period, start_period, end_period)
         }
+        page_resumed = any(item.get("source") == "page_resumed" for item in source.get("resource_provenance", {}).get("resources", {}).values())
         has_invalid = any(
             resource["processing"]["invalid"] > 0
             for resource in source["resources"].values()
@@ -497,6 +505,8 @@ def build_coverage(
                 reasons.append("outside_requested_window")
             if has_invalid and window_status in {"full", "partial"}:
                 reasons.append("invalid_records_excluded")
+            if page_resumed and window_status in {"full", "partial"}:
+                reasons.append("pagination_drift_unknown")
             has_metrics = period in selected_metric_periods
             if not has_metrics and window_status in {"full", "partial"}:
                 reasons.append("no_materialized_metrics")
@@ -504,7 +514,7 @@ def build_coverage(
                 status = "missing"
             elif window_status == "unknown":
                 status = "unknown"
-            elif window_status == "partial" or has_invalid:
+            elif window_status == "partial" or has_invalid or page_resumed:
                 status = "partial"
             else:
                 status = "full"
@@ -525,6 +535,10 @@ def build_coverage(
             processing = evidence["processing"]
             reasons = []
             status = "full"
+            if source.get("resource_provenance", {}).get("resources", {}).get(name, {}).get("source") == "page_resumed":
+                status = "partial"
+                reasons.append("pagination_drift_unknown")
+                limitations.append({"code": "pagination_drift_unknown", "resource": name})
             if processing["invalid"] > 0:
                 status = "partial"
                 reasons.append("invalid_records_excluded")
@@ -557,6 +571,9 @@ def build_coverage(
                 "processing": processing,
                 "reasons": reasons,
             }
+            provenance = source.get("resource_provenance", {}).get("resources", {}).get(name)
+            if provenance and provenance.get("source") == "page_resumed":
+                resources[name]["provenance"] = provenance
         requested_window = dict(source["requested_window"])
         overall_status = _aggregate_status(periods)
 

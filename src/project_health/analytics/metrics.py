@@ -329,6 +329,8 @@ def calculate_metrics(
 
     source_dir = Path(input_dir)
     metadata = _read_source_metadata(source_dir)
+    if (metadata.source or {}).get("resource_provenance", {}).get("resources", {}).get("commits", {}).get("source") == "page_resumed":
+        raise MetricsError("page-resumed commits are pending partial-metrics support")
     missing_files = [
         filename
         for filename in RESOURCE_FILES.values()
@@ -375,6 +377,11 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
         raise MetricsError(f"unable to read source manifest: {manifest_path}") from exc
     if not isinstance(manifest, Mapping):
         raise MetricsError("source manifest must be a JSON object")
+    provenance = manifest.get("resource_provenance")
+    provenance_resources = provenance.get("resources") if isinstance(provenance, Mapping) else None
+    commits_provenance = provenance_resources.get("commits") if isinstance(provenance_resources, Mapping) else None
+    if isinstance(commits_provenance, Mapping) and commits_provenance.get("source") == "page_resumed":
+        raise MetricsError("page-resumed commits are pending partial-metrics support")
     repo = manifest.get("repo")
     source_run_id = manifest.get("source_run_id")
     schema_version = manifest.get("schema_version", 1)

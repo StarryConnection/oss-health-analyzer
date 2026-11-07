@@ -56,3 +56,23 @@ def rebuild_commit_pages(state: dict[str, Any], *, window_start: datetime, windo
             if stamp is not None and start <= stamp < end:
                 lines.append(line)
     return b"".join(lines)
+
+
+def build_public_commit_request(*, repo_id: int | str, repo: str, window_start: datetime,
+                                window_end: datetime, per_page: int, max_pages: int) -> dict[str, Any]:
+    """Build the secret-free descriptor for one anonymous public GitHub request."""
+    from urllib.parse import quote, urlencode
+    if isinstance(repo_id, bool) or not isinstance(repo_id, (int, str)) or not str(repo_id).isdigit() or int(repo_id) <= 0:
+        raise ValueError("invalid repository identity")
+    if not isinstance(repo, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
+        raise ValueError("invalid repository path")
+    if type(per_page) is not int or not 1 <= per_page <= 100 or type(max_pages) is not int or max_pages <= 0:
+        raise ValueError("invalid pagination parameters")
+    if any(not isinstance(v, datetime) or v.tzinfo is None or v.utcoffset() is None for v in (window_start, window_end)) or window_start >= window_end:
+        raise ValueError("invalid collection window")
+    def stamp(value: datetime) -> str:
+        return value.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    start, end = stamp(window_start), stamp(window_end)
+    owner, name = repo.split("/", 1)
+    url = "https://api.github.com/repos/" + quote(owner, safe="") + "/" + quote(name, safe="") + "/commits?" + urlencode({"per_page": per_page, "since": start, "until": end})
+    return {"version": 1, "platform": "github", "api_url": "https://api.github.com", "auth": "anonymous", "visibility": "public", "repository_id": str(int(repo_id)), "repository_path": repo.casefold(), "resource": "commits", "window_start": start, "window_end_exclusive": end, "per_page": per_page, "max_pages": max_pages, "initial_url": url}

@@ -767,6 +767,11 @@ def _resource_month_fact(
         return {"reason": "processing_incomplete"}
     if processing.get("invalid", 0) > 0:
         return {"reason": "invalid_records_excluded"}
+    provenance = source.get("resource_provenance")
+    provenance_resources = provenance.get("resources") if isinstance(provenance, Mapping) else None
+    resource_provenance = provenance_resources.get(resource) if isinstance(provenance_resources, Mapping) else None
+    if isinstance(resource_provenance, Mapping) and resource_provenance.get("source") == "page_resumed":
+        return {"reason": "pagination_drift_unknown"}
     return {"reason": None}
 
 

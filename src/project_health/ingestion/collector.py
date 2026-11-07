@@ -5,12 +5,16 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
+import hashlib
+import json
 from pathlib import Path
 import re
 from typing import Any
 from urllib.parse import quote
 
 from .github_client import GitHubApiError, GitHubClient
+from .github_page_checkpoint import GitHubPageCheckpointV4, PageCheckpointError
+from .github_commit_page_rebuild import build_public_commit_request, rebuild_commit_pages
 from .platform_collector import (
     _ResourceReuseCancelled,
     _load_reuse_source,
@@ -114,7 +118,13 @@ class RepositoryCollector:
         *,
         reuse_source_run: Path | None = None,
         cancel_requested: Callable[[], bool] | None = None,
+        public_commit_pages: bool = False,
+        resume_commit_run: Path | None = None,
     ) -> Path:
+        if resume_commit_run is not None and not public_commit_pages:
+            raise ValueError("commit resume requires explicit public page mode")
+        if public_commit_pages and (self.client.base_url != "https://api.github.com" or getattr(self.client, "token", None)):
+            raise ValueError("commit page mode requires anonymous GitHub access")
         self.last_run_dir = None
         storage = RunStorage.create(request.output_dir, request.owner, request.repository_name)
         self.last_run_dir = storage.run_dir
@@ -142,6 +152,12 @@ class RepositoryCollector:
                 f"/repos/{quote(request.owner, safe='')}/{quote(request.repository_name, safe='')}"
             )
             request_descriptor, descriptor_error = self._reuse_descriptor(request, repository_detail)
+            if public_commit_pages:
+                if request_descriptor is None or repository_detail.get("private") is not False:
+                    raise GitHubApiError("commit page mode requires a verified public repository")
+                manifest["repository_detail"] = {"id": repository_detail["id"], "full_name": repository_detail["full_name"], "private": False}
+                manifest["collection_parameters"] = {"per_page": request.per_page, "max_pages": request.max_pages}
+                storage.write_manifest(manifest)
             reuse_source = None
             if request_descriptor is not None:
                 try:
@@ -166,7 +182,7 @@ class RepositoryCollector:
                     "eligible": False,
                     "reason_code": descriptor_error or "source_contract_missing",
                 }
-                if request_descriptor is not None and reuse_source_run is not None:
+                if request_descriptor is not None and reuse_source_run is not None and not (public_commit_pages and resource == "commits"):
                     try:
                         reuse_decision = _try_reuse_resource(
                             reuse_source,
@@ -229,9 +245,16 @@ class RepositoryCollector:
                     if cancel_requested is not None and cancel_requested():
                         raise GitHubApiError("GitHub collection cancelled")
 
-                raw_records = self._records_for(resource, request, on_page)
-                filtered_records = self._filter_records(resource, raw_records, request, stats)
                 try:
+                    if public_commit_pages and resource == "commits":
+                        raw, evidence = self._public_commit_pages(request, repository_detail, storage.run_dir, resume_commit_run, cancel_requested)
+                        stats.update(requests=evidence["page_count"], fetched=evidence["fetched"],
+                                     skipped=evidence["fetched"] - evidence["written"])
+                        filtered_records = (json.loads(line) for line in raw.splitlines())
+                        manifest["resource_provenance"]["resources"][resource] = evidence["provenance"]
+                    else:
+                        raw_records = self._records_for(resource, request, on_page)
+                        filtered_records = self._filter_records(resource, raw_records, request, stats)
                     stats["written"] = storage.write_jsonl(filename, filtered_records)
                 except Exception:
                     stats["written"] = stats.get("accepted", 0)
@@ -241,7 +264,7 @@ class RepositoryCollector:
 
                 stats["status"] = "success"
                 manifest["resources"][resource] = _public_stats(stats)
-                if request_descriptor is not None:
+                if request_descriptor is not None and not (public_commit_pages and resource == "commits"):
                     file_evidence = _measure_written_resource(storage.run_dir / filename)
                     resource_proofs[resource] = build_resource_proof(
                         request_descriptor,
@@ -256,8 +279,17 @@ class RepositoryCollector:
                     )
                 storage.write_manifest(manifest)
 
-            manifest["status"] = "success"
             manifest["completed_at"] = _format_timestamp(datetime.now(timezone.utc))
+            if public_commit_pages:
+                # Publish success only after the same validator used by the
+                # normalizer verifies every page and the exact output bytes.
+                from project_health.analytics.resource_provenance import validate_raw_resource_provenance_with_pages
+                _validated, verified = validate_raw_resource_provenance_with_pages(
+                    manifest, storage.run_dir, source_run_id=storage.run_dir.name
+                )
+                if not isinstance(verified, bytes):
+                    raise GitHubApiError("commit page provenance validation failed")
+            manifest["status"] = "page_resume_pending_provenance" if public_commit_pages else "success"
             storage.write_manifest(manifest)
             return storage.run_dir
         except Exception as exc:
@@ -278,6 +310,60 @@ class RepositoryCollector:
             }
             storage.write_manifest(manifest)
             raise
+
+    def _public_commit_pages(self, request: CollectionRequest, metadata: Mapping[str, Any], run_dir: Path,
+                             source: Path | None, cancel_requested: Callable[[], bool] | None) -> tuple[bytes, dict[str, Any]]:
+        descriptor = build_public_commit_request(repo_id=metadata["id"], repo=metadata["full_name"],
+                        window_start=request.window_start, window_end=request.window_end,
+                        per_page=request.per_page, max_pages=request.max_pages)
+        fingerprint = hashlib.sha256(json.dumps(descriptor, ensure_ascii=False, sort_keys=True,
+                                    separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
+        initial = descriptor["initial_url"]
+        target = GitHubPageCheckpointV4(run_dir, resource="commits", identity=fingerprint, initial_url=initial)
+        if source is not None:
+            old = GitHubPageCheckpointV4(Path(source), resource="commits", identity=fingerprint, initial_url=initial)
+            old_state = old.load()
+            if not old_state["pages"] or old_state["termination"] not in {"ready", "exhausted"} or len(old_state["pages"]) > request.max_pages:
+                raise PageCheckpointError("incomplete or unsafe source checkpoint")
+            old.copy_to(target)
+        state = target.load()
+        next_url = state["next_url"]
+        owner, repo = metadata["full_name"].split("/", 1)
+        path = f"/repos/{quote(owner, safe='')}/{quote(repo, safe='')}/commits"
+        params = {"per_page": request.per_page, "since": _format_timestamp(request.window_start), "until": _format_timestamp(request.window_end)}
+        origin = hashlib.sha256(("github-page-origin-v1\n" + fingerprint + "\n" + run_dir.name).encode()).hexdigest()
+        if next_url is not None:
+            iterator = iter(self.client.stream_pages(path, params=params, max_pages=request.max_pages, resume_url=next_url))
+            while True:
+                if cancel_requested is not None and cancel_requested():
+                    raise GitHubApiError("GitHub collection cancelled")
+                try:
+                    page = next(iterator)
+                except StopIteration:
+                    break
+                prior = target.load()["stats"]
+                count = len(page["records"])
+                page_stats = {"requests": prior["requests"] + 1, "fetched": prior["fetched"] + count,
+                              "consumed": prior["consumed"] + count, "written": prior["written"] + count,
+                              "skipped": prior["skipped"]}
+                target.commit_page(url=page["url"], records=page["records"], next_url=page["next_url"],
+                                   stats=page_stats, first_observed_at=_format_timestamp(datetime.now(timezone.utc)),
+                                   origin_run_id=origin)
+        state = target.load()
+        raw = rebuild_commit_pages(state, window_start=request.window_start, window_end=request.window_end)
+        pages = state["pages"]
+        source_name = None if source is None else Path(source).name
+        if source_name is not None and (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", source_name) or ".." in source_name):
+            raise PageCheckpointError("invalid source run identity")
+        provenance = {"source": "page_resumed", "schema_version": 1, "request": descriptor,
+                      "request_sha256": fingerprint,
+                      "checkpoint_index_sha256": hashlib.sha256(target._read_file(target.filename)).hexdigest(),
+                      "output_sha256": hashlib.sha256(raw).hexdigest(), "page_count": len(pages),
+                      "first_observed_at": pages[0]["first_observed_at"], "last_observed_at": pages[-1]["first_observed_at"],
+                      "origin_run_ids": list(dict.fromkeys(page["origin_run_id"] for page in pages)),
+                      "source_run_id": source_name, "limitation": "pagination_drift_unknown"}
+        return raw, {"page_count": len(pages), "fetched": state["stats"]["fetched"],
+                     "written": raw.count(b"\n"), "provenance": provenance}
 
     def _reuse_descriptor(
         self,

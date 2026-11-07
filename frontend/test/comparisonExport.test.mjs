@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHash } from "node:crypto";
 
 import {
   COMPARISON_EXPORT_SCHEMA_VERSION,
@@ -736,4 +737,33 @@ test("legacy v1 exports preserve raw GitHub repository identity without invented
   assert.equal(output.selections[0].months[0].metrics.commit_count, 0);
   assert.equal(output.comparison.models.baseline.rankablePeriods.length, 0);
   assert.equal(comparisonRowsAsCsv(output).includes("repository_path"), true);
+
+  const window = { start: "2025-01-01T00:00:00Z", end_exclusive: "2025-02-01T00:00:00Z" };
+  const request = { version: 1, platform: "github", api_url: "https://api.github.com", auth: "anonymous",
+    visibility: "public", repository_id: "1", repository_path: "owner/one", resource: "commits",
+    window_start: window.start, window_end_exclusive: window.end_exclusive, per_page: 100, max_pages: 10,
+    initial_url: "https://api.github.com/repos/Owner/One/commits?per_page=100&since=2025-01-01T00%3A00%3A00Z&until=2025-02-01T00%3A00%3A00Z" };
+  const digest = createHash("sha256").update(JSON.stringify(Object.fromEntries(Object.keys(request).sort().map(key => [key, request[key]])))).digest("hex");
+  first.snapshot.summary.source = { schema_version: 1, requested_window: window, resource_provenance: { schema_version: 1, resources: {
+    commits: { source: "page_resumed", schema_version: 1, request: { version: 1, platform: "github",
+      ...request },
+      source_run_id: null, request_sha256: digest, checkpoint_index_sha256: "b".repeat(64),
+      output_sha256: "c".repeat(64), page_count: 1, first_observed_at: "2025-01-02T00:00:00Z",
+      last_observed_at: "2025-01-02T00:00:00Z", origin_run_ids: ["d".repeat(64)], limitation: "pagination_drift_unknown" }
+  } } };
+  first.snapshot.coverage.periods[0].status = "partial";
+  first.snapshot.coverage.periods[0].reasons = ["pagination_drift_unknown"];
+  const withPages = build("repositories", [first, second]);
+  const projected = withPages.selections[0].sourceEvidence.resourceProvenance.resources.commits;
+  assert.equal(projected.source, "page_resumed");
+  assert.equal(projected.limitation, "pagination_drift_unknown");
+  assert.equal(JSON.stringify(projected).includes("https://api.github.com"), false);
+  assert.match(comparisonHtmlReport(withPages), /远端数据漂移未知/);
+  assert.equal(withPages.selections[0].months[0].reasons.includes("pagination_drift_unknown"), true);
+  first.snapshot.coverage.periods[0].status = "full";
+  assert.throws(() => build("repositories", [first, second]), error => error.code === "invalid_coverage_document");
+  assert.throws(() => build("repositories", [first]), error => error.code === "invalid_coverage_document");
+  first.snapshot.coverage.periods[0].status = "partial";
+  first.snapshot.summary.source.resource_provenance.resources.commits.request.repository_path = "other/repo";
+  assert.throws(() => build("repositories", [first, second]), error => error.code === "invalid_resource_provenance");
 });

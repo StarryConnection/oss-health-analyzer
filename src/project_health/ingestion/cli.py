@@ -38,6 +38,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=100,
         help="maximum pages per resource (default: 100)",
     )
+    parser.add_argument("--public-commit-pages", action="store_true", help="enable experimental anonymous public commits page checkpoints")
+    parser.add_argument("--resume-commit-run", type=Path, help="explicit prior v4 checkpoint run")
     return parser
 
 
@@ -57,18 +59,27 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         parser.error(str(exc))
 
-    load_dotenv(Path.cwd() / ".env", override=False)
-    token = os.getenv("GITHUB_TOKEN")
-    if not token or not token.strip():
+    if args.resume_commit_run is not None and not args.public_commit_pages:
+        parser.error("--resume-commit-run requires --public-commit-pages")
+    if args.public_commit_pages:
+        token = None
+        base_url = "https://api.github.com"
+    else:
+        load_dotenv(Path.cwd() / ".env", override=False)
+        token = os.getenv("GITHUB_TOKEN")
+        base_url = os.getenv("GITHUB_API_URL", "https://api.github.com")
+    if not args.public_commit_pages and (not token or not token.strip()):
         print("Collection failed: GITHUB_TOKEN is not configured", file=sys.stderr)
         return 1
 
     try:
         client = GitHubClient(
-            base_url=os.getenv("GITHUB_API_URL", "https://api.github.com"),
+            base_url=base_url,
             token=token,
         )
-        run_dir = RepositoryCollector(client).collect(request)
+        collector = RepositoryCollector(client)
+        run_dir = (collector.collect(request, public_commit_pages=True, resume_commit_run=args.resume_commit_run)
+                   if args.public_commit_pages else collector.collect(request))
     except (GitHubApiError, OSError, ValueError) as exc:
         message = sanitize_error_message(
             str(exc),
@@ -78,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Collection failed: {message}", file=sys.stderr)
         return 1
 
-    print(f"Collection completed: {run_dir}")
+    print(f"Collection completed (page provenance verification pending): {run_dir}" if args.public_commit_pages else f"Collection completed: {run_dir}")
     return 0
 
 

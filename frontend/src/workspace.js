@@ -216,6 +216,7 @@ const coverageEvidenceLabels = {
   source_incomplete: "来源覆盖受限，请查看资源和身份说明。",
   resource_unavailable: "来源未提供该资源，无法进行完整性核验。",
   collection_incomplete: "来源仅返回部分数据，采集结果不完整。",
+  pagination_drift_unknown: "分页可能跨时点变化，无法确认采集覆盖完整。",
   actor_identity_incomplete: "贡献者稳定身份信息不完整，可能影响贡献者去重。",
   required_input_unavailable: "评分所需输入不可用，无法完整计算该月结果。"
 };
@@ -242,6 +243,7 @@ export function resourceReuseReasonLabel(code) {
     request_parameters_mismatch: "采集参数已变化",
     source_contract_missing: "旧运行缺少复用证明",
     source_run_unfinished: "旧运行尚未完成",
+    page_resumed_not_reusable: "页级续传结果不能作为完整资源复用",
     source_run_missing: "旧运行已不可读取",
     source_evidence_invalid: "本地来源证据无法通过校验"
   };
@@ -253,9 +255,11 @@ export function resourceProvenanceRows(provenance, pullRequestLabel = "PR") {
       typeof provenance.resources !== "object" || Array.isArray(provenance.resources)) return [];
   return Object.keys(coverageResourceLabels).map(key => {
     const entry = provenance.resources[key];
-    const source = ["collected", "reused"].includes(entry?.source) ? entry.source : "unknown";
+    const source = ["collected", "reused", "page_resumed"].includes(entry?.source) ? entry.source : "unknown";
     const detail = source === "reused"
       ? `复用原运行 ${entry.source_run_id}；原快照（UTC）${entry.source_snapshot_at}；本次复用（UTC）${entry.reused_at}`
+      : source === "page_resumed"
+        ? "分页观察时间可能不同，远端数据漂移未知；覆盖按部分处理。"
       : source === "collected"
         ? `本次采集${entry.reason_code ? "；" + resourceReuseReasonLabel(entry.reason_code) : ""}`
         : "来源未知";

@@ -502,3 +502,29 @@ def test_cli_landing_rejects_commit_count_mismatch(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         cli.calculate_contributor_structure(processed, curated)
     assert not (curated / cli.CONTRIBUTOR_STRUCTURE_FILE).exists()
+
+
+def test_page_resumed_commits_are_incomplete_and_keep_provenance() -> None:
+    import hashlib
+    from datetime import datetime, timezone
+    from project_health.ingestion.github_commit_page_rebuild import build_public_commit_request
+    summary, metrics = _legacy_summary_with_source()
+    second = deepcopy(metrics[0]); second.update(period="2026-02", period_start="2026-02-01T00:00:00Z", period_end="2026-03-01T00:00:00Z")
+    metrics.append(second)
+    summary.update(period_end=second["period_end"], period_count=2)
+    summary["source"]["requested_window"]["end_exclusive"] = second["period_end"]
+    request = build_public_commit_request(repo_id=42, repo="org/project", window_start=datetime(2026,1,1,tzinfo=timezone.utc), window_end=datetime(2026,3,1,tzinfo=timezone.utc), per_page=100,max_pages=5)
+    digest = hashlib.sha256(json.dumps(request,ensure_ascii=False,sort_keys=True,separators=(",", ":"),allow_nan=False).encode()).hexdigest()
+    entry = {"source":"page_resumed","schema_version":1,"request":request,"request_sha256":digest,"checkpoint_index_sha256":"1"*64,"output_sha256":"2"*64,"page_count":1,"first_observed_at":"2026-03-01T00:00:00Z","last_observed_at":"2026-03-01T00:00:00Z","origin_run_ids":["3"*64],"source_run_id":None,"limitation":"pagination_drift_unknown"}
+    summary["source"]["resource_provenance"] = {"schema_version":1,"resources":{"commits":entry}}
+    commits_source = summary["source"]["resources"]["commits"]
+    commits_source["collection"].update(fetched=0, written=0)
+    commits_source["processing"].update(input_records=0, written=0)
+    result = build_contributor_extensions(summary, metrics, [])
+    assert result["source"]["resource_provenance"] == entry
+    assert all(item["resource_status"] == "incomplete" and item["reason"] == "commit_resource_incomplete" for item in result["periods"])
+    assert result["periods"][1]["retention"]["status"] == "incomplete"
+    assert result["periods"][1]["retention"]["retention_share"] is None
+    validate_contributor_extensions(result, summary=summary, metric_rows=metrics)
+    forged = deepcopy(result); forged["periods"][0]["resource_status"] = "complete"
+    with pytest.raises(ValueError): validate_contributor_extensions(forged, summary=summary, metric_rows=metrics)

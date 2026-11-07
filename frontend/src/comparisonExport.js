@@ -1,5 +1,5 @@
-import { buildComparisonSnapshot, COMPARISON_METRICS } from "./comparison.js";
-import { validateCandidateSnapshot, candidateModelParameters, candidatePeriodSignatureMaterial } from "./candidateHealth.js";
+import { assertPageCoverage, buildComparisonSnapshot, COMPARISON_METRICS } from "./comparison.js";
+import { validateCandidateSnapshot, candidateModelParameters, candidatePeriodSignatureMaterial, sha256 } from "./candidateHealth.js";
 import { commitTimeBasisEvidence, commitTimeBasisLabel, commitTimeBasisSourceEvidence,
   resolveSnapshotCommitTimeBasis } from "./commitTimeBasis.js";
 import { METRIC_COLUMNS } from "./export.js";
@@ -288,6 +288,7 @@ function validateSnapshot(snapshot, run, window) {
   if (!isMetricsDocumentFor(snapshot.metrics, options) || !isCoverageDocumentFor(snapshot.coverage, options)) {
     fail("invalid_success_snapshot");
   }
+  assertPageCoverage(snapshot.summary, snapshot.coverage);
   for (const row of snapshot.metrics.items) {
     if (!row || !isMonth(row.period) || COMPARISON_METRICS.some(key =>
       !hasOwn(row, key) || (row[key] !== null && (typeof row[key] !== "number" || !Number.isFinite(row[key]))))) {
@@ -376,9 +377,48 @@ function projectResourceProvenance(value, snapshot) {
       Object.keys(value.resources).some(key => !RESOURCE_KEYS.includes(key))) fail("invalid_resource_provenance");
   const resources = {};
   for (const [name, entry] of Object.entries(value.resources)) {
-    if (!isRecord(entry) || !["collected", "reused"].includes(entry.source)) fail("invalid_resource_provenance");
+    if (!isRecord(entry) || !["collected", "reused", "page_resumed"].includes(entry.source)) fail("invalid_resource_provenance");
     if (entry.source === "collected") {
       resources[name] = { source: "collected", ...(entry.reason_code ? { reason_code: safeReason(entry.reason_code) } : {}) };
+      continue;
+    }
+    if (entry.source === "page_resumed") {
+      const request = entry.request;
+      const sourceRun = entry.source_run_id;
+      const window = snapshot.summary?.source?.requested_window;
+      const fields = ["version", "platform", "api_url", "auth", "visibility", "repository_id", "repository_path",
+        "resource", "window_start", "window_end_exclusive", "per_page", "max_pages", "initial_url"];
+      let url;
+      try { url = new URL(request?.initial_url); } catch { fail("invalid_resource_provenance"); }
+      if (name !== "commits" || snapshot.repositoryIdentity || entry.schema_version !== 1 ||
+          !isRecord(request) || Object.keys(request).length !== fields.length || fields.some(key => !hasOwn(request, key)) ||
+          request.version !== 1 || request.platform !== "github" ||
+          request.api_url !== "https://api.github.com" || request.auth !== "anonymous" ||
+          request.visibility !== "public" || request.resource !== "commits" ||
+          typeof request.repository_path !== "string" || !/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(request.repository_path) || typeof snapshot.repo !== "string" ||
+          request.repository_path.toLowerCase() !== snapshot.repo.toLowerCase() ||
+          typeof request.repository_id !== "string" || !/^[1-9][0-9]*$/.test(request.repository_id) ||
+          !Number.isInteger(request.per_page) || request.per_page < 1 || request.per_page > 100 ||
+          !safeUtcInstant(request.window_start) || !safeUtcInstant(request.window_end_exclusive) ||
+          Date.parse(request.window_start) >= Date.parse(request.window_end_exclusive) ||
+          !isRecord(window) || window.start !== request.window_start || window.end_exclusive !== request.window_end_exclusive ||
+          url.origin !== "https://api.github.com" || url.username || url.password || url.hash ||
+          url.pathname.toLowerCase() !== `/repos/${request.repository_path}/commits` ||
+          [...url.searchParams.keys()].length !== 3 || url.searchParams.get("per_page") !== String(request.per_page) ||
+          url.searchParams.get("since") !== request.window_start || url.searchParams.get("until") !== request.window_end_exclusive ||
+          !Number.isInteger(request.max_pages) || request.max_pages < 1 || request.max_pages > 1000000 ||
+          !Number.isInteger(entry.page_count) || entry.page_count < 1 || entry.page_count > request.max_pages ||
+          !safeUtcInstant(entry.first_observed_at) || !safeUtcInstant(entry.last_observed_at) ||
+          Date.parse(entry.first_observed_at) > Date.parse(entry.last_observed_at) ||
+          ![entry.request_sha256, entry.checkpoint_index_sha256, entry.output_sha256].every(value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value)) ||
+          !Array.isArray(entry.origin_run_ids) || !entry.origin_run_ids.length || entry.origin_run_ids.length > entry.page_count ||
+          entry.origin_run_ids.some(value => typeof value !== "string" || !/^[a-f0-9]{64}$/.test(value)) ||
+          new Set(entry.origin_run_ids).size !== entry.origin_run_ids.length ||
+          !(sourceRun === null || typeof sourceRun === "string" && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(sourceRun) && ![".", "..", snapshot.runId].includes(sourceRun)) ||
+          entry.limitation !== "pagination_drift_unknown") fail("invalid_resource_provenance");
+      if (sha256(canonicalJson(request)) !== entry.request_sha256) fail("invalid_resource_provenance");
+      resources[name] = Object.fromEntries(["source", "source_run_id", "request_sha256", "checkpoint_index_sha256",
+        "output_sha256", "page_count", "first_observed_at", "last_observed_at", "limitation"].map(key => [key, entry[key]]));
       continue;
     }
     const identity = entry.source_repository_identity;
@@ -966,7 +1006,10 @@ export function buildComparisonExportSnapshot({
     selections,
     limitations: [...LIMITATIONS, ...(selections.some(selection =>
       Object.values(selection.sourceEvidence?.resourceProvenance?.resources ?? {}).some(row => row.source === "reused"))
-      ? ["复用保留原快照时间；本次复用时间不表示重新采集，也不保证数据已更新。"] : [])]
+      ? ["复用保留原快照时间；本次复用时间不表示重新采集，也不保证数据已更新。"] : []),
+      ...(selections.some(selection => Object.values(selection.sourceEvidence?.resourceProvenance?.resources ?? {})
+        .some(row => row.source === "page_resumed"))
+        ? ["分页观察时间可能不同；远端数据漂移未知，不能证明采集覆盖完整。"] : [])]
   };
   try {
     canonicalJson(projection);

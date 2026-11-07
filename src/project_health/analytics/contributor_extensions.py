@@ -313,6 +313,8 @@ def _source_reference(source: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _resource_status(source: Mapping[str, Any]) -> str:
+    if source.get("resource_provenance", {}).get("source") == "page_resumed":
+        return "incomplete"
     if source["collection_status"] == "unavailable":
         return "unavailable"
     if source["collection_status"] != "complete":

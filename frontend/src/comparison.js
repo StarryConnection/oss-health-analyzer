@@ -66,6 +66,7 @@ const COVERAGE_REASON_CODES = new Set([
   "source_incomplete",
   "resource_unavailable",
   "collection_incomplete",
+  "pagination_drift_unknown",
   "actor_identity_incomplete",
   "required_input_unavailable"
 ]);
@@ -77,6 +78,15 @@ function fail(code) {
   const error = new TypeError("Invalid comparison snapshot.");
   error.code = code;
   throw error;
+}
+
+export function assertPageCoverage(summary, coverage) {
+  const source = summary?.source ?? summary?.source_metadata;
+  const pageSource = source?.resource_provenance?.resources?.commits?.source === "page_resumed";
+  if (pageSource && coverage && (coverage.status === "full" ||
+      coverage.resources?.commits?.status === "full" || coverage.periods?.some(period => period.status === "full"))) {
+    fail("invalid_coverage_document");
+  }
 }
 
 function isObject(value) {
@@ -342,6 +352,7 @@ function prepareSnapshot(input) {
   if (input.coverage != null && !isCoverageDocumentFor(input.coverage, options)) {
     fail("invalid_coverage_document");
   }
+  assertPageCoverage(input.summary, input.coverage);
 
   const models = {};
   for (const definition of MODEL_DEFINITIONS) {

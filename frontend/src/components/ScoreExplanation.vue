@@ -217,6 +217,7 @@ function candidateInputReason(reason) {
     resource_evidence_missing: "缺少所需资源证据。",
     resource_unavailable: "来源未提供所需资源。",
     collection_incomplete: "资源采集不完整。",
+    pagination_drift_unknown: "分页续采期间远端数据可能变化，完整性未知。",
     processing_incomplete: "资源处理不完整。",
     invalid_records_excluded: "处理阶段存在无效记录。",
     metric_missing: "指标值缺失；不按零处理。",

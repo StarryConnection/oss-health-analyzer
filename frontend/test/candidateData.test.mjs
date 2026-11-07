@@ -382,3 +382,13 @@ test("comparison loader validates listed candidate pairs and keeps retries item-
   loader.dispose();
 });
 
+
+test("page resumed reason respects source and window precedence", async () => {
+  const { resourceReason } = await import("../src/candidateHealth.js");
+  const source = { schema_version: 1, requested_window: { start: "2026-01-01T00:00:00Z", end_exclusive: "2026-02-01T00:00:00Z" }, resources: { commits: { collection: { status: "success" }, processing: { status: "success", invalid: 0 } }, issues: { collection: { status: "success" }, processing: { status: "success", invalid: 0 } } }, resource_provenance: { resources: { commits: { source: "page_resumed" } } } };
+  assert.equal(resourceReason(source, "2026-01", "commits"), "pagination_drift_unknown");
+  assert.equal(resourceReason(source, "2026-01", "issues"), null);
+  source.resources.commits.processing.invalid = 1;
+  assert.equal(resourceReason(source, "2026-01", "commits"), "invalid_records_excluded");
+  assert.equal(resourceReason(source, "2025-12", "commits"), "outside_requested_window");
+});

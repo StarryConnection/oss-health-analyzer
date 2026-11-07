@@ -147,7 +147,7 @@ function stableJson(value) {
 // The backend signs canonical JSON synchronously; WebCrypto is asynchronous and
 // cannot be used by the synchronous comparison builder, so keep this small SHA-256
 // implementation local to the candidate evidence validator.
-function sha256(text) {
+export function sha256(text) {
   const bytes = new TextEncoder().encode(text);
   const bitLength = bytes.length * 8;
   const paddedLength = Math.ceil((bytes.length + 9) / 64) * 64;
@@ -298,7 +298,7 @@ function validUtcTimestamp(value) {
   return typeof value === "string" && /(?:Z|\+00:00)$/.test(value) && Number.isFinite(Date.parse(value));
 }
 
-function resourceReason(source, period, resource) {
+export function resourceReason(source, period, resource) {
   if (!isRecord(source)) return "source_metadata_unavailable";
   const window = source.requested_window;
   if (!isRecord(window) || !validUtcTimestamp(window.start) || !validUtcTimestamp(window.end_exclusive)) {
@@ -327,6 +327,7 @@ function resourceReason(source, period, resource) {
     return "invalid_records_excluded";
   }
   if ((item.processing.invalid ?? 0) > 0) return "invalid_records_excluded";
+  if (source.resource_provenance?.resources?.[resource]?.source === "page_resumed") return "pagination_drift_unknown";
   return null;
 }
 

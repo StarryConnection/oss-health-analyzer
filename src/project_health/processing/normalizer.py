@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import io
 import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
@@ -12,7 +13,7 @@ from typing import Any
 
 from project_health.analytics.resource_provenance import (
     ResourceProvenanceError,
-    validate_raw_resource_provenance,
+    validate_raw_resource_provenance_with_pages,
 )
 from project_health.platforms import validate_repository_identity
 from project_health.commit_time import COMMITTED_TIME, validate_commit_time_basis
@@ -56,6 +57,7 @@ class SourceMetadata:
     source_status: str = "success"
     resource_provenance: dict[str, Any] | None = None
     commit_time_basis: str | None = None
+    verified_commits_bytes: bytes | None = None
 
 
 def process_run(
@@ -68,10 +70,17 @@ def process_run(
     destination_root = Path(output_root)
     metadata = _read_source_metadata(source_dir)
 
+    # Schema v1 metrics require integer counts and cannot yet express partial
+    # page-resumed resources. Do not publish processed runs that downstream
+    # consumers could mistake for complete, even if a manifest says success.
+    if (metadata.resource_provenance or {}).get("resources", {}).get("commits", {}).get("source") == "page_resumed":
+        raise ProcessingError("page-resumed commits are pending partial-metrics support")
+
     missing_files = [
         filename
         for resource, filename in RESOURCE_FILES.items()
         if not (source_dir / filename).is_file()
+        and not (resource == "commits" and metadata.verified_commits_bytes is not None)
         and not (
             metadata.schema_version == 2
             and metadata.collection_evidence is not None
@@ -130,8 +139,8 @@ def process_run(
                 current_stats["written"] = _write_jsonl_atomic(
                     output_path,
                     (
-                        _normalized_records(input_path, resource, metadata, current_stats)
-                        if input_path.is_file()
+                        _normalized_records(input_path, resource, metadata, current_stats, verified_bytes=metadata.verified_commits_bytes if resource == "commits" else None)
+                        if input_path.is_file() or (resource == "commits" and metadata.verified_commits_bytes is not None)
                         else iter(())
                     ),
                 )
@@ -232,7 +241,7 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
     if not source_run_id or source_run_id in {".", ".."}:
         raise ProcessingError("source run directory name is invalid")
     try:
-        resource_provenance = validate_raw_resource_provenance(
+        resource_provenance, verified_commits_bytes = validate_raw_resource_provenance_with_pages(
             manifest,
             source_dir,
             source_run_id=source_run_id,
@@ -240,6 +249,9 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
     except ResourceProvenanceError as exc:
         raise ProcessingError("source resource provenance is invalid") from exc
 
+    page_resumed = (resource_provenance or {}).get("resources", {}).get("commits", {}).get("source") == "page_resumed"
+    if page_resumed != (type(verified_commits_bytes) is bytes):
+        raise ProcessingError("page resume validation did not provide a valid snapshot")
     return SourceMetadata(
         repo=repo,
         source_run_id=source_run_id,
@@ -252,6 +264,7 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
         source_status=source_status,
         resource_provenance=resource_provenance,
         commit_time_basis=manifest.get("commit_time_basis") if schema_version == 2 else None,
+        verified_commits_bytes=verified_commits_bytes,
     )
 
 
@@ -421,11 +434,14 @@ def _normalized_records(
     resource: str,
     metadata: SourceMetadata,
     stats: dict[str, Any],
+    *,
+    verified_bytes: bytes | None = None,
 ) -> Iterator[dict[str, Any]]:
     seen: set[str] = set()
 
     try:
-        handle = input_path.open("r", encoding="utf-8")
+        handle = (io.TextIOWrapper(io.BytesIO(verified_bytes), encoding="utf-8")
+                  if verified_bytes is not None else input_path.open("r", encoding="utf-8"))
     except OSError:
         raise
 

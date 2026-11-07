@@ -561,3 +561,15 @@ def test_schema2_incomplete_activity_collection_keeps_known_counts_as_diagnostic
     assert period["components"]["activity"] is None
     assert period["score"] is None
     assert period["evidence"]["subitems"]["pr_opened_count"]["reason"] == "collection_incomplete"
+
+
+def test_page_resume_resource_reason_and_precedence():
+    from project_health.analytics.candidate_health import _resource_month_fact
+    source = _v1_source()
+    source["resource_provenance"] = {"resources": {"commits": {"source": "page_resumed"}}}
+    summary = {"source": source}
+    assert _resource_month_fact(summary, "2026-01", "commits")["reason"] == "pagination_drift_unknown"
+    assert _resource_month_fact(summary, "2026-01", "issues")["reason"] is None
+    source["resources"]["commits"]["processing"]["invalid"] = 1
+    assert _resource_month_fact(summary, "2026-01", "commits")["reason"] == "invalid_records_excluded"
+    assert _resource_month_fact(summary, "2025-12", "commits")["reason"] == "outside_requested_window"

@@ -292,6 +292,12 @@ def evaluate_resource_reuse(
 
     if not isinstance(source_manifest, Mapping):
         return _decision(False, "source_manifest_invalid")
+    provenance = source_manifest.get("resource_provenance")
+    if isinstance(provenance, Mapping):
+        entries = provenance.get("resources")
+        entry = entries.get(resource) if isinstance(entries, Mapping) else None
+        if isinstance(entry, Mapping) and entry.get("source") == "page_resumed":
+            return _decision(False, "page_resumed_not_reusable")
     source_contract = source_manifest.get("resource_reuse")
     if source_contract is None:
         return _decision(False, "source_contract_missing")

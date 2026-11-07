@@ -909,3 +909,4 @@ A5首独立审查ed8a42af发现P1原票摘要未强制比对、P2实际会话/�
 - 页续传和活跃开发天数的来源证据链仍需实施；子代理达到使用额度，未完成独立代码审查。真实数据、联网、页面导出、原生 EXE 尚未验证。
 - 提交页面重建独立基础已使用复制后的 v4 页验证；定向测试 12 passed、1 skip（本机符号链接创建不可用）。该函数不验证请求身份或接入正式采集，仍需下游来源校验与保守覆盖；详见 `docs/experiments/github_commit_page_rebuild_2026-11-07.md`。
 - 固定基期趋势页面离线 HTML 及合成浏览器下载验证完成；全量前端 535 passed，样式修复后定向回归通过，桌面与 390px 报告截图已核看；本地服务 SIGTERM、退出码未知，端口释放。原生保存未验，见 `docs/experiments/proposal_trend_html_export_2026-11-07.md`。
+- 匿名公开 GitHub 页续传实验路径、来源字节重建、普通复用屏障、覆盖及消费者防误标门禁已加入；实验结果保持 pending，规范化与指标入口双重拒绝。联合 67 passed，旧采集与处理回归 89 passed/1 skip，前端全量 536 passed。真实联网、正式月度链及新来源页面视觉未验，见 `docs/experiments/github_page_resume_pending_2026-11-07.md`。
