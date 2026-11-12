@@ -914,3 +914,4 @@ A5首独立审查ed8a42af发现P1原票摘要未强制比对、P2实际会话/�
 ## 2026-11-13：修订版指标补齐
 
 - 新增从完整自然月提交数派生的日均提交次数，五维批次及固定趋势均可选择；混合或未知提交时间口径拒绝，历史基期口径未核验。后端定向 55 passed/1 skip、前端 541 passed；合成浏览器与本地 API 联调、下载及宽窄截图已检查，原生与真实数据未验。详见 `docs/experiments/proposal_commit_frequency_2026-11-13.md`。
+- 独立干净工作树构建候选 EXE 并核对副本 SHA；前两次权限失败、成功构建日志保留。帮助窗口尝试超时终止，主界面和原生保存未验；旧包和两份计划没有构建前后哈希证据。活跃天数聚合与字节重算校验仅在隔离候选联调，正式接入尚待发布与兼容边界。详见 `docs/experiments/proposal_desktop_candidate_2026-11-13.md` 和 `docs/experiments/proposal_active_days_candidate_2026-11-13.md`。
