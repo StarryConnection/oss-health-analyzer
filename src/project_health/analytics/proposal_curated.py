@@ -8,6 +8,7 @@ No project, metric, direction, imputation policy or history is inferred.
 from __future__ import annotations
 
 import hashlib
+import calendar
 import re
 from collections.abc import Mapping
 from pathlib import Path
@@ -20,12 +21,50 @@ from project_health.ingestion.platform_collector import _safe_existing_path
 
 # These units follow the existing curated metric export contract.
 _METRICS = {
-    "commit_count": "count", "issue_opened_count": "count", "issue_closed_count": "count",
+    "commit_frequency_per_day": "commits_per_day", "commit_count": "count", "issue_opened_count": "count", "issue_closed_count": "count",
     "pr_opened_count": "count", "pr_closed_count": "count", "pr_merged_count": "count",
     "pr_merge_rate": "ratio", "active_contributor_count": "count", "release_count": "count",
     "issue_closed_duration_sample_count": "count", "issue_closed_median_days": "days",
     "pr_merged_duration_sample_count": "count", "pr_merged_median_days": "days",
 }
+
+
+
+def _commit_time_basis(summary: Mapping[str, Any]) -> str:
+    source = summary.get("source")
+    if not isinstance(source, Mapping):
+        raise ProposalCuratedError("commit time basis unavailable")
+    version = summary.get("schema_version")
+    collection = source.get("resources", {}).get("commits", {}).get("collection", {})
+    marker = source.get("commit_time_basis")
+    if version == 1:
+        basis = "authored_with_committer_fallback"
+    elif version == 2:
+        field = collection.get("time_field")
+        if "time_field" not in collection and "commit_time_basis" not in source:
+            basis = "authored_with_committer_fallback"
+        elif field in {"commit.author.date|authored_date|commit.committer.date|committed_date", "author_time", "authored_date", "commit.author.date"}:
+            basis = "authored_with_committer_fallback"
+        elif ((summary.get("repository_identity") or {}).get("platform"), field) in {("gitee", "commit.committer.date"), ("gitlab", "committed_date")} and marker == "committed_at":
+            basis = "committed_at"
+        else:
+            raise ProposalCuratedError("commit time basis unavailable")
+    else:
+        raise ProposalCuratedError("commit time basis unavailable")
+    if marker is not None and marker != basis:
+        raise ProposalCuratedError("commit time basis conflict")
+    return basis
+
+def _metric_value(row: Mapping[str, Any], metric: str) -> int | float | None:
+    if metric != "commit_frequency_per_day":
+        return row[metric]
+    count = row["commit_count"]
+    if count is None:
+        return None
+    if count > 2**52:
+        raise ValueError("commit count exceeds safe precision for daily frequency")
+    year, month = (int(part) for part in row["period"].split("-"))
+    return count / calendar.monthrange(year, month)[1]
 
 
 class ProposalCuratedError(ValueError):
@@ -77,6 +116,8 @@ def build_proposal_batch(
             chosen.append({"metric": metric, "unit": _METRICS[metric], "reverse": item["reverse"]})
         specs[name] = {"metrics": [dict(entry, metric=choice["metric"], unit=choice["unit"]) for entry, choice in zip(built, chosen)]} if multi else built[0]
         selections[name] = {"metrics": chosen} if multi else chosen[0]
+    uses_commits = any(any(choice["metric"] in {"commit_count", "commit_frequency_per_day"} for choice in (selection["metrics"] if "metrics" in selection else [selection])) for selection in selections.values())
+    common_commit_basis = None
     sources = {}
     seen = set()
     seen_paths: dict[str, set[str]] = {}
@@ -109,13 +150,18 @@ def build_proposal_batch(
         selected = [row for row in rows if row["period"] == period]
         if len(matches) != 1 or matches[0]["status"] != "full" or not matches[0]["has_metrics"] or len(selected) != 1:
             raise ProposalCuratedError("selected month lacks full validated coverage")
+        if uses_commits:
+            basis = _commit_time_basis(summary)
+            if common_commit_basis is not None and basis != common_commit_basis:
+                raise ProposalCuratedError("commit time basis mismatch")
+            common_commit_basis = basis
         for name in DIMENSIONS:
             entries = specs[name].get("metrics")
             if entries is None:
-                specs[name]["observations"][project] = selected[0][selections[name]["metric"]]
+                specs[name]["observations"][project] = _metric_value(selected[0], selections[name]["metric"])
             else:
                 for entry in entries:
-                    entry["observations"][project] = selected[0][entry["metric"]]
+                    entry["observations"][project] = _metric_value(selected[0], entry["metric"])
         snapshots.append((directory, summary_fingerprint, hashlib.sha256(summary_bytes).digest(),
                           metrics_fingerprint, hashlib.sha256(metrics_bytes).digest()))
         sources[project] = {
@@ -125,6 +171,8 @@ def build_proposal_batch(
             "summary_sha256": hashlib.sha256(summary_bytes).hexdigest(),
             "metrics_sha256": hashlib.sha256(metrics_bytes).hexdigest(),
         }
+        if uses_commits:
+            sources[project]["commit_time_basis"] = basis
     # Re-read all inputs after building the batch, including the earliest run.
     # This detects ordinary changes, not adversarial change-and-restore races or
     # an atomic snapshot across independent files/projects.
@@ -142,10 +190,13 @@ def build_proposal_batch(
         raise
     except (OSError, RuntimeError, ValueError) as exc:
         raise ProposalCuratedError("curated source is unavailable or invalid") from exc
-    return {"batch": {"batch_id": batch_id, "period": period, "allow_imputed": allow_imputed, "dimensions": specs},
+    result = {"batch": {"batch_id": batch_id, "period": period, "allow_imputed": allow_imputed, "dimensions": specs},
             "sources": sources,
             "metric_selections": selections,
             "limitations": [("Metrics within each dimension have equal weights." if any("metrics" in specs[name] for name in DIMENSIONS) else "Each dimension uses exactly one caller-selected metric; multiple metrics are not implemented."),
                             "Full source coverage does not establish metric suitability or score accuracy.",
                             "Historical renames across legacy and platform identities cannot be verified from path alone.",
                             "Rechecks do not guarantee an atomic multi-file or multi-project snapshot."]}
+    if any(any(choice["metric"] == "commit_frequency_per_day" for choice in (selection["metrics"] if "metrics" in selection else [selection])) for selection in selections.values()):
+        result["limitations"].append("commit_frequency_per_day is derived from the same monthly commit_count divided by UTC calendar days, not an independent observation.")
+    return result

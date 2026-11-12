@@ -19,7 +19,7 @@ test("builds explicit selection and history without implicit policy", () => {
 test("rejects stale workspace, wrong project and malformed responses", () => {
   const payload = makePayload(args);
   const project = { dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, { score: 1 }])) };
-  const result = { period: payload.period, batch_id: payload.batch_id, projects: { "project-1": project }, sources: { "project-1": {} } };
+  const result = { period: payload.period, batch_id: payload.batch_id, projects: { "project-1": project }, sources: { "project-1": { commit_time_basis: "authored_with_committer_fallback" } } };
   assert.equal(validateResponse({ experimental: true, workspace_id: workspaceId, result }, payload), result);
   assert.throws(() => validateResponse({ experimental: true, workspace_id: "other", result }, payload));
   assert.throws(() => validateResponse({ experimental: true, workspace_id: workspaceId, result: { ...result, projects: {} } }, payload));
@@ -55,11 +55,50 @@ test("response accepts a matching multi-indicator structure and legacy single in
   const second = { metric: "issue_closed_median_days", direction: "higher", historyId: "days", history: "2,5" };
   const payload = makePayload({ ...args, dimensions: { ...dimensions, DA: [dimensions.DA, second] } });
   const projects = { "project-1": { dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, { metrics: payload.dimensions[key].metrics.map(item => ({ metric: item.metric, reverse: item.reverse, normalization: { original: null, quality: "missing_filled_zero", score: 0 } })) }])) } };
-  const result = { period: payload.period, batch_id: payload.batch_id, projects, sources: { "project-1": {} }, metric_selections: Object.fromEntries(DIMENSIONS.map(key => [key, { metrics: payload.dimensions[key].metrics }])), batch_parameters: Object.fromEntries(DIMENSIONS.map(key => [key, { metrics: payload.dimensions[key].metrics }])) };
+  const result = { period: payload.period, batch_id: payload.batch_id, projects, sources: { "project-1": { commit_time_basis: "authored_with_committer_fallback" } }, metric_selections: Object.fromEntries(DIMENSIONS.map(key => [key, { metrics: payload.dimensions[key].metrics }])), batch_parameters: Object.fromEntries(DIMENSIONS.map(key => [key, { metrics: payload.dimensions[key].metrics }])) };
   const response = { experimental: true, workspace_id: workspaceId, result };
   assert.equal(validateResponse(response, payload), result);
   projects['project-1'].dimensions.DA.metrics.pop();
   assert.throws(() => validateResponse(response, payload), /指标不匹配/);
   delete projects['project-1'].dimensions.DA.metrics;
   assert.throws(() => validateResponse(response, payload), /缺少多指标/);
+});
+
+test("daily commit frequency is selectable in a multi-metric batch", () => {
+  const daily = { metric: "commit_frequency_per_day", direction: "higher", historyId: "daily", history: "0.1,0.5" };
+  const payload = makePayload({ ...args, dimensions: { ...dimensions, DA: [dimensions.DA, daily] } });
+  assert.equal(payload.dimensions.DA.metrics[1].metric, "commit_frequency_per_day");
+  assert.deepEqual(payload.dimensions.DA.metrics[1].historical_values, [0.1, 0.5]);
+});
+
+
+test("commit time basis is mandatory only for selected commit metrics", () => {
+  const payload = makePayload(args);
+  const project = { dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, { score: 1 }])) };
+  const result = { period: payload.period, batch_id: payload.batch_id, projects: {"project-1": project}, sources: {"project-1": {}} };
+  const response = {experimental: true, workspace_id: workspaceId, result};
+  assert.throws(() => validateResponse(response, payload), /口径/);
+  result.sources["project-1"].commit_time_basis = "wrong";
+  assert.throws(() => validateResponse(response, payload), /口径/);
+  result.sources["project-1"].commit_time_basis = "committed_at";
+  assert.equal(validateResponse(response, payload), result);
+  const nonCommit = structuredClone(payload);
+  for (const key of DIMENSIONS) nonCommit.dimensions[key].metrics[0].metric = "release_count";
+  delete result.sources["project-1"].commit_time_basis;
+  assert.equal(validateResponse(response, nonCommit), result);
+});
+
+
+test("rejects inherited-property pseudo bases and mixed project bases", async () => {
+  const { commitTimeBasisLabel } = await import("../src/proposalBatch.js");
+  assert.equal(commitTimeBasisLabel("__proto__"), null);
+  assert.equal(commitTimeBasisLabel("constructor"), null);
+  const payload = makePayload(args);
+  payload.projects.push({ ...payload.projects[0], project_id: "project-2" });
+  const dimensions = Object.fromEntries(DIMENSIONS.map(key => [key, { score: 1 }]));
+  const result = { period: payload.period, batch_id: payload.batch_id, projects: { "project-1": { dimensions }, "project-2": { dimensions } }, sources: { "project-1": { commit_time_basis: "committed_at" }, "project-2": { commit_time_basis: "authored_with_committer_fallback" } } };
+  assert.throws(() => validateResponse({ experimental: true, workspace_id: workspaceId, result }, payload), /不一致/);
+  result.sources["project-2"].commit_time_basis = "__proto__";
+  result.sources["project-1"].commit_time_basis = "__proto__";
+  assert.throws(() => validateResponse({ experimental: true, workspace_id: workspaceId, result }, payload), /无效/);
 });

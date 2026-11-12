@@ -62,7 +62,7 @@ class DimensionSelection(BaseModel):
 
 class MultiDimensionSelection(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    metrics: Annotated[list[DimensionSelection], Field(min_length=1, max_length=13)]
+    metrics: Annotated[list[DimensionSelection], Field(min_length=1, max_length=14)]
 
     @model_validator(mode="after")
     def unique_metrics(self):

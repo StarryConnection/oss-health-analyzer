@@ -16,7 +16,11 @@ python -m project_health proposal-score --config 'D:\自行准备的目录\propo
 | `runs` | 项目别名到**绝对路径**的映射，每条路径指向一个已有 curated 运行目录。 |
 | `dimensions` | `DA`、`IM`、`PR`、`CA`、`RM` 五个键；每维明确指定一个或多个现有 `metric` 字段及各自的 `reverse` 方向。 |
 
-例如，旧的单指标写法 `"DA": {"metric": "commit_count", "reverse": false}` 仍受支持；多指标可写成 `"DA": {"metrics": [{"metric": "commit_count", "reverse": false}, {"metric": "release_count", "reverse": false}]}`。这只是格式演示，不代表这些指标已被确认适合放在同一维度。每个指标独立标准化后按用户选择在维度内等权平均；任一指标无法评分时该维度不可评分，不会静默跳过或重新分配权重。同一维度不能重复选择指标。可选字段及单位来自 [指标数据字典](experiments/data_dictionary.md)，当前桥接支持现有 13 项月度指标。
+例如，旧的单指标写法 `"DA": {"metric": "commit_count", "reverse": false}` 仍受支持；多指标可写成 `"DA": {"metrics": [{"metric": "commit_count", "reverse": false}, {"metric": "release_count", "reverse": false}]}`。这只是格式演示，不代表这些指标已被确认适合放在同一维度。每个指标独立标准化后按用户选择在维度内等权平均；任一指标无法评分时该维度不可评分，不会静默跳过或重新分配权重。同一维度不能重复选择指标。可选字段及单位来自 [指标数据字典](experiments/data_dictionary.md)：当前桥接支持原有 13 项月度指标及下述日均提交次数。
+
+`commit_frequency_per_day` 是**日均提交次数**，计算方式为当月 `commit_count` 除以 UTC 自然月天数，单位为次/天；闰年按实际天数计算。只从通过完整月份覆盖校验的成果计算，原计数为零时结果为零，原计数为 null 时结果为 null。它是连续值，不执行计数指标的 `ln(1+x)`；为避免极大整数转换为浮点后相邻数量无法区分，原提交数超过 `2**52` 时拒绝计算。
+
+日均提交次数与月提交数来自同一批数据，并非独立观测；若在同一维度同时选择两者，会对这批数据重复计权。选择任一提交指标时，所有项目的提交归月时间口径必须已知且一致，未知或混合口径拒绝评分。历史基期样本的提交时间口径并未独立核验，不能据此认定其与当前成果一致。
 
 本入口按同月、同一批次计算。若所选项目不足五个，每个指标还必须显式传入 `historical_values` 和 `historical_baseline_id`；历史值必须已按该指标同一量纲执行必要的截断和变换。当前代码记录基期标识、样本数量和摘要，**不独立证明**历史样本来自何处、是否早于当前月份或适合该指标。
 

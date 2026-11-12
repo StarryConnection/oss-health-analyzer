@@ -43,7 +43,7 @@ function validResponse(payload) {
   const row = (period, first) => ({ period, score: 50, level: "一般", high_risk: false, allow_imputed: true, imputed_dimensions: [], unavailable_dimensions: [], unavailable_reason: null,
     trend: { trend: first ? "unknown" : "stable", reason: first ? "missing_score" : null, change: first ? null : 0, change_decimal: first ? null : "0", previous_score: first ? null : 50, current_score: 50, stable_threshold: 2, fast_decline_threshold: 5, comparable: !first, comparison_basis: "caller_declared" },
     dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, dimension()])), metrics: Object.fromEntries(DIMENSIONS.map(key => [key, [metric()]])) });
-  const source = { repo: "example/project", source_run_id: "run-1", summary_sha256: "b".repeat(64), metrics_sha256: "c".repeat(64), resource_coverage: Object.fromEntries(["commits", "issues", "pull_requests", "contributors", "releases"].map(key => [key, { status: "full", reasons: [] }])), period_coverage: ["2025-01", "2025-02"].map(period => ({ period, status: "full", window_status: "full", has_metrics: true })) };
+  const source = { commit_time_basis: "authored_with_committer_fallback", repo: "example/project", source_run_id: "run-1", summary_sha256: "b".repeat(64), metrics_sha256: "c".repeat(64), resource_coverage: Object.fromEntries(["commits", "issues", "pull_requests", "contributors", "releases"].map(key => [key, { status: "full", reasons: [] }])), period_coverage: ["2025-01", "2025-02"].map(period => ({ period, status: "full", window_status: "full", has_metrics: true })) };
   const basis = { baseline_id: payload.baseline_id, baseline_end: payload.baseline_end, baseline_source: payload.baseline_source, allow_imputed: true, dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, payload.dimensions[key].map(spec => ({ ...spec, count_metric: true }))])) };
   return { experimental: true, project_id: "project-1", workspace_id: workspaceId, result: { model: "proposal-fixed-history-trend-v1", basis, basis_sha256: "a".repeat(64), thresholds: { status: "exploratory", unit: "score_points_per_month", stable: 2, fast_decline: 5 }, months: [row("2025-01", true), row("2025-02", false)], source } };
 }
@@ -238,4 +238,45 @@ test("offline HTML escapes declarations and preserves zero, null and monthly evi
   assert.match(artifact.content, /Content-Security-Policy/);
   assert.match(artifact.content, /提交数（次）/);
   assert.match(artifact.content, /原始值/);
+});
+
+test("daily commit frequency is continuous and compared in commits per day", () => {
+  const daily = { ...entry, metric: "commit_frequency_per_day" };
+  const dailyForm = { ...form, dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, [daily]])) };
+  const payload = makeTrendPayload({ ...args, form: dailyForm });
+  const response = validResponse(payload);
+  for (const list of Object.values(response.result.basis.dimensions)) list[0].count_metric = false;
+  for (const row of response.result.months) {
+    row.score = 75; row.level = "健康";
+    row.trend.current_score = 75;
+    if (row.trend.previous_score !== null) row.trend.previous_score = 75;
+    for (const key of DIMENSIONS) {
+      row.dimensions[key].score = 75;
+      row.metrics[key][0].metric = "commit_frequency_per_day";
+      row.metrics[key][0].normalization = { original: 1.5, quality: "observed", filled: 1.5, clipped: 1.5, transformed: 1.5, score: 75, unavailable_reason: null };
+    }
+  }
+  const validated = validateTrendResponse(response, payload);
+  assert.equal(validated.months[0].metrics.DA[0].normalization.transformed, 1.5);
+  const changes = describeObservedChanges(validated.months, validated.basis);
+  assert.equal(changes[1].items[0].status, "observed");
+  assert.equal(changes[1].items[0].unit, "次/天");
+  response.result.months[0].metrics.DA[0].normalization.transformed = Math.log1p(1.5);
+  assert.throws(() => validateTrendResponse(response, payload));
+});
+
+
+test("commit time basis is checked and exported as unverified historical basis", async () => {
+  const { createFixedTrendHtml } = await import("../src/proposalFixedTrend.js");
+  const payload = makeTrendPayload(args);
+  const response = validResponse(payload);
+  delete response.result.source.commit_time_basis;
+  assert.throws(() => validateTrendResponse(response, payload), /口径/);
+  response.result.source.commit_time_basis = "invalid";
+  assert.throws(() => validateTrendResponse(response, payload), /口径/);
+  response.result.source.commit_time_basis = "committed_at";
+  const result = validateTrendResponse(response, payload);
+  const html = createFixedTrendHtml(result).content;
+  assert.match(html, /提交者时间/);
+  assert.match(html, /历史基期提交时间口径未知，尚未核验/);
 });

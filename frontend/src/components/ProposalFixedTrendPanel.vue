@@ -3,6 +3,7 @@
     <h2 id="fixed-trend-title">固定历史基期趋势探索</h2>
     <p>同一项目逐月使用相同基期参数。基期名称、来源和截止月由使用者声明，尚未认证；结果与阈值仅供探索，评分准确性和原因均未验证。</p>
     <p>每个维度的指标等权。指标不可评分会使该维度不可用；缺失不等同于健康，补零可能影响结果，逆向指标补零可能得到高分。</p>
+    <p>日均提交次数由当月提交数除以该 UTC 自然月天数得到；同时选择提交数与日均提交次数会重复计权。</p>
     <form @submit.prevent="calculate">
       <div class="grid">
         <label>资料库运行<select v-model="form.selected" required><option value="" disabled>请选择</option><option v-for="run in validRuns" :key="run.key" :value="run.key">{{ run.label }}</option></select></label>
@@ -55,7 +56,7 @@
         </div>
       </section>
       <details><summary>逐月维度及指标明细</summary><div v-for="row in result.months" :key="row.period"><h3>{{ row.period }}</h3><div v-for="key in DIMENSIONS" :key="key"><strong>{{ key }} · 等权得分 {{ number(row.dimensions?.[key]?.score) }}</strong><ul><li v-for="item in row.metrics?.[key] || []" :key="item.metric">{{ metricLabel(item.metric) }}：原值 {{ number(item.normalization?.original) }}，{{ quality(item.normalization?.quality) }}，得分 {{ number(item.normalization?.score) }}</li></ul></div></div></details>
-      <details><summary>来源与基期证据（声明不等于认证）</summary><p>仓库 {{ result.source.repo }}；运行 {{ result.source.source_run_id }}；基期摘要 {{ result.basis_sha256 }}。</p><p>摘要 SHA-256：{{ result.source.summary_sha256 }}；指标 SHA-256：{{ result.source.metrics_sha256 }}。</p><p>API 要求所选月份的来源覆盖满足条件；覆盖不证明指标适用或评分准确。</p><pre>{{ JSON.stringify(result.source.period_coverage, null, 2) }}</pre></details>
+      <details><summary>来源与基期证据（声明不等于认证）</summary><p>仓库 {{ result.source.repo }}；运行 {{ result.source.source_run_id }}；基期摘要 {{ result.basis_sha256 }}。</p><p v-if="commitTimeBasisLabel(result.source.commit_time_basis)">提交时间口径：{{ commitTimeBasisLabel(result.source.commit_time_basis) }}。历史基期提交时间口径未知，尚未核验，不能认定与当前成果一致。</p><p>摘要 SHA-256：{{ result.source.summary_sha256 }}；指标 SHA-256：{{ result.source.metrics_sha256 }}。</p><p>API 要求所选月份的来源覆盖满足条件；覆盖不证明指标适用或评分准确。</p><pre>{{ JSON.stringify(result.source.period_coverage, null, 2) }}</pre></details>
     </div>
   </section>
 </template>
@@ -63,7 +64,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import * as echarts from "echarts";
-import { DIMENSIONS, METRICS } from "../proposalBatch.js";
+import { DIMENSIONS, METRICS, commitTimeBasisLabel } from "../proposalBatch.js";
 import { runFromAnalysisItem, runIdentity } from "../workspace.js";
 import { saveDiagnosticHtmlArtifact } from "../diagnosticReportAction.js";
 import { buildTrendSeries, createFixedTrendHtml, describeObservedChanges, makeTrendPayload, validateTrendResponse } from "../proposalFixedTrend.js";

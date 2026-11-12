@@ -56,8 +56,8 @@ def evaluate_fixed_trend(data: Mapping[str, Any]) -> dict[str, Any]:
     specs: dict[str, list[dict[str, Any]]] = {}
     for name in DIMENSIONS:
         items = dimensions[name]
-        if not isinstance(items, list) or not 1 <= len(items) <= 13:
-            raise ValueError("one to thirteen metrics are required per dimension")
+        if not isinstance(items, list) or not 1 <= len(items) <= 14:
+            raise ValueError("one to fourteen metrics are required per dimension")
         if any(not isinstance(item, Mapping) or set(item) != required for item in items):
             raise ValueError("invalid frozen metric parameters")
         if any(not isinstance(item["metric"], str) or not item["metric"].strip()

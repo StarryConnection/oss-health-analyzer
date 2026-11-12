@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .proposal_ahp import DIMENSIONS
-from .proposal_curated import _METRICS
+from .proposal_curated import _METRICS, _metric_value, _commit_time_basis
 from .coverage import build_coverage
 from project_health.application.curated_import import _read_source_file, _validate_metrics_run
 from project_health.ingestion.platform_collector import _ReuseSourceChanged, _safe_existing_path
@@ -32,7 +32,7 @@ def evaluate_curated_trend(run: Path, data: Mapping[str, Any]) -> dict[str, Any]
     for name in DIMENSIONS:
         items = dimensions[name]
         required_metric = {"metric", "reverse", "iqr_lower", "iqr_upper", "reference_min", "reference_max"}
-        if not isinstance(items, list) or not 1 <= len(items) <= 13:
+        if not isinstance(items, list) or not 1 <= len(items) <= len(_METRICS):
             raise ValueError("invalid metric selection")
         fixed[name], choices, seen = [], [], set()
         for item in items:
@@ -51,6 +51,8 @@ def evaluate_curated_trend(run: Path, data: Mapping[str, Any]) -> dict[str, Any]
     summary, rows = _validate_metrics_run(summary_bytes, metrics_bytes, expected_repo=None,
                                           expected_run_id=directory.name,
                                           expected_repository_dir=directory.parent.name)
+    uses_commits = any(item["metric"] in {"commit_count", "commit_frequency_per_day"} for items in fixed.values() for item in items)
+    basis = _commit_time_basis(summary) if uses_commits else None
     coverage_data = build_coverage(summary, rows, start_period=data["start_period"], end_period=data["end_period"])
     coverage = coverage_data["periods"]
     by_period = {row["period"]: row for row in rows}
@@ -62,7 +64,7 @@ def evaluate_curated_trend(run: Path, data: Mapping[str, Any]) -> dict[str, Any]
         selected, status = by_period.get(period), coverage_by_period.get(period)
         if selected is None or status is None or status["status"] != "full" or not status["has_metrics"]:
             raise ValueError("selected month lacks full validated coverage")
-        values = {name: {item["metric"]: selected[item["metric"]] for item in fixed[name]} for name in DIMENSIONS}
+        values = {name: {item["metric"]: _metric_value(selected, item["metric"]) for item in fixed[name]} for name in DIMENSIONS}
         months.append({"period": period, "values": values})
     _safe_existing_path(directory, directory=True)
     current_summary, current_summary_fingerprint = _read_source_file(directory / "summary.json")
@@ -81,9 +83,14 @@ def evaluate_curated_trend(run: Path, data: Mapping[str, Any]) -> dict[str, Any]
     result = evaluate_fixed_trend(payload)
     result["limitations"][0] = "Historical baseline, its cutoff, and source are caller declarations and are not authenticated."
     result["source"] = {key: source[key] for key in ("repo", "source_run_id", "repository_identity", "summary_sha256", "metrics_sha256", "resource_coverage", "limitations")}
+    if uses_commits:
+        result["source"]["commit_time_basis"] = basis
+        result["limitations"].append("The historical baseline commit time basis is unknown and not independently verified.")
     result["source"]["run_id"] = run.name
     result["source"]["period_coverage"] = coverage
     result["metric_units"] = {name: {item["metric"]: _METRICS[item["metric"]] for item in fixed[name]} for name in DIMENSIONS}
+    if any(item["metric"] == "commit_frequency_per_day" for items in fixed.values() for item in items):
+        result["limitations"].append("commit_frequency_per_day is derived from the same monthly commit_count divided by UTC calendar days, not an independent observation.")
     result["limitations"].extend(["Curated source rechecks cannot provide an atomic snapshot or detect change-and-restore races.",
                                   "Full recorded coverage does not prove complete collection or metric validity.",
                                   "Baseline cutoff and source are declarations; the absence of future leakage is not verified."])

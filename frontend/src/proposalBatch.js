@@ -2,7 +2,7 @@ import { runFromAnalysisItem, runIdentity } from "./workspace.js";
 
 export const DIMENSIONS = Object.freeze(["DA", "IM", "PR", "CA", "RM"]);
 export const METRICS = Object.freeze([
-  ["commit_count", "提交数（次）"], ["issue_opened_count", "新建 Issue（个）"],
+  ["commit_count", "提交数（次）"], ["commit_frequency_per_day", "日均提交次数（次/天）"], ["issue_opened_count", "新建 Issue（个）"],
   ["issue_closed_count", "关闭 Issue（个）"], ["pr_opened_count", "新建 PR（个）"],
   ["pr_closed_count", "关闭 PR（个）"], ["pr_merged_count", "合并 PR（个）"],
   ["pr_merge_rate", "PR 合并率（比例）"], ["active_contributor_count", "活跃贡献者（人）"],
@@ -59,12 +59,26 @@ export function makePayload({ workspaceId, runs, selected, period, batchId, allo
   return { workspace_id: workspaceId, batch_id: batchId.trim(), period, allow_imputed: allowImputed === "yes", projects, dimensions: specs };
 }
 
+export function commitTimeBasisLabel(value) {
+  if (value === "authored_with_committer_fallback") return "作者时间（缺失时使用提交者时间）";
+  if (value === "committed_at") return "提交者时间";
+  return null;
+}
+export function usesCommitMetrics(dimensions) {
+  return DIMENSIONS.some(key => {
+    const entry = dimensions?.[key];
+    const metrics = Array.isArray(entry) ? entry : entry?.metrics;
+    return Array.isArray(metrics) && metrics.some(item => ["commit_count", "commit_frequency_per_day"].includes(item?.metric));
+  });
+}
 export function validateResponse(response, payload) {
   const result = response?.result;
   const expected = payload.projects.map(p => p.project_id).sort();
   if (response?.experimental !== true || response.workspace_id !== payload.workspace_id || result?.period !== payload.period || result?.batch_id !== payload.batch_id || !result.projects || !result.sources || JSON.stringify(Object.keys(result.projects).sort()) !== JSON.stringify(expected) || JSON.stringify(Object.keys(result.sources).sort()) !== JSON.stringify(expected)) throw new Error("结果身份不匹配，请重新计算。");
   if (expected.some(id => !result.projects[id] || typeof result.projects[id] !== "object" || !result.projects[id].dimensions || DIMENSIONS.some(key => !result.projects[id].dimensions[key] || typeof result.projects[id].dimensions[key] !== "object") || !result.sources[id] || typeof result.sources[id] !== "object")) throw new Error("结果结构无效，请重新计算。");
+  if (usesCommitMetrics(payload.dimensions) && new Set(expected.map(id => result.sources[id].commit_time_basis)).size !== 1) throw new Error("提交时间口径不一致，请重新计算。");
   for (const id of expected) {
+    if (usesCommitMetrics(payload.dimensions) && !commitTimeBasisLabel(result.sources[id].commit_time_basis)) throw new Error("提交时间口径缺失或无效，请重新计算。");
     for (const key of DIMENSIONS) {
       const dimension = result.projects[id].dimensions[key];
       const requested = payload.dimensions[key].metrics;

@@ -3,6 +3,7 @@
     <h2 id="proposal-title">五维探索批次</h2>
     <p>单月探索结果，评分准确性尚未验证。每个维度可选择多个不同指标，维度分数为各指标等权平均；任一指标不可评分时该维度不可评分。默认允许补零参与总分，也可选择不允许。补零可能影响其他项目，逆向指标补零可能得到高分。</p>
     <p>少于 5 个项目时，须为每个指标提供明确历史基期。历史数据由您提供，系统不验证其真实性或适用性；计数指标须使用裁剪并经 log1p 转换后的值，其他指标使用裁剪后的原单位值。</p>
+    <p>日均提交次数由当月提交数除以该 UTC 自然月天数得到；同时选择提交数与日均提交次数会重复计权。</p>
     <form @submit.prevent="calculate">
       <div class="proposal-grid">
         <label>批次名称<input v-model="form.batchId" maxlength="128" required></label>
@@ -43,7 +44,7 @@
           <h4>{{ key }} · 等权维度得分 {{ number(project.value.dimensions?.[key]?.score) }}</h4>
           <ul><li v-for="item in projectMetrics(project.value.dimensions?.[key], result.data, key)" :key="item.metric">{{ metricLabel(item.metric) }}：原值 {{ number(item.normalization?.original) }}，质量 {{ quality(item.normalization?.quality) }}，得分 {{ number(item.normalization?.score) }}<span v-if="item.normalization?.unavailable_reason">（{{ reasonText(item.normalization.unavailable_reason) }}）</span></li></ul>
         </div>
-        <details><summary>来源证据</summary><p>仓库：{{ result.data.sources?.[project.id]?.repo }}；运行：{{ result.data.sources?.[project.id]?.source_run_id }}；月份覆盖：{{ result.data.sources?.[project.id]?.period_coverage?.status }}。</p><p>完整覆盖仅表示所选来源证据满足检查，不代表评分准确。</p><p>摘要 SHA-256：{{ result.data.sources?.[project.id]?.summary_sha256 }}；指标 SHA-256：{{ result.data.sources?.[project.id]?.metrics_sha256 }}</p><ul><li v-for="(limitation, index) in result.data.sources?.[project.id]?.limitations || []" :key="index">{{ limitation.code }} {{ limitation.resource || '' }}</li></ul></details>
+        <details><summary>来源证据</summary><p>仓库：{{ result.data.sources?.[project.id]?.repo }}；运行：{{ result.data.sources?.[project.id]?.source_run_id }}；月份覆盖：{{ result.data.sources?.[project.id]?.period_coverage?.status }}。</p><p v-if="commitTimeBasisLabel(result.data.sources?.[project.id]?.commit_time_basis)">提交时间口径：{{ commitTimeBasisLabel(result.data.sources[project.id].commit_time_basis) }}。历史基期提交时间口径未知，尚未核验，不能认定与当前成果一致。</p><p>完整覆盖仅表示所选来源证据满足检查，不代表评分准确。</p><p>摘要 SHA-256：{{ result.data.sources?.[project.id]?.summary_sha256 }}；指标 SHA-256：{{ result.data.sources?.[project.id]?.metrics_sha256 }}</p><ul><li v-for="(limitation, index) in result.data.sources?.[project.id]?.limitations || []" :key="index">{{ limitation.code }} {{ limitation.resource || '' }}</li></ul></details>
       </article>
     </div>
   </section>
@@ -51,7 +52,7 @@
 <script setup>
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import HealthRadar from "./HealthRadar.vue";
-import { DIMENSIONS, METRICS, makePayload, validateResponse } from "../proposalBatch.js";
+import { DIMENSIONS, METRICS, makePayload, validateResponse, commitTimeBasisLabel } from "../proposalBatch.js";
 import { runFromAnalysisItem, runIdentity } from "../workspace.js";
 
 const props = defineProps({ workspaceId: { type: String, default: "" }, runs: { type: Array, default: () => [] }, calculateBatch: { type: Function, required: true } });

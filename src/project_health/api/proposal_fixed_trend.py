@@ -39,7 +39,7 @@ class FixedTrendRequest(BaseModel):
     baseline_id: Annotated[StrictStr, Field(min_length=1, max_length=256)]
     baseline_end: Annotated[StrictStr, Field(min_length=7, max_length=7)]
     baseline_source: Annotated[StrictStr, Field(min_length=1, max_length=256)]
-    dimensions: Annotated[dict[str, Annotated[list[FrozenMetric], Field(min_length=1, max_length=13)]], Field(min_length=5, max_length=5)]
+    dimensions: Annotated[dict[str, Annotated[list[FrozenMetric], Field(min_length=1, max_length=14)]], Field(min_length=5, max_length=5)]
     allow_imputed: StrictBool
     stable_threshold: float
     fast_decline_threshold: float
