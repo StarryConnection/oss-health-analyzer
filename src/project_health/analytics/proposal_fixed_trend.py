@@ -127,7 +127,7 @@ def evaluate_fixed_trend(data: Mapping[str, Any]) -> dict[str, Any]:
         record = {"period": item["period"], **score, "metrics": metric_details, "trend": trend}
         result.append(record)
         quality_signatures.append(signature)
-        risk = high_risk_marker([{"period": r["period"], "score": r["score"]} for r in result])
+        risk = high_risk_marker([{"period": r["period"], "score": r["score"]} for r in result[-3:]])
         if risk is not None and score["score"] is not None and score["score"] < 40:
             if len(quality_signatures) < 3 or len(set(quality_signatures[-3:])) != 1:
                 risk = None

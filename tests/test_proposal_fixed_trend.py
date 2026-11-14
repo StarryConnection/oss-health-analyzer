@@ -7,6 +7,8 @@ import pytest
 
 from project_health.analytics.proposal_ahp import DIMENSIONS
 from project_health.analytics.proposal_fixed_trend import evaluate_fixed_trend
+from project_health.analytics import proposal_fixed_trend
+from project_health.analytics.proposal_health import high_risk_marker
 
 
 def fixture():
@@ -88,6 +90,46 @@ def test_quality_changes_prevent_false_trends_and_risk():
     assert result["months"][1]["trend"]["reason"] == "quality_changed"
     assert result["months"][2]["trend"]["reason"] == "quality_changed"
     assert result["months"][2]["high_risk"] is None
+
+
+def test_long_history_risk_matches_full_prefix_and_limits_validation(monkeypatch):
+    data = fixture()
+    template = data["months"][0]
+    data["months"] = []
+    for index in range(1200):
+        # Include a missing month, the 40-point boundary, and missing values.
+        month_number = 2024 * 12 + index + (1 if index >= 600 else 0)
+        year, month = divmod(month_number, 12)
+        row = deepcopy(template)
+        row["period"] = f"{year:04d}-{month + 1:02d}"
+        value = (42, 40, 39, 38, 38, 41)[index % 6]
+        for metrics in row["values"].values():
+            for metric in metrics:
+                metrics[metric] = value
+        if index in (300, 601):
+            row["values"]["DA"]["DA2"] = None
+        data["months"].append(row)
+    data["allow_imputed"] = False
+
+    lengths = []
+    def tracked(history):
+        lengths.append(len(history))
+        return high_risk_marker(history)
+    monkeypatch.setattr(proposal_fixed_trend, "high_risk_marker", tracked)
+    rows = evaluate_fixed_trend(data)["months"]
+    assert lengths == [min(index + 1, 3) for index in range(1200)]
+    history = []
+    signatures = []
+    for row in rows:
+        history.append({"period": row["period"], "score": row["score"]})
+        signatures.append(tuple((name, detail["metric"], detail["normalization"]["quality"])
+                                for name in DIMENSIONS for detail in row["metrics"][name]))
+        expected = high_risk_marker(history)
+        if expected is not None and row["score"] is not None and row["score"] < 40:
+            if len(signatures) < 3 or len(set(signatures[-3:])) != 1:
+                expected = None
+        assert row["high_risk"] is expected
+    assert {row["high_risk"] for row in rows} == {True, False, None}
 
 
 def test_unified_cli_uses_supplied_fixed_basis_and_hides_input_path(tmp_path):
