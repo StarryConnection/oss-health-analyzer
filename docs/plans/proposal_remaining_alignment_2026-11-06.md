@@ -34,3 +34,4 @@ GH Archive 完整月份、三层 Parquet、Spark local/DuckDB 属修订稿中的
 - 活跃开发天数已在隔离候选中实现同流计算与字节重算校验，尚未正式接入；发布竞态、输入大小限制、API/备份和界面仍待处理。历史成果没有该证据时不能推断为零。
 - 2026-11-15 的[隔离加固](../experiments/proposal_active_days_hardening_2026-11-15.md)对 Windows 目标不覆盖和部分 16 MiB 读取边界作了合成验证；其他资源无界、异常暂存、跨文件一致性和来源认证等仍未解决，不构成正式接入。
 - 同日[资源限制续接](../experiments/proposal_active_days_resource_limits_2026-11-15.md)将其他输入限制并在创建 stage 前检查输出大小；故障 stage 清理、可信来源、跨文件快照和导入/备份仍未解决，候选未接入产品。
+- 2026-11-16 的[来源候选和规模探针](../experiments/proposal_snapshot_scale_2026-11-16.md)对六输入使用同批字节计算及变化复核，受控合成复验 47 passed/1 skip；发布前逐文件复核后仍有并发窗口，不认证来源。20 项目/24 月仅测合成内存评分，不代表真实端到端或性能达标。
