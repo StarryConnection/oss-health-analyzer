@@ -1,12 +1,14 @@
 <template>
   <section class="fixed-trend panel" aria-labelledby="fixed-trend-title">
     <h2 id="fixed-trend-title">固定历史基期趋势探索</h2>
-    <p>同一项目逐月使用相同基期参数。基期名称、来源和截止月由使用者声明，尚未认证；结果与阈值仅供探索，评分准确性和原因均未验证。</p>
+    <p>单项目或多个项目逐月使用相同基期参数。基期名称、来源和截止月由使用者声明，尚未认证；结果与阈值仅供探索，评分准确性和原因均未验证。</p>
     <p>每个维度的指标等权。指标不可评分会使该维度不可用；缺失不等同于健康，补零可能影响结果，逆向指标补零可能得到高分。</p>
     <p>日均提交次数由当月提交数除以该 UTC 自然月天数得到；同时选择提交数与日均提交次数会重复计权。</p>
     <form @submit.prevent="calculate">
       <div class="grid">
-        <label>资料库运行<select v-model="form.selected" required><option value="" disabled>请选择</option><option v-for="run in validRuns" :key="run.key" :value="run.key">{{ run.label }}</option></select></label>
+        <label>模式<select v-model="form.mode"><option value="single">单项目</option><option value="compare">多项目对比</option></select></label>
+        <label v-if="form.mode === 'single'">资料库运行<select v-model="form.selected" required><option value="" disabled>请选择</option><option v-for="run in validRuns" :key="run.key" :value="run.key">{{ run.label }}</option></select></label>
+        <label v-else>资料库运行（选择 2 至 20 个）<select v-model="form.selectedProjects" multiple size="6"><option v-for="run in validRuns" :key="run.key" :value="run.key">{{ run.label }}</option></select></label>
         <label>开始月份<input v-model="form.start" type="month" required></label>
         <label>结束月份<input v-model="form.end" type="month" required></label>
         <label>基期名称<input v-model="form.baselineId" maxlength="256" required></label>
@@ -36,19 +38,22 @@
     </form>
     <p v-if="!validRuns.length" role="status">资料库暂无可选择的运行。</p>
     <p v-if="status" role="status">{{ status }}</p><p v-if="error" role="alert">{{ error }}</p>
-    <div v-if="result" class="results">
+    <div v-if="results.length" class="results">
+      <p v-if="results.length > 1">各项目使用同一组声明的基期与参数。</p>
+      <p>缺失值或月份之间不可比较时折线断开；断点两侧保留数据点。</p>
+      <div v-if="results.some(item => item.months.some(row => row.score !== null))" ref="chartRoot" class="chart" role="img" aria-label="各项目固定基期逐月综合分趋势图，缺失及不可比较处断线"></div>
+      <p v-else role="status">没有可绘制的综合分；不可用值不按零显示。</p>
       <button type="button" :disabled="saving" @click="saveTrend">{{ saving ? '正在保存…' : '保存离线 HTML' }}</button>
       <p v-if="saveMessage" role="status">{{ saveMessage }}</p>
+      <div v-for="(result, resultIndex) in results" :key="resultIndex">
+      <h3 v-if="results.length > 1">{{ projectLabel(resultIndex) }}</h3>
       <p>探索性趋势；阈值稳定 {{ result.thresholds.stable }}、快速下降 {{ result.thresholds.fast_decline }} 分/月，未经实测校准。基期“{{ result.basis.baseline_id }}”，来源“{{ result.basis.baseline_source }}”，截止 {{ result.basis.baseline_end }}：均为使用者声明，尚未认证。</p>
-      <p>缺失值或月份之间不可比较时折线断开；断点两侧的可用月份仍保留数据点，详细状态见下表。</p>
-      <div v-if="result.months.some(row => row.score !== null)" ref="chartRoot" class="chart" role="img" aria-label="固定基期逐月综合分趋势图；缺失值及不可比较月份之间断线，数据点和详细数值见下表"></div>
-      <p v-else role="status">没有可绘制的综合分；不可用值不按零显示。</p>
       <div class="table-wrap" tabindex="0" aria-label="固定基期逐月结果，可横向滚动"><table><thead><tr><th>月份</th><th>综合分</th><th>变化与可比性说明</th><th>高风险标记</th><th>缺失与补零</th></tr></thead>
         <tbody><tr v-for="row in result.months" :key="row.period"><th scope="row">{{ row.period }}</th><td>{{ number(row.score) }}</td><td>{{ trendLabel(row.trend?.trend) }}；变化 {{ number(row.trend?.change) }}<small v-if="row.trend?.reason">{{ reason(row.trend.reason) }}</small></td><td>{{ row.high_risk === null ? '未知' : row.high_risk ? '是' : '否' }}</td><td>{{ row.imputed_dimensions?.length ? row.imputed_dimensions.join('、') + ' 补零' : '未标记补零' }}<small v-if="row.unavailable_reason">{{ reason(row.unavailable_reason) }}</small></td></tr></tbody>
       </table></div>
-      <section aria-labelledby="observed-changes-title"><h3 id="observed-changes-title">同期可观察指标变化</h3>
+      <section :aria-labelledby="`observed-changes-title-${resultIndex}`"><h3 :id="`observed-changes-title-${resultIndex}`">同期可观察指标变化</h3>
         <p>只比较连续且可比较月份中前后均为原始观测的指标。这里展示原始数值变化，不表示评分变化的原因，也不推断因果；逆向指标的数值方向与得分方向可能相反。</p>
-        <div v-for="month in observedChanges" :key="month.period"><h4>{{ month.period }}</h4>
+        <div v-for="month in describeObservedChanges(result.months, result.basis)" :key="month.period"><h4>{{ month.period }}</h4>
           <p v-if="month.status === 'first'">首月没有前一月可比较。</p>
           <p v-else-if="month.status === 'not_comparable'">与前一月不可比较，不展示指标变化。</p>
           <p v-else-if="month.status === 'empty'">没有可展示的指标。</p>
@@ -57,6 +62,7 @@
       </section>
       <details><summary>逐月维度及指标明细</summary><div v-for="row in result.months" :key="row.period"><h3>{{ row.period }}</h3><div v-for="key in DIMENSIONS" :key="key"><strong>{{ key }} · 等权得分 {{ number(row.dimensions?.[key]?.score) }}</strong><ul><li v-for="item in row.metrics?.[key] || []" :key="item.metric">{{ metricLabel(item.metric) }}：原值 {{ number(item.normalization?.original) }}，{{ quality(item.normalization?.quality) }}，得分 {{ number(item.normalization?.score) }}</li></ul></div></div></details>
       <details><summary>来源与基期证据（声明不等于认证）</summary><p>仓库 {{ result.source.repo }}；运行 {{ result.source.source_run_id }}；基期摘要 {{ result.basis_sha256 }}。</p><p v-if="commitTimeBasisLabel(result.source.commit_time_basis)">提交时间口径：{{ commitTimeBasisLabel(result.source.commit_time_basis) }}。历史基期提交时间口径未知，尚未核验，不能认定与当前成果一致。</p><p>摘要 SHA-256：{{ result.source.summary_sha256 }}；指标 SHA-256：{{ result.source.metrics_sha256 }}。</p><p>API 要求所选月份的来源覆盖满足条件；覆盖不证明指标适用或评分准确。</p><pre>{{ JSON.stringify(result.source.period_coverage, null, 2) }}</pre></details>
+      </div>
     </div>
   </section>
 </template>
@@ -67,19 +73,18 @@ import * as echarts from "echarts";
 import { DIMENSIONS, METRICS, commitTimeBasisLabel } from "../proposalBatch.js";
 import { runFromAnalysisItem, runIdentity } from "../workspace.js";
 import { saveDiagnosticHtmlArtifact } from "../diagnosticReportAction.js";
-import { buildTrendSeries, createFixedTrendHtml, describeObservedChanges, makeTrendPayload, validateTrendResponse } from "../proposalFixedTrend.js";
+import { buildTrendSeries, createFixedTrendHtml, createCompareFixedTrendHtml, compareTrendLabel, describeObservedChanges, makeTrendPayload, validateTrendResponse, makeCompareTrendPayload, validateCompareTrendResponse } from "../proposalFixedTrend.js";
 
-const props = defineProps({ workspaceId: { type: String, default: "" }, runs: { type: Array, default: () => [] }, calculateTrend: { type: Function, required: true } });
+const props = defineProps({ workspaceId: { type: String, default: "" }, runs: { type: Array, default: () => [] }, calculateTrend: { type: Function, required: true }, calculateCompare: { type: Function, required: true } });
 const dimensionList = [{ key: "DA", label: "开发活跃度" }, { key: "IM", label: "Issue 维护效率" }, { key: "PR", label: "Pull Request 协作" }, { key: "CA", label: "社区活跃度" }, { key: "RM", label: "版本维护" }];
 let id = 0;
 function newMetric() { return { id: ++id, metric: "", direction: "", lower: "", upper: "", min: "", max: "" }; }
-const form = reactive({ selected: "", start: "", end: "", baselineId: "", baselineSource: "", baselineEnd: "", allowImputed: "yes", stable: "2", fast: "5", dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, [newMetric()]])) });
+const form = reactive({ mode: "single", selected: "", selectedProjects: [], start: "", end: "", baselineId: "", baselineSource: "", baselineEnd: "", allowImputed: "yes", stable: "2", fast: "5", dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, [newMetric()]])) });
 const validRuns = computed(() => props.runs.map(runFromAnalysisItem).filter(Boolean).map(run => ({ key: runIdentity(run), label: `${run.repo} · ${run.schema_version === 2 ? `${run.repository_identity.platform} · ${run.repository_identity.instance_url}` : 'GitHub（旧成果）'} · ${run.source_run_id}` })));
-const result = ref(null), loading = ref(false), error = ref(""), status = ref(""), chartRoot = ref(null);
+const results = ref([]), loading = ref(false), error = ref(""), status = ref(""), chartRoot = ref(null);
 const saving = ref(false), saveMessage = ref("");
-const observedChanges = computed(() => result.value ? describeObservedChanges(result.value.months, result.value.basis) : []);
 let generation = 0, controller = null, chart = null, disposed = false;
-function invalidate() { generation++; controller?.abort(); controller = null; loading.value = false; result.value = null; error.value = ""; status.value = ""; saveMessage.value = ""; if (chart) { chart.dispose(); chart = null; } }
+function invalidate() { generation++; controller?.abort(); controller = null; loading.value = false; results.value = []; error.value = ""; status.value = ""; saveMessage.value = ""; if (chart) { chart.dispose(); chart = null; } }
 watch([form, () => props.workspaceId, () => props.runs], invalidate, { deep: true, flush: "sync" });
 onBeforeUnmount(() => { disposed = true; invalidate(); window.removeEventListener("resize", resizeChart); });
 window.addEventListener("resize", resizeChart);
@@ -88,31 +93,36 @@ function addMetric(key) { if (form.dimensions[key].length < METRICS.length) form
 function removeMetric(key, index) { if (form.dimensions[key].length > 1) form.dimensions[key].splice(index, 1); }
 function cancel() { invalidate(); status.value = "已取消。"; }
 async function saveTrend() {
-  if (!result.value || saving.value) return;
+  if (!results.value.length || saving.value) return;
   const ticket = generation;
   saving.value = true;
   try {
-    const outcome = await saveDiagnosticHtmlArtifact(createFixedTrendHtml(result.value));
+    const outcome = await saveDiagnosticHtmlArtifact((results.value.length === 1 ? createFixedTrendHtml(results.value[0]) : createCompareFixedTrendHtml(results.value)));
     if (ticket === generation) saveMessage.value = outcome.message || ({ saved: "已保存。", downloaded: "已交给浏览器下载，请检查下载结果。", cancelled: "已取消保存。" }[outcome.status] || "保存失败。");
   } catch { if (ticket === generation) saveMessage.value = "保存失败，请重试。"; }
   finally { saving.value = false; }
 }
 async function calculate() {
-  let payload;
-  try { payload = makeTrendPayload({ workspaceId: props.workspaceId, runs: props.runs, form }); }
-  catch (failure) { result.value = null; error.value = failure.message; return; }
   invalidate();
+  let payload;
+  try { payload = (form.mode === "compare" ? makeCompareTrendPayload : makeTrendPayload)({ workspaceId: props.workspaceId, runs: props.runs, form }); }
+  catch (failure) { results.value = []; error.value = failure.message; return; }
   const ticket = generation, abort = new AbortController(); controller = abort; loading.value = true;
   try {
-    const response = await props.calculateTrend(payload, { signal: abort.signal });
+    const response = await (payload.projects ? props.calculateCompare : props.calculateTrend)(payload, { signal: abort.signal });
     if (ticket !== generation || abort.signal.aborted) return;
-    result.value = validateTrendResponse(response, payload);
+    results.value = payload.projects ? validateCompareTrendResponse(response, payload) : [validateTrendResponse(response, payload)];
     await nextTick();
     if (ticket !== generation || disposed || !chartRoot.value) return;
     chart = echarts.init(chartRoot.value);
-    chart.setOption({ tooltip: { trigger: "axis" }, grid: { left: 45, right: 20, bottom: 55, top: 20 }, xAxis: { type: "category", data: result.value.months.map(row => row.period), axisLabel: { rotate: 35 } }, yAxis: { type: "value", min: 0, max: 100 }, series: buildTrendSeries(result.value.months).map(data => ({ type: "line", connectNulls: false, showSymbol: true, itemStyle: { color: "#4169b1" }, lineStyle: { color: "#4169b1" }, data })) });
-  } catch (failure) { if (ticket === generation && !abort.signal.aborted) error.value = "趋势计算失败，请检查所选运行、月份覆盖和基期参数后重试。"; }
+    const colors = ["#4169b1", "#d05b45", "#21865b", "#a35ba2", "#b38217", "#367e90", "#9c5545", "#6860ac", "#7d8e35", "#b94e7c", "#4f83c2", "#d87b29", "#4b9879", "#8f61c5", "#ad9d32", "#439ca6", "#b57667", "#7876bc", "#879d55", "#c5759d"];
+    chart.setOption({ tooltip: { trigger: "axis" }, legend: { type: "scroll", bottom: 0 }, grid: { left: 45, right: 20, bottom: 85, top: 35 }, xAxis: { type: "category", data: results.value[0].months.map(row => row.period), axisLabel: { rotate: 35 } }, yAxis: { type: "value", min: 0, max: 100, name: "分" }, series: results.value.flatMap((item, index) => buildTrendSeries(item.months).map(data => ({ name: projectLabel(index), type: "line", connectNulls: false, showSymbol: true, itemStyle: { color: colors[index] }, lineStyle: { color: colors[index] }, data }))) });
+  } catch (failure) { if (ticket === generation && !abort.signal.aborted) { invalidate(); error.value = "趋势计算失败，请检查所选运行、月份覆盖和基期参数后重试。"; } }
   finally { if (ticket === generation) { loading.value = false; controller = null; } }
+}
+function projectLabel(index) {
+  const key = form.mode === "compare" ? form.selectedProjects[index] : form.selected;
+  return compareTrendLabel(index, validRuns.value.find(run => run.key === key)?.label || "运行身份不可用");
 }
 function number(value) { if (typeof value !== "number" || !Number.isFinite(value)) return "不可用"; const rounded = Number(value.toFixed(3)); if ([40, 60, 80].some(limit => (value < limit) !== (rounded < limit))) return String(value); return rounded === value ? String(value) : `约 ${rounded}`; }
 function metricLabel(key) { return METRICS.find(item => item[0] === key)?.[1] || key || "指标不可用"; }

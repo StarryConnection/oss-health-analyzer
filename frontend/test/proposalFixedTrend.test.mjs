@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parse, compileScript, compileTemplate } from "@vue/compiler-sfc";
 import { DIMENSIONS } from "../src/proposalBatch.js";
-import { buildTrendSeries, describeObservedChanges, makeTrendPayload, validateTrendResponse } from "../src/proposalFixedTrend.js";
+import { buildTrendSeries, describeObservedChanges, makeTrendPayload, validateTrendResponse, makeCompareTrendPayload, validateCompareTrendResponse, compareTrendLabel } from "../src/proposalFixedTrend.js";
 
 const workspaceId = "workspace-" + "a".repeat(64);
 const runs = [{ repo: "example/project", source_run_id: "run-1", schema_version: 1 }];
@@ -279,4 +279,67 @@ test("commit time basis is checked and exported as unverified historical basis",
   const html = createFixedTrendHtml(result).content;
   assert.match(html, /提交者时间/);
   assert.match(html, /历史基期提交时间口径未知，尚未核验/);
+});
+
+
+test("multi-project request and response preserve and verify project order and identity", () => {
+  const twoRuns = [...runs, { repo: "example/second", source_run_id: "run-2", schema_version: 1 }];
+  const multiForm = { ...form, selectedProjects: [form.selected, "example/second::run-2"] };
+  const payload = makeCompareTrendPayload({ workspaceId, runs: twoRuns, form: multiForm });
+  assert.equal(payload.projects.length, 2);
+  assert.equal(payload.project, undefined);
+  const first = validResponse({ ...payload, project: payload.projects[0] }).result;
+  const second = structuredClone(first);
+  second.source.repo = "example/second"; second.source.source_run_id = "run-2";
+  const response = { experimental: true, workspace_id: workspaceId, projects: [{ project_id: "project-1", result: first }, { project_id: "project-2", result: second }] };
+  assert.deepEqual(validateCompareTrendResponse(response, payload), [first, second]);
+  assert.throws(() => validateCompareTrendResponse({ ...response, projects: [...response.projects].reverse() }, payload));
+  const bad = structuredClone(response); bad.projects[1].result.source.source_run_id = "run-1";
+  assert.throws(() => validateCompareTrendResponse(bad, payload));
+  assert.throws(() => validateCompareTrendResponse({ ...response, workspace_id: "wrong" }, payload));
+  const badBasis = structuredClone(response); badBasis.projects[1].result.basis_sha256 = "d".repeat(64);
+  assert.throws(() => validateCompareTrendResponse(badBasis, payload), /不一致/);
+  const badTime = structuredClone(response); badTime.projects[1].result.source.commit_time_basis = "committed_at";
+  assert.throws(() => validateCompareTrendResponse(badTime, payload), /不一致/);
+  assert.throws(() => makeCompareTrendPayload({ workspaceId, runs: twoRuns, form: { ...multiForm, selectedProjects: [form.selected, form.selected] } }));
+  assert.throws(() => makeCompareTrendPayload({ workspaceId, runs: twoRuns, form: { ...multiForm, selectedProjects: [form.selected] } }));
+  assert.throws(() => makeCompareTrendPayload({ workspaceId, runs: twoRuns, form: { ...multiForm, selectedProjects: Array.from({length: 21}, (_, i) => String(i)) } }));
+});
+
+
+test("multi-project offline report retains all evidence and escapes each project", async () => {
+  const { createCompareFixedTrendHtml } = await import("../src/proposalFixedTrend.js");
+  const payload = makeTrendPayload(args);
+  const one = validateTrendResponse(validResponse(payload), payload);
+  const two = structuredClone(one);
+  two.source.repo = '<img src=x onerror="alert(1)">';
+  two.source.repository_identity = { platform: 'gitlab', instance_url: 'https://example.test/<script>' };
+  two.basis.baseline_source = '<script>alert(1)</script>';
+  two.months[1].trend.reason = "quality_changed";
+  two.months[1].imputed_dimensions = ["DA"];
+  const report = createCompareFixedTrendHtml([one, two]);
+  assert.equal(report.filename, "fixed-history-trend-comparison.html");
+  assert.match(report.content, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
+  assert.match(report.content, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.match(report.content, /平台 GitHub（旧成果）/);
+  assert.match(report.content, /平台 gitlab · https:\/\/example\.test\/&lt;script&gt;/);
+  assert.doesNotMatch(report.content, /<img|<script/i);
+  assert.match(report.content, /quality_changed/);
+  assert.match(report.content, /DA/);
+  assert.match(report.content, /example\/project/);
+  assert.match(report.content, /来源摘要/);
+  assert.match(report.content, /基期参数与来源证据/);
+  assert.match(report.content, /Content-Security-Policy/);
+  assert.throws(() => createCompareFixedTrendHtml([one]));
+});
+
+
+test("comparison labels distinguish identical displayed runs and preserve platform and instance", () => {
+  const identical = "owner/repo · gitlab · https://example.test · run-1";
+  assert.notEqual(compareTrendLabel(0, identical), compareTrendLabel(1, identical));
+  assert.match(compareTrendLabel(0, identical), /gitlab · https:\/\/example\.test/);
+  assert.match(compareTrendLabel(1, "owner/repo · GitHub（旧成果） · run-1"), /GitHub（旧成果）/);
+  const source = readFileSync(new URL("../src/components/ProposalFixedTrendPanel.vue", import.meta.url), "utf8");
+  assert.match(source, /projectLabel\(resultIndex\)/);
+  assert.match(source, /name: projectLabel\(index\)/);
 });

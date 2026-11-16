@@ -46,6 +46,31 @@ export function makeTrendPayload({ workspaceId, runs, form }) {
     dimensions, allow_imputed: form.allowImputed === "yes", stable_threshold: stable, fast_decline_threshold: fast };
 }
 
+// Prefix the selected run's platform/instance label with a unique ordinal.
+export function compareTrendLabel(index, runLabel) {
+  return `项目 ${index + 1} · ${runLabel}`;
+}
+
+export function makeCompareTrendPayload({ workspaceId, runs, form }) {
+  const selected = form.selectedProjects;
+  if (!Array.isArray(selected) || selected.length < 2 || selected.length > 20 || new Set(selected).size !== selected.length) throw new Error("请选择 2 至 20 个不同的运行。");
+  const payloads = selected.map(key => makeTrendPayload({ workspaceId, runs, form: { ...form, selected: key } }));
+  const projects = payloads.map((payload, index) => ({ ...payload.project, project_id: `project-${index + 1}` }));
+  const { project, ...common } = payloads[0];
+  return { ...common, projects };
+}
+
+export function validateCompareTrendResponse(response, payload) {
+  if (response?.experimental !== true || response.workspace_id !== payload.workspace_id || !Array.isArray(response.projects) || response.projects.length !== payload.projects.length) throw new Error("对比结果结构或工作区不匹配。");
+  const results = response.projects.map((entry, index) => {
+    const project = payload.projects[index];
+    if (!entry || entry.project_id !== project.project_id) throw new Error("对比结果项目身份不匹配。");
+    return validateTrendResponse({ experimental: response.experimental, workspace_id: response.workspace_id, project_id: entry.project_id, result: entry.result }, { ...payload, project });
+  });
+  if (results.some(result => result.basis_sha256 !== results[0].basis_sha256 || (usesCommitMetrics(payload.dimensions) && result.source.commit_time_basis !== results[0].source.commit_time_basis))) throw new Error("对比结果的基期摘要或提交时间口径不一致。");
+  return results;
+}
+
 // These checks reject inconsistent response fields; they do not authenticate the
 // service or independently certify floating-point calculations or provenance.
 const finite = value => typeof value === "number" && Number.isFinite(value);
@@ -200,11 +225,26 @@ export function validateTrendResponse(response, payload) {
 export function createFixedTrendHtml(result) {
   if (!result || !Array.isArray(result.months) || !result.source || !result.basis || !result.thresholds) throw new Error("没有可导出的趋势结果。");
   const escape = value => String(value ?? "不可用").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+  const identity = result.source.repository_identity;
+  const platformLabel = identity ? `${identity.platform} · ${identity.instance_url}` : "GitHub（旧成果）";
   const detail = value => escape(JSON.stringify(value, null, 2));
   const trendLabel = value => ({ unknown: "未知", up: "上升", stable: "稳定", slow_decline: "缓慢下降", fast_decline: "快速下降" })[value] || "未知";
   const qualityLabel = value => ({ observed: "原始值", missing_filled_zero: "缺失补零", negative_filled_zero: "负值补零" })[value] || "未知";
   const rows = result.months.map(row => `<tr><th>${escape(row.period)}</th><td>${escape(row.score)}</td><td>${escape(row.level)}</td><td>${escape(trendLabel(row.trend?.trend))}</td><td>${escape(row.trend?.change)}</td><td>${row.high_risk === null ? "未知" : row.high_risk ? "是" : "否"}</td><td>${escape((row.imputed_dimensions || []).join("、") || "无")}</td></tr>`).join("");
   const monthly = result.months.map(row => `<section><h3>${escape(row.period)}</h3>${DIMENSIONS.map(key => `<h4>${key} · 得分 ${escape(row.dimensions?.[key]?.score)} · 质量 ${escape(qualityLabel(row.dimensions?.[key]?.quality))}</h4><table><thead><tr><th>指标</th><th>原值</th><th>质量</th><th>补零后</th><th>裁剪后</th><th>变换后</th><th>得分</th><th>不可用原因</th></tr></thead><tbody>${(row.metrics?.[key] || []).map(item => `<tr><td>${escape(METRICS.find(([id]) => id === item.metric)?.[1] || item.metric)}</td><td>${escape(item.normalization?.original)}</td><td>${escape(qualityLabel(item.normalization?.quality))}</td><td>${escape(item.normalization?.filled)}</td><td>${escape(item.normalization?.clipped)}</td><td>${escape(item.normalization?.transformed)}</td><td>${escape(item.normalization?.score)}</td><td>${escape(item.normalization?.unavailable_reason)}</td></tr>`).join("")}</tbody></table>`).join("")}<p>不可用原因：${escape(row.unavailable_reason)}；趋势不可用原因：${escape(row.trend?.reason)}</p></section>`).join("");
-  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>固定历史基期趋势探索</title><style>body{font:15px/1.6 sans-serif;margin:2rem;max-width:1100px;color:#1d2d42;overflow-wrap:anywhere}table{display:block;overflow-x:auto;border-collapse:collapse;width:100%;margin:1rem 0}th,td{border:1px solid #cbd5e1;padding:.4rem;text-align:left;white-space:nowrap}pre{white-space:pre-wrap;overflow-wrap:anywhere}section{margin:2rem 0}@media print{body{margin:0}section{break-inside:avoid}}</style></head><body><h1>固定历史基期趋势探索</h1><p>单项目逐月探索，基期名称、来源与截止月由使用者声明，尚未认证。阈值仅供探索，未经实测校准；评分准确性和原因未验证。补零可能影响结果，逆向指标补零可能得到高分。</p><p>仓库 ${escape(result.source.repo)}；运行 ${escape(result.source.source_run_id)}；提交时间口径 ${escape(commitTimeBasisLabel(result.source.commit_time_basis))}；基期 ${escape(result.basis.baseline_id)}；来源 ${escape(result.basis.baseline_source)}；截止月 ${escape(result.basis.baseline_end)}。</p><p>稳定阈值 ${escape(result.thresholds.stable)}；快速下降阈值 ${escape(result.thresholds.fast_decline)} 分/月；允许补零参与总分：${result.basis.allow_imputed ? "是" : "否"}。</p><p>基期摘要 ${escape(result.basis_sha256)}；来源摘要 ${escape(result.source.summary_sha256)}；指标摘要 ${escape(result.source.metrics_sha256)}。覆盖不证明指标适用或评分准确。</p><h2>逐月汇总</h2><table><thead><tr><th>月份</th><th>综合分</th><th>等级</th><th>趋势</th><th>变化</th><th>高风险</th><th>补零维度</th></tr></thead><tbody>${rows}</tbody></table><h2>逐月维度及指标质量</h2>${monthly}<h2>基期参数与来源证据</h2><pre>${detail({ basis: result.basis, source: result.source, thresholds: result.thresholds, limitations: result.limitations ?? [] })}</pre><p>缺失值不等于零；不可比月份不能推断变化原因。历史基期提交时间口径未知，尚未核验，不能认定与当前成果一致。来源证据与基期声明不构成认证。</p></body></html>`;
+  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>固定历史基期趋势探索</title><style>body{font:15px/1.6 sans-serif;margin:2rem;max-width:1100px;color:#1d2d42;overflow-wrap:anywhere}table{display:block;overflow-x:auto;border-collapse:collapse;width:100%;margin:1rem 0}th,td{border:1px solid #cbd5e1;padding:.4rem;text-align:left;white-space:nowrap}pre{white-space:pre-wrap;overflow-wrap:anywhere}section{margin:2rem 0}@media print{body{margin:0}section{break-inside:avoid}}</style></head><body><h1>固定历史基期趋势探索</h1><p>单项目逐月探索，基期名称、来源与截止月由使用者声明，尚未认证。阈值仅供探索，未经实测校准；评分准确性和原因未验证。补零可能影响结果，逆向指标补零可能得到高分。</p><p>平台 ${escape(platformLabel)}；仓库 ${escape(result.source.repo)}；运行 ${escape(result.source.source_run_id)}；提交时间口径 ${escape(commitTimeBasisLabel(result.source.commit_time_basis))}；基期 ${escape(result.basis.baseline_id)}；来源 ${escape(result.basis.baseline_source)}；截止月 ${escape(result.basis.baseline_end)}。</p><p>稳定阈值 ${escape(result.thresholds.stable)}；快速下降阈值 ${escape(result.thresholds.fast_decline)} 分/月；允许补零参与总分：${result.basis.allow_imputed ? "是" : "否"}。</p><p>基期摘要 ${escape(result.basis_sha256)}；来源摘要 ${escape(result.source.summary_sha256)}；指标摘要 ${escape(result.source.metrics_sha256)}。覆盖不证明指标适用或评分准确。</p><h2>逐月汇总</h2><table><thead><tr><th>月份</th><th>综合分</th><th>等级</th><th>趋势</th><th>变化</th><th>高风险</th><th>补零维度</th></tr></thead><tbody>${rows}</tbody></table><h2>逐月维度及指标质量</h2>${monthly}<h2>基期参数与来源证据</h2><pre>${detail({ basis: result.basis, source: result.source, thresholds: result.thresholds, limitations: result.limitations ?? [] })}</pre><p>缺失值不等于零；不可比月份不能推断变化原因。历史基期提交时间口径未知，尚未核验，不能认定与当前成果一致。来源证据与基期声明不构成认证。</p></body></html>`;
   return { format: "html", filename: "fixed-history-trend.html", mimeType: "text/html;charset=utf-8", content: html };
+}
+
+// Only validated results from the same compare request may be passed here.
+export function createCompareFixedTrendHtml(results) {
+  if (!Array.isArray(results) || results.length < 2 || results.length > 20) throw new Error("没有可导出的多项目趋势结果。");
+  const reports = results.map(createFixedTrendHtml);
+  const first = reports[0].content;
+  const head = first.slice(0, first.indexOf("<body>") + 6).replace("<title>固定历史基期趋势探索</title>", "<title>多项目固定历史基期趋势对比</title>");
+  const sections = reports.map((report, index) => {
+    const body = report.content.slice(report.content.indexOf("<body>") + 6, report.content.lastIndexOf("</body>"));
+    return `<article><h1>项目 ${index + 1}</h1>${body}</article>`;
+  }).join("");
+  return { format: "html", filename: "fixed-history-trend-comparison.html", mimeType: "text/html;charset=utf-8", content: `${head}<h1>多项目固定历史基期趋势对比</h1><p>各项目使用相同的基期和参数，以下逐项列出来源、逐月状态与指标明细。基期为使用者声明，未经认证；阈值仅供探索。</p>${sections}</body></html>` };
 }

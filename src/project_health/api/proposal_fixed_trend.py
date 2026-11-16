@@ -30,10 +30,9 @@ class FrozenMetric(BaseModel):
     reference_max: float
 
 
-class FixedTrendRequest(BaseModel):
+class FixedTrendParameters(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
     workspace_id: Annotated[StrictStr, Field(pattern=r"^workspace-[a-f0-9]{64}$")]
-    project: ProjectSelection
     start_period: Annotated[StrictStr, Field(min_length=7, max_length=7)]
     end_period: Annotated[StrictStr, Field(min_length=7, max_length=7)]
     baseline_id: Annotated[StrictStr, Field(min_length=1, max_length=256)]
@@ -43,6 +42,14 @@ class FixedTrendRequest(BaseModel):
     allow_imputed: StrictBool
     stable_threshold: float
     fast_decline_threshold: float
+
+
+class FixedTrendRequest(FixedTrendParameters):
+    project: ProjectSelection
+
+
+class FixedTrendCompareRequest(FixedTrendParameters):
+    projects: Annotated[list[ProjectSelection], Field(min_length=2, max_length=20)]
 
 
 def _evaluate_in_workspace(body: FixedTrendRequest, workspace_root: Path) -> dict:
@@ -71,7 +78,37 @@ def _evaluate_in_workspace(body: FixedTrendRequest, workspace_root: Path) -> dic
         raise HTTPException(status_code=400, detail="invalid or unavailable fixed trend") from exc
 
 
-def _evaluate_guarded(body: FixedTrendRequest, runtime) -> dict:
+def _evaluate_compare_in_workspace(body: FixedTrendCompareRequest, root: Path) -> dict:
+    projects = body.projects
+    ids = [item.project_id for item in projects]
+    if len(set(ids)) != len(ids):
+        raise HTTPException(status_code=400, detail="invalid or unavailable fixed trend comparison")
+    common = body.model_dump(exclude={"projects"})
+    results = []
+    identities, paths = set(), {}
+    for item in projects:
+        single = FixedTrendRequest.model_validate({**common, "project": item.model_dump()})
+        evaluated = _evaluate_in_workspace(single, root)
+        source = evaluated["result"]["source"]
+        identity = source["repository_identity"]
+        key = ((identity["platform"], identity["instance_url"], identity["remote_id"])
+               if identity else ("legacy", source["repo"].casefold()))
+        path_key = source["repo"].casefold()
+        kind = "v2" if identity else "legacy"
+        if key in identities or (path_key in paths and paths[path_key] != kind):
+            raise HTTPException(status_code=400, detail="invalid or unavailable fixed trend comparison")
+        identities.add(key)
+        paths[path_key] = kind
+        results.append({"project_id": evaluated["project_id"], "result": evaluated["result"]})
+    if any(metric.metric in {"commit_count", "commit_frequency_per_day"}
+           for metrics in body.dimensions.values() for metric in metrics):
+        bases = {row["result"]["source"].get("commit_time_basis") for row in results}
+        if len(bases) != 1 or not bases.issubset({"authored_with_committer_fallback", "committed_at"}):
+            raise HTTPException(status_code=400, detail="invalid or unavailable fixed trend comparison")
+    return {"experimental": True, "workspace_id": body.workspace_id, "projects": results}
+
+
+def _evaluate_guarded(body: FixedTrendRequest | FixedTrendCompareRequest, runtime) -> dict:
     with runtime._activation_lock:
         if runtime._stopping:
             raise HTTPException(status_code=409, detail="workspace changing")
@@ -88,14 +125,15 @@ def _evaluate_guarded(body: FixedTrendRequest, runtime) -> dict:
         identity = "workspace-" + hashlib.sha256(("v1\n" + os.path.normcase(str(Path(root).resolve())) + "\n" + backend).encode("utf-8")).hexdigest()
         if body.workspace_id != identity:
             raise HTTPException(status_code=409, detail="workspace identity changed")
+        if isinstance(body, FixedTrendCompareRequest):
+            return _evaluate_compare_in_workspace(body, Path(root))
         return _evaluate_in_workspace(body, Path(root))
 
 
 def create_proposal_fixed_trend_router(runtime) -> APIRouter:
     router = APIRouter()
 
-    @router.post("/proposal/fixed-trend")
-    async def fixed_trend(request: Request) -> dict:
+    async def parse_request(request: Request, model):
         try:
             raw = bytearray()
             async for chunk in request.stream():
@@ -104,11 +142,21 @@ def create_proposal_fixed_trend_router(runtime) -> APIRouter:
                 raw.extend(chunk)
             payload = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object,
                                  parse_constant=lambda _: (_ for _ in ()).throw(ValueError("invalid number")))
-            body = FixedTrendRequest.model_validate(payload)
+            body = model.model_validate(payload)
         except HTTPException:
             raise
         except (ValueError, TypeError, UnicodeError, RecursionError):
             raise HTTPException(status_code=400, detail="invalid fixed trend request") from None
+        return body
+
+    @router.post("/proposal/fixed-trend")
+    async def fixed_trend(request: Request) -> dict:
+        body = await parse_request(request, FixedTrendRequest)
+        return await run_in_threadpool(_evaluate_guarded, body, runtime)
+
+    @router.post("/proposal/fixed-trend/compare")
+    async def compare_fixed_trends(request: Request) -> dict:
+        body = await parse_request(request, FixedTrendCompareRequest)
         return await run_in_threadpool(_evaluate_guarded, body, runtime)
 
     return router

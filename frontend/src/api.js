@@ -291,6 +291,12 @@ export function calculateProposalFixedTrend(payload, { signal } = {}) {
   });
 }
 
+export function calculateProposalFixedTrendCompare(payload, { signal } = {}) {
+  return requestControlJson("/proposal/fixed-trend/compare", {
+    method: "POST", payload, signal, timeoutMs: CURATED_OPERATION_TIMEOUT_MS
+  });
+}
+
 function repositoryRunPath(repositoryId, runId, resource) {
   return (
     "/repositories/" + encodeURIComponent(repositoryId) +
