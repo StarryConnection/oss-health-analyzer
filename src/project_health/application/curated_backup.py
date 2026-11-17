@@ -343,7 +343,7 @@ def _select_runs(selections: Sequence[Mapping[str, Any]]) -> tuple[_SelectedRun,
                 repository_identity = validate_repository_identity(value["repository_identity"])
             except (TypeError, ValueError) as exc:
                 raise CuratedBackupError("invalid_selection", "v2运行身份无效") from exc
-            if repository_identity["platform"] not in {"gitee", "gitlab"}:
+            if repository_identity["platform"] not in {"github", "gitee", "gitlab"}:
                 raise CuratedBackupError("invalid_selection", "仅支持已验证的v2平台运行")
             if repo != repository_identity["path"]:
                 raise CuratedBackupError("invalid_selection", "运行路径与v2身份不一致")

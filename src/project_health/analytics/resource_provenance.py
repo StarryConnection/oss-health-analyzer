@@ -147,7 +147,7 @@ def validate_resource_provenance_extension(
                 entry["reason_code"] = reason_code
         elif source == "page_resumed":
             fields = {"source", "schema_version", "request", "request_sha256", "checkpoint_index_sha256", "output_sha256", "page_count", "first_observed_at", "last_observed_at", "origin_run_ids", "source_run_id", "limitation"}
-            if target_identity is not None or name != "commits" or set(raw_entry) != fields or type(raw_entry["schema_version"]) is not int or raw_entry["schema_version"] != 1:
+            if name != "commits" or set(raw_entry) != fields or type(raw_entry["schema_version"]) is not int or raw_entry["schema_version"] != 1:
                 raise ResourceProvenanceError("invalid page provenance")
             request = raw_entry["request"]
             request_fields = {"version", "platform", "api_url", "auth", "visibility", "repository_id", "repository_path", "resource", "window_start", "window_end_exclusive", "per_page", "max_pages", "initial_url"}
@@ -159,7 +159,7 @@ def validate_resource_provenance_extension(
                 raise ResourceProvenanceError("invalid page repository")
             if repo is not None and (not isinstance(repo, str) or request["repository_path"].casefold() != repo.casefold()):
                 raise ResourceProvenanceError("page repository mismatch")
-            if target_identity is not None and (target_identity["platform"] != "github" or target_identity["remote_id"] != request["repository_id"] or target_identity["path"] != request["repository_path"]):
+            if target_identity is not None and (target_identity["platform"] != "github" or target_identity["instance_url"] != "https://github.com" or target_identity["visibility"] != "public" or target_identity["remote_id"] != request["repository_id"] or target_identity["path"].casefold() != request["repository_path"]):
                 raise ResourceProvenanceError("page repository mismatch")
             if type(request["per_page"]) is not int or not 1 <= request["per_page"] <= 100 or type(request["max_pages"]) is not int or not 1 <= request["max_pages"] <= 1000000:
                 raise ResourceProvenanceError("invalid page bounds")
@@ -395,8 +395,25 @@ def validate_raw_resource_provenance_with_pages(manifest: Mapping[str, Any], raw
 def _validate_page_provenance(manifest: Mapping[str, Any], directory: Path, entry: Mapping[str, Any], stats: Mapping[str, Any], current_run_id: str) -> bytes:
     from project_health.ingestion.github_page_checkpoint import GitHubPageCheckpointV4, PageCheckpointError
     from project_health.ingestion.github_commit_page_rebuild import build_public_commit_request, rebuild_commit_pages
-    if manifest.get("schema_version", 1) != 1:
+    schema = manifest.get("schema_version", 1)
+    if schema not in (1, 2) or type(schema) is not int:
         raise ResourceProvenanceError("unsupported page manifest")
+    if schema == 2:
+        validate_resource_provenance_extension(manifest["resource_provenance"], repository_identity=manifest.get("repository_identity"), repo=manifest.get("repo"))
+        try:
+            identity = validate_repository_identity(manifest.get("repository_identity"))
+        except (TypeError, ValueError) as exc:
+            raise ResourceProvenanceError("invalid v2 page identity") from exc
+        if (identity["platform"] != "github" or identity["instance_url"] != "https://github.com" or identity["visibility"] != "public" or identity["path"] != manifest.get("repo") or manifest.get("status") != "partial_failure"):
+            raise ResourceProvenanceError("invalid v2 page identity or status")
+        resources = manifest.get("resources")
+        if not isinstance(resources, Mapping):
+            raise ResourceProvenanceError("invalid v2 page resource statuses")
+        for name in ("commits", "issues", "pull_requests", "contributors", "releases"):
+            item = resources.get(name)
+            reason = "pagination_drift_unknown" if name == "commits" else "pagination_completion_unverified"
+            if not isinstance(item, Mapping) or item.get("status") != "incomplete" or item.get("end_reached") is not False or item.get("reason") != reason:
+                raise ResourceProvenanceError("invalid v2 page resource statuses")
     detail, params, window = manifest.get("repository_detail"), manifest.get("collection_parameters"), manifest.get("window")
     if not isinstance(detail, Mapping) or set(detail) != {"id", "full_name", "private"} or detail["private"] is not False or not isinstance(detail["full_name"], str) or not isinstance(manifest.get("repo"), str) or detail["full_name"].casefold() != manifest["repo"].casefold() or type(detail["id"]) not in (int, str):
         raise ResourceProvenanceError("invalid page repository detail")
@@ -406,6 +423,11 @@ def _validate_page_provenance(manifest: Mapping[str, Any], directory: Path, entr
         start = _validate_timestamp(window["start"], "window start")
         end = _validate_timestamp(window["end_exclusive"], "window end")
         expected = build_public_commit_request(repo_id=detail["id"], repo=detail["full_name"], window_start=start, window_end=end, per_page=params["per_page"], max_pages=params["max_pages"])
+        if schema == 2 and (identity["remote_id"] != expected["repository_id"] or identity["path"].casefold() != expected["repository_path"]):
+            raise ValueError("identity mismatch")
+        from datetime import timedelta
+        if schema == 2 and (date.fromisoformat(manifest["since"]) != start.date() or date.fromisoformat(manifest["until"]) + timedelta(days=1) != end.date() or start.hour or start.minute or start.second or start.microsecond or end.hour or end.minute or end.second or end.microsecond):
+            raise ValueError("window mismatch")
         if expected != entry["request"] or manifest.get("api_url") != "https://api.github.com":
             raise ValueError("request mismatch")
         encoded = json.dumps(expected, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
@@ -438,7 +460,10 @@ def _validate_page_provenance(manifest: Mapping[str, Any], directory: Path, entr
                 or stats.get("skipped") != state["stats"]["fetched"] - written
                 or any(type(stats.get(key)) is not int for key in ("written", "requests", "fetched", "skipped"))):
             raise ValueError("page output mismatch")
-        _require_complete_resource(stats, 1, "commits")
+        if schema == 1:
+            _require_complete_resource(stats, 1, "commits")
+        elif stats.get("status") != "incomplete" or stats.get("end_reached") is not False or stats.get("reason") != "pagination_drift_unknown" or stats.get("pages") != len(pages):
+            raise ValueError("invalid partial page status")
         if checkpoint._read_file(checkpoint.filename) != index_before or checkpoint.load() != state or checkpoint._read_file(RESOURCE_FILENAMES["commits"]) != actual:
             raise ValueError("page evidence changed")
         return actual

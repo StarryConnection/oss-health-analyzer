@@ -131,7 +131,7 @@ class ArchiveRunRequest(BaseModel):
                 raise ValueError("v1 selection cannot carry a v2 identity")
         else:
             identity = validate_repository_identity(self.repository_identity)
-            if identity["platform"] not in {"gitee", "gitlab"} or identity["path"] != self.repo:
+            if identity["platform"] not in {"github", "gitee", "gitlab"} or identity["path"] != self.repo:
                 raise ValueError("repository identity does not match this run")
         return self
 

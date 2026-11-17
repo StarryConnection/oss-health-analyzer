@@ -329,8 +329,6 @@ def calculate_metrics(
 
     source_dir = Path(input_dir)
     metadata = _read_source_metadata(source_dir)
-    if (metadata.source or {}).get("resource_provenance", {}).get("resources", {}).get("commits", {}).get("source") == "page_resumed":
-        raise MetricsError("page-resumed commits are pending partial-metrics support")
     missing_files = [
         filename
         for filename in RESOURCE_FILES.values()
@@ -380,11 +378,32 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
     provenance = manifest.get("resource_provenance")
     provenance_resources = provenance.get("resources") if isinstance(provenance, Mapping) else None
     commits_provenance = provenance_resources.get("commits") if isinstance(provenance_resources, Mapping) else None
-    if isinstance(commits_provenance, Mapping) and commits_provenance.get("source") == "page_resumed":
-        raise MetricsError("page-resumed commits are pending partial-metrics support")
+    page_resumed = isinstance(commits_provenance, Mapping) and commits_provenance.get("source") == "page_resumed"
     repo = manifest.get("repo")
     source_run_id = manifest.get("source_run_id")
     schema_version = manifest.get("schema_version", 1)
+    collection = manifest.get("source_collection")
+    if isinstance(collection, Mapping) and any(
+        isinstance(item, Mapping)
+        and item.get("reason") in ("pagination_drift_unknown", "pagination_completion_unverified")
+        for item in collection.values()
+    ) and not page_resumed:
+        raise MetricsError("page-resumed source provenance is missing")
+    if page_resumed and not (
+        type(schema_version) is int and schema_version == 2
+        and manifest.get("source_status") == "partial_failure"
+        and isinstance(manifest.get("source_collection"), Mapping)
+        and all(
+            isinstance(manifest["source_collection"].get(name), Mapping)
+            and manifest["source_collection"][name].get("status") == "incomplete"
+            and manifest["source_collection"][name].get("end_reached") is False
+            and manifest["source_collection"][name].get("reason") == (
+                "pagination_drift_unknown" if name == "commits" else "pagination_completion_unverified"
+            )
+            for name in RESOURCE_FILES
+        )
+    ):
+        raise MetricsError("page-resumed commits are pending partial-metrics support")
     if isinstance(schema_version, bool) or schema_version not in {1, 2}:
         raise MetricsError("source manifest schema_version is unsupported")
     if manifest.get("status") != "success":

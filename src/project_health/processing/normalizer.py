@@ -70,11 +70,23 @@ def process_run(
     destination_root = Path(output_root)
     metadata = _read_source_metadata(source_dir)
 
-    # Schema v1 metrics require integer counts and cannot yet express partial
-    # page-resumed resources. Do not publish processed runs that downstream
-    # consumers could mistake for complete, even if a manifest says success.
     if (metadata.resource_provenance or {}).get("resources", {}).get("commits", {}).get("source") == "page_resumed":
-        raise ProcessingError("page-resumed commits are pending partial-metrics support")
+        if not (
+            metadata.schema_version == 2
+            and metadata.source_status == "partial_failure"
+            and metadata.collection_evidence is not None
+            and all(
+                isinstance(metadata.collection_evidence.get(name), Mapping)
+                and metadata.collection_evidence[name].get("status") == "incomplete"
+                and metadata.collection_evidence[name].get("end_reached") is False
+                and metadata.collection_evidence[name].get("reason") == (
+                    "pagination_drift_unknown" if name == "commits" else "pagination_completion_unverified"
+                )
+                for name in RESOURCE_FILES
+            )
+            and type(metadata.verified_commits_bytes) is bytes
+        ):
+            raise ProcessingError("page-resumed commits are pending partial-metrics support")
 
     missing_files = [
         filename

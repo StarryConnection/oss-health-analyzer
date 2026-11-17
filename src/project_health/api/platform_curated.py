@@ -51,8 +51,21 @@ def validate_summary_v2(summary: Mapping[str, Any], *, expected_repo: str | None
         validate_source(summary["source"], repository_identity=summary.get("repository_identity"), repo=summary.get("repo"))
     except (ValueError, TypeError) as exc:
         raise curated.CuratedDataError(500, "platform source or identity is invalid") from exc
+    if identity["platform"] == "github":
+        source = summary["source"]
+        page = source.get("resource_provenance", {}).get("resources", {}).get("commits", {})
+        resources = source["resources"]
+        if page.get("source") != "page_resumed" or any(
+            resources[name]["collection"].get("status") != "incomplete"
+            or resources[name]["collection"].get("end_reached") is not False
+            or resources[name]["collection"].get("reason") != (
+                "pagination_drift_unknown" if name == "commits" else "pagination_completion_unverified"
+            )
+            for name in ("commits", "issues", "pull_requests", "contributors", "releases")
+        ):
+            _invalid("GitHub v2 page source must remain incomplete")
     if (summary.get("schema_version") != 2 or summary["source"].get("schema_version") != 2
-            or identity["platform"] not in {"gitee", "gitlab"} or summary["repo"] != identity["path"]
+            or identity["platform"] not in {"github", "gitee", "gitlab"} or summary["repo"] != identity["path"]
             or (expected_repo is not None and summary["repo"] != expected_repo)
             or (expected_run_id is not None and summary["source_run_id"] != expected_run_id)
             or (expected_repository_dir is not None and identity["repository_id"] != expected_repository_dir)):

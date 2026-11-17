@@ -39,6 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="maximum pages per resource (default: 100)",
     )
     parser.add_argument("--public-commit-pages", action="store_true", help="enable experimental anonymous public commits page checkpoints")
+    parser.add_argument("--page-resume-v2", action="store_true", help="emit partial v2 provenance for public commit pages")
     parser.add_argument("--resume-commit-run", type=Path, help="explicit prior v4 checkpoint run")
     return parser
 
@@ -59,6 +60,8 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         parser.error(str(exc))
 
+    if args.page_resume_v2 and not args.public_commit_pages:
+        parser.error("--page-resume-v2 requires --public-commit-pages")
     if args.resume_commit_run is not None and not args.public_commit_pages:
         parser.error("--resume-commit-run requires --public-commit-pages")
     if args.public_commit_pages:
@@ -78,7 +81,7 @@ def main(argv: list[str] | None = None) -> int:
             token=token,
         )
         collector = RepositoryCollector(client)
-        run_dir = (collector.collect(request, public_commit_pages=True, resume_commit_run=args.resume_commit_run)
+        run_dir = (collector.collect(request, public_commit_pages=True, resume_commit_run=args.resume_commit_run, page_resume_v2=args.page_resume_v2)
                    if args.public_commit_pages else collector.collect(request))
     except (GitHubApiError, OSError, ValueError) as exc:
         message = sanitize_error_message(
@@ -89,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Collection failed: {message}", file=sys.stderr)
         return 1
 
-    print(f"Collection completed (page provenance verification pending): {run_dir}" if args.public_commit_pages else f"Collection completed: {run_dir}")
+    print(f"Collection completed (partial v2): {run_dir}" if args.page_resume_v2 else f"Collection completed (page provenance verification pending): {run_dir}" if args.public_commit_pages else f"Collection completed: {run_dir}")
     return 0
 
 

@@ -120,7 +120,10 @@ class RepositoryCollector:
         cancel_requested: Callable[[], bool] | None = None,
         public_commit_pages: bool = False,
         resume_commit_run: Path | None = None,
+        page_resume_v2: bool = False,
     ) -> Path:
+        if page_resume_v2 and not public_commit_pages:
+            raise ValueError("v2 requires explicit public page mode")
         if resume_commit_run is not None and not public_commit_pages:
             raise ValueError("commit resume requires explicit public page mode")
         if public_commit_pages and (self.client.base_url != "https://api.github.com" or getattr(self.client, "token", None)):
@@ -156,6 +159,9 @@ class RepositoryCollector:
                 if request_descriptor is None or repository_detail.get("private") is not False:
                     raise GitHubApiError("commit page mode requires a verified public repository")
                 manifest["repository_detail"] = {"id": repository_detail["id"], "full_name": repository_detail["full_name"], "private": False}
+                if page_resume_v2:
+                    manifest.update(schema_version=2, repository_identity=request_descriptor["repository_identity"])
+                    manifest["resources"]["repository"] = {"path": None, "requests": 1, "pages": 1, "fetched": 1, "written": 0, "skipped": 0, "status": "complete", "end_reached": True, "time_field": None, "snapshot_at": started_at}
                 manifest["collection_parameters"] = {"per_page": request.per_page, "max_pages": request.max_pages}
                 storage.write_manifest(manifest)
             reuse_source = None
@@ -182,7 +188,7 @@ class RepositoryCollector:
                     "eligible": False,
                     "reason_code": descriptor_error or "source_contract_missing",
                 }
-                if request_descriptor is not None and reuse_source_run is not None and not (public_commit_pages and resource == "commits"):
+                if request_descriptor is not None and reuse_source_run is not None and not page_resume_v2 and not (public_commit_pages and resource == "commits"):
                     try:
                         reuse_decision = _try_reuse_resource(
                             reuse_source,
@@ -263,8 +269,10 @@ class RepositoryCollector:
                     raise
 
                 stats["status"] = "success"
+                if page_resume_v2:
+                    stats.update(status="incomplete", pages=stats["requests"], end_reached=False, reason="pagination_drift_unknown" if resource == "commits" else "pagination_completion_unverified")
                 manifest["resources"][resource] = _public_stats(stats)
-                if request_descriptor is not None and not (public_commit_pages and resource == "commits"):
+                if request_descriptor is not None and not page_resume_v2 and not (public_commit_pages and resource == "commits"):
                     file_evidence = _measure_written_resource(storage.run_dir / filename)
                     resource_proofs[resource] = build_resource_proof(
                         request_descriptor,
@@ -280,6 +288,8 @@ class RepositoryCollector:
                 storage.write_manifest(manifest)
 
             manifest["completed_at"] = _format_timestamp(datetime.now(timezone.utc))
+            if page_resume_v2:
+                manifest["status"] = "partial_failure"
             if public_commit_pages:
                 # Publish success only after the same validator used by the
                 # normalizer verifies every page and the exact output bytes.
@@ -289,7 +299,7 @@ class RepositoryCollector:
                 )
                 if not isinstance(verified, bytes):
                     raise GitHubApiError("commit page provenance validation failed")
-            manifest["status"] = "page_resume_pending_provenance" if public_commit_pages else "success"
+            manifest["status"] = "partial_failure" if page_resume_v2 else "page_resume_pending_provenance" if public_commit_pages else "success"
             storage.write_manifest(manifest)
             return storage.run_dir
         except Exception as exc:
