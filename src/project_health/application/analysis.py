@@ -45,6 +45,8 @@ class AnalysisPlan:
     instance_id: str = "github-com"
     instance_url: str = "https://github.com"
     reuse_source_job_id: str | None = None
+    page_resume_v2: bool = False
+    resume_source_job_id: str | None = None
 
     def to_batch_config(self) -> BatchConfig:
         if self.platform != "github":
@@ -76,6 +78,10 @@ class AnalysisPlan:
             payload.update(platform=self.platform, instance_id=self.instance_id, instance_url=self.instance_url)
         if self.reuse_source_job_id is not None:
             payload["reuse_source_job_id"] = self.reuse_source_job_id
+        if self.page_resume_v2:
+            payload["page_resume_v2"] = True
+        if self.resume_source_job_id is not None:
+            payload["resume_source_job_id"] = self.resume_source_job_id
         return payload
 
 
@@ -206,11 +212,25 @@ def preflight_analysis(
     instance_id: str | None = None,
     instance_url: str | None = None,
     reuse_source_job_id: str | None = None,
+    page_resume_v2: bool = False,
+    resume_source_job_id: str | None = None,
 ) -> AnalysisPlan:
     """Validate inputs without credentials, network access, or filesystem writes."""
 
     values = [repositories] if isinstance(repositories, str) else list(repositories)
     try:
+        if type(page_resume_v2) is not bool:
+            raise AnalysisRequestError("page resume mode must be a boolean")
+        if page_resume_v2 and platform != "github":
+            raise AnalysisRequestError("page resume mode only supports public GitHub")
+        if resume_source_job_id is not None and (
+            not page_resume_v2 or reuse_source_job_id is not None
+            or not isinstance(resume_source_job_id, str)
+            or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,95}", resume_source_job_id)
+        ):
+            raise AnalysisRequestError("page resume source job ID is invalid")
+        if page_resume_v2 and reuse_source_job_id is not None:
+            raise AnalysisRequestError("page resume and resource reuse cannot be combined")
         if reuse_source_job_id is not None and (
             not isinstance(reuse_source_job_id, str)
             or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,95}", reuse_source_job_id)
@@ -251,6 +271,7 @@ def preflight_analysis(
         max_pages=config.max_pages,
         platform=platform, instance_id=selected_id, instance_url=selected_url,
         reuse_source_job_id=reuse_source_job_id,
+        page_resume_v2=page_resume_v2, resume_source_job_id=resume_source_job_id,
     )
 
 
@@ -263,13 +284,23 @@ def run_analysis(
     stage_callback: Callable[[str], None] | None = None,
     token: str | None = None,
     reuse_source_runs: Mapping[str, Path] | None = None,
+    resume_source_runs: Mapping[str, Path | None] | None = None,
+    batch_created: Callable[[str], None] | None = None,
+    run_registered: Callable[[str, str], None] | None = None,
 ) -> AnalysisResult:
     """Collect and process one validated batch into dashboard-ready results."""
 
     selected_paths = paths or AnalysisPaths()
     _check_cancelled(cancel_check)
     _emit_stage(stage_callback, "collection")
-    if plan.platform == "github":
+    if plan.page_resume_v2:
+        if token is not None or reuse_source_runs is not None:
+            raise AnalysisRequestError("public page mode requires anonymous access")
+        from .github_page_batch import collect_github_page_batch
+        batch_dir = collect_github_page_batch(plan, selected_paths.raw_root, cancel_check=cancel_check,
+                                              resume_source_runs=resume_source_runs, batch_created=batch_created,
+                                              run_registered=run_registered)
+    elif plan.platform == "github":
         kwargs = {"token": token} if token is not None else {}
         if reuse_source_runs:
             kwargs["reuse_source_runs"] = reuse_source_runs

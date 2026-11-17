@@ -196,29 +196,39 @@
               </div>
 
               <div v-if="canRetryJob(job)" class="workspace-reuse-options">
-                <label>
-                  <input type="checkbox" v-model="reuseChoices[job.job_id]"
-                    :disabled="busyJobId === job.job_id || reuseLoading[job.job_id]"
-                    @change="loadReusePreview(job)" />
-                  复用已完整资源（保留旧快照）
-                </label>
-                <p>默认重新采集。复用会创建新运行；不完整或校验失败的资源从第一页重新采集。</p>
-                <p v-if="reuseLoading[job.job_id]" role="status">正在检查本地资源证据…</p>
-                <p v-else-if="reuseErrors[job.job_id]" class="workspace-job-note error" role="alert">
-                  {{ reuseErrors[job.job_id] }}
-                </p>
-                <template v-else-if="reuseChoices[job.job_id] && reusePreviews[job.job_id]">
-                  <p>本地候选 {{ reusePreviews[job.job_id].candidate_count }} 项；尚未联网核验权限或远端参数。</p>
-                  <div v-for="item in reusePreviews[job.job_id].items" :key="item.repo">
-                    <strong>{{ item.repo }} · 原运行 {{ item.source_run_id || "未记录" }}</strong>
-                    <ul>
-                      <li v-for="resource in item.resources" :key="resource.resource">
-                        {{ coverageResourceLabel(resource.resource, job.request?.platform === "gitlab" ? "MR" : "PR") }}：{{ resource.candidate ? "完整快照候选" : "将重新采集" }}
-                        {{ resource.source_snapshot_at ? " · 原快照 " + formatTimestamp(resource.source_snapshot_at) : "" }}
-                        {{ !resource.candidate ? " · " + resourceReuseReasonLabel(resource.reason_code) : "" }}
-                      </li>
-                    </ul>
-                  </div>
+                <template v-if="job.request?.page_resume_v2 !== true">
+                  <label>
+                    <input type="checkbox" v-model="reuseChoices[job.job_id]"
+                      :disabled="busyJobId === job.job_id || reuseLoading[job.job_id] || resumeChoices[job.job_id]"
+                      @change="loadReusePreview(job)" />
+                    复用已完整资源（保留旧快照）
+                  </label>
+                  <p>默认重新采集。复用会创建新运行；不完整或校验失败的资源从第一页重新采集。</p>
+                  <p v-if="reuseLoading[job.job_id]" role="status">正在检查本地资源证据…</p>
+                  <p v-else-if="reuseErrors[job.job_id]" class="workspace-job-note error" role="alert">
+                    {{ reuseErrors[job.job_id] }}
+                  </p>
+                  <template v-else-if="reuseChoices[job.job_id] && reusePreviews[job.job_id]">
+                    <p>本地候选 {{ reusePreviews[job.job_id].candidate_count }} 项；尚未联网核验权限或远端参数。</p>
+                    <div v-for="item in reusePreviews[job.job_id].items" :key="item.repo">
+                      <strong>{{ item.repo }} · 原运行 {{ item.source_run_id || "未记录" }}</strong>
+                      <ul>
+                        <li v-for="resource in item.resources" :key="resource.resource">
+                          {{ coverageResourceLabel(resource.resource, job.request?.platform === "gitlab" ? "MR" : "PR") }}：{{ resource.candidate ? "完整快照候选" : "将重新采集" }}
+                          {{ resource.source_snapshot_at ? " · 原快照 " + formatTimestamp(resource.source_snapshot_at) : "" }}
+                          {{ !resource.candidate ? " · " + resourceReuseReasonLabel(resource.reason_code) : "" }}
+                        </li>
+                      </ul>
+                    </div>
+                  </template>
+                </template>
+                <template v-else>
+                  <label>
+                    <input type="checkbox" v-model="resumeChoices[job.job_id]"
+                      :disabled="busyJobId === job.job_id" />
+                    从已保存的提交页续传
+                  </label>
+                  <p>默认重新采集。选择续传时，已开始采集的仓库缺少有效检查点会失败；尚未开始的仓库从头采集。可取消勾选后重新采集。</p>
                 </template>
               </div>
 
@@ -236,7 +246,7 @@
                   v-if="canRetryJob(job)"
                   class="primary-button"
                   type="button"
-                  :disabled="busyJobId === job.job_id || (reuseChoices[job.job_id] && (reuseLoading[job.job_id] || !reusePreviews[job.job_id]))"
+                  :disabled="busyJobId === job.job_id || (job.request?.page_resume_v2 !== true && reuseChoices[job.job_id] && (reuseLoading[job.job_id] || !reusePreviews[job.job_id]))"
                   @click="retryJob(job)"
                 >
                   {{ busyJobId === job.job_id ? "正在创建" : "重试失败任务" }}
@@ -749,6 +759,7 @@ const jobsError = ref("");
 const expandedJobId = ref(props.focusJobId);
 const busyJobId = ref("");
 const reuseChoices = ref({});
+const resumeChoices = ref({});
 const reusePreviews = ref({});
 const reuseLoading = ref({});
 const reuseErrors = ref({});
@@ -1271,7 +1282,10 @@ async function retryJob(job) {
   actionError.value = "";
   actionMessage.value = "";
   try {
-    const created = await retryControlJob(job.job_id, { reuseCompleteResources: reuseChoices.value[job.job_id] === true });
+    const created = await retryControlJob(job.job_id, {
+      reuseCompleteResources: job.request?.page_resume_v2 !== true && reuseChoices.value[job.job_id] === true,
+      resumeCommitPages: job.request?.page_resume_v2 === true && resumeChoices.value[job.job_id] === true
+    });
     expandedJobId.value = created.job_id;
     actionMessage.value = `已创建重试任务 ${created.job_id}，原任务保持不变。`;
     await loadJobs({ silent: true });
@@ -1316,6 +1330,7 @@ watch(() => props.workspaceId, () => {
   for (const controller of reuseControllers.values()) controller.abort();
   reuseControllers.clear();
   reuseChoices.value = {};
+  resumeChoices.value = {};
   reusePreviews.value = {};
   reuseLoading.value = {};
   reuseErrors.value = {};

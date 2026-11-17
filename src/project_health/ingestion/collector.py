@@ -121,6 +121,7 @@ class RepositoryCollector:
         public_commit_pages: bool = False,
         resume_commit_run: Path | None = None,
         page_resume_v2: bool = False,
+        run_created: Callable[[Path], None] | None = None,
     ) -> Path:
         if page_resume_v2 and not public_commit_pages:
             raise ValueError("v2 requires explicit public page mode")
@@ -149,6 +150,8 @@ class RepositoryCollector:
         storage.write_manifest(manifest)
 
         try:
+            if run_created is not None:
+                run_created(storage.run_dir)
             if cancel_requested is not None and cancel_requested():
                 raise GitHubApiError("GitHub collection cancelled")
             repository_detail = self.client.get_json(

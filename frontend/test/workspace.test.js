@@ -1046,3 +1046,31 @@ test("workspace refresh preserves blocked recovery and enables both actions only
   assert.equal(uncertainReconcile.clearRecovery, false);
   assert.equal(uncertainReconcile.error, null);
 });
+
+
+test("retry options show page resume only for page-resume jobs", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { compile, createSSRApp } = await import("vue");
+  const { renderToString } = await import("@vue/server-renderer");
+  const source = await readFile(new URL("../src/components/WorkspacePanel.vue", import.meta.url), "utf8");
+  const start = source.indexOf('<div v-if="canRetryJob(job)" class="workspace-reuse-options">');
+  const end = source.indexOf('<div class="workspace-job-actions">', start);
+  assert.ok(start >= 0 && end > start);
+  const render = compile(source.slice(start, end));
+  async function options(pageResume) {
+    const app = createSSRApp({
+      data: () => ({ job: { job_id: "job", request: { page_resume_v2: pageResume } },
+        busyJobId: "", reuseChoices: {}, resumeChoices: {}, reuseLoading: {}, reuseErrors: {}, reusePreviews: {} }),
+      methods: { canRetryJob: () => true, loadReusePreview: () => {} }, render
+    });
+    return renderToString(app);
+  }
+  const resumed = await options(true);
+  assert.match(resumed, /从已保存的提交页续传/);
+  assert.match(resumed, /已开始采集的仓库缺少有效检查点会失败/);
+  assert.match(resumed, /尚未开始的仓库从头采集/);
+  assert.doesNotMatch(resumed, /复用已完整资源|保留旧快照|复用会创建新运行/);
+  const regular = await options(false);
+  assert.match(regular, /复用已完整资源/);
+  assert.doesNotMatch(regular, /从已保存的提交页续传/);
+});

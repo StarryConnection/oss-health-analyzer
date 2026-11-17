@@ -131,9 +131,11 @@ class JobRecord:
     plan: AnalysisPlan
     result: dict[str, Any] | None
     error: dict[str, str] | None
+    collection_batch_id: str | None = None
+    collection_runs: dict[str, str] | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "schema_version": 1,
             "job_id": self.job_id,
             "status": self.status,
@@ -148,6 +150,11 @@ class JobRecord:
             "result": self.result,
             "error": self.error,
         }
+        if self.collection_batch_id is not None:
+            payload["collection_batch_id"] = self.collection_batch_id
+        if self.collection_runs is not None:
+            payload["collection_runs"] = dict(self.collection_runs)
+        return payload
 
 
 JobExecutor = Callable[
@@ -191,6 +198,8 @@ class JobStore:
     def create(self, plan: AnalysisPlan, *, retry_of: str | None = None) -> JobRecord:
         if plan.reuse_source_job_id is not None and plan.reuse_source_job_id != retry_of:
             raise JobStateError("resource reuse requires a retry source")
+        if plan.resume_source_job_id is not None and plan.resume_source_job_id != retry_of:
+            raise JobStateError("page resume requires a retry source")
         if retry_of is not None:
             _validate_job_id(retry_of, error_type=JobStateError)
         with self.workspace_operation_lock():
@@ -368,14 +377,18 @@ class JobStore:
             self._write_unlocked(updated)
             return updated
 
-    def retry(self, job_id: str, *, reuse_complete_resources: bool = False) -> JobRecord:
-        if not isinstance(reuse_complete_resources, bool):
+    def retry(self, job_id: str, *, reuse_complete_resources: bool = False, resume_commit_pages: bool = False) -> JobRecord:
+        if type(reuse_complete_resources) is not bool or type(resume_commit_pages) is not bool:
             raise JobStateError("resource reuse choice must be a boolean")
         with self.workspace_operation_lock():
             with self._mutation_lock():
                 original = self._get_unlocked(job_id)
                 if original.status not in RETRYABLE_JOB_STATUSES:
                     raise JobStateError("job is not retryable")
+                if resume_commit_pages and (not original.plan.page_resume_v2 or reuse_complete_resources or original.collection_batch_id is None):
+                    raise JobStateError("no recorded public page checkpoint is available for this retry")
+                if reuse_complete_resources and original.plan.page_resume_v2:
+                    raise JobStateError("page resume and resource reuse cannot be combined")
                 repositories = _retry_repositories(original)
                 plan = preflight_analysis(
                     repositories,
@@ -385,12 +398,39 @@ class JobStore:
                     max_pages=original.plan.max_pages,
                     platform=original.plan.platform, instance_id=original.plan.instance_id, instance_url=original.plan.instance_url,
                     reuse_source_job_id=original.job_id if reuse_complete_resources else None,
+                    page_resume_v2=original.plan.page_resume_v2,
+                    resume_source_job_id=original.job_id if resume_commit_pages else None,
                 )
                 record = self._new_record(plan, retry_of=original.job_id)
                 if self._path_for(record.job_id).exists():
                     raise JobStoreError("job ID already exists")
                 self._write_unlocked(record)
                 return record
+
+    def set_collection_batch_id(self, job_id: str, batch_id: str) -> JobRecord:
+        if not isinstance(batch_id, str) or not _SAFE_ID_PATTERN.fullmatch(batch_id):
+            raise JobStateError("collection batch ID is invalid")
+        with self._mutation_lock():
+            record = self._get_unlocked(job_id)
+            if record.status != "running" or not record.plan.page_resume_v2 or record.collection_batch_id is not None:
+                raise JobStateError("collection batch cannot be recorded")
+            updated = replace(record, collection_batch_id=batch_id, updated_at=self._timestamp())
+            self._write_unlocked(updated)
+            return updated
+
+    def register_collection_run(self, job_id: str, repo: str, run_id: str) -> JobRecord:
+        if not isinstance(run_id, str) or not _SAFE_ID_PATTERN.fullmatch(run_id):
+            raise JobStateError("collection run ID is invalid")
+        with self._mutation_lock():
+            record = self._get_unlocked(job_id)
+            runs = dict(record.collection_runs or {})
+            if (record.status != "running" or not record.plan.page_resume_v2
+                    or record.collection_batch_id is None or repo not in record.plan.repositories or repo in runs):
+                raise JobStateError("collection run cannot be recorded")
+            runs[repo] = run_id
+            updated = replace(record, collection_runs=runs, updated_at=self._timestamp())
+            self._write_unlocked(updated)
+            return updated
 
     def _new_record(self, plan: AnalysisPlan, *, retry_of: str | None) -> JobRecord:
         job_id = self._id_factory()
@@ -551,8 +591,8 @@ class SerialJobRunner:
         self._wake_event.set()
         return record
 
-    def retry(self, job_id: str, *, reuse_complete_resources: bool = False) -> JobRecord:
-        record = self.store.retry(job_id, reuse_complete_resources=reuse_complete_resources)
+    def retry(self, job_id: str, *, reuse_complete_resources: bool = False, resume_commit_pages: bool = False) -> JobRecord:
+        record = self.store.retry(job_id, reuse_complete_resources=reuse_complete_resources, resume_commit_pages=resume_commit_pages)
         self._wake_event.set()
         return record
 
@@ -692,7 +732,8 @@ class SerialJobRunner:
         cancel_check: Callable[[], bool],
         stage_callback: Callable[[str], None],
     ) -> AnalysisResult:
-        token = self.credential_provider(record.plan) if self.credential_provider is not None else None
+        token = (self.credential_provider(record.plan)
+                 if self.credential_provider is not None and not record.plan.page_resume_v2 else None)
         try:
             return run_analysis(
                 record.plan,
@@ -702,6 +743,12 @@ class SerialJobRunner:
                 stage_callback=stage_callback,
                 **({"reuse_source_runs": resolve_retry_source_runs(self.store, record.plan, self.paths.raw_root)}
                    if record.plan.reuse_source_job_id is not None else {}),
+                **({"resume_source_runs": resolve_page_resume_runs(self.store, record.plan, self.paths.raw_root)}
+                   if record.plan.resume_source_job_id is not None else {}),
+                **({"batch_created": lambda batch_id: self.store.set_collection_batch_id(record.job_id, batch_id)}
+                   if record.plan.page_resume_v2 else {}),
+                **({"run_registered": lambda repo, run_id: self.store.register_collection_run(record.job_id, repo, run_id)}
+                   if record.plan.page_resume_v2 else {}),
                 **({"token": token} if token is not None or record.plan.platform != "github" else {}),
             )
         except AnalysisCancelled:
@@ -983,7 +1030,8 @@ def _record_from_payload(payload: Any) -> JobRecord:
         "result",
         "error",
     }
-    if set(payload) != expected or payload.get("schema_version") != 1:
+    if (not expected.issubset(payload) or set(payload) - expected - {"collection_batch_id", "collection_runs"}
+            or payload.get("schema_version") != 1):
         raise JobStoreError("job state schema is invalid")
 
     job_id = payload.get("job_id")
@@ -1024,10 +1072,10 @@ def _record_from_payload(payload: Any) -> JobRecord:
         "max_pages",
     }
     platform_fields = {"platform", "instance_id", "instance_url"}
-    allowed_requests = (request_fields, request_fields | platform_fields,
-                        request_fields | {"reuse_source_job_id"},
-                        request_fields | platform_fields | {"reuse_source_job_id"})
-    if not isinstance(request, Mapping) or set(request) not in allowed_requests:
+    optional_fields = {"reuse_source_job_id", "page_resume_v2", "resume_source_job_id"}
+    if (not isinstance(request, Mapping) or not request_fields.issubset(request)
+            or set(request) - request_fields - platform_fields - optional_fields
+            or (set(request) & platform_fields and not platform_fields.issubset(request))):
         raise JobStoreError("job request is invalid")
     try:
         plan = preflight_analysis(
@@ -1038,6 +1086,8 @@ def _record_from_payload(payload: Any) -> JobRecord:
             max_pages=request.get("max_pages"),
             platform=request.get("platform", "github"), instance_id=request.get("instance_id"), instance_url=request.get("instance_url"),
             reuse_source_job_id=request.get("reuse_source_job_id"),
+            page_resume_v2=request.get("page_resume_v2", False),
+            resume_source_job_id=request.get("resume_source_job_id"),
         )
     except (TypeError, ValueError) as exc:
         raise JobStoreError("job request is invalid") from exc
@@ -1047,6 +1097,25 @@ def _record_from_payload(payload: Any) -> JobRecord:
         plan.reuse_source_job_id is None or plan.reuse_source_job_id != retry_of or retry_of == job_id
     ):
         raise JobStoreError("job reuse source does not match retry identity")
+    if "resume_source_job_id" in request and (
+        plan.resume_source_job_id is None or plan.resume_source_job_id != retry_of or retry_of == job_id
+    ):
+        raise JobStoreError("page resume source does not match retry identity")
+    if "page_resume_v2" in request and request["page_resume_v2"] is not True:
+        raise JobStoreError("job page resume mode is invalid")
+    collection_batch_id = payload.get("collection_batch_id")
+    if "collection_batch_id" in payload and (
+        not plan.page_resume_v2 or not isinstance(collection_batch_id, str)
+        or not _SAFE_ID_PATTERN.fullmatch(collection_batch_id) or status == "queued"
+    ):
+        raise JobStoreError("job collection batch ID is invalid")
+    collection_runs = payload.get("collection_runs")
+    if "collection_runs" in payload and (
+        collection_batch_id is None or not isinstance(collection_runs, Mapping) or not collection_runs
+        or any(repo not in plan.repositories or not isinstance(run_id, str) or not _SAFE_ID_PATTERN.fullmatch(run_id)
+               for repo, run_id in collection_runs.items())
+    ):
+        raise JobStoreError("job collection runs are invalid")
 
     result = payload.get("result")
     if result is not None:
@@ -1108,6 +1177,8 @@ def _record_from_payload(payload: Any) -> JobRecord:
         plan=plan,
         result=result,
         error=error,
+        collection_batch_id=collection_batch_id,
+        collection_runs=dict(collection_runs) if collection_runs is not None else None,
     )
 
 
@@ -1206,6 +1277,79 @@ def _validate_result(payload: Any, job_status: str, plan: AnalysisPlan | None = 
     if job_status == "failed" and counts[1] != 0:
         raise JobStoreError("failed job contains successful repositories")
     return dict(payload)
+
+
+def resolve_page_resume_runs(store: JobStore, plan: AnalysisPlan, raw_root: Path) -> dict[str, Path | None]:
+    """Resolve only checkpoints registered by the explicitly selected source job."""
+    if plan.resume_source_job_id is None or not plan.page_resume_v2:
+        raise JobStateError("page resume source is missing")
+    original = store.get(plan.resume_source_job_id)
+    fields = ("platform", "instance_id", "instance_url", "since", "until", "per_page", "max_pages")
+    if (original.status not in RETRYABLE_JOB_STATUSES or not original.plan.page_resume_v2
+            or original.collection_batch_id is None
+            or any(getattr(original.plan, name) != getattr(plan, name) for name in fields)
+            or not set(plan.repositories).issubset(_retry_repositories(original))):
+        raise JobStateError("page resume source request has changed")
+    root = Path(os.path.abspath(raw_root))
+    batch = root / "batches" / original.collection_batch_id / "manifest.json"
+    if not _contained_without_reparse(batch, root):
+        raise JobStateError("page resume batch path is unsafe")
+    try:
+        if batch.stat().st_size > 1024 * 1024:
+            raise ValueError("batch manifest too large")
+        payload = json.loads(batch.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
+        raise JobStateError("page resume batch is unavailable") from exc
+    expected_request = {"repositories": list(original.plan.repositories),
+                        "since": original.plan.since.isoformat(), "until": original.plan.until.isoformat(),
+                        "per_page": original.plan.per_page, "max_pages": original.plan.max_pages}
+    if (not isinstance(payload, Mapping) or payload.get("schema_version") != 2
+            or payload.get("batch_id") != original.collection_batch_id
+            or payload.get("platform") != "github" or payload.get("instance_url") != "https://github.com"
+            or payload.get("instance_id") != "github-com" or payload.get("request") != expected_request
+            or not isinstance(payload.get("items"), list)):
+        raise JobStateError("page resume batch does not match the source job")
+    found: dict[str, Path | None] = {}
+    seen: set[str] = set()
+    for index_number, item in enumerate(payload["items"]):
+        if (not isinstance(item, Mapping) or item.get("repo") not in original.plan.repositories
+                or index_number >= len(original.plan.repositories)
+                or item.get("repo") != original.plan.repositories[index_number]
+                or item["repo"] in seen or item.get("status") not in {"running", "failed", "partial_failure"}
+                or (item.get("status") == "running" and index_number != len(payload["items"]) - 1)):
+            raise JobStateError("page resume batch item is invalid")
+        repo = item["repo"]
+        seen.add(repo)
+        if "run_id" not in item and "run_directory" not in item:
+            if repo in plan.repositories:
+                found[repo] = None
+            continue
+        run_id = item.get("run_id")
+        if not isinstance(run_id, str) or not _SAFE_ID_PATTERN.fullmatch(run_id):
+            raise JobStateError("page resume run ID is invalid")
+        relative = f"{repo.replace('/', '__')}/{run_id}"
+        if item.get("run_directory") != relative:
+            raise JobStateError("page resume run identity is invalid")
+        registered_run = (original.collection_runs or {}).get(repo)
+        if registered_run != run_id:
+            if registered_run is None and item["status"] == "running":
+                if repo in plan.repositories:
+                    found[repo] = None
+                continue
+            raise JobStateError("page resume run does not match its source job")
+        candidate = root / repo.replace("/", "__") / run_id
+        index = candidate / "commits.pages.index.json"
+        if not _contained_without_reparse(index, root):
+            raise JobStateError("page resume checkpoint path is unsafe")
+        if repo in plan.repositories and index.is_file():
+            found[repo] = candidate
+        elif repo in plan.repositories:
+            found[repo] = None
+    if any(repo not in seen for repo in (original.collection_runs or {})):
+        raise JobStateError("page resume batch is missing a registered run")
+    if not found:
+        raise JobStateError("no recorded page checkpoint is available for this retry")
+    return found
 
 
 def resolve_retry_source_runs(store: JobStore, plan: AnalysisPlan, raw_root: Path) -> dict[str, Path]:

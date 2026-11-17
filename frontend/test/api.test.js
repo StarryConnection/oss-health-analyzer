@@ -470,12 +470,15 @@ test("retry resource reuse is explicit and carries no source path or credential"
   assert.equal(calls[0].options.body, undefined);
   assert.deepEqual(JSON.parse(calls[1].options.body), { reuse_complete_resources: true });
   assert.equal(calls[1].options.headers["X-Project-Health-Session"], SESSION_VALUE);
+  await retryControlJob("job-001", { resumeCommitPages: true });
+  assert.deepEqual(JSON.parse(calls[2].options.body), { resume_commit_pages: true });
+  assert.throws(() => retryControlJob("job-001", { reuseCompleteResources: true, resumeCommitPages: true }), /不能同时/);
   const controller = new AbortController();
   await fetchResourceReusePreview("job-001", { signal: controller.signal });
-  assert.equal(calls[2].url, "/api/v1/control/jobs/job-001/resource-reuse");
-  assert.equal(calls[2].options.method, "GET");
-  assert.equal(calls[2].options.body, undefined);
-  assert.equal(calls[2].options.headers["X-Project-Health-Session"], SESSION_VALUE);
+  assert.equal(calls[3].url, "/api/v1/control/jobs/job-001/resource-reuse");
+  assert.equal(calls[3].options.method, "GET");
+  assert.equal(calls[3].options.body, undefined);
+  assert.equal(calls[3].options.headers["X-Project-Health-Session"], SESSION_VALUE);
 });
 
 test("reuse preview aborts before any local request", async () => {

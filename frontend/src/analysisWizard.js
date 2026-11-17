@@ -184,7 +184,8 @@ export function validateAnalysisDraft(draft, { instance = null } = {}) {
       since,
       until,
       per_page: perPage,
-      max_pages: maxPages
+      max_pages: maxPages,
+      ...(platform === "github" && draft.pageResumeV2 === true ? { page_resume_v2: true } : {})
     }
   };
 }

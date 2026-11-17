@@ -260,3 +260,13 @@ test("analysis form rejects non-decimal pagination coercions", () => {
     assert.match(result.errors.maxPages, /整数/);
   }
 });
+
+
+test("anonymous page resume is opt-in and limited to GitHub", () => {
+  const draft = { repositoriesText: "owner/repo", since: "2025-01-01", until: "2025-12-31", perPage: "50", maxPages: "20" };
+  assert.equal("page_resume_v2" in validateAnalysisDraft(draft).payload, false);
+  assert.equal(validateAnalysisDraft({ ...draft, pageResumeV2: true }).payload.page_resume_v2, true);
+  assert.equal("page_resume_v2" in validateAnalysisDraft({ ...draft, pageResumeV2: false }).payload, false);
+  assert.equal("page_resume_v2" in validateAnalysisDraft({ ...draft, platform: "gitee", pageResumeV2: true }).payload, false);
+  assert.equal("page_resume_v2" in validateAnalysisDraft({ ...draft, pageResumeV2: "true" }).payload, false);
+});

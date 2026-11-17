@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, model_validator
 
 from project_health import __version__
 from project_health.api import curated
@@ -74,6 +74,7 @@ class AnalysisRequestBody(BaseModel):
     max_pages: Annotated[int, Field(ge=1, le=1000)] = 100
     platform: Literal["github", "gitee", "gitlab"] = "github"
     instance_id: Annotated[StrictStr, Field(min_length=1, max_length=64)] | None = None
+    page_resume_v2: StrictBool = False
 
     def to_plan(self, instance_url: str | None = None) -> AnalysisPlan:
         return preflight_analysis(
@@ -83,6 +84,7 @@ class AnalysisRequestBody(BaseModel):
             per_page=self.per_page,
             max_pages=self.max_pages,
             platform=self.platform, instance_id=self.instance_id, instance_url=instance_url,
+            page_resume_v2=self.page_resume_v2,
         )
 
 
@@ -108,6 +110,7 @@ class CuratedPreviewRequest(BaseModel):
 class RetryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     reuse_complete_resources: bool = False
+    resume_commit_pages: bool = False
 
 
 class CuratedImportRequest(BaseModel):
@@ -171,6 +174,7 @@ class JobResponse(BaseModel):
     request: dict[str, object]
     result: dict[str, object] | None
     error: dict[str, str] | None
+    collection_batch_id: str | None = None
 
 
 class JobListResponse(BaseModel):
@@ -306,7 +310,7 @@ class ControlRuntime:
                 self.runner.start()
             return self.runner.submit(plan)
 
-    def retry_job(self, job_id: str, *, reuse_complete_resources: bool = False) -> JobRecord:
+    def retry_job(self, job_id: str, *, reuse_complete_resources: bool = False, resume_commit_pages: bool = False) -> JobRecord:
         with self._activation_lock:
             self._ensure_mutations_enabled()
             self.ensure_workspace_paths_safe()
@@ -316,14 +320,18 @@ class ControlRuntime:
             _ensure_platform_backend(original.plan)
             try:
                 self.platforms.check_plan(original.plan)
-                if not self.credential_for_plan(original.plan):
+                if not original.plan.page_resume_v2 and not self.credential_for_plan(original.plan):
                     raise JobStateError("platform credential is not configured")
             except ValueError as exc:
                 raise JobStateError(str(exc)) from exc
             if not self.runner.is_running:
                 self.runner.start()
-            return (self.runner.retry(job_id, reuse_complete_resources=True)
-                    if reuse_complete_resources else self.runner.retry(job_id))
+            if resume_commit_pages:
+                return self.runner.retry(job_id, resume_commit_pages=True,
+                                         reuse_complete_resources=reuse_complete_resources)
+            if reuse_complete_resources:
+                return self.runner.retry(job_id, reuse_complete_resources=True)
+            return self.runner.retry(job_id)
 
     def register_curated_source(self, path: str | Path, window_key: str | None = None) -> str:
         """Store a native-selected source directory behind a one-use opaque id."""
@@ -793,9 +801,9 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
     def preflight(payload: AnalysisRequestBody) -> PreflightResponse:
         plan = _plan_from_payload(payload, runtime)
         _ensure_platform_backend(plan)
-        credential_configured = bool(runtime.credential_for_plan(plan))
+        credential_configured = bool(runtime.credential_for_plan(plan)) if not plan.page_resume_v2 else False
         return PreflightResponse(
-            status="ready" if credential_configured else "blocked",
+            status="ready" if credential_configured or plan.page_resume_v2 else "blocked",
             credential_configured=credential_configured,
             plan=plan.to_dict(),
         )
@@ -808,7 +816,7 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
     def create_job(payload: AnalysisRequestBody) -> JobResponse:
         plan = _plan_from_payload(payload, runtime)
         _ensure_platform_backend(plan)
-        if not runtime.credential_for_plan(plan):
+        if not plan.page_resume_v2 and not runtime.credential_for_plan(plan):
             raise _credential_missing()
         try:
             record = runtime.submit_job(plan)
@@ -865,7 +873,8 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
     )
     def retry_job(job_id: str, body: RetryRequest | None = None) -> JobResponse:
         try:
-            return _job_response(runtime.retry_job(job_id, reuse_complete_resources=bool(body and body.reuse_complete_resources)))
+            return _job_response(runtime.retry_job(job_id, reuse_complete_resources=bool(body and body.reuse_complete_resources),
+                                                   resume_commit_pages=bool(body and body.resume_commit_pages)))
         except JobNotFoundError as exc:
             raise _job_not_found() from exc
         except RunnerBusyError as exc:
@@ -911,8 +920,8 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
 
 
 def _ensure_platform_backend(plan: AnalysisPlan) -> None:
-    if plan.platform != "github" and data_access.get_backend() != "files":
-        raise HTTPException(409, detail={"code": "unsupported_platform_backend", "message": "Gitee / GitLab v2 分析与读取需要 files 后端；MySQL 暂未支持"})
+    if (plan.platform != "github" or plan.page_resume_v2) and data_access.get_backend() != "files":
+        raise HTTPException(409, detail={"code": "unsupported_platform_backend", "message": "此 v2 分析与读取需要 files 后端；MySQL 暂未支持"})
 
 
 def _plan_from_payload(payload: AnalysisRequestBody, runtime: ControlRuntime | None = None) -> AnalysisPlan:

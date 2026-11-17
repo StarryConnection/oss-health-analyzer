@@ -120,6 +120,14 @@
         </div>
       </div>
 
+      <div v-if="selectedPlatform === 'github'" class="analysis-credential-box">
+        <label>
+          <input v-model="draft.pageResumeV2" type="checkbox" :disabled="busy" @change="invalidatePreflight" />
+          启用匿名公开仓库页续传模式（可选）
+        </label>
+        <p>此模式不使用访问令牌，只支持 GitHub 公开仓库；采集不保证完整覆盖，结果指标可能未知。中断后可在任务中心选择续传。</p>
+      </div>
+
       <details v-if="selectedPlatform === 'gitlab'" class="analysis-advanced analysis-instance-settings">
         <summary>自建 GitLab 实例设置</summary>
         <p>只登记你信任的 HTTPS 实例。自建实例使用独立 ID 和会话 PAT。</p>
@@ -430,6 +438,12 @@
             <small>UTC 左闭右开采集边界由后端统一处理</small>
           </article>
           <article>
+            <span>采集模式</span>
+            <strong>{{ confirmedPayload?.page_resume_v2 === true ? "匿名公开仓库页续传" : "常规采集" }}</strong>
+            <small v-if="confirmedPayload?.page_resume_v2 === true">不使用令牌；仅公开仓库，覆盖不完整，指标可能未知</small>
+            <small v-else>使用当前实例的会话凭据</small>
+          </article>
+          <article>
             <span>运行方式</span>
             <strong>本地串行任务</strong>
             <small>创建新运行，不覆盖已有数据</small>
@@ -495,7 +509,8 @@ const draft = reactive({
   since: initialRange.since,
   until: initialRange.until,
   perPage: "100",
-  maxPages: "100"
+  maxPages: "100",
+  pageResumeV2: false
 });
 const controlAvailable = hasControlSession();
 const platformCatalog = ref([
@@ -589,6 +604,7 @@ watch(currentStep, () => {
 });
 
 watch(selectedPlatform, (platform) => {
+  if (platform !== "github") draft.pageResumeV2 = false;
   const defaultId = platformCatalog.value.find((item) => item.platform === platform)?.default_instance_id;
   const candidates = instanceCatalog.value.filter((item) => item.platform === platform);
   if (!candidates.some((item) => item.instance_id === selectedInstanceId.value)) {
@@ -892,6 +908,7 @@ function resetWizard() {
   draft.until = range.until;
   draft.perPage = "100";
   draft.maxPages = "100";
+  draft.pageResumeV2 = false;
   activePreset.value = 12;
   replaceErrors({});
   preflightError.value = "";

@@ -408,10 +408,14 @@ export function createRepositoryAnalysisJob(payload) {
   });
 }
 
-export function retryControlJob(jobId, { reuseCompleteResources = false } = {}) {
+export function retryControlJob(jobId, { reuseCompleteResources = false, resumeCommitPages = false } = {}) {
+  if (reuseCompleteResources && resumeCommitPages) {
+    throw new TypeError("续传与复用完整资源不能同时选择。");
+  }
   return requestControlJson(`/jobs/${encodeURIComponent(jobId)}/retry`, {
     method: "POST",
-    ...(reuseCompleteResources ? { payload: { reuse_complete_resources: true } } : {})
+    ...(reuseCompleteResources ? { payload: { reuse_complete_resources: true } }
+      : resumeCommitPages ? { payload: { resume_commit_pages: true } } : {})
   });
 }
 
