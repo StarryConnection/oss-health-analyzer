@@ -106,3 +106,17 @@ def test_partial_github_v2_backup_restore_preserves_unknown(page_run, tmp_path, 
     assert restored_summary['source'] == summary['source']
     assert restored_rows == rows
     assert build_coverage(restored_summary, restored_rows)['status'] in {'partial', 'unknown'}
+
+
+def test_partial_github_v2_archive_can_be_requested_via_control(page_run, monkeypatch):
+    run, summary, _ = page_run
+    calculate_health(run)
+    monkeypatch.setenv('API_DATA_BACKEND', 'files')
+    client, runtime, _ = client_for(run.parents[3])
+    selection = {'schema_version': 2, 'repo': summary['repo'], 'source_run_id': run.name,
+                 'repository_identity': summary['repository_identity']}
+    response = client.post('/api/v1/control/archives/backups', headers=headers(),
+                           json={'selections': [selection]})
+    assert response.status_code == 200, response.text
+    assert runtime.take_archive_backup(response.json()['backup_id']).startswith(b'PK\x03\x04')
+    assert client.post('/api/v1/control/archives/backups', json={'selections': [selection]}).status_code in (401, 403)

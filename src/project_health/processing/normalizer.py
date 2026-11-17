@@ -63,12 +63,24 @@ class SourceMetadata:
 def process_run(
     input_dir: Path,
     output_root: Path = Path("data/processed"),
+    *,
+    expected_identity: Mapping[str, str] | None = None,
+    expected_source_status: str | None = None,
+    require_page_resumed: bool = False,
 ) -> Path:
     """Normalize one successful raw collection run and return its output path."""
 
     source_dir = Path(input_dir)
     destination_root = Path(output_root)
     metadata = _read_source_metadata(source_dir)
+
+    # Bind batch claims to the same metadata snapshot that drives output paths.
+    if expected_identity is not None and metadata.repository_identity != expected_identity:
+        raise ProcessingError("source repository identity does not match batch")
+    if expected_source_status is not None and metadata.source_status != expected_source_status:
+        raise ProcessingError("source status does not match batch")
+    if require_page_resumed and (metadata.resource_provenance or {}).get("resources", {}).get("commits", {}).get("source") != "page_resumed":
+        raise ProcessingError("source is not a verified page-resumed run")
 
     if (metadata.resource_provenance or {}).get("resources", {}).get("commits", {}).get("source") == "page_resumed":
         if not (

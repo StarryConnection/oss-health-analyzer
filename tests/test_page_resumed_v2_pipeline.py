@@ -56,6 +56,18 @@ def test_page_consumer_uses_verified_bytes(tmp_path, monkeypatch):
     assert [row["sha"] for row in rows] == ["verified"]
 
 
+def test_page_layout_requires_page_provenance_before_writing(tmp_path, monkeypatch):
+    source = tmp_path / 'raw'
+    source.mkdir()
+    metadata = _metadata(resource_provenance=None, verified_commits_bytes=None)
+    monkeypatch.setattr(normalizer, '_read_source_metadata', lambda _: metadata)
+    with pytest.raises(normalizer.ProcessingError, match='not a verified page-resumed'):
+        normalizer.process_run(source, tmp_path / 'processed',
+                               expected_identity=metadata.repository_identity,
+                               expected_source_status='partial_failure', require_page_resumed=True)
+    assert not (tmp_path / 'processed').exists()
+
+
 def _real_resumed_run(tmp_path):
     first = RepositoryCollector(Client([([commit(1)], True), GitHubApiError("offline")]))
     with pytest.raises(GitHubApiError):
@@ -81,6 +93,38 @@ def test_real_page_evidence_reaches_v2_partial_metrics(tmp_path):
     assert summary["source"]["resources"]["commits"]["collection"]["status"] == "incomplete"
     assert summary["source"]["resource_provenance"]["resources"]["commits"] == raw_manifest["resource_provenance"]["resources"]["commits"]
     assert summary["repository_identity"] == raw_manifest["repository_identity"]
+
+
+def test_page_resumed_raw_layout_runs_through_batch_pipeline(tmp_path):
+    from project_health.pipeline import PipelineError, _load_batch_manifest, run_batch_pipeline
+
+    raw_root = tmp_path / 'raw'
+    raw = _real_resumed_run(raw_root)
+    source = json.loads((raw / 'manifest.json').read_text(encoding='utf-8'))
+    identity = source['repository_identity']
+    batch = raw_root / 'batches' / 'batch-1' / 'manifest.json'
+    batch.parent.mkdir(parents=True)
+    batch.write_text(json.dumps({
+        'schema_version': 2, 'batch_id': 'batch-1', 'status': 'partial_failure',
+        'platform': 'github', 'instance_url': identity['instance_url'],
+        'items': [{'repo': identity['path'], 'status': 'partial_failure',
+                   'repository_identity': identity, 'run_id': raw.name,
+                   'run_directory': f'{raw.parent.name}/{raw.name}'}],
+    }), encoding='utf-8')
+    report = run_batch_pipeline(batch, raw_root, tmp_path / 'processed', tmp_path / 'curated', tmp_path / 'report.json')
+    item = json.loads(report.read_text(encoding='utf-8'))['items'][0]
+    assert item['status'] == 'partial_failure', item['errors']
+    assert item['stages']['processing'] == item['stages']['metrics'] == 'success'
+    assert item['processed_directory'] == f"{identity['repository_id']}/{raw.name}"
+    assert item['curated_directory'] == item['processed_directory']
+    summary = json.loads((tmp_path / 'curated' / item['curated_directory'] / 'summary.json').read_text(encoding='utf-8'))
+    assert summary['totals']['commit_count'] is None
+    assert summary['source']['resources']['commits']['collection']['status'] == 'incomplete'
+    invalid = json.loads(batch.read_text(encoding='utf-8'))
+    invalid['items'][0]['status'] = 'success'
+    batch.write_text(json.dumps(invalid), encoding='utf-8')
+    with pytest.raises(PipelineError, match='run_directory'):
+        _load_batch_manifest(batch, raw_root)
 
 
 def test_real_verified_snapshot_is_consumed_if_raw_file_changes(tmp_path, monkeypatch):

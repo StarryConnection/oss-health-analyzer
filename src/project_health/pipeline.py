@@ -41,6 +41,7 @@ class _BatchItem:
     raw_directory: Path | None
     source_error: dict[str, Any] | None
     repository_identity: dict[str, str] | None = None
+    page_resume_layout: bool = False
 
 
 def run_batch_pipeline(
@@ -205,7 +206,11 @@ def _load_batch_manifest(
             )
         normalized_directory = run_directory.replace("\\", "/")
         expected_directory = f"{identity['repository_id'] if identity else _repository_slug(repo)}/{run_id}"
-        if normalized_directory != expected_directory:
+        page_resume_layout = bool(
+            identity and identity["platform"] == "github" and source_status == "partial_failure"
+            and normalized_directory == f"{_repository_slug(identity['path'])}/{run_id}"
+        )
+        if normalized_directory != expected_directory and not page_resume_layout:
             raise PipelineError(
                 f"input batch manifest item {index} run_directory does not match repo"
             )
@@ -215,10 +220,11 @@ def _load_batch_manifest(
                 repo=repo,
                 source_status=source_status,
                 run_id=run_id,
-                run_directory=expected_directory,
+                run_directory=normalized_directory,
                 raw_directory=raw_directory,
                 source_error=source_error,
                 repository_identity=identity,
+                page_resume_layout=page_resume_layout,
             )
         )
 
@@ -276,7 +282,15 @@ def _run_item(
         )
 
     try:
-        processed_directory = process_run(item.raw_directory, processed_root)
+        if item.repository_identity is None:
+            processed_directory = process_run(item.raw_directory, processed_root)
+        else:
+            processed_directory = process_run(
+                item.raw_directory, processed_root,
+                expected_identity=item.repository_identity,
+                expected_source_status=item.source_status,
+                require_page_resumed=item.page_resume_layout,
+            )
         stages["processing"] = "success"
         result["processed_directory"] = _run_directory(item)
     except Exception as exc:  # ponytail: isolate one run; add retries if stages become remote
@@ -582,6 +596,8 @@ def _repository_slug(repo: str) -> str:
 def _run_directory(item: _BatchItem) -> str:
     if item.run_directory is None:
         raise PipelineError("successful batch item has no run directory")
+    if item.repository_identity is not None:
+        return f"{item.repository_identity['repository_id']}/{item.run_id}"
     return item.run_directory
 
 

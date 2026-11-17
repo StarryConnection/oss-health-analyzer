@@ -54,6 +54,24 @@ def test_real_raw_processing_metrics_and_all_model_artifacts_are_generated(tmp_p
     assert document['candidate']['calibration_status'] == 'unvalidated'
 
 
+@pytest.mark.parametrize('mismatch', ['identity', 'status'])
+def test_batch_rejects_source_claim_mismatch_before_writing(tmp_path, mismatch):
+    raw, batch = raw_batch(tmp_path)
+    document = json.loads(batch.read_text(encoding='utf-8'))
+    item = document['items'][0]
+    if mismatch == 'identity':
+        item['repository_identity']['visibility'] = 'private'
+    else:
+        item['status'] = 'partial_failure'
+    batch.write_text(json.dumps(document), encoding='utf-8')
+
+    report = run_pipeline(tmp_path, batch)
+    assert report['items'][0]['status'] == 'failed'
+    assert report['items'][0]['stages']['processing'] == 'failed'
+    assert not (tmp_path / 'processed' / raw.parent.name / raw.name).exists()
+    assert not (tmp_path / 'curated' / raw.parent.name / raw.name).exists()
+
+
 def test_optional_candidate_failure_preserves_both_historical_model_results(tmp_path, monkeypatch):
     raw, batch = raw_batch(tmp_path)
     real = pipeline.calculate_health
