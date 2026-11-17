@@ -297,6 +297,20 @@ export function calculateProposalFixedTrendCompare(payload, { signal } = {}) {
   });
 }
 
+export function saveFixedTrendSnapshot(payload, { signal } = {}) {
+  return requestControlJson(`/proposal/fixed-trend/snapshots/${payload.projects ? "compare" : "single"}`, {
+    method: "POST", payload, signal, timeoutMs: CURATED_OPERATION_TIMEOUT_MS
+  });
+}
+
+export function listFixedTrendSnapshots(workspaceId, { signal } = {}) {
+  return requestControlJson(`/proposal/fixed-trend/snapshots?${new URLSearchParams({ workspace_id: workspaceId })}`, { signal });
+}
+
+export function getFixedTrendSnapshot(workspaceId, snapshotId, { signal } = {}) {
+  return requestControlJson(`/proposal/fixed-trend/snapshots/${encodeURIComponent(snapshotId)}?${new URLSearchParams({ workspace_id: workspaceId })}`, { signal, timeoutMs: CURATED_OPERATION_TIMEOUT_MS });
+}
+
 function repositoryRunPath(repositoryId, runId, resource) {
   return (
     "/repositories/" + encodeURIComponent(repositoryId) +

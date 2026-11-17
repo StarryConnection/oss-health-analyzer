@@ -3,6 +3,7 @@ import { afterEach, test } from "node:test";
 
 import {
   ApiError,
+  saveFixedTrendSnapshot, listFixedTrendSnapshots, getFixedTrendSnapshot,
   cancelControlJob,
   createRepositoryAnalysisJob,
   deleteControlInstance,
@@ -666,3 +667,21 @@ function jsonResponse(payload, status = 200) {
     }
   };
 }
+
+
+test("fixed trend snapshot endpoints use the protected session and forward abort signals", async () => {
+  globalThis.document = documentWithSession(SESSION_VALUE);
+  const calls = [];
+  globalThis.fetch = async (url, options) => { calls.push({ url, options }); return jsonResponse({ items: [] }); };
+  const signal = new AbortController().signal, workspace = "workspace-" + "a".repeat(64), id = "b".repeat(32);
+  const single = { workspace_id: workspace, project: { run_id: "one" } };
+  const compare = { workspace_id: workspace, projects: [{ run_id: "one" }, { run_id: "two" }] };
+  await saveFixedTrendSnapshot(single, { signal });
+  await saveFixedTrendSnapshot(compare, { signal });
+  await listFixedTrendSnapshots(workspace, { signal });
+  await getFixedTrendSnapshot(workspace, id, { signal });
+  assert.deepEqual(calls.map(call => call.url), ["/api/v1/control/proposal/fixed-trend/snapshots/single", "/api/v1/control/proposal/fixed-trend/snapshots/compare", `/api/v1/control/proposal/fixed-trend/snapshots?workspace_id=${workspace}`, `/api/v1/control/proposal/fixed-trend/snapshots/${id}?workspace_id=${workspace}`]);
+  assert.deepEqual(JSON.parse(calls[0].options.body), single);
+  assert.deepEqual(JSON.parse(calls[1].options.body), compare);
+  assert.ok(calls.every(call => call.options.headers["X-Project-Health-Session"] === SESSION_VALUE && call.options.signal));
+});

@@ -38,12 +38,25 @@
     </form>
     <p v-if="!validRuns.length" role="status">资料库暂无可选择的运行。</p>
     <p v-if="status" role="status">{{ status }}</p><p v-if="error" role="alert">{{ error }}</p>
+    <section aria-labelledby="trend-history-title">
+      <h3 id="trend-history-title">已保存的趋势结果</h3>
+      <button type="button" :disabled="!workspaceValid || historyLoading" @click="loadHistory">{{ historyLoading ? '读取中…' : '刷新历史结果' }}</button>
+      <label>按快照编号打开<input v-model.trim="snapshotIdInput" maxlength="32" placeholder="32 位小写十六进制编号"></label>
+      <button type="button" :disabled="!workspaceValid || !/^[a-f0-9]{32}$/.test(snapshotIdInput)" @click="openSnapshot(snapshotIdInput)">按编号打开</button>
+      <p v-if="historyMessage" role="status">{{ historyMessage }}</p>
+      <ul v-if="history.length"><li v-for="item in history" :key="item.snapshot_id">{{ item.created_at }} · {{ item.mode === 'single' ? '单项目' : '多项目' }} · {{ item.snapshot_id }} <button type="button" @click="openSnapshot(item.snapshot_id)">打开</button></li></ul>
+    </section>
     <div v-if="results.length" class="results">
+      <p v-if="snapshot" role="status">历史快照 {{ snapshot.snapshot_id }} · {{ snapshot.created_at }}。{{ snapshot.verification === 'verified' ? '本次检查时，当前来源摘要及该请求的重算结果与保存结果一致；基期声明未认证。' : '来源或计算规则已变化，或来源不可用；显示的是原保存结果，不能核验当前来源。' }}</p>
+      <p v-else>当前表单计算结果，尚未保存为历史快照。</p>
+      <button v-if="!snapshot" type="button" :disabled="snapshotBusy || !workspaceValid" @click="saveSnapshot">{{ snapshotBusy ? '保存中…' : '保存结果到当前工作区' }}</button>
+      <p v-if="snapshotMessage" role="status">{{ snapshotMessage }}</p>
       <p v-if="results.length > 1">各项目使用同一组声明的基期与参数。</p>
       <p>缺失值或月份之间不可比较时折线断开；断点两侧保留数据点。</p>
       <div v-if="results.some(item => item.months.some(row => row.score !== null))" ref="chartRoot" class="chart" role="img" aria-label="各项目固定基期逐月综合分趋势图，缺失及不可比较处断线"></div>
       <p v-else role="status">没有可绘制的综合分；不可用值不按零显示。</p>
-      <button type="button" :disabled="saving" @click="saveTrend">{{ saving ? '正在保存…' : '保存离线 HTML' }}</button>
+      <button type="button" :disabled="saving || snapshot?.verification === 'source_changed_or_unavailable'" @click="saveTrend">{{ saving ? '正在保存…' : '保存离线 HTML' }}</button>
+      <p v-if="snapshot?.verification === 'source_changed_or_unavailable'">当前来源或重算结果无法核验，暂不能导出离线 HTML，以免报告遗漏这一状态。</p>
       <p v-if="saveMessage" role="status">{{ saveMessage }}</p>
       <div v-for="(result, resultIndex) in results" :key="resultIndex">
       <h3 v-if="results.length > 1">{{ projectLabel(resultIndex) }}</h3>
@@ -70,6 +83,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import * as echarts from "echarts";
+import { saveFixedTrendSnapshot, listFixedTrendSnapshots, getFixedTrendSnapshot } from "../api.js";
 import { DIMENSIONS, METRICS, commitTimeBasisLabel } from "../proposalBatch.js";
 import { runFromAnalysisItem, runIdentity } from "../workspace.js";
 import { saveDiagnosticHtmlArtifact } from "../diagnosticReportAction.js";
@@ -83,17 +97,22 @@ const form = reactive({ mode: "single", selected: "", selectedProjects: [], star
 const validRuns = computed(() => props.runs.map(runFromAnalysisItem).filter(Boolean).map(run => ({ key: runIdentity(run), label: `${run.repo} · ${run.schema_version === 2 ? `${run.repository_identity.platform} · ${run.repository_identity.instance_url}` : 'GitHub（旧成果）'} · ${run.source_run_id}` })));
 const results = ref([]), loading = ref(false), error = ref(""), status = ref(""), chartRoot = ref(null);
 const saving = ref(false), saveMessage = ref("");
+const snapshotIdInput = ref("");
+const snapshot = ref(null), snapshotBusy = ref(false), snapshotMessage = ref(""), history = ref([]), historyLoading = ref(false), historyMessage = ref("");
+const workspaceValid = computed(() => /^workspace-[a-f0-9]{64}$/.test(props.workspaceId || ""));
+let currentPayload = null, historyGeneration = 0, historyController = null;
 let generation = 0, controller = null, chart = null, disposed = false;
-function invalidate() { generation++; controller?.abort(); controller = null; loading.value = false; results.value = []; error.value = ""; status.value = ""; saveMessage.value = ""; if (chart) { chart.dispose(); chart = null; } }
+function invalidate() { generation++; controller?.abort(); controller = null; loading.value = false; results.value = []; currentPayload = null; snapshot.value = null; snapshotBusy.value = false; snapshotMessage.value = ""; error.value = ""; status.value = ""; saveMessage.value = ""; if (chart) { chart.dispose(); chart = null; } }
 watch([form, () => props.workspaceId, () => props.runs], invalidate, { deep: true, flush: "sync" });
-onBeforeUnmount(() => { disposed = true; invalidate(); window.removeEventListener("resize", resizeChart); });
+watch(() => props.workspaceId, () => { historyGeneration++; historyController?.abort(); history.value = []; historyMessage.value = ""; historyLoading.value = false; if (workspaceValid.value) void loadHistory(); }, { immediate: true, flush: "sync" });
+onBeforeUnmount(() => { disposed = true; historyGeneration++; historyController?.abort(); invalidate(); window.removeEventListener("resize", resizeChart); });
 window.addEventListener("resize", resizeChart);
 function resizeChart() { chart?.resize(); }
 function addMetric(key) { if (form.dimensions[key].length < METRICS.length) form.dimensions[key].push(newMetric()); }
 function removeMetric(key, index) { if (form.dimensions[key].length > 1) form.dimensions[key].splice(index, 1); }
 function cancel() { invalidate(); status.value = "已取消。"; }
 async function saveTrend() {
-  if (!results.value.length || saving.value) return;
+  if (!results.value.length || saving.value || snapshot.value?.verification === "source_changed_or_unavailable") return;
   const ticket = generation;
   saving.value = true;
   try {
@@ -112,15 +131,76 @@ async function calculate() {
     const response = await (payload.projects ? props.calculateCompare : props.calculateTrend)(payload, { signal: abort.signal });
     if (ticket !== generation || abort.signal.aborted) return;
     results.value = payload.projects ? validateCompareTrendResponse(response, payload) : [validateTrendResponse(response, payload)];
+    currentPayload = payload;
+    await drawChart(ticket);
+  } catch (failure) { if (ticket === generation && !abort.signal.aborted) { invalidate(); error.value = "趋势计算失败，请检查所选运行、月份覆盖和基期参数后重试。"; } }
+  finally { if (ticket === generation) { loading.value = false; controller = null; } }
+}
+async function drawChart(ticket) {
     await nextTick();
     if (ticket !== generation || disposed || !chartRoot.value) return;
     chart = echarts.init(chartRoot.value);
     const colors = ["#4169b1", "#d05b45", "#21865b", "#a35ba2", "#b38217", "#367e90", "#9c5545", "#6860ac", "#7d8e35", "#b94e7c", "#4f83c2", "#d87b29", "#4b9879", "#8f61c5", "#ad9d32", "#439ca6", "#b57667", "#7876bc", "#879d55", "#c5759d"];
     chart.setOption({ tooltip: { trigger: "axis" }, legend: { type: "scroll", bottom: 0 }, grid: { left: 45, right: 20, bottom: 85, top: 35 }, xAxis: { type: "category", data: results.value[0].months.map(row => row.period), axisLabel: { rotate: 35 } }, yAxis: { type: "value", min: 0, max: 100, name: "分" }, series: results.value.flatMap((item, index) => buildTrendSeries(item.months).map(data => ({ name: projectLabel(index), type: "line", connectNulls: false, showSymbol: true, itemStyle: { color: colors[index] }, lineStyle: { color: colors[index] }, data }))) });
-  } catch (failure) { if (ticket === generation && !abort.signal.aborted) { invalidate(); error.value = "趋势计算失败，请检查所选运行、月份覆盖和基期参数后重试。"; } }
+}
+async function loadHistory() {
+  if (!workspaceValid.value) return;
+  const ticket = ++historyGeneration, workspace = props.workspaceId, abort = new AbortController();
+  historyController?.abort(); historyController = abort; historyLoading.value = true; historyMessage.value = "";
+  try {
+    const response = await listFixedTrendSnapshots(workspace, { signal: abort.signal });
+    if (ticket !== historyGeneration || abort.signal.aborted) return;
+    if (typeof response?.truncated !== "boolean" || !Number.isSafeInteger(response.skipped_count) || response.skipped_count < 0 || !Array.isArray(response?.items) || response.items.some(item => !item || !/^[a-f0-9]{32}$/.test(item.snapshot_id || "") || typeof item.created_at !== "string" || !["single", "compare"].includes(item.mode))) throw new Error();
+    history.value = response.items;
+    historyMessage.value = response.truncated || response.skipped_count ? `历史列表不完整${response.truncated ? "：记录过多或内容较大，列表已截断" : ""}${response.skipped_count ? `；${response.skipped_count} 条损坏或无效记录已跳过` : ""}。` : history.value.length ? "" : "当前工作区暂无历史结果。";
+  } catch { if (ticket === historyGeneration && !abort.signal.aborted) { history.value = []; historyMessage.value = "历史结果读取失败，请重试。"; } }
+  finally { if (ticket === historyGeneration) { historyLoading.value = false; historyController = null; } }
+}
+function validatedSnapshot(value, expectedWorkspace, expectedId = null) {
+  if (!value || !/^[a-f0-9]{32}$/.test(value.snapshot_id || "") || (expectedId && value.snapshot_id !== expectedId) || typeof value.created_at !== "string" || !["verified", "source_changed_or_unavailable"].includes(value.verification) || value.request?.workspace_id !== expectedWorkspace) throw new Error();
+  const payload = value.request;
+  const checked = payload.projects ? validateCompareTrendResponse(value.response, payload) : [validateTrendResponse(value.response, payload)];
+  return checked;
+}
+async function showSnapshot(value, ticket, expectedId = null) {
+  const checked = validatedSnapshot(value, props.workspaceId, expectedId);
+  if (ticket !== generation) return;
+  results.value = checked; currentPayload = null; snapshot.value = value;
+  if (chart) { chart.dispose(); chart = null; }
+  await drawChart(ticket);
+}
+function sameRequest(actual, expected) {
+  if (actual === expected) return true;
+  if (!actual || !expected || typeof actual !== "object" || typeof expected !== "object" || Array.isArray(actual) !== Array.isArray(expected)) return false;
+  if (Array.isArray(expected)) return actual.length === expected.length && expected.every((item, index) => sameRequest(actual[index], item));
+  return Object.keys(expected).every(key => Object.hasOwn(actual, key) && sameRequest(actual[key], expected[key])) && Object.keys(actual).every(key => Object.hasOwn(expected, key) || actual[key] === null);
+}
+async function saveSnapshot() {
+  if (!currentPayload || !workspaceValid.value || snapshotBusy.value) return;
+  const payload = currentPayload, ticket = generation, abort = new AbortController();
+  controller = abort; snapshotBusy.value = true; snapshotMessage.value = "";
+  try {
+    const value = await saveFixedTrendSnapshot(payload, { signal: abort.signal });
+    if (ticket !== generation || abort.signal.aborted) return;
+    if (!sameRequest(value.request, payload)) throw new Error();
+    await showSnapshot(value, ticket);
+    if (ticket === generation) { snapshotMessage.value = "已保存并显示服务端重新计算的结果，可能与保存前的结果不同。"; void loadHistory(); }
+  } catch { if (ticket === generation && !abort.signal.aborted) snapshotMessage.value = "保存结果失败或响应无法核对，请刷新历史列表确认。"; }
+  finally { if (ticket === generation) { snapshotBusy.value = false; controller = null; } }
+}
+async function openSnapshot(id) {
+  if (!workspaceValid.value) return;
+  invalidate();
+  const ticket = generation, workspace = props.workspaceId, abort = new AbortController(); controller = abort; loading.value = true;
+  try {
+    const value = await getFixedTrendSnapshot(workspace, id, { signal: abort.signal });
+    if (ticket !== generation || abort.signal.aborted) return;
+    await showSnapshot(value, ticket, id);
+  } catch { if (ticket === generation && !abort.signal.aborted) error.value = "历史结果读取失败或内容无法核对。"; }
   finally { if (ticket === generation) { loading.value = false; controller = null; } }
 }
 function projectLabel(index) {
+  if (snapshot.value) return compareTrendLabel(index, `${results.value[index]?.source?.repo || "运行身份不可用"} · ${results.value[index]?.source?.source_run_id || ""}`);
   const key = form.mode === "compare" ? form.selectedProjects[index] : form.selected;
   return compareTrendLabel(index, validRuns.value.find(run => run.key === key)?.label || "运行身份不可用");
 }

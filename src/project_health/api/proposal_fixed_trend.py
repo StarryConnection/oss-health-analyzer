@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr
 from starlette.concurrency import run_in_threadpool
 
@@ -130,6 +130,90 @@ def _evaluate_guarded(body: FixedTrendRequest | FixedTrendCompareRequest, runtim
         return _evaluate_in_workspace(body, Path(root))
 
 
+def _snapshot_guarded(runtime, workspace_id: str, operation):
+    """Keep workspace selection and snapshot operations in one local critical section."""
+    with runtime._activation_lock:
+        if runtime._stopping:
+            raise HTTPException(status_code=409, detail="workspace changing")
+        root, bound_root = runtime.workspace_root, current_project_root()
+        if root is None or bound_root is None or Path(root).resolve() != Path(bound_root).resolve():
+            raise HTTPException(status_code=503, detail="workspace unavailable")
+        try:
+            runtime.ensure_workspace_paths_safe()
+            backend = data_access.get_backend()
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail="workspace unavailable") from exc
+        if backend != "files":
+            raise HTTPException(status_code=501, detail="files backend required")
+        identity = "workspace-" + hashlib.sha256(
+            ("v1\n" + os.path.normcase(str(Path(root).resolve())) + "\n" + backend).encode("utf-8")
+        ).hexdigest()
+        if workspace_id != identity:
+            raise HTTPException(status_code=409, detail="workspace identity changed")
+        with runtime.runner.store.workspace_operation_lock():
+            return operation(Path(root))
+
+
+def _save_trend_snapshot(body: FixedTrendRequest | FixedTrendCompareRequest, runtime) -> dict:
+    from project_health.application.proposal_trend_snapshots import save_snapshot, load_snapshot
+
+    def save(root):
+        result = (_evaluate_compare_in_workspace(body, root) if isinstance(body, FixedTrendCompareRequest)
+                  else _evaluate_in_workspace(body, root))
+        try:
+            snapshot_id = save_snapshot(root, body.model_dump(exclude_none=True), result)
+            snapshot = load_snapshot(root, snapshot_id)
+        except (ValueError, OSError, RuntimeError) as exc:
+            raise HTTPException(status_code=503, detail="unable to save trend snapshot") from exc
+        try:
+            rechecked = (_evaluate_compare_in_workspace(body, root) if isinstance(body, FixedTrendCompareRequest)
+                         else _evaluate_in_workspace(body, root))
+            verified = rechecked == result
+        except HTTPException:
+            verified = False
+        return {**snapshot, "verification": "verified" if verified else "source_changed_or_unavailable"}
+    return _snapshot_guarded(runtime, body.workspace_id, save)
+
+
+def _list_trend_snapshots(workspace_id: str, runtime) -> dict:
+    from project_health.application.proposal_trend_snapshots import list_snapshots
+
+    def list_items(root):
+        try:
+            snapshots, truncated, skipped_count = list_snapshots(root)
+        except (ValueError, OSError, RuntimeError) as exc:
+            raise HTTPException(status_code=503, detail="unable to read trend snapshots") from exc
+        return {"items": [{"snapshot_id": item["snapshot_id"], "created_at": item["created_at"],
+                           "mode": item["mode"]}
+                          for item in snapshots if item["request"].get("workspace_id") == workspace_id],
+                "truncated": truncated, "skipped_count": skipped_count}
+    return _snapshot_guarded(runtime, workspace_id, list_items)
+
+
+def _load_trend_snapshot(snapshot_id: str, workspace_id: str, runtime) -> dict:
+    from project_health.application.proposal_trend_snapshots import load_snapshot
+
+    def load(root):
+        try:
+            snapshot = load_snapshot(root, snapshot_id)
+            request = snapshot["request"]
+            if (request.get("workspace_id") != workspace_id
+                    or snapshot["response"].get("workspace_id") != workspace_id):
+                raise ValueError("snapshot workspace mismatch")
+            model = FixedTrendCompareRequest if "projects" in request else FixedTrendRequest
+            body = model.model_validate(request)
+        except (ValueError, TypeError, KeyError, OSError, RuntimeError) as exc:
+            raise HTTPException(status_code=404, detail="invalid or unavailable trend snapshot") from exc
+        try:
+            current = (_evaluate_compare_in_workspace(body, root) if isinstance(body, FixedTrendCompareRequest)
+                       else _evaluate_in_workspace(body, root))
+            verified = current == snapshot["response"]
+        except HTTPException:
+            verified = False
+        return {**snapshot, "verification": "verified" if verified else "source_changed_or_unavailable"}
+    return _snapshot_guarded(runtime, workspace_id, load)
+
+
 def create_proposal_fixed_trend_router(runtime) -> APIRouter:
     router = APIRouter()
 
@@ -158,5 +242,23 @@ def create_proposal_fixed_trend_router(runtime) -> APIRouter:
     async def compare_fixed_trends(request: Request) -> dict:
         body = await parse_request(request, FixedTrendCompareRequest)
         return await run_in_threadpool(_evaluate_guarded, body, runtime)
+
+    @router.post("/proposal/fixed-trend/snapshots/single")
+    async def save_single_snapshot(request: Request) -> dict:
+        body = await parse_request(request, FixedTrendRequest)
+        return await run_in_threadpool(_save_trend_snapshot, body, runtime)
+
+    @router.post("/proposal/fixed-trend/snapshots/compare")
+    async def save_compare_snapshot(request: Request) -> dict:
+        body = await parse_request(request, FixedTrendCompareRequest)
+        return await run_in_threadpool(_save_trend_snapshot, body, runtime)
+
+    @router.get("/proposal/fixed-trend/snapshots")
+    async def list_saved_snapshots(workspace_id: Annotated[str, Query(pattern=r"^workspace-[a-f0-9]{64}$")]) -> dict:
+        return await run_in_threadpool(_list_trend_snapshots, workspace_id, runtime)
+
+    @router.get("/proposal/fixed-trend/snapshots/{snapshot_id}")
+    async def load_saved_snapshot(snapshot_id: str, workspace_id: Annotated[str, Query(pattern=r"^workspace-[a-f0-9]{64}$")]) -> dict:
+        return await run_in_threadpool(_load_trend_snapshot, snapshot_id, workspace_id, runtime)
 
     return router

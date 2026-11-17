@@ -1,0 +1,231 @@
+"""Local fixed-trend snapshots. SHA-256 detects changes, not authorship.
+
+The caller must hold the workspace lock, validate the workspace, and compute
+response on the server before saving. These checks do not defeat an external
+process racing directory replacement.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import hashlib
+import hmac
+import json
+import math
+import os
+from pathlib import Path
+import re
+import secrets
+import stat
+import tempfile
+
+from .curated_import import _contained_without_reparse, _is_link_or_junction
+from project_health.ingestion.platform_collector import _safe_existing_path
+
+MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024
+MAX_DEPTH = 64
+MAX_LIST = 100
+MAX_SCAN = 1000
+MAX_LIST_BYTES = 32 * 1024 * 1024
+_ID = re.compile(r"^[0-9a-f]{32}$")
+_FIELDS = {"version", "snapshot_id", "created_at", "request", "response", "sha256"}
+
+
+def _json_value(value, depth=0):
+    if depth > MAX_DEPTH:
+        raise ValueError("snapshot nesting too deep")
+    if value is None or type(value) in (bool, int, str):
+        return
+    if type(value) is float:
+        if not math.isfinite(value):
+            raise ValueError("non-finite number")
+        return
+    if type(value) is list:
+        for item in value:
+            _json_value(item, depth + 1)
+        return
+    if type(value) is dict:
+        for key, item in value.items():
+            if type(key) is not str:
+                raise ValueError("invalid JSON key")
+            _json_value(item, depth + 1)
+        return
+    raise ValueError("invalid JSON value")
+
+
+def _encode(value):
+    try:
+        return json.dumps(value, ensure_ascii=False, allow_nan=False, sort_keys=True,
+                          separators=(",", ":")).encode("utf-8")
+    except (TypeError, ValueError, UnicodeError, OverflowError, RecursionError) as exc:
+        raise ValueError("invalid snapshot JSON") from exc
+
+
+def _directory(workspace_root, create=False):
+    root = _safe_existing_path(Path(workspace_root), directory=True)
+    path = root
+    for component in ("data", "reports", "proposal_fixed_trend"):
+        path = path / component
+        if not _contained_without_reparse(path, root):
+            raise ValueError("unsafe snapshot directory")
+        if create:
+            try:
+                path.mkdir()
+            except FileExistsError:
+                pass
+        elif not path.exists() and not _is_link_or_junction(path):
+            return None
+        _safe_existing_path(path, directory=True)
+    return path
+
+
+def _valid_id(snapshot_id):
+    if type(snapshot_id) is not str or not _ID.fullmatch(snapshot_id):
+        raise ValueError("invalid snapshot id")
+
+
+def _unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def save_snapshot(workspace_root, request_body, computed_response):
+    """Persist the caller's server-computed response as a new snapshot."""
+    if type(request_body) is not dict or type(computed_response) is not dict:
+        raise ValueError("request and response must be objects")
+    _json_value(request_body)
+    _json_value(computed_response)
+    snapshot_id = secrets.token_hex(16)
+    content = {"version": 1, "snapshot_id": snapshot_id,
+               "created_at": datetime.now(timezone.utc).isoformat(),
+               "request": request_body, "response": computed_response}
+    digest = hashlib.sha256(_encode(content)).hexdigest()
+    payload = _encode({**content, "sha256": digest})
+    if len(payload) > MAX_SNAPSHOT_BYTES:
+        raise ValueError("snapshot too large")
+    directory = _directory(workspace_root, create=True)
+    target = directory / (snapshot_id + ".json")
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="wb", prefix=".snapshot-", dir=directory, delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        _safe_existing_path(directory, directory=True)
+        if os.name == "nt":
+            os.rename(temporary, target)  # Windows rename fails if target exists.
+        else:
+            os.link(temporary, target)  # Atomic create-if-absent on POSIX.
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    return snapshot_id
+
+
+def load_snapshot(workspace_root, snapshot_id):
+    """Load a bounded, structurally valid and integrity-checked snapshot."""
+    return _load_snapshot(workspace_root, snapshot_id, MAX_SNAPSHOT_BYTES)
+
+
+def _load_snapshot(workspace_root, snapshot_id, byte_limit):
+    _valid_id(snapshot_id)
+    directory = _directory(workspace_root)
+    if directory is None:
+        raise FileNotFoundError(snapshot_id)
+    path = directory / (snapshot_id + ".json")
+    if not _contained_without_reparse(path, directory):
+        raise ValueError("unsafe snapshot file")
+    before = path.lstat()
+    if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or before.st_size > byte_limit:
+        raise ValueError("invalid snapshot file")
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags)
+    try:
+        opened = os.fstat(fd)
+        signature = lambda info: (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_nlink)
+        if signature(before) != signature(opened):
+            raise ValueError("snapshot changed")
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            raw = stream.read(byte_limit + 1)
+        if (len(raw) > byte_limit or len(raw) != opened.st_size
+                or signature(opened) != signature(os.fstat(fd))
+                or signature(before) != signature(path.lstat())
+                or not _contained_without_reparse(path, directory)):
+            raise ValueError("snapshot changed")
+    finally:
+        os.close(fd)
+    try:
+        doc = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique,
+                         parse_constant=lambda _: (_ for _ in ()).throw(ValueError("invalid number")))
+        _json_value(doc)
+        if (type(doc) is not dict or set(doc) != _FIELDS or type(doc["version"]) is not int
+                or doc["version"] != 1 or doc["snapshot_id"] != snapshot_id
+                or type(doc["request"]) is not dict or type(doc["response"]) is not dict
+                or type(doc["created_at"]) is not str or type(doc["sha256"]) is not str
+                or not re.fullmatch(r"[0-9a-f]{64}", doc["sha256"])):
+            raise ValueError("invalid snapshot document")
+        timestamp = datetime.fromisoformat(doc["created_at"])
+        if timestamp.utcoffset() != timezone.utc.utcoffset(None):
+            raise ValueError("invalid snapshot time")
+        content = {key: value for key, value in doc.items() if key != "sha256"}
+        if not hmac.compare_digest(doc["sha256"], hashlib.sha256(_encode(content)).hexdigest()):
+            raise ValueError("snapshot integrity mismatch")
+        return doc
+    except (UnicodeError, ValueError, TypeError, OverflowError, RecursionError) as exc:
+        raise ValueError("invalid snapshot") from exc
+
+
+def list_snapshots(workspace_root):
+    """Return compact verified summaries from a bounded directory scan.
+
+    Scan at most MAX_SCAN directory entries in filesystem order, and stop
+    before a candidate would exceed MAX_LIST_BYTES. Thus a truncated list is
+    not necessarily the newest across the whole directory. Among scanned,
+    valid documents return the newest MAX_LIST, sorted by UTC creation time
+    and ID descending. The budget includes one extra byte per candidate to
+    detect a file growing while read. Returns (items, truncated, skipped_count);
+    skipped_count counts invalid candidates encountered before truncation.
+    """
+    directory = _directory(workspace_root)
+    if directory is None:
+        return [], False, 0
+    reports = []
+    truncated = False
+    skipped_count = 0
+    remaining = MAX_LIST_BYTES
+    with os.scandir(directory) as entries:
+        for count, entry in enumerate(entries):
+            if count >= MAX_SCAN:
+                truncated = True
+                break
+            if not entry.name.endswith(".json") or not _ID.fullmatch(entry.name[:-5]):
+                continue
+            try:
+                size = entry.stat(follow_symlinks=False).st_size
+                if size > MAX_SNAPSHOT_BYTES:
+                    skipped_count += 1
+                    continue
+                if size + 1 > remaining:
+                    truncated = True
+                    break
+                remaining -= size + 1
+                doc = _load_snapshot(workspace_root, entry.name[:-5], size)
+                workspace_id = doc["request"].get("workspace_id")
+                if workspace_id is not None and (type(workspace_id) is not str or len(workspace_id) > 128):
+                    raise ValueError("invalid workspace identifier")
+                reports.append({"snapshot_id": doc["snapshot_id"],
+                                "created_at": doc["created_at"],
+                                "request": {"workspace_id": workspace_id},
+                                "mode": "compare" if "projects" in doc["request"] else "single"})
+                reports.sort(key=lambda item: (datetime.fromisoformat(item["created_at"]), item["snapshot_id"]), reverse=True)
+                if len(reports) > MAX_LIST:
+                    truncated = True
+                    del reports[MAX_LIST:]
+            except (OSError, ValueError, RuntimeError):
+                skipped_count += 1
+                continue
+    return reports, truncated, skipped_count

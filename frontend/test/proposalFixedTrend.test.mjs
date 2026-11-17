@@ -343,3 +343,83 @@ test("comparison labels distinguish identical displayed runs and preserve platfo
   assert.match(source, /projectLabel\(resultIndex\)/);
   assert.match(source, /name: projectLabel\(index\)/);
 });
+
+
+test("saved snapshots validate identity, workspace, verification and original results", () => {
+  const source = readFileSync(new URL("../src/components/ProposalFixedTrendPanel.vue", import.meta.url), "utf8");
+  const body = source.slice(source.indexOf("function validatedSnapshot("), source.indexOf("async function showSnapshot("));
+  const validate = new Function("validateTrendResponse", "validateCompareTrendResponse", `${body}; return validatedSnapshot;`)(validateTrendResponse, validateCompareTrendResponse);
+  const request = makeTrendPayload(args), response = validResponse(request), id = "d".repeat(32);
+  const saved = { snapshot_id: id, created_at: "2026-01-01T00:00:00Z", request, response, verification: "verified" };
+  assert.equal(validate(saved, workspaceId, id)[0], response.result);
+  assert.equal(validate({ ...saved, verification: "source_changed_or_unavailable" }, workspaceId, id)[0], response.result);
+  assert.throws(() => validate(saved, "workspace-" + "b".repeat(64), id));
+  assert.throws(() => validate(saved, workspaceId, "e".repeat(32)));
+  assert.throws(() => validate({ ...saved, verification: "unknown" }, workspaceId, id));
+  assert.throws(() => validate({ ...saved, response: { ...response, project_id: "other" } }, workspaceId, id));
+  assert.throws(() => validate({ ...saved, snapshot_id: "../bad" }, workspaceId));
+});
+
+test("saving compares normalized request values regardless of field order", () => {
+  const source = readFileSync(new URL("../src/components/ProposalFixedTrendPanel.vue", import.meta.url), "utf8");
+  const body = source.slice(source.indexOf("function sameRequest("), source.indexOf("async function saveSnapshot("));
+  const same = new Function(`${body}; return sameRequest;`)();
+  assert.equal(same({ b: [1, { a: 2 }], a: 3, optional: null }, { a: 3, b: [1, { a: 2 }] }), true);
+  assert.equal(same({ a: 4 }, { a: 3 }), false);
+  assert.equal(same({ a: 3, extra: 1 }, { a: 3 }), false);
+});
+
+
+test("late snapshot opens cannot overwrite a changed workspace or newer request", async () => {
+  const source = readFileSync(new URL("../src/components/ProposalFixedTrendPanel.vue", import.meta.url), "utf8");
+  const body = source.slice(source.indexOf("async function openSnapshot("), source.indexOf("function projectLabel("));
+  const makeHarness = new Function("getFixedTrendSnapshot", `
+    let generation = 0, controller = null;
+    const workspaceValid = { value: true }, props = { workspaceId: "workspace-old" }, loading = { value: false }, error = { value: "" }, shown = [];
+    function invalidate() { generation++; controller?.abort(); controller = null; }
+    async function showSnapshot(value) { shown.push(value); }
+    ${body}
+    return { openSnapshot, shown, changeWorkspace() { props.workspaceId = "workspace-new"; invalidate(); } };
+  `);
+  let finishFirst, finishSecond;
+  const pending = [new Promise(resolve => { finishFirst = resolve; }), new Promise(resolve => { finishSecond = resolve; })];
+  const harness = makeHarness(() => pending.shift());
+  const first = harness.openSnapshot("first"), second = harness.openSnapshot("second");
+  finishFirst("old"); finishSecond("new");
+  await Promise.all([first, second]);
+  assert.deepEqual(harness.shown, ["new"]);
+  let finishThird;
+  const workspaceHarness = makeHarness(() => new Promise(resolve => { finishThird = resolve; }));
+  const third = workspaceHarness.openSnapshot("third");
+  workspaceHarness.changeWorkspace(); finishThird("wrong workspace"); await third;
+  assert.deepEqual(workspaceHarness.shown, []);
+});
+
+
+test("history list reports truncation and skipped damaged records", async () => {
+  const source = readFileSync(new URL("../src/components/ProposalFixedTrendPanel.vue", import.meta.url), "utf8");
+  const body = source.slice(source.indexOf("async function loadHistory("), source.indexOf("function validatedSnapshot("));
+  const makeHarness = new Function("listFixedTrendSnapshots", `
+    let historyGeneration = 0, historyController = null;
+    const workspaceValid = { value: true }, props = { workspaceId: "workspace" }, history = { value: [] }, historyLoading = { value: false }, historyMessage = { value: "" };
+    ${body}
+    return { loadHistory, history, historyMessage };
+  `);
+  const harness = makeHarness(async () => ({ items: [], truncated: true, skipped_count: 2 }));
+  await harness.loadHistory();
+  assert.match(harness.historyMessage.value, /截断/);
+  assert.match(harness.historyMessage.value, /2 条损坏或无效记录已跳过/);
+  const malformed = makeHarness(async () => ({ items: [], truncated: false, skipped_count: -1 }));
+  await malformed.loadHistory();
+  assert.match(malformed.historyMessage.value, /读取失败/);
+});
+
+
+test("unverified history blocks HTML export and supports opening a specific snapshot", () => {
+  const source = readFileSync(new URL("../src/components/ProposalFixedTrendPanel.vue", import.meta.url), "utf8");
+  assert.match(source, /saving \|\| snapshot\?\.verification === 'source_changed_or_unavailable'/);
+  assert.match(source, /snapshot\.value\?\.verification === "source_changed_or_unavailable"/);
+  assert.match(source, /@click="openSnapshot\(snapshotIdInput\)"/);
+  assert.match(source, /\[a-f0-9\]\{32\}/);
+  assert.match(source, /暂不能导出离线 HTML/);
+});
