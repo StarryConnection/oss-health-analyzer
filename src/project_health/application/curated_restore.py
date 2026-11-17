@@ -27,12 +27,14 @@ from . import curated_backup
 from .curated_backup import (
     ARCHIVE_FORMAT,
     ARCHIVE_SCHEMA_VERSION,
+    ACTIVE_DAYS_ARCHIVE_SCHEMA_VERSION,
     CANDIDATE_ARCHIVE_SCHEMA_VERSION,
     CONTRIBUTOR_ARCHIVE_SCHEMA_VERSION,
     CuratedBackupError,
     MAX_ARCHIVE_BYTES,
     MAX_COMPRESSION_RATIO,
     MAX_FILE_BYTES,
+    LEGACY_MAX_PAYLOAD_FILES,
     MAX_MANIFEST_BYTES,
     MAX_PAYLOAD_FILES,
     MAX_RUNS,
@@ -45,12 +47,14 @@ from .curated_backup import (
 from .curated_import import (
     CuratedImportError,
     CuratedImportService,
+    _ACTIVE_DAYS_FILE,
     _CANDIDATE_FILE,
     _IMPORT_SUPPORTED_FILES,
     _REQUIRED_FILES,
     _is_link_or_junction,
     _parse_object,
     _validate_health_document,
+    _validate_active_days,
     _validate_metrics_run,
     validate_workspace_paths,
 )
@@ -637,19 +641,21 @@ def _manifest_selections(manifest: Mapping[str, Any]) -> tuple[_SelectedRun, ...
         ARCHIVE_SCHEMA_VERSION,
         CONTRIBUTOR_ARCHIVE_SCHEMA_VERSION,
         CANDIDATE_ARCHIVE_SCHEMA_VERSION,
+        ACTIVE_DAYS_ARCHIVE_SCHEMA_VERSION,
     }:
         raise CuratedRestoreError("unsupported_archive_version", "此备份归档版本尚不受支持，请使用兼容版本的应用")
     generated_at = manifest["generated_at"]
     if not _is_canonical_utc_timestamp(generated_at):
         raise CuratedRestoreError("invalid_manifest", "备份清单时间无效")
     _require_int(manifest["run_count"], minimum=1, maximum=MAX_RUNS)
-    _require_int(manifest["payload_file_count"], minimum=1, maximum=MAX_PAYLOAD_FILES)
+    payload_limit = MAX_PAYLOAD_FILES if manifest["schema_version"] == ACTIVE_DAYS_ARCHIVE_SCHEMA_VERSION else LEGACY_MAX_PAYLOAD_FILES
+    _require_int(manifest["payload_file_count"], minimum=1, maximum=payload_limit)
     _require_int(
         manifest["payload_total_uncompressed_bytes"],
         minimum=0,
         maximum=MAX_TOTAL_UNCOMPRESSED_BYTES,
     )
-    _validate_manifest_limits(manifest["limits"])
+    _validate_manifest_limits(manifest["limits"], manifest["schema_version"])
     runs = manifest["runs"]
     if not isinstance(runs, list) or len(runs) != manifest["run_count"]:
         raise CuratedRestoreError("invalid_manifest", "备份运行清单数量无效")
@@ -728,7 +734,10 @@ def _manifest_files(
     has_candidate = any(
         path.rsplit("/", 1)[-1] == _CANDIDATE_FILE for path in expected_files
     )
-    if has_candidate and manifest["schema_version"] != CANDIDATE_ARCHIVE_SCHEMA_VERSION:
+    has_active_days = any(path.rsplit("/", 1)[-1] == _ACTIVE_DAYS_FILE for path in expected_files)
+    if has_active_days != (manifest["schema_version"] == ACTIVE_DAYS_ARCHIVE_SCHEMA_VERSION):
+        raise CuratedRestoreError("invalid_manifest", "活跃天数成果必须使用归档版本4")
+    if has_candidate and manifest["schema_version"] not in {CANDIDATE_ARCHIVE_SCHEMA_VERSION, ACTIVE_DAYS_ARCHIVE_SCHEMA_VERSION}:
         raise CuratedRestoreError("invalid_manifest", "候选模型文件必须使用归档版本3")
     if manifest["schema_version"] == CANDIDATE_ARCHIVE_SCHEMA_VERSION and not has_candidate:
         raise CuratedRestoreError("invalid_manifest", "归档版本3必须包含候选模型成果")
@@ -764,6 +773,7 @@ def _validate_curated_runs(
                 candidate = _parse_object(by_name[_CANDIDATE_FILE], _CANDIDATE_FILE)
                 _validate_health_document(candidate, summary, rows, "candidate-v1")
             curated_backup._validate_contributor_structure(by_name, summary, rows)
+            _validate_active_days(by_name, summary, rows)
         except (KeyError, UnicodeDecodeError, ValueError, TypeError, OverflowError) as exc:
             raise CuratedRestoreError("invalid_curated_run", "归档成果未通过严格curated校验") from exc
 
@@ -966,8 +976,10 @@ def _require_int(value: object, *, minimum: int, maximum: int) -> int:
     return value
 
 
-def _validate_manifest_limits(value: object) -> None:
+def _validate_manifest_limits(value: object, version: int) -> None:
     expected = dict(curated_backup._ARCHIVE_LIMITS)
+    if version == ACTIVE_DAYS_ARCHIVE_SCHEMA_VERSION:
+        expected["max_payload_files"] = MAX_PAYLOAD_FILES
     if not isinstance(value, Mapping) or set(value) != set(expected):
         raise CuratedRestoreError("invalid_manifest", "备份清单限制与当前格式不一致")
     if any(type(value[name]) is not int or value[name] != limit for name, limit in expected.items()):

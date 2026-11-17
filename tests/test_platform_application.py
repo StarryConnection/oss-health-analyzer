@@ -243,6 +243,15 @@ def test_import_is_offline_and_homonyms_do_not_conflict(tmp_path):
     for path in new_dir.iterdir():
         text = path.read_text(encoding="utf-8").replace(second_dir.name, common)
         path.write_text(text, encoding="utf-8")
+    # Rebind the sidecar to the deliberately renamed snapshot bytes.
+    import hashlib
+    sidecar_path = new_dir / "activity-days.json"
+    sidecar = json.loads(sidecar_path.read_text(encoding="utf-8"))
+    for field, filename in (("summary_sha256", "summary.json"), ("metrics_sha256", "metrics.jsonl")):
+        sidecar[field] = hashlib.sha256((new_dir / filename).read_bytes()).hexdigest()
+    canonical = json.dumps({k: v for k, v in sidecar.items() if k != "content_sha256"}, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    sidecar["content_sha256"] = hashlib.sha256(canonical).hexdigest()
+    sidecar_path.write_text(json.dumps(sidecar, ensure_ascii=False), encoding="utf-8")
     service = CuratedImportService(target)
     preview = service.preview(source / "data/curated")
     assert preview["can_import"], preview

@@ -63,7 +63,7 @@ def _evaluate_multimetric(data: Mapping[str, Any]) -> dict[str, Any]:
         spec = data["dimensions"][name]
         multi = isinstance(spec, Mapping) and set(spec) == {"metrics"}
         items = spec["metrics"] if multi else [spec]
-        if not isinstance(items, list) or not 1 <= len(items) <= 14:
+        if not isinstance(items, list) or not 1 <= len(items) <= 15:
             raise ValueError(f"invalid dimension input: {name}")
         entries = []
         seen = set()

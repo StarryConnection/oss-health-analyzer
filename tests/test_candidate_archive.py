@@ -319,19 +319,18 @@ def test_unknown_archive_version_with_candidate_is_explicitly_unsupported(
         service.close()
 
 
-def test_candidate_files_do_not_expand_the_128_file_archive_limit(tmp_path: Path) -> None:
+def test_candidate_files_preserve_legacy_128_file_archive_limit(tmp_path: Path) -> None:
     source = tmp_path / "source"
     selections: list[dict[str, object]] = []
     for index in range(26):
-        run_id = f"candidate-{index:02d}"
-        run_dir = _make_v1_run(source, run_id=run_id)
+        run_dir = _make_v1_run(source, run_id=f"candidate-{index:02d}")
         _attach_candidate(run_dir)
         selections.append(_selection(run_dir, "example/project"))
 
-    assert curated_backup.MAX_PAYLOAD_FILES == 128
+    assert curated_backup.MAX_PAYLOAD_FILES == 224
+    assert curated_backup.LEGACY_MAX_PAYLOAD_FILES == 128
     with pytest.raises(CuratedBackupError) as error:
         build_curated_backup(source, selections, generated_at=_TIMESTAMP)
-
     assert error.value.code == "too_many_files"
 
 

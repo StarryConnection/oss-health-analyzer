@@ -102,3 +102,55 @@ test("rejects inherited-property pseudo bases and mixed project bases", async ()
   result.sources["project-1"].commit_time_basis = "__proto__";
   assert.throws(() => validateResponse({ experimental: true, workspace_id: workspaceId, result }, payload), /无效/);
 });
+
+test("active days requires consistent source evidence and commit time basis", () => {
+  const payload = makePayload({ ...args, dimensions: { ...dimensions, DA: { ...dimensions.DA, metric: "active_development_days" } } });
+  const project = { dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, { score: 1 }])) };
+  const source = { commit_time_basis: "committed_at" };
+  const result = { period: payload.period, batch_id: payload.batch_id, projects: { "project-1": project }, sources: { "project-1": source } };
+  const response = { experimental: true, workspace_id: workspaceId, result };
+  assert.throws(() => validateResponse(response, payload), /证据/);
+  for (const [hash, provenance] of [[null, "producer_recorded_unverified"], ["A".repeat(64), "producer_recorded_unverified"], ["a".repeat(64), "unavailable"], [undefined, "unavailable"]]) {
+    source.activity_days_sha256 = hash; source.activity_days_provenance = provenance;
+    assert.throws(() => validateResponse(response, payload), /证据/);
+  }
+  source.activity_days_sha256 = null; source.activity_days_provenance = "unavailable";
+  assert.equal(validateResponse(response, payload), result);
+  source.activity_days_sha256 = "a".repeat(64); source.activity_days_provenance = "producer_recorded_unverified";
+  assert.equal(validateResponse(response, payload), result);
+  delete source.commit_time_basis;
+  assert.throws(() => validateResponse(response, payload), /口径/);
+});
+
+
+test("single indicator shapes enforce active days evidence and commit basis", async () => {
+  const { usesActiveDays, usesCommitMetrics } = await import("../src/proposalBatch.js");
+  const days = { metric: "active_development_days", reverse: false };
+  for (const entry of [days, { metrics: [days] }, [days]]) {
+    assert.equal(usesActiveDays({ DA: entry }), true);
+    assert.equal(usesCommitMetrics({ DA: entry }), true);
+  }
+  const payload = makePayload(args);
+  payload.dimensions.DA = days;
+  const project = { dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, { score: 1 }])) };
+  const source = { commit_time_basis: "committed_at" };
+  const result = { period: payload.period, batch_id: payload.batch_id, projects: { "project-1": project }, sources: { "project-1": source } };
+  const response = { experimental: true, workspace_id: workspaceId, result };
+  assert.throws(() => validateResponse(response, payload), /证据/);
+  source.activity_days_sha256 = "x".repeat(64); source.activity_days_provenance = "producer_recorded_unverified";
+  assert.throws(() => validateResponse(response, payload), /证据/);
+  source.activity_days_sha256 = null; source.activity_days_provenance = "producer_recorded_unverified";
+  assert.throws(() => validateResponse(response, payload), /证据/);
+  source.activity_days_provenance = "unavailable";
+  assert.equal(validateResponse(response, payload), result);
+  delete source.commit_time_basis;
+  assert.throws(() => validateResponse(response, payload), /口径/);
+});
+
+
+test("active day provenance labels are understandable", async () => {
+  const { activeDaysProvenanceLabel } = await import("../src/proposalBatch.js");
+  assert.equal(activeDaysProvenanceLabel("producer_recorded_unverified"), "生产记录、来源未认证");
+  assert.equal(activeDaysProvenanceLabel("unavailable"), "无活跃日期证据");
+  assert.equal(activeDaysProvenanceLabel("invalid"), "来源状态不可用");
+});

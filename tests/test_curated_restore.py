@@ -76,6 +76,8 @@ def _make_v1_run(
         "".join(json.dumps(row) + "\n" for row in commit_rows), encoding="utf-8"
     )
     run_dir = calculate_metrics(processed, output_root=workspace / "data" / "curated")
+    # Historical archive fixtures predate the activity-days extension.
+    (run_dir / "activity-days.json").unlink()
     calculate_health(run_dir)
     if calibrated:
         calculate_health(run_dir, model_name="calibrated-v1")

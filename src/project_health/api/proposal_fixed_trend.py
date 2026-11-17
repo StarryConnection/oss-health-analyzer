@@ -38,7 +38,7 @@ class FixedTrendParameters(BaseModel):
     baseline_id: Annotated[StrictStr, Field(min_length=1, max_length=256)]
     baseline_end: Annotated[StrictStr, Field(min_length=7, max_length=7)]
     baseline_source: Annotated[StrictStr, Field(min_length=1, max_length=256)]
-    dimensions: Annotated[dict[str, Annotated[list[FrozenMetric], Field(min_length=1, max_length=14)]], Field(min_length=5, max_length=5)]
+    dimensions: Annotated[dict[str, Annotated[list[FrozenMetric], Field(min_length=1, max_length=15)]], Field(min_length=5, max_length=5)]
     allow_imputed: StrictBool
     stable_threshold: float
     fast_decline_threshold: float
@@ -100,7 +100,7 @@ def _evaluate_compare_in_workspace(body: FixedTrendCompareRequest, root: Path) -
         identities.add(key)
         paths[path_key] = kind
         results.append({"project_id": evaluated["project_id"], "result": evaluated["result"]})
-    if any(metric.metric in {"commit_count", "commit_frequency_per_day"}
+    if any(metric.metric in {"commit_count", "commit_frequency_per_day", "active_development_days"}
            for metrics in body.dimensions.values() for metric in metrics):
         bases = {row["result"]["source"].get("commit_time_basis") for row in results}
         if len(bases) != 1 or not bases.issubset({"authored_with_committer_fallback", "committed_at"}):

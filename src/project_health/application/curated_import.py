@@ -27,13 +27,14 @@ _REPOSITORY_DIR = re.compile(r"^([A-Za-z0-9_.-]+)__([A-Za-z0-9_.-]+)$")
 _SAFE_RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 _REQUIRED_FILES = ("summary.json", "metrics.jsonl", "health.json")
 _CANDIDATE_FILE = "health-candidate-v1.json"
-_OPTIONAL_FILES = ("health-calibrated.json", "contributor-structure.json", _CANDIDATE_FILE)
+_ACTIVE_DAYS_FILE = "activity-days.json"
+_OPTIONAL_FILES = ("health-calibrated.json", "contributor-structure.json", _CANDIDATE_FILE, _ACTIVE_DAYS_FILE)
 # Preserve the earlier optional-file set for private callers; import paths use the
 # complete fixed allowlist below, including the candidate-only extension.
 _SUPPORTED_FILES = frozenset(
     (*_REQUIRED_FILES, "health-calibrated.json", "contributor-structure.json")
 )
-_IMPORT_SUPPORTED_FILES = _SUPPORTED_FILES | {_CANDIDATE_FILE}
+_IMPORT_SUPPORTED_FILES = _SUPPORTED_FILES | {_CANDIDATE_FILE, _ACTIVE_DAYS_FILE}
 _SUMMARY_FIELDS = frozenset(
     {
         "schema_version", "repo", "source_run_id", "generated_at", "granularity",
@@ -547,6 +548,7 @@ class CuratedImportService:
                 validate_contributor_extensions(
                     structure, summary=summary, metric_rows=metrics
                 )
+            _validate_active_days(by_name, summary, metrics)
             periods = [row["period"] for row in metrics]
             if summary["schema_version"] == 2:
                 item.update(schema_version=2, repository_identity=summary["repository_identity"])
@@ -1120,6 +1122,16 @@ class CuratedImportService:
         import time
 
         return time.monotonic()
+
+
+def _validate_active_days(contents, summary, rows):
+    if _ACTIVE_DAYS_FILE in contents:
+        from project_health.analytics.active_development_days import validate_active_days
+
+        validate_active_days(
+            contents[_ACTIVE_DAYS_FILE], contents["summary.json"],
+            contents["metrics.jsonl"], summary, rows,
+        )
 
 
 def _validate_metrics_run(

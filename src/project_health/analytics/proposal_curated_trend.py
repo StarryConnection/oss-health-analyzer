@@ -51,9 +51,15 @@ def evaluate_curated_trend(run: Path, data: Mapping[str, Any]) -> dict[str, Any]
     summary, rows = _validate_metrics_run(summary_bytes, metrics_bytes, expected_repo=None,
                                           expected_run_id=directory.name,
                                           expected_repository_dir=directory.parent.name)
-    uses_commits = any(item["metric"] in {"commit_count", "commit_frequency_per_day"} for items in fixed.values() for item in items)
+    uses_days = any(item["metric"] == "active_development_days" for items in fixed.values() for item in items)
+    uses_commits = uses_days or any(item["metric"] in {"commit_count", "commit_frequency_per_day"} for items in fixed.values() for item in items)
     basis = _commit_time_basis(summary) if uses_commits else None
     coverage_data = build_coverage(summary, rows, start_period=data["start_period"], end_period=data["end_period"])
+    if uses_days:
+        from .active_days_source import read_active_days
+        active_days, days_token = read_active_days(directory, summary_bytes, metrics_bytes, summary, rows)
+    else:
+        active_days, days_token = None, None
     coverage = coverage_data["periods"]
     by_period = {row["period"]: row for row in rows}
     coverage_by_period = {item["period"]: item for item in coverage}
@@ -64,7 +70,7 @@ def evaluate_curated_trend(run: Path, data: Mapping[str, Any]) -> dict[str, Any]
         selected, status = by_period.get(period), coverage_by_period.get(period)
         if selected is None or status is None or status["status"] != "full" or not status["has_metrics"]:
             raise ValueError("selected month lacks full validated coverage")
-        values = {name: {item["metric"]: _metric_value(selected, item["metric"]) for item in fixed[name]} for name in DIMENSIONS}
+        values = {name: {item["metric"]: _metric_value(selected, item["metric"], active_days) for item in fixed[name]} for name in DIMENSIONS}
         months.append({"period": period, "values": values})
     _safe_existing_path(directory, directory=True)
     current_summary, current_summary_fingerprint = _read_source_file(directory / "summary.json")
@@ -73,6 +79,9 @@ def evaluate_curated_trend(run: Path, data: Mapping[str, Any]) -> dict[str, Any]
             or hashlib.sha256(summary_bytes).digest() != hashlib.sha256(current_summary).digest()
             or hashlib.sha256(metrics_bytes).digest() != hashlib.sha256(current_metrics).digest()):
         raise ValueError("curated source changed during trend preparation")
+    if uses_days:
+        from .active_days_source import recheck_active_days
+        recheck_active_days(directory, days_token)
     source = {"repo": summary["repo"], "source_run_id": summary["source_run_id"],
               "repository_identity": summary.get("repository_identity"),
               "summary_sha256": hashlib.sha256(summary_bytes).hexdigest(),
@@ -86,6 +95,10 @@ def evaluate_curated_trend(run: Path, data: Mapping[str, Any]) -> dict[str, Any]
     if uses_commits:
         result["source"]["commit_time_basis"] = basis
         result["limitations"].append("The historical baseline commit time basis is unknown and not independently verified.")
+    if uses_days:
+        result["source"]["activity_days_sha256"] = days_token[1] if days_token else None
+        result["source"]["activity_days_provenance"] = "producer_recorded_unverified" if days_token else "unavailable"
+        result["limitations"].append("Active development days are producer-recorded UTC commit dates; their digest does not authenticate origin or independently verify the count.")
     result["source"]["run_id"] = run.name
     result["source"]["period_coverage"] = coverage
     result["metric_units"] = {name: {item["metric"]: _METRICS[item["metric"]] for item in fixed[name]} for name in DIMENSIONS}

@@ -21,7 +21,7 @@ from project_health.ingestion.platform_collector import _safe_existing_path
 
 # These units follow the existing curated metric export contract.
 _METRICS = {
-    "commit_frequency_per_day": "commits_per_day", "commit_count": "count", "issue_opened_count": "count", "issue_closed_count": "count",
+    "active_development_days": "count", "commit_frequency_per_day": "commits_per_day", "commit_count": "count", "issue_opened_count": "count", "issue_closed_count": "count",
     "pr_opened_count": "count", "pr_closed_count": "count", "pr_merged_count": "count",
     "pr_merge_rate": "ratio", "active_contributor_count": "count", "release_count": "count",
     "issue_closed_duration_sample_count": "count", "issue_closed_median_days": "days",
@@ -55,7 +55,9 @@ def _commit_time_basis(summary: Mapping[str, Any]) -> str:
         raise ProposalCuratedError("commit time basis conflict")
     return basis
 
-def _metric_value(row: Mapping[str, Any], metric: str) -> int | float | None:
+def _metric_value(row: Mapping[str, Any], metric: str, active_days: Mapping[str, int | None] | None = None) -> int | float | None:
+    if metric == "active_development_days":
+        return None if active_days is None else active_days.get(row["period"])
     if metric != "commit_frequency_per_day":
         return row[metric]
     count = row["commit_count"]
@@ -116,7 +118,8 @@ def build_proposal_batch(
             chosen.append({"metric": metric, "unit": _METRICS[metric], "reverse": item["reverse"]})
         specs[name] = {"metrics": [dict(entry, metric=choice["metric"], unit=choice["unit"]) for entry, choice in zip(built, chosen)]} if multi else built[0]
         selections[name] = {"metrics": chosen} if multi else chosen[0]
-    uses_commits = any(any(choice["metric"] in {"commit_count", "commit_frequency_per_day"} for choice in (selection["metrics"] if "metrics" in selection else [selection])) for selection in selections.values())
+    uses_days = any(any(choice["metric"] == "active_development_days" for choice in (selection["metrics"] if "metrics" in selection else [selection])) for selection in selections.values())
+    uses_commits = uses_days or any(any(choice["metric"] in {"commit_count", "commit_frequency_per_day"} for choice in (selection["metrics"] if "metrics" in selection else [selection])) for selection in selections.values())
     common_commit_basis = None
     sources = {}
     seen = set()
@@ -133,6 +136,11 @@ def build_proposal_batch(
                                                   expected_run_id=directory.name,
                                                   expected_repository_dir=directory.parent.name)
             coverage = build_coverage(summary, rows, start_period=period, end_period=period)
+            if uses_days:
+                from .active_days_source import read_active_days
+                active_days, days_token = read_active_days(directory, summary_bytes, metrics_bytes, summary, rows)
+            else:
+                active_days, days_token = None, None
         except (OSError, RuntimeError, ValueError) as exc:
             raise ProposalCuratedError("curated source is unavailable or invalid") from exc
         identity = summary.get("repository_identity")
@@ -158,12 +166,12 @@ def build_proposal_batch(
         for name in DIMENSIONS:
             entries = specs[name].get("metrics")
             if entries is None:
-                specs[name]["observations"][project] = _metric_value(selected[0], selections[name]["metric"])
+                specs[name]["observations"][project] = _metric_value(selected[0], selections[name]["metric"], active_days)
             else:
                 for entry in entries:
-                    entry["observations"][project] = _metric_value(selected[0], entry["metric"])
+                    entry["observations"][project] = _metric_value(selected[0], entry["metric"], active_days)
         snapshots.append((directory, summary_fingerprint, hashlib.sha256(summary_bytes).digest(),
-                          metrics_fingerprint, hashlib.sha256(metrics_bytes).digest()))
+                          metrics_fingerprint, hashlib.sha256(metrics_bytes).digest(), days_token))
         sources[project] = {
             "repo": summary["repo"], "source_run_id": summary["source_run_id"],
             "repository_identity": identity, "period_coverage": matches[0],
@@ -173,11 +181,14 @@ def build_proposal_batch(
         }
         if uses_commits:
             sources[project]["commit_time_basis"] = basis
+        if uses_days:
+            sources[project]["activity_days_sha256"] = days_token[1] if days_token else None
+            sources[project]["activity_days_provenance"] = "producer_recorded_unverified" if days_token else "unavailable"
     # Re-read all inputs after building the batch, including the earliest run.
     # This detects ordinary changes, not adversarial change-and-restore races or
     # an atomic snapshot across independent files/projects.
     try:
-        for directory, summary_fingerprint, summary_digest, metrics_fingerprint, metrics_digest in snapshots:
+        for directory, summary_fingerprint, summary_digest, metrics_fingerprint, metrics_digest, days_token in snapshots:
             _safe_existing_path(directory, directory=True)
             current_summary, current_summary_fingerprint = _read_source_file(directory / "summary.json")
             current_metrics, current_metrics_fingerprint = _read_source_file(directory / "metrics.jsonl")
@@ -186,6 +197,9 @@ def build_proposal_batch(
                     or current_metrics_fingerprint != metrics_fingerprint
                     or hashlib.sha256(current_metrics).digest() != metrics_digest):
                 raise ProposalCuratedError("curated source changed during batch preparation")
+            if uses_days:
+                from .active_days_source import recheck_active_days
+                recheck_active_days(directory, days_token)
     except ProposalCuratedError:
         raise
     except (OSError, RuntimeError, ValueError) as exc:
@@ -199,4 +213,6 @@ def build_proposal_batch(
                             "Rechecks do not guarantee an atomic multi-file or multi-project snapshot."]}
     if any(any(choice["metric"] == "commit_frequency_per_day" for choice in (selection["metrics"] if "metrics" in selection else [selection])) for selection in selections.values()):
         result["limitations"].append("commit_frequency_per_day is derived from the same monthly commit_count divided by UTC calendar days, not an independent observation.")
+    if uses_days:
+        result["limitations"].append("Active development days are producer-recorded UTC commit dates; their digest does not authenticate origin or independently verify the count.")
     return result

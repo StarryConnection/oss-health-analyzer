@@ -57,6 +57,7 @@ def test_optional_candidate_is_strictly_validated_and_copied_from_fixed_allowlis
         "health.json",
         "health-calibrated.json",
         "health-candidate-v1.json",
+        "activity-days.json",
     }
 
 

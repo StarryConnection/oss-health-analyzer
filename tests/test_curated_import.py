@@ -45,6 +45,7 @@ _ALLOWED_FILES = {
     "metrics.jsonl",
     "health.json",
     "health-calibrated.json",
+    "activity-days.json",
 }
 
 
@@ -291,6 +292,8 @@ def test_source_v1_metadata_is_imported_while_legacy_summary_remains_valid(
     summary_path = run / "summary.json"
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
     evidence = _source_metadata()
+    # This fixture represents historical metadata predating the extension.
+    (run / "activity-days.json").unlink()
     summary["source"] = evidence
     summary_path.write_text(json.dumps(summary), encoding="utf-8")
 

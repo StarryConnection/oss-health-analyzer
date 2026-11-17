@@ -34,6 +34,8 @@ def _legacy_v1_source(root: Path) -> tuple[Path, Path]:
     processed = root / "processed" / "example__project" / run_id
     summary_path = curated_run / "summary.json"
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    # Historical v1 fixture predates the activity-days extension.
+    (curated_run / "activity-days.json").unlink()
     summary["source"] = _source_metadata()
     summary_path.write_text(json.dumps(summary), encoding="utf-8")
 
@@ -195,6 +197,8 @@ def test_v1_collector_pipeline_three_month_fact_and_sparse_unknown_boundaries(
     summary_path = curated / "summary.json"
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
     if not known_source:
+        # Simulate a historical summary without source metadata or its newer sidecar.
+        (curated / "activity-days.json").unlink()
         del summary["source"]
         summary_path.write_text(json.dumps(summary), encoding="utf-8")
     config = Path(__file__).resolve().parents[1] / "config/health_models.json"

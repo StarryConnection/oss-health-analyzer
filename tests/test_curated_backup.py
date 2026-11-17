@@ -32,6 +32,7 @@ def _make_v1_run(
     repo: str = "example/project",
     run_id: str = "run-001",
     calibrated: bool = True,
+    include_active_days: bool = False,
 ) -> Path:
     repository_slug = repo.replace("/", "__", 1)
     processed = workspace / "data" / "processed" / repository_slug / run_id
@@ -69,6 +70,9 @@ def _make_v1_run(
         "".join(json.dumps(row) + "\n" for row in commit_rows), encoding="utf-8"
     )
     run_dir = calculate_metrics(processed, output_root=workspace / "data" / "curated")
+    if not include_active_days:
+        # Historical archive fixtures predate the activity-days extension.
+        (run_dir / "activity-days.json").unlink()
     calculate_health(run_dir)
     if calibrated:
         calculate_health(run_dir, model_name="calibrated-v1")

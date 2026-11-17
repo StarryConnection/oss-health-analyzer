@@ -21,6 +21,7 @@ from project_health.platforms import validate_repository_identity
 
 from .curated_import import (
     CuratedImportError,
+    _ACTIVE_DAYS_FILE,
     _CANDIDATE_FILE,
     _IMPORT_SUPPORTED_FILES,
     _OPTIONAL_FILES,
@@ -33,6 +34,7 @@ from .curated_import import (
     _parse_object,
     _read_source_file,
     _validate_health_document,
+    _validate_active_days,
     _validate_metrics_run,
     validate_workspace_paths,
 )
@@ -42,10 +44,12 @@ ARCHIVE_FORMAT = "project-health-curated-backup"
 ARCHIVE_SCHEMA_VERSION = 1
 CONTRIBUTOR_ARCHIVE_SCHEMA_VERSION = 2
 CANDIDATE_ARCHIVE_SCHEMA_VERSION = 3
+ACTIVE_DAYS_ARCHIVE_SCHEMA_VERSION = 4
 MANIFEST_FILENAME = "manifest.json"
 
 MAX_RUNS = 32
-MAX_PAYLOAD_FILES = 128
+LEGACY_MAX_PAYLOAD_FILES = 128
+MAX_PAYLOAD_FILES = MAX_RUNS * len(_IMPORT_SUPPORTED_FILES)
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_TOTAL_UNCOMPRESSED_BYTES = 64 * 1024 * 1024
 MAX_MANIFEST_BYTES = 1024 * 1024
@@ -64,7 +68,7 @@ _WINDOWS_RESERVED_NAMES = frozenset(
 _ARCHIVE_LIMITS = MappingProxyType(
     {
         "max_runs": MAX_RUNS,
-        "max_payload_files": MAX_PAYLOAD_FILES,
+        "max_payload_files": LEGACY_MAX_PAYLOAD_FILES,
         "max_file_bytes": MAX_FILE_BYTES,
         "max_total_uncompressed_bytes": MAX_TOTAL_UNCOMPRESSED_BYTES,
         "max_manifest_bytes": MAX_MANIFEST_BYTES,
@@ -181,6 +185,7 @@ def build_curated_backup(
                 _validate_health_document(calibrated, summary, rows, "calibrated-v1")
             _validate_candidate_health(contents, summary, rows)
             _validate_contributor_structure(contents, summary, rows)
+            _validate_active_days(contents, summary, rows)
 
             if not set(contents).issubset(_IMPORT_SUPPORTED_FILES):
                 raise CuratedBackupError("invalid_curated_run", "所选运行包含不允许的成果文件")
@@ -246,20 +251,28 @@ def build_curated_backup(
     if total_bytes > MAX_TOTAL_UNCOMPRESSED_BYTES:
         raise CuratedBackupError("archive_too_large", "所选成果总解压大小超过备份上限")
 
+    archive_version = (
+        ACTIVE_DAYS_ARCHIVE_SCHEMA_VERSION
+        if any(item.archive_path.endswith(f"/{_ACTIVE_DAYS_FILE}") for item in payload_files)
+        else CANDIDATE_ARCHIVE_SCHEMA_VERSION
+        if any(item.archive_path.endswith(f"/{_CANDIDATE_FILE}") for item in payload_files)
+        else CONTRIBUTOR_ARCHIVE_SCHEMA_VERSION
+        if any(item.archive_path.endswith("/contributor-structure.json") for item in payload_files)
+        else ARCHIVE_SCHEMA_VERSION
+    )
+    limits = dict(_ARCHIVE_LIMITS)
+    if archive_version == ACTIVE_DAYS_ARCHIVE_SCHEMA_VERSION:
+        limits["max_payload_files"] = MAX_PAYLOAD_FILES
+    if len(payload_files) > limits["max_payload_files"]:
+        raise CuratedBackupError("too_many_files", "所选成果文件数超过备份上限")
     manifest: dict[str, Any] = {
         "archive_format": ARCHIVE_FORMAT,
-        "schema_version": (
-            CANDIDATE_ARCHIVE_SCHEMA_VERSION
-            if any(item.archive_path.endswith(f"/{_CANDIDATE_FILE}") for item in payload_files)
-            else CONTRIBUTOR_ARCHIVE_SCHEMA_VERSION
-            if any(item.archive_path.endswith("/contributor-structure.json") for item in payload_files)
-            else ARCHIVE_SCHEMA_VERSION
-        ),
+        "schema_version": archive_version,
         "generated_at": timestamp,
         "run_count": len(selected),
         "payload_file_count": len(payload_files),
         "payload_total_uncompressed_bytes": total_bytes,
-        "limits": dict(_ARCHIVE_LIMITS),
+        "limits": limits,
         "runs": run_records,
     }
     manifest_bytes = _json_bytes(manifest)

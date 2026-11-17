@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median
 from typing import Any
@@ -63,6 +65,7 @@ class SourceMetadata:
 @dataclass
 class _MonthBucket:
     commit_count: int = 0
+    commit_days: set[date] = field(default_factory=set)
     issue_opened_count: int = 0
     issue_closed_count: int = 0
     pr_opened_count: int = 0
@@ -119,6 +122,7 @@ class _Accumulator:
 
         if resource == "commits":
             event_bucket.commit_count += 1
+            event_bucket.commit_days.add(event_time.date())
             return
         if resource == "issues":
             event_bucket.issue_opened_count += 1
@@ -328,7 +332,8 @@ def calculate_metrics(
     """Calculate monthly metrics for one successful processed run."""
 
     source_dir = Path(input_dir)
-    metadata = _read_source_metadata(source_dir)
+    fingerprints: dict[Path, tuple] = {}
+    metadata = _read_source_metadata(source_dir, fingerprints)
     missing_files = [
         filename
         for filename in RESOURCE_FILES.values()
@@ -349,20 +354,53 @@ def calculate_metrics(
         raise MetricsError(f"output directory already exists: {destination_dir}")
 
     accumulator = _Accumulator(metadata)
+    commit_digest = hashlib.sha256()
     for resource, filename in RESOURCE_FILES.items():
-        for record in _read_records(source_dir / filename, resource, metadata):
+        for record in _read_records(source_dir / filename, resource, metadata, commit_digest if resource == "commits" else None, fingerprints):
             if metadata.schema_version == 1 or accumulator.resource_complete[resource]:
                 accumulator.add(resource, record)
 
     month_records = accumulator.month_records()
     summary = accumulator.summary(month_records)
-    destination_dir.mkdir(parents=True)
+    metrics_bytes = ("".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n" for row in month_records)).encode("utf-8")
+    summary_bytes = (json.dumps(summary, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    from .active_development_days import derive_reasons
+
+    basis, reasons = derive_reasons(summary, month_records)
+    periods = []
+    for row in month_records:
+        reason = reasons[row["period"]]
+        month = datetime.fromisoformat(row["period"] + "-01T00:00:00+00:00")
+        bucket = accumulator.buckets.get(month)
+        periods.append({"period": row["period"], "status": "unknown" if reason else "complete",
+                        "active_days": None if reason else len(bucket.commit_days) if bucket else 0,
+                        "reason": reason, "commit_count": row["commit_count"]})
+    extension = {"schema_version": 1, "kind": "utc_active_commit_days", "repo": summary["repo"],
+                 "source_run_id": summary["source_run_id"], "repository_identity": summary.get("repository_identity"),
+                 "commit_time_basis": basis, "processed_commits_sha256": commit_digest.hexdigest(),
+                 "summary_sha256": hashlib.sha256(summary_bytes).hexdigest(),
+                 "metrics_sha256": hashlib.sha256(metrics_bytes).hexdigest(), "periods": periods}
+    canonical = json.dumps(extension, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    extension["content_sha256"] = hashlib.sha256(canonical).hexdigest()
+    for path, fingerprint in fingerprints.items():
+        try:
+            unchanged = _file_fingerprint(path.stat()) == fingerprint
+        except OSError as exc:
+            raise MetricsError(f"input file unavailable before publication: {path}") from exc
+        if not unchanged:
+            raise MetricsError(f"input file changed before publication: {path}")
+    destination_dir.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        destination_dir.mkdir()
+    except FileExistsError as exc:
+        raise MetricsError(f"output directory already exists: {destination_dir}") from exc
+    _write_json_atomic(destination_dir / "activity-days.json", extension)
     _write_jsonl_atomic(destination_dir / "metrics.jsonl", month_records)
     _write_json_atomic(destination_dir / "summary.json", summary)
     return destination_dir
 
 
-def _read_source_metadata(source_dir: Path) -> SourceMetadata:
+def _read_source_metadata(source_dir: Path, fingerprints: dict[Path, tuple] | None = None) -> SourceMetadata:
     if not source_dir.is_dir():
         raise MetricsError(f"input directory does not exist: {source_dir}")
     manifest_path = source_dir / "manifest.json"
@@ -370,7 +408,14 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
         raise MetricsError(f"source manifest does not exist: {manifest_path}")
 
     try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        before = _file_fingerprint(manifest_path.stat())
+        with manifest_path.open("rb") as handle:
+            initial = _check_open_file(manifest_path, handle, before)
+            manifest_bytes = handle.read()
+            _check_finished_file(manifest_path, handle, initial)
+            if fingerprints is not None:
+                fingerprints[manifest_path] = initial
+        manifest = json.loads(manifest_bytes.decode("utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise MetricsError(f"unable to read source manifest: {manifest_path}") from exc
     if not isinstance(manifest, Mapping):
@@ -560,18 +605,24 @@ def _read_records(
     path: Path,
     resource: str,
     metadata: SourceMetadata,
+    digest: Any = None,
+    fingerprints: dict[Path, tuple] | None = None,
 ) -> Iterator[dict[str, Any]]:
+    before = _file_fingerprint(path.stat())
     try:
-        handle = path.open("r", encoding="utf-8")
+        handle = path.open("rb")
     except OSError:
         raise
 
     with handle:
+        initial = _check_open_file(path, handle, before)
         for line_number, line in enumerate(handle, start=1):
+            if digest is not None:
+                digest.update(line)
             if not line.strip():
                 raise MetricsError(f"{path.name}:{line_number} is empty")
             try:
-                record = json.loads(line)
+                record = json.loads(line.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError) as exc:
                 raise MetricsError(
                     f"{path.name}:{line_number} is not valid JSON"
@@ -580,6 +631,26 @@ def _read_records(
                 raise MetricsError(f"{path.name}:{line_number} must be a JSON object")
             _validate_record(record, resource, metadata, path.name, line_number)
             yield record
+        _check_finished_file(path, handle, initial)
+        if fingerprints is not None:
+            fingerprints[path] = initial
+
+
+def _file_fingerprint(stat: os.stat_result) -> tuple[int, int, int, int]:
+    # Windows fstat reports a different ctime from stat for the same file.
+    return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
+
+
+def _check_open_file(path: Path, handle: Any, before: tuple | None = None) -> tuple:
+    opened = _file_fingerprint(os.fstat(handle.fileno()))
+    if (before is not None and before != opened) or _file_fingerprint(path.stat()) != opened:
+        raise MetricsError(f"input file changed while opening: {path}")
+    return opened
+
+
+def _check_finished_file(path: Path, handle: Any, initial: tuple) -> None:
+    if _file_fingerprint(os.fstat(handle.fileno())) != initial or _file_fingerprint(path.stat()) != initial:
+        raise MetricsError(f"input file changed while reading: {path}")
 
 
 def _validate_record(

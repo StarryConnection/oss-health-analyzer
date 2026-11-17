@@ -2,7 +2,7 @@ import { runFromAnalysisItem, runIdentity } from "./workspace.js";
 
 export const DIMENSIONS = Object.freeze(["DA", "IM", "PR", "CA", "RM"]);
 export const METRICS = Object.freeze([
-  ["commit_count", "提交数（次）"], ["commit_frequency_per_day", "日均提交次数（次/天）"], ["issue_opened_count", "新建 Issue（个）"],
+  ["commit_count", "提交数（次）"], ["active_development_days", "活跃开发天数（UTC 日）"], ["commit_frequency_per_day", "日均提交次数（次/天）"], ["issue_opened_count", "新建 Issue（个）"],
   ["issue_closed_count", "关闭 Issue（个）"], ["pr_opened_count", "新建 PR（个）"],
   ["pr_closed_count", "关闭 PR（个）"], ["pr_merged_count", "合并 PR（个）"],
   ["pr_merge_rate", "PR 合并率（比例）"], ["active_contributor_count", "活跃贡献者（人）"],
@@ -67,9 +67,25 @@ export function commitTimeBasisLabel(value) {
 export function usesCommitMetrics(dimensions) {
   return DIMENSIONS.some(key => {
     const entry = dimensions?.[key];
-    const metrics = Array.isArray(entry) ? entry : entry?.metrics;
-    return Array.isArray(metrics) && metrics.some(item => ["commit_count", "commit_frequency_per_day"].includes(item?.metric));
+    const metrics = Array.isArray(entry) ? entry : Array.isArray(entry?.metrics) ? entry.metrics : entry ? [entry] : [];
+    return Array.isArray(metrics) && metrics.some(item => ["commit_count", "commit_frequency_per_day", "active_development_days"].includes(item?.metric));
   });
+}
+export function usesActiveDays(dimensions) {
+  return DIMENSIONS.some(key => {
+    const entry = dimensions?.[key];
+    const metrics = Array.isArray(entry) ? entry : Array.isArray(entry?.metrics) ? entry.metrics : entry ? [entry] : [];
+    return Array.isArray(metrics) && metrics.some(item => item?.metric === "active_development_days");
+  });
+}
+export function activeDaysProvenanceLabel(value) {
+  if (value === "producer_recorded_unverified") return "生产记录、来源未认证";
+  if (value === "unavailable") return "无活跃日期证据";
+  return "来源状态不可用";
+}
+export function validateActiveDaysSource(source) {
+  const hash = source?.activity_days_sha256, provenance = source?.activity_days_provenance;
+  if (!((hash === null && provenance === "unavailable") || (typeof hash === "string" && /^[0-9a-f]{64}$/.test(hash) && provenance === "producer_recorded_unverified"))) throw new Error("活跃开发天数来源证据缺失或无效。");
 }
 export function validateResponse(response, payload) {
   const result = response?.result;
@@ -78,10 +94,12 @@ export function validateResponse(response, payload) {
   if (expected.some(id => !result.projects[id] || typeof result.projects[id] !== "object" || !result.projects[id].dimensions || DIMENSIONS.some(key => !result.projects[id].dimensions[key] || typeof result.projects[id].dimensions[key] !== "object") || !result.sources[id] || typeof result.sources[id] !== "object")) throw new Error("结果结构无效，请重新计算。");
   if (usesCommitMetrics(payload.dimensions) && new Set(expected.map(id => result.sources[id].commit_time_basis)).size !== 1) throw new Error("提交时间口径不一致，请重新计算。");
   for (const id of expected) {
+    if (usesActiveDays(payload.dimensions)) validateActiveDaysSource(result.sources[id]);
     if (usesCommitMetrics(payload.dimensions) && !commitTimeBasisLabel(result.sources[id].commit_time_basis)) throw new Error("提交时间口径缺失或无效，请重新计算。");
     for (const key of DIMENSIONS) {
       const dimension = result.projects[id].dimensions[key];
-      const requested = payload.dimensions[key].metrics;
+      const entry = payload.dimensions[key];
+      const requested = Array.isArray(entry) ? entry : Array.isArray(entry?.metrics) ? entry.metrics : [entry];
       if (Array.isArray(dimension.metrics)) {
         const selections = result.metric_selections?.[key]?.metrics;
         const parameters = result.batch_parameters?.[key]?.metrics;

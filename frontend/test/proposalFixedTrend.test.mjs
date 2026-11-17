@@ -423,3 +423,29 @@ test("unverified history blocks HTML export and supports opening a specific snap
   assert.match(source, /\[a-f0-9\]\{32\}/);
   assert.match(source, /暂不能导出离线 HTML/);
 });
+
+test("active days use count transformation, day units and consistent evidence", async () => {
+  const dimensions = { ...form.dimensions, DA: [{ ...entry, metric: "active_development_days" }] };
+  const payload = makeTrendPayload({ ...args, form: { ...form, dimensions } });
+  const response = validResponse(payload);
+  for (const row of response.result.months) row.metrics.DA[0].metric = "active_development_days";
+  assert.throws(() => validateTrendResponse(response, payload), /证据/);
+  const source = response.result.source;
+  source.activity_days_sha256 = null; source.activity_days_provenance = "unavailable";
+  assert.equal(validateTrendResponse(response, payload), response.result);
+  source.activity_days_sha256 = "d".repeat(64); source.activity_days_provenance = "producer_recorded_unverified";
+  assert.equal(validateTrendResponse(response, payload), response.result);
+  source.activity_days_provenance = "unavailable";
+  assert.throws(() => validateTrendResponse(response, payload), /证据/);
+  source.activity_days_provenance = "producer_recorded_unverified";
+  const changes = describeObservedChanges(response.result.months, response.result.basis);
+  assert.equal(changes[1].items.find(item => item.metric === "active_development_days").unit, "天");
+  const { createFixedTrendHtml } = await import("../src/proposalFixedTrend.js");
+  const html = createFixedTrendHtml(response.result).content;
+  assert.match(html, /活跃开发天数（UTC 日）/);
+  assert.match(html, /摘要不认证来源/);
+  assert.match(html, /生产记录、来源未认证/);
+  assert.match(html, /producer_recorded_unverified/);
+  source.activity_days_sha256 = null; source.activity_days_provenance = "unavailable";
+  assert.match(createFixedTrendHtml(response.result).content, /无活跃日期证据/);
+});
