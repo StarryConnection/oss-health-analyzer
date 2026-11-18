@@ -16,6 +16,7 @@ from project_health.analytics.candidate_health import (
     select_candidate_periods,
 )
 from project_health.analytics.health_explanation import explain_health
+from project_health.analytics.metrics_staging import is_metrics_staging_name
 from project_health.platforms import REPOSITORY_ID_PATTERN, validate_repository_identity
 from . import curated
 
@@ -185,6 +186,7 @@ def load_platform_run(run_dir: Path) -> tuple[dict[str, Any], list[dict[str, Any
 
 
 def list_platform_runs() -> list[dict[str, Any]]:
+    from project_health.application.curated_import import _is_link_or_junction
     from .data_access import get_backend
     if get_backend() != "files":
         return []
@@ -197,6 +199,8 @@ def list_platform_runs() -> list[dict[str, Any]]:
             continue
         for child in sorted(repository_dir.iterdir()):
             if not child.is_dir():
+                continue
+            if is_metrics_staging_name(child.name) and not _is_link_or_junction(child):
                 continue
             run_dir = _plain_path(root, repository_dir.name, child.name)
             summary, rows = load_platform_run(run_dir)

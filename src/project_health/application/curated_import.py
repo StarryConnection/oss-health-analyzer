@@ -18,6 +18,7 @@ import threading
 from typing import Any
 
 from project_health.api import curated
+from project_health.analytics.metrics_staging import is_metrics_staging_name
 from project_health.platforms import REPOSITORY_ID_PATTERN, validate_repository_identity
 
 from .jobs import JobStore, JobStoreError, validate_workspace_storage_paths
@@ -452,6 +453,8 @@ class CuratedImportService:
                     errors.append(self._error("unsafe_entry", None, "已忽略不安全的目录项"))
                     continue
                 if not run_dir.is_dir():
+                    continue
+                if is_metrics_staging_name(run_dir.name):
                     continue
                 if not _contained_without_reparse(run_dir, source):
                     errors.append(self._error("unsafe_entry", None, "已忽略不安全的目录项"))

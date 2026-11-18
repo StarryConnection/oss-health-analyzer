@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from project_health.api import curated, reports
+from project_health.analytics.metrics_staging import is_metrics_staging_name
 from project_health.storage import mysql_store
 
 
@@ -93,11 +94,15 @@ def _source_root(path: Path, label: str) -> Path:
 
 
 def _run_directories(root: Path):
+    from project_health.application.curated_import import _is_link_or_junction
+
     for repository_dir in sorted(root.iterdir(), key=lambda item: item.name):
         if repository_dir.is_symlink() or not repository_dir.is_dir():
             continue
         for run_dir in sorted(repository_dir.iterdir(), key=lambda item: item.name):
-            if run_dir.is_dir() and not run_dir.is_symlink():
+            if run_dir.is_dir() and not run_dir.is_symlink() and not (
+                is_metrics_staging_name(run_dir.name) and not _is_link_or_junction(run_dir)
+            ):
                 yield run_dir, repository_dir
 
 

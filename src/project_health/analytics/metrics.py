@@ -6,6 +6,8 @@ import hashlib
 import json
 import os
 import re
+import secrets
+import sys
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -14,6 +16,7 @@ from statistics import median
 from typing import Any
 
 from .coverage import RESOURCE_NAMES, validate_source
+from .metrics_staging import METRICS_STAGING_PREFIX
 from project_health.commit_time import validate_commit_time_basis
 from project_health.platforms import validate_repository_identity
 
@@ -350,7 +353,7 @@ def calculate_metrics(
         else _repository_slug(metadata.repo)
     )
     destination_dir = Path(output_root) / repository_slug / metadata.source_run_id
-    if destination_dir.exists():
+    if os.path.lexists(destination_dir):
         raise MetricsError(f"output directory already exists: {destination_dir}")
 
     accumulator = _Accumulator(metadata)
@@ -390,14 +393,57 @@ def calculate_metrics(
         if not unchanged:
             raise MetricsError(f"input file changed before publication: {path}")
     destination_dir.parent.mkdir(parents=True, exist_ok=True)
+    # A sibling staging directory remains on the target volume, including when
+    # the repository directory is a mount point. Interrupted stages are kept.
+    for _ in range(100):
+        staging = destination_dir.parent / (METRICS_STAGING_PREFIX + secrets.token_hex(4))
+        try:
+            # Match the former mkdir permissions, including the process umask.
+            staging.mkdir()
+            break
+        except FileExistsError:
+            continue
+    else:
+        raise MetricsError("unable to create a unique metrics staging directory")
+    _write_json_atomic(staging / "activity-days.json", extension)
+    _write_jsonl_atomic(staging / "metrics.jsonl", month_records)
+    _write_json_atomic(staging / "summary.json", summary)
     try:
-        destination_dir.mkdir()
+        _publish_directory_without_replace(staging, destination_dir)
     except FileExistsError as exc:
         raise MetricsError(f"output directory already exists: {destination_dir}") from exc
-    _write_json_atomic(destination_dir / "activity-days.json", extension)
-    _write_jsonl_atomic(destination_dir / "metrics.jsonl", month_records)
-    _write_json_atomic(destination_dir / "summary.json", summary)
     return destination_dir
+
+
+def _publish_directory_without_replace(source: Path, destination: Path) -> None:
+    """Publish a completed directory without replacing even an empty target."""
+    if os.name == "nt":
+        os.rename(source, destination)
+        return
+
+    # Plain POSIX rename may replace an empty directory, so use the platform's
+    # exclusive rename operation or fail closed when it is unavailable.
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    if sys.platform.startswith("linux"):
+        operation = getattr(libc, "renameat2", None)
+        arguments = (ctypes.c_int(-100), os.fsencode(source), ctypes.c_int(-100),
+                     os.fsencode(destination), ctypes.c_uint(1))  # AT_FDCWD, RENAME_NOREPLACE
+        signature = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+    elif sys.platform == "darwin":
+        operation = getattr(libc, "renamex_np", None)
+        arguments = (os.fsencode(source), os.fsencode(destination), ctypes.c_uint(4))  # RENAME_EXCL
+        signature = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
+    else:
+        operation = None
+    if operation is None:
+        raise MetricsError("exclusive directory publication is unavailable on this platform")
+    operation.argtypes = signature
+    operation.restype = ctypes.c_int
+    if operation(*arguments) != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), str(destination))
 
 
 def _read_source_metadata(source_dir: Path, fingerprints: dict[Path, tuple] | None = None) -> SourceMetadata:

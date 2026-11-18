@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 from project_health.analytics.coverage import coverage_summary_status, validate_source
 from project_health.analytics.health import select_health_periods
 from project_health.analytics.candidate_health import select_candidate_periods
+from project_health.analytics.metrics_staging import is_metrics_staging_name
 
 from .context import current_project_root
 
@@ -58,6 +59,8 @@ class CuratedDataError(RuntimeError):
 def list_runs() -> list[dict[str, Any]]:
     """List complete curated runs in deterministic order."""
 
+    from project_health.application.curated_import import _is_link_or_junction
+
     root = _curated_root()
     if not root.is_dir():
         return []
@@ -73,6 +76,8 @@ def list_runs() -> list[dict[str, Any]]:
             run_dirs = sorted(repository_dir.iterdir(), key=lambda path: path.name)
             for run_dir in run_dirs:
                 if not run_dir.is_dir() or run_dir.is_symlink():
+                    continue
+                if is_metrics_staging_name(run_dir.name) and not _is_link_or_junction(run_dir):
                     continue
                 summary_path = run_dir / "summary.json"
                 metrics_path = run_dir / "metrics.jsonl"
