@@ -1,4 +1,5 @@
 import json
+import base64
 import os
 import subprocess
 import sys
@@ -47,6 +48,29 @@ def test_processed_creation_read_and_repeat(tmp_path):
     assert before == {p.name: p.read_bytes() for p in source.iterdir()}
 
 
+def test_raw_cli_preserves_unknown_source_bytes(tmp_path):
+    source = tmp_path / 'raw-source'
+    source.mkdir()
+    original = b'{"created_at":"2026-01-02T00:00:00Z"}\r\n\n'
+    manifest = b'{"resources":{"issues":{"written":1}}}\n'
+    (source / 'manifest.json').write_bytes(manifest)
+    (source / 'issues.jsonl').write_bytes(original)
+    target = tmp_path / 'raw-projection'
+    created = run_cli(tmp_path, 'create', '--kind', 'raw', '--source', source, '--destination', target)
+    assert created.returncode == 0, created.stderr
+    lines = run_cli(tmp_path, 'read-raw', '--projection', target, '--resource', 'issues', '--group', 'unassigned')
+    assert lines.returncode == 0, lines.stderr
+    result = json.loads(lines.stdout)
+    assert result['coverage'] == 'unknown'
+    assert b''.join(base64.b64decode(row['base64']) for row in result['records']) == original
+    for resource, expected in [('issues', original), ('manifest', manifest)]:
+        result = run_cli(tmp_path, 'reconstruct-raw', '--projection', target, '--resource', resource)
+        assert result.returncode == 0, result.stderr
+        assert base64.b64decode(json.loads(result.stdout)['bytes_base64']) == expected
+    failed = run_cli(tmp_path, 'read-raw', '--projection', target, '--resource', 'issues', '--month', '../2026-01')
+    assert failed.returncode == 1 and json.loads(failed.stderr)['status'] == 'failed'
+
+
 def test_metrics_read_and_corruption(tmp_path):
     source, _, _ = make_source(tmp_path)
     metrics = calculate_metrics(source, tmp_path / 'curated')
@@ -74,7 +98,7 @@ def test_invalid_inputs_and_incomplete_target(tmp_path):
     assert result.returncode == 1 and target.is_dir() and not (target / 'projection.json').exists()
     result = run_cli(tmp_path, 'read-month', '--projection', target, '--month', '2026-01', '--resource', 'issues')
     assert result.returncode == 1 and 'projection.json' in result.stderr
-    assert run_cli(tmp_path, 'create', '--kind', 'raw', '--source', source, '--destination', tmp_path / 'unsupported').returncode == 2
+    assert run_cli(tmp_path, 'create', '--kind', 'unknown', '--source', source, '--destination', tmp_path / 'unsupported').returncode == 2
     assert run_cli(tmp_path, 'create', '--kind', 'processed', '--source', source, '--destination', source / 'nested').returncode == 1
     assert not (source / 'nested').exists()
     assert run_cli(tmp_path, 'read-month', '--projection', target, '--month', '../2026-01', '--resource', 'issues').returncode == 1

@@ -1,0 +1,349 @@
+"""Lossless, local raw-run projections. Integrity hashes do not authenticate origin.
+
+Path checks and file identity checks reduce races, but on Windows cannot prevent
+an adversary from replacing an ancestor between a path check and open.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import secrets
+from datetime import datetime, timezone
+from pathlib import Path
+
+from project_health.analytics.metrics import _publish_directory_without_replace
+from project_health.commit_time import validate_commit_time_basis
+from project_health.ingestion.platform_collector import _read_small_file, _safe_existing_child
+from project_health.ingestion.resource_reuse import RESOURCE_FILENAMES, build_resource_reuse_contract, validate_request_descriptor
+from project_health.storage.monthly_partitions import PartitionError, _check_path, _month
+
+_LIMIT = 256 * 1024 * 1024
+_INDEX_LIMIT = 32 * 1024 * 1024
+_MAX_ROWS = 500_000
+
+
+def _read(path: Path, max_bytes: int = _LIMIT) -> bytes:
+    try:
+        return _read_small_file(_safe_existing_child(path.parent, path.name), max_bytes, None)
+    except Exception as exc:
+        raise PartitionError('unable to safely read projection or source') from exc
+
+
+def _hash(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _loads(data: bytes):
+    try:
+        def unique(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError('duplicate key')
+                result[key] = value
+            return result
+        return json.loads(data.decode('utf-8'), object_pairs_hook=unique, parse_constant=lambda _: (_ for _ in ()).throw(ValueError('constant')))
+    except (ValueError, UnicodeError) as exc:
+        raise PartitionError('invalid JSON') from exc
+
+
+def _semantics(manifest: dict) -> tuple[str | None, str | None]:
+    try:
+        desc = validate_request_descriptor(manifest['resource_reuse']['request'])
+        if manifest.get('repo') != desc['repository_identity']['path']:
+            return None, None
+        if manifest.get('api_url') != desc['api_url'] or manifest.get('since') != desc['since'] or manifest.get('until') != desc['until']:
+            return None, None
+        platform = desc['platform']
+        if platform == 'github' and manifest.get('commit_time_basis') not in (None, 'authored_with_committer_fallback'):
+            return None, None
+        if platform in ('gitee', 'gitlab') and (manifest.get('repository_identity') != desc['repository_identity'] or manifest.get('commit_time_basis') != 'committed_at'):
+            return None, None
+        return platform, 'legacy' if platform == 'github' else 'committed_at'
+    except (KeyError, TypeError, ValueError):
+        return None, None
+
+
+def _bucket(resource: str, record: dict, platform: str | None, basis: str | None) -> str:
+    if platform is None:
+        return 'unassigned'
+    if resource == 'contributors':
+        return 'snapshot'
+    values = []
+    if resource == 'commits':
+        commit = record.get('commit')
+        commit = commit if isinstance(commit, dict) else {}
+        author = commit.get('author') if isinstance(commit.get('author'), dict) else {}
+        committer = commit.get('committer') if isinstance(commit.get('committer'), dict) else {}
+        if platform == 'gitlab' and committer.get('date') is not None:
+            try:
+                if _month(committer['date']) != _month(record.get('committed_date')):
+                    return 'unassigned'
+            except PartitionError:
+                return 'unassigned'
+        values = ([author.get('date'), committer.get('date')] if basis == 'legacy' else [record.get('committed_date')] if platform == 'gitlab' else [committer.get('date')])
+    elif resource in ('issues', 'pull_requests'):
+        values = [record.get('created_at')]
+    elif resource == 'releases':
+        values = ([record.get('published_at'), record.get('created_at')] if platform == 'github' else [record.get('published_at'), record.get('released_at'), record.get('created_at')])
+    for value in values:
+        if not isinstance(value, str) or not value:
+            continue
+        try:
+            # Unlike the collectors, a timezone-less date does not prove a UTC month.
+            parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+            if parsed.utcoffset() is None:
+                return 'unassigned'
+            return 'months/' + parsed.astimezone(timezone.utc).strftime('%Y-%m')
+        except (ValueError, OverflowError):
+            return 'unassigned'
+    return 'unassigned'
+
+
+def create_raw_monthly_projection(source: Path, destination: Path) -> Path:
+    """Create a new derived view; source and destination must be disjoint.
+
+    Each file is read once into a bounded verified snapshot. Completion of a
+    collection or authenticity of its manifest cannot be inferred here.
+    """
+    source, destination = Path(source), Path(destination)
+    _check_path(source)
+    _check_path(destination)
+    if not source.is_dir() or not destination.parent.is_dir() or os.path.lexists(destination):
+        raise PartitionError('invalid source or destination')
+    s, d = source.resolve(), destination.resolve()
+    if s == d or s in d.parents or d in s.parents:
+        raise PartitionError('source and destination overlap')
+    manifest_bytes = _read(source / 'manifest.json')
+    manifest = _loads(manifest_bytes)
+    if not isinstance(manifest, dict):
+        raise PartitionError('invalid source manifest')
+    platform, basis = _semantics(manifest)
+    contract = manifest.get('resource_reuse')
+    proofs = {}
+    if contract is not None:
+        if not isinstance(contract, dict) or set(contract) != {'schema_version', 'request', 'resources'} or type(contract.get('schema_version')) is not int or contract['schema_version'] != 1:
+            raise PartitionError('invalid raw resource contract')
+        try:
+            checked_contract = build_resource_reuse_contract(contract['request'], contract['resources'])
+        except (ValueError, KeyError, TypeError) as exc:
+            raise PartitionError('invalid raw resource contract') from exc
+        if checked_contract != contract:
+            raise PartitionError('invalid raw resource contract')
+        proofs = checked_contract['resources']
+        if proofs and platform is None:
+            raise PartitionError('raw resource proof conflicts with source identity')
+    resources = manifest.get('resources')
+    if not isinstance(resources, dict):
+        raise PartitionError('invalid source resources')
+    captured = {}
+    for resource, filename in RESOURCE_FILENAMES.items():
+        path = source / filename
+        _check_path(path)
+        if path.exists():
+            captured[resource] = path
+        elif resource in proofs or (isinstance(resources.get(resource), dict) and resources[resource].get('written', 0)):
+            raise PartitionError('source resource is missing')
+    if not captured:
+        raise PartitionError('no raw resources')
+    final_destination = destination
+    for _ in range(100):
+        destination = final_destination.parent / ('.raw-projection-' + secrets.token_hex(16))
+        try:
+            # Raw projections can contain private repository data. On POSIX,
+            # keep both the staging directory and its published result private.
+            destination.mkdir(mode=0o700)
+            break
+        except FileExistsError:
+            continue
+    else:
+        raise PartitionError('unable to create raw projection staging directory')
+    with (destination / 'manifest.json').open('xb') as handle:
+        handle.write(manifest_bytes)
+    index = {'version': 1, 'kind': 'raw', 'origin_authenticated': False, 'coverage': 'unknown', 'time_semantics': 'raw_collector_timestamp_not_published_or_metric', 'platform': platform, 'commit_time_basis': basis, 'manifest_sha256': _hash(manifest_bytes), 'resources': {}}
+    total_rows = 0
+    for resource, path in captured.items():
+        data = _read(path)
+        if data and not data.endswith(b'\n'):
+            raise PartitionError('truncated JSONL')
+        total_rows += data.count(b'\n')
+        if total_rows > _MAX_ROWS:
+            raise PartitionError('raw projection row limit exceeded')
+        rows = [part + b'\n' for part in data.split(b'\n')[:-1]]
+        proven = False
+        if resource in proofs:
+            proof = proofs[resource]
+            if proof['sha256'] != _hash(data) or proof['byte_count'] != len(data) or proof['record_count'] != len(rows):
+                raise PartitionError('raw resource proof mismatch')
+            proven = True
+        resource_platform = platform if proven else None
+        if resource == 'commits' and resource_platform:
+            try:
+                validate_commit_time_basis(manifest, resources.get('commits'), platform)
+            except ValueError:
+                resource_platform = None
+        parts = {}
+        order = []
+        records = 0
+        for line in rows:
+            if line.strip():
+                record = _loads(line)
+                if not isinstance(record, dict):
+                    raise PartitionError('raw row must be an object')
+                records += 1
+                bucket = _bucket(resource, record, resource_platform, basis)
+            else:
+                bucket = 'snapshot' if proven and resource == 'contributors' else 'unassigned'
+            parts.setdefault(bucket, bytearray()).extend(line)
+            order.append([bucket, len(line)])
+        stats = resources.get(resource)
+        if isinstance(stats, dict) and type(stats.get('written')) is int and stats['written'] != records:
+            raise PartitionError('raw resource count mismatch')
+        files = {}
+        for bucket, content in parts.items():
+            relative = f'{bucket}/{resource}.jsonl'
+            target = destination / relative
+            _check_path(target)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open('xb') as handle:
+                handle.write(content)
+            files[bucket] = {'sha256': _hash(content), 'bytes': len(content)}
+        index['resources'][resource] = {'sha256': _hash(data), 'bytes': len(data), 'proof_validated': proven, 'order': order, 'files': files}
+        if parts:
+            del content
+        del data, rows, parts
+    index_bytes = (json.dumps(index, ensure_ascii=False, separators=(',', ':')) + '\n').encode('utf-8')
+    if len(index_bytes) > _INDEX_LIMIT:
+        raise PartitionError('raw projection index limit exceeded')
+    with (destination / 'projection.json').open('xb') as handle:
+        handle.write(index_bytes)
+    try:
+        _publish_directory_without_replace(destination, final_destination)
+    except FileExistsError as exc:
+        raise PartitionError('destination already exists') from exc
+    return final_destination
+
+
+def _validated(projection: Path, resource: str):
+    projection = Path(projection)
+    index = _loads(_read(projection / 'projection.json', _INDEX_LIMIT))
+    if not isinstance(index, dict) or type(index.get('version')) is not int or index['version'] != 1 or index.get('kind') != 'raw' or index.get('origin_authenticated') is not False or index.get('coverage') != 'unknown':
+        raise PartitionError('invalid raw projection')
+    manifest = _read(projection / 'manifest.json')
+    if _hash(manifest) != index.get('manifest_sha256'):
+        raise PartitionError('manifest checksum mismatch')
+    manifest_obj = _loads(manifest)
+    if not isinstance(manifest_obj, dict):
+        raise PartitionError('invalid source manifest')
+    platform, basis = _semantics(manifest_obj)
+    if 'platform' not in index or 'commit_time_basis' not in index or index['platform'] != platform or index['commit_time_basis'] != basis:
+        raise PartitionError('projection source semantics mismatch')
+    if resource == 'manifest':
+        return manifest, []
+    if resource not in RESOURCE_FILENAMES:
+        raise PartitionError('invalid raw resource')
+    try:
+        entry = index['resources'][resource]
+        files = entry['files']
+        order = entry['order']
+        if not isinstance(files, dict) or not isinstance(order, list) or len(order) > _MAX_ROWS or len(files) > len(order):
+            raise ValueError()
+        declared_bytes = entry['bytes']
+        if type(declared_bytes) is not int or not 0 <= declared_bytes <= _LIMIT:
+            raise ValueError()
+        total_bytes = 0
+        for evidence in files.values():
+            if not isinstance(evidence, dict) or type(evidence.get('bytes')) is not int or evidence['bytes'] <= 0:
+                raise ValueError()
+            total_bytes += evidence['bytes']
+            if total_bytes > declared_bytes:
+                raise ValueError()
+        if total_bytes != declared_bytes:
+            raise ValueError()
+        contents = {}
+        for bucket, evidence in files.items():
+            if bucket not in ('snapshot', 'unassigned'):
+                if not isinstance(bucket, str) or not bucket.startswith('months/') or _month(bucket[7:] + '-01T00:00:00+00:00') != bucket[7:]:
+                    raise ValueError()
+            content = _read(projection / bucket / (resource + '.jsonl'), evidence['bytes'])
+            if _hash(content) != evidence['sha256'] or len(content) != evidence['bytes']:
+                raise ValueError()
+            contents[bucket] = content
+        offsets = {key: 0 for key in contents}
+        result = bytearray()
+        lines = []
+        for number, item in enumerate(order, 1):
+            bucket, length = item
+            if bucket not in contents or type(length) is not int or length <= 0:
+                raise ValueError()
+            offset = offsets[bucket]
+            line = contents[bucket][offset:offset + length]
+            if len(line) != length or not line.endswith(b'\n') or b'\n' in line[:-1]:
+                raise ValueError()
+            offsets[bucket] += length
+            result.extend(line)
+            lines.append((number, bucket, line))
+        if any(offsets[k] != len(v) for k, v in contents.items()) or len(result) != entry['bytes'] or _hash(result) != entry['sha256']:
+            raise ValueError()
+        contract = manifest_obj.get('resource_reuse')
+        proof = None
+        if contract is not None:
+            if not isinstance(contract, dict) or set(contract) != {'schema_version', 'request', 'resources'} or type(contract.get('schema_version')) is not int or contract['schema_version'] != 1:
+                raise ValueError()
+            checked = build_resource_reuse_contract(contract['request'], contract['resources'])
+            if checked != contract or (checked['resources'] and _semantics(manifest_obj)[0] is None):
+                raise ValueError()
+            proof = checked['resources'].get(resource)
+            if proof is not None and (proof['sha256'] != _hash(result) or proof['byte_count'] != len(result) or proof['record_count'] != len(lines)):
+                raise ValueError()
+        if type(entry.get('proof_validated')) is not bool or entry['proof_validated'] != (proof is not None):
+            raise ValueError()
+        resource_platform = platform if proof is not None else None
+        if resource == 'commits' and resource_platform:
+            try:
+                validate_commit_time_basis(manifest_obj, manifest_obj.get('resources', {}).get('commits'), platform)
+            except (ValueError, AttributeError):
+                resource_platform = None
+        for _, bucket, line in lines:
+            if line.strip():
+                record = _loads(line)
+                if not isinstance(record, dict):
+                    raise ValueError()
+                expected_bucket = _bucket(resource, record, resource_platform, basis)
+            else:
+                expected_bucket = 'snapshot' if resource_platform and resource == 'contributors' else 'unassigned'
+            if bucket != expected_bucket:
+                raise ValueError()
+        return bytes(result), lines
+    except (KeyError, TypeError, ValueError, IndexError) as exc:
+        raise PartitionError('invalid or altered raw projection') from exc
+
+
+def reconstruct_raw_file(projection: Path, resource: str) -> bytes:
+    """Return the original verified bytes; resource 'manifest' returns manifest bytes."""
+    return _validated(projection, resource)[0]
+
+
+def read_raw_partition(projection: Path, resource: str, *, month: str | None = None, group: str = 'month') -> list[dict]:
+    """Return original 1-based line numbers and base64-encoded line bytes."""
+    if group == 'month' and isinstance(month, str):
+        try:
+            if _month(month + '-01T00:00:00+00:00') != month:
+                raise ValueError()
+        except ValueError as exc:
+            raise PartitionError('invalid month') from exc
+        bucket = 'months/' + month
+    elif group in ('snapshot', 'unassigned') and month is None:
+        bucket = group
+    else:
+        raise PartitionError('invalid raw partition selection')
+    if resource == 'manifest':
+        raise PartitionError('manifest has no partitions')
+    _, lines = _validated(projection, resource)
+    selected = Path(projection) / bucket / (resource + '.jsonl')
+    _check_path(selected)
+    if selected.exists() and not any(part == bucket for _, part, _ in lines):
+        raise PartitionError('undeclared raw partition')
+    return [{'line': number, 'base64': base64.b64encode(line).decode('ascii')} for number, part, line in lines if part == bucket]
