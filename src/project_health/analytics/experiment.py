@@ -157,7 +157,7 @@ def _validate_pipeline_report(
         item_status = item.get("status")
         if source_status not in {"success", "failed"}:
             raise ExperimentError(f"pipeline report item {index} source status is invalid")
-        if item_status not in {"success", "failed"}:
+        if item_status not in {"success", "partial_failure", "failed"}:
             raise ExperimentError(f"pipeline report item {index} status is invalid")
         run_id = item.get("source_run_id")
         if run_id is not None and not _is_safe_name(run_id):
@@ -274,7 +274,12 @@ def _evaluate_item(
             f"pipeline_stage_failed:{name}" for name in failed_stages
         )
         return result
-    if item.get("status") != "success":
+    projection_only_failure = (
+        item.get("status") == "partial_failure"
+        and "repository_identity" not in item
+        and any(stages.get(f"{kind}_projection") == "failed" for kind in ("raw", "processed", "metrics"))
+    )
+    if item.get("status") != "success" and not projection_only_failure:
         result["exclusion_reasons"].append("pipeline_item_failed")
         return result
     if not isinstance(run_id, str) or not _is_safe_name(run_id):

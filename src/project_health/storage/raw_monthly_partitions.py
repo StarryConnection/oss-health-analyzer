@@ -17,6 +17,7 @@ from project_health.analytics.metrics import _publish_directory_without_replace
 from project_health.commit_time import validate_commit_time_basis
 from project_health.ingestion.platform_collector import _read_small_file, _safe_existing_child
 from project_health.ingestion.resource_reuse import RESOURCE_FILENAMES, build_resource_reuse_contract, validate_request_descriptor
+from project_health.platforms import validate_repository_identity
 from project_health.storage.monthly_partitions import PartitionError, _check_path, _month
 
 _LIMIT = 256 * 1024 * 1024
@@ -102,13 +103,23 @@ def _bucket(resource: str, record: dict, platform: str | None, basis: str | None
     return 'unassigned'
 
 
-def create_raw_monthly_projection(source: Path, destination: Path) -> Path:
+def create_raw_monthly_projection(
+    source: Path,
+    destination: Path,
+    *,
+    expected_repo: str | None = None,
+    expected_run_id: str | None = None,
+    expected_repository_identity: dict[str, str] | None = None,
+) -> Path:
     """Create a new derived view; source and destination must be disjoint.
 
     Each file is read once into a bounded verified snapshot. Completion of a
     collection or authenticity of its manifest cannot be inferred here.
     """
     source, destination = Path(source), Path(destination)
+    strict = any(value is not None for value in (expected_repo, expected_run_id, expected_repository_identity))
+    if strict and (not expected_repo or not expected_run_id):
+        raise PartitionError('expected repo and run ID are required together')
     _check_path(source)
     _check_path(destination)
     if not source.is_dir() or not destination.parent.is_dir() or os.path.lexists(destination):
@@ -120,6 +131,22 @@ def create_raw_monthly_projection(source: Path, destination: Path) -> Path:
     manifest = _loads(manifest_bytes)
     if not isinstance(manifest, dict):
         raise PartitionError('invalid source manifest')
+    if expected_repo is not None and manifest.get('repo') != expected_repo:
+        raise PartitionError('raw source repository does not match the expected run')
+    if expected_run_id is not None and source.name != expected_run_id:
+        raise PartitionError('raw source run does not match the expected run')
+    if expected_repository_identity is not None:
+        try:
+            expected_identity = validate_repository_identity(expected_repository_identity)
+            identity = validate_repository_identity(manifest.get('repository_identity'))
+        except (TypeError, ValueError) as exc:
+            raise PartitionError('invalid raw source repository identity') from exc
+        if (identity != expected_identity or identity['path'] != expected_repo
+                or type(manifest.get('schema_version')) is not int or manifest['schema_version'] != 2):
+            raise PartitionError('raw source repository identity does not match the expected run')
+    elif strict and (type(manifest.get('schema_version', 1)) is not int
+                     or manifest.get('schema_version', 1) != 1 or 'repository_identity' in manifest):
+        raise PartitionError('raw source schema does not match the expected run')
     platform, basis = _semantics(manifest)
     contract = manifest.get('resource_reuse')
     proofs = {}

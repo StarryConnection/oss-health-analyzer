@@ -153,6 +153,7 @@ def _create_local_application(
         processed_root=root / "data" / "processed",
         curated_root=root / "data" / "curated",
         reports_root=root / "data" / "reports" / "batch_pipeline",
+        projection_root=root / "data" / "monthly",
     )
     try:
         validate_workspace_paths(root)

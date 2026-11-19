@@ -475,6 +475,27 @@ def test_pipeline_failed_status_is_preserved_and_existing_output_is_protected(
         )
 
 
+def test_projection_failure_preserves_eligible_experiment_results(tmp_path: Path) -> None:
+    fixture = _make_fixture(tmp_path, pipeline_status="failed")
+    payload = json.loads(fixture["pipeline"].read_text(encoding="utf-8"))
+    projected, not_scored = payload["items"][:2]
+    projected["status"] = not_scored["status"] = "partial_failure"
+    projected["stages"]["metrics_projection"] = "failed"
+    not_scored["stages"].update(metrics="failed", metrics_projection="skipped")
+    fixture["pipeline"].write_text(json.dumps(payload), encoding="utf-8")
+
+    output = evaluate_experiment(
+        fixture["pipeline"], tmp_path / "experiment.json",
+        fixture["raw"], fixture["processed"], fixture["curated"],
+    )
+    report = json.loads(output.read_text(encoding="utf-8"))
+    eligible = {item["repo"]: item["eligible"] for item in report["items"]}
+    assert eligible[projected["repo"]] is True
+    assert eligible[not_scored["repo"]] is False
+    assert report["input_status"] == report["status"] == "failed"
+    assert report["eligible_repository_count"] == 4
+
+
 def test_path_traversal_in_pipeline_report_is_rejected(tmp_path: Path) -> None:
     fixture = _make_fixture(tmp_path)
     payload = json.loads(fixture["pipeline"].read_text(encoding="utf-8"))

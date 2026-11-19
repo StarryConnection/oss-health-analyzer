@@ -93,6 +93,7 @@ class AnalysisPaths:
     processed_root: Path = Path("data/processed")
     curated_root: Path = Path("data/curated")
     reports_root: Path = Path("data/reports/batch_pipeline")
+    projection_root: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -323,6 +324,7 @@ def run_analysis(
         curated_root=selected_paths.curated_root,
         report_file=report_file,
         model_config=model_config,
+        **({"projection_root": selected_paths.projection_root} if selected_paths.projection_root is not None else {}),
     )
     manifest = _read_object(manifest_file, "batch manifest")
     report = _read_object(report_path, "pipeline report")
@@ -363,6 +365,7 @@ def run_existing_batch(
         curated_root=selected_paths.curated_root,
         report_file=report_file,
         model_config=model_config,
+        **({"projection_root": selected_paths.projection_root} if selected_paths.projection_root is not None else {}),
     )
     manifest = _read_object(manifest_file, "batch manifest")
     report = _read_object(report_path, "pipeline report")

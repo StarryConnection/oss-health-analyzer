@@ -66,12 +66,13 @@ def ids(*values: str) -> Callable[[], str]:
     return lambda: next(iterator)
 
 
-def analysis_paths(root: Path) -> AnalysisPaths:
+def analysis_paths(root: Path, projection_root: Path | None = None) -> AnalysisPaths:
     return AnalysisPaths(
         raw_root=root / "raw",
         processed_root=root / "processed",
         curated_root=root / "curated",
         reports_root=root / "reports",
+        projection_root=projection_root,
     )
 
 
@@ -80,6 +81,7 @@ def hold_runner_in_child(
     output_root: str,
     ready: Any,
     release: Any,
+    projection_root: str | None = None,
 ) -> None:
     store = JobStore(Path(store_root), id_factory=ids("job-child"))
     plan = preflight_analysis("child/repo", "2026-01-01", "2026-01-31")
@@ -99,7 +101,7 @@ def hold_runner_in_child(
     runner = SerialJobRunner(
         store,
         executor=execute,
-        paths=analysis_paths(Path(output_root)),
+        paths=analysis_paths(Path(output_root), Path(projection_root) if projection_root else None),
         poll_interval=0.01,
     )
     runner.start()
@@ -751,14 +753,19 @@ def test_second_runner_is_rejected_while_worker_lease_is_held(tmp_path: Path) ->
     first.stop()
 
 
-def test_runner_output_leases_are_enforced_across_processes(tmp_path: Path) -> None:
+@pytest.mark.parametrize("only_share_projection", [False, True])
+def test_runner_output_leases_are_enforced_across_processes(
+    tmp_path: Path, only_share_projection: bool,
+) -> None:
     context = multiprocessing.get_context("spawn")
     ready = context.Event()
     release = context.Event()
     output_root = tmp_path / "shared-outputs"
+    projection = tmp_path / "shared-monthly" if only_share_projection else None
+    parent_root = tmp_path / "parent-outputs" if only_share_projection else output_root
     process = context.Process(
         target=hold_runner_in_child,
-        args=(str(tmp_path / "child-jobs"), str(output_root), ready, release),
+        args=(str(tmp_path / "child-jobs"), str(output_root), ready, release, str(projection) if projection else None),
     )
     process.start()
     try:
@@ -767,7 +774,7 @@ def test_runner_output_leases_are_enforced_across_processes(tmp_path: Path) -> N
         store.create(
             preflight_analysis("parent/repo", "2026-01-01", "2026-01-31")
         )
-        runner = SerialJobRunner(store, paths=analysis_paths(output_root))
+        runner = SerialJobRunner(store, paths=analysis_paths(parent_root, projection))
         with pytest.raises(RunnerBusyError, match="another local job runner"):
             runner.run_next()
     finally:

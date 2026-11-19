@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import stat
 from collections import OrderedDict
 from datetime import datetime, timezone
@@ -17,6 +18,8 @@ from typing import Any, Iterator
 
 from project_health.processing.normalizer import RESOURCE_FILES
 from project_health.api import curated
+from project_health.analytics.metrics import _publish_directory_without_replace
+from project_health.platforms import validate_repository_identity
 
 
 class PartitionError(ValueError):
@@ -105,14 +108,19 @@ def _verify_sources(paths: dict[str, Path], baseline: dict[str, str]) -> None:
             raise PartitionError(f"source file changed: {name}")
 
 
-def create_monthly_projection(source: Path, destination: Path, *, kind: str) -> Path:
+def create_monthly_projection(source: Path, destination: Path, *, kind: str,
+                              expected_repo: str | None = None, expected_run_id: str | None = None,
+                              expected_repository_identity: dict[str, str] | None = None) -> Path:
     """Create a new projection from one processed or curated run.
 
     The destination's parent must already exist and the destination must not
-    exist or overlap the source. On failure only the newly created directory
-    is retained without a completed index. This is a derived index, not a replacement for source files.
+    exist or overlap the source. Failures retain a separate staging directory.
+    This derived index does not authenticate origin or establish monthly completeness.
     """
     source, destination = Path(source), Path(destination)
+    strict = any(value is not None for value in (expected_repo, expected_run_id, expected_repository_identity))
+    if strict and (not expected_repo or not expected_run_id):
+        raise PartitionError("expected repo and run ID are required together")
     if kind not in {"processed", "metrics"}:
         raise PartitionError("kind must be processed or metrics")
     _check_path(source)
@@ -132,13 +140,28 @@ def create_monthly_projection(source: Path, destination: Path, *, kind: str) -> 
     paths = {key: _file(source, name) for key, name in files.items()}
     source_paths = {metadata_name: _file(source, metadata_name), **{path.name: path for path in paths.values()}}
     baseline = {name: _digest(path) for name, path in source_paths.items()}
-    destination.mkdir(exist_ok=False)
     metadata_bytes = source_paths[metadata_name].read_bytes()
     if hashlib.sha256(metadata_bytes).hexdigest() != baseline[metadata_name]:
         raise PartitionError(f"source file changed: {metadata_name}")
     metadata = json.loads(metadata_bytes)
     if not isinstance(metadata, dict):
         raise PartitionError("source metadata must be an object")
+    if strict:
+        version = metadata.get("schema_version")
+        if type(version) is not int or version not in (1, 2):
+            raise PartitionError("invalid source schema version")
+        if metadata.get("repo") != expected_repo or metadata.get("source_run_id") != expected_run_id:
+            raise PartitionError("source identity mismatch")
+        if version == 2:
+            try:
+                identity = validate_repository_identity(metadata.get("repository_identity"))
+                expected_identity = validate_repository_identity(expected_repository_identity)
+            except (TypeError, ValueError) as exc:
+                raise PartitionError("invalid repository identity") from exc
+            if identity != expected_identity or identity["path"] != expected_repo:
+                raise PartitionError("source repository identity mismatch")
+        elif expected_repository_identity is not None or "repository_identity" in metadata:
+            raise PartitionError("unexpected repository identity")
     if kind == "processed":
         if metadata.get("status") != "success":
             raise PartitionError("processed source status must be success")
@@ -152,10 +175,18 @@ def create_monthly_projection(source: Path, destination: Path, *, kind: str) -> 
     else:
         try:
             curated._validate_summary(metadata)
-            curated._read_metrics(paths["metrics"], metadata)
         except curated.CuratedDataError as exc:
-            raise PartitionError("invalid curated metrics or summary") from exc
-    _verify_sources(source_paths, baseline)
+            raise PartitionError("invalid curated summary") from exc
+    final_destination = destination
+    for _ in range(100):
+        destination = final_destination.parent / ('.monthly-projection-' + secrets.token_hex(16))
+        try:
+            destination.mkdir(mode=0o700)
+            break
+        except FileExistsError:
+            continue
+    else:
+        raise PartitionError("unable to create projection staging directory")
     counts: dict[str, int] = {}
     for resource, path in paths.items():
         handles = OrderedDict()
@@ -165,6 +196,9 @@ def create_monthly_projection(source: Path, destination: Path, *, kind: str) -> 
         first_period = last_period = None
         try:
             for record in _records(path, actual_digest, reject_blank=kind == "metrics"):
+                if strict and (type(record.get("schema_version")) is not int
+                               or record.get("schema_version") != metadata["schema_version"]):
+                    raise PartitionError(f"projection row schema mismatch in {path.name}")
                 if kind == "metrics":
                     try:
                         curated._validate_metric_row(record, metadata, record_count + 1)
@@ -182,6 +216,9 @@ def create_monthly_projection(source: Path, destination: Path, *, kind: str) -> 
                         raise PartitionError("metrics period_start does not match period")
                     relative = Path("months") / period / "metrics.jsonl"
                 else:
+                    if strict and (record.get("repo") != expected_repo
+                                   or record.get("source_run_id") != expected_run_id):
+                        raise PartitionError(f"processed row identity mismatch in {path.name}")
                     if record.get("resource") != _RESOURCES[resource]:
                         raise PartitionError(f"resource mismatch in {path.name}")
                     if resource == "contributors":
@@ -228,8 +265,7 @@ def create_monthly_projection(source: Path, destination: Path, *, kind: str) -> 
     files_index = {}
     for relative, count in counts.items():
         path = destination / relative
-        _check_path(path)
-        files_index[relative] = {"rows": count, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+        files_index[relative] = {"rows": count, "sha256": _digest(path)}
     _verify_sources(source_paths, baseline)
     index = {"version": 1, "kind": kind, "source_metadata": metadata, "source_sha256": baseline, "files": files_index}
     partial = destination / "projection.json.partial"
@@ -240,7 +276,12 @@ def create_monthly_projection(source: Path, destination: Path, *, kind: str) -> 
     _check_path(partial)
     _check_path(destination / "projection.json")
     partial.rename(destination / "projection.json")
-    return destination
+    _check_path(final_destination)
+    try:
+        _publish_directory_without_replace(destination, final_destination)
+    except FileExistsError as exc:
+        raise PartitionError("destination already exists") from exc
+    return final_destination
 
 
 def _read_index(projection: Path) -> dict[str, Any]:
@@ -311,7 +352,7 @@ def _read_partition(projection: Path, index: dict[str, Any], relative: Path) -> 
         data = path.read_bytes()
         if hashlib.sha256(data).hexdigest() != entry["sha256"]:
             raise PartitionError("partition checksum mismatch")
-        records = [json.loads(line) for line in data.decode("utf-8").splitlines() if line.strip()]
+        records = [json.loads(line) for line in data.decode("utf-8").split("\n") if line.strip()]
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise PartitionError("unable to read partition") from exc
     if len(records) != entry["rows"] or any(not isinstance(record, dict) for record in records):

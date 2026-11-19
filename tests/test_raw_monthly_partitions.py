@@ -44,6 +44,38 @@ def test_lossless_months_and_tamper(tmp_path):
         reconstruct_raw_file(target, 'issues')
 
 
+def test_expected_run_identity_checked_before_raw_projection(tmp_path):
+    source, _ = make_source(tmp_path, b'{"created_at":"2026-01-01T00:00:00Z"}\n')
+    for name, expected in [
+        ('wrong-repo', {'expected_repo': 'other/project', 'expected_run_id': 'source'}),
+        ('wrong-run', {'expected_repo': 'group/project', 'expected_run_id': 'another-run'}),
+        ('unbound-run', {'expected_repo': 'group/project'}),
+    ]:
+        with pytest.raises(PartitionError):
+            create_raw_monthly_projection(source, tmp_path / name, **expected)
+        assert not (tmp_path / name).exists()
+    target = create_raw_monthly_projection(source, tmp_path / 'correct',
+                                           expected_repo='group/project', expected_run_id='source')
+    assert reconstruct_raw_file(target, 'issues') == (source / 'issues.jsonl').read_bytes()
+
+
+def test_expected_platform_identity_checked_from_raw_manifest(tmp_path):
+    source, _ = make_source(tmp_path, b'{"created_at":"2026-01-01T00:00:00Z"}\n', platform='gitee')
+    manifest_path = source / 'manifest.json'
+    manifest = json.loads(manifest_path.read_bytes())
+    manifest['schema_version'] = 2
+    manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
+    identity = manifest['repository_identity']
+    other = repository_identity('gitee', DEFAULT_URLS['gitee'], 42, 'group/project', 'public')
+    with pytest.raises(PartitionError):
+        create_raw_monthly_projection(source, tmp_path / 'wrong', expected_repo='group/project',
+                                      expected_run_id='source', expected_repository_identity=other)
+    assert not (tmp_path / 'wrong').exists()
+    target = create_raw_monthly_projection(source, tmp_path / 'correct', expected_repo='group/project',
+                                            expected_run_id='source', expected_repository_identity=identity)
+    assert reconstruct_raw_file(target, 'issues') == (source / 'issues.jsonl').read_bytes()
+
+
 def test_unknown_and_snapshot(tmp_path):
     body = b'{"login":"one"}\n\n'
     source, _ = make_source(tmp_path, body, resource='contributors')

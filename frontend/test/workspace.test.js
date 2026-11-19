@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  analysisItemStatusLabel,
   canCancelJob,
   canRetryJob,
   coverageEvidenceLabel,
@@ -24,6 +25,7 @@ import {
   isV2RepositoryIdentity,
   jobStageLabel,
   jobStatusLabel,
+  monthlyProjectionSummary,
   platformLimitationsFromResponse,
   reconcileWorkspaceRefresh,
   repositoryRunKey,
@@ -38,6 +40,19 @@ import {
   workspaceActionGate,
   workspaceStatusRefreshEffect
 } from "../src/workspace.js";
+
+test("monthly projection results distinguish generated, failed, skipped and unknown layers", () => {
+  assert.equal(monthlyProjectionSummary({ processing: "success" }), "");
+  assert.equal(monthlyProjectionSummary(null), "");
+  assert.equal(monthlyProjectionSummary({ raw_projection: "success", processed_projection: "failed", metrics_projection: "skipped" }),
+    "原始月度资料：已生成；处理后月度资料：生成失败；月度指标资料：未生成（已跳过）");
+  assert.equal(monthlyProjectionSummary({ raw_projection: "future" }),
+    "原始月度资料：状态未知；处理后月度资料：状态未知；月度指标资料：状态未知");
+  assert.equal(analysisItemStatusLabel({ status: "partial_failure" }), "部分完成");
+  assert.equal(analysisItemStatusLabel({ status: "success", stages: { raw_projection: "failed" } }), "部分完成");
+  assert.equal(analysisItemStatusLabel({ status: "success" }), "分析完成");
+  assert.equal(analysisItemStatusLabel({ status: "failed" }), "分析未完成");
+});
 
 test("resource provenance keeps old snapshots and missing entries unknown, with MR wording", () => {
   assert.deepEqual(resourceProvenanceRows(null), []);

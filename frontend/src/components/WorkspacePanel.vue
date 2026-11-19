@@ -179,7 +179,8 @@
                 <article v-for="item in job.result.items" :key="`${item.repo}-${item.source_run_id || item.status}`">
                   <div>
                     <strong>{{ item.repo }}</strong>
-                    <small>{{ item.status === "success" ? "分析完成" : "分析未完成" }}</small>
+                    <small>{{ analysisItemStatusLabel(item) }}</small>
+                    <p v-if="monthlyProjectionSummary(item.stages)">{{ monthlyProjectionSummary(item.stages) }}</p>
                   </div>
                   <p v-if="item.errors?.length">
                     {{ item.errors.map((error) => error.message).join("；") }}
@@ -692,6 +693,7 @@ import {
 import {
   canCancelJob,
   canRetryJob,
+  analysisItemStatusLabel,
   filterRuns,
   formatRunDateTime,
   formatRunPeriodRange,
@@ -699,6 +701,7 @@ import {
   coverageResourceLabel,
   jobStageLabel,
   jobStatusLabel,
+  monthlyProjectionSummary,
   reconcileWorkspaceRefresh,
   resourceReuseReasonLabel,
   runFromAnalysisItem,

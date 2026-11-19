@@ -312,6 +312,21 @@ export function coverageStageStatusLabel(status) {
   return Object.prototype.hasOwnProperty.call(labels, status) ? labels[status] : "未知";
 }
 
+export function analysisItemStatusLabel(item) {
+  if (item?.status === "partial_failure" || (item?.status === "success" &&
+      ["raw_projection", "processed_projection", "metrics_projection"].some((key) => item?.stages?.[key] === "failed"))) {
+    return "部分完成";
+  }
+  return item?.status === "success" ? "分析完成" : "分析未完成";
+}
+
+export function monthlyProjectionSummary(stages) {
+  const layers = [["raw_projection", "原始月度资料"], ["processed_projection", "处理后月度资料"], ["metrics_projection", "月度指标资料"]];
+  if (!stages || typeof stages !== "object" || !layers.some(([key]) => Object.hasOwn(stages, key))) return "";
+  const labels = { success: "已生成", failed: "生成失败", skipped: "未生成（已跳过）" };
+  return layers.map(([key, name]) => `${name}：${Object.hasOwn(labels, stages[key]) ? labels[stages[key]] : "状态未知"}`).join("；");
+}
+
 export function coverageWindowStatusLabel(status) {
   const labels = {
     full: "窗口完整",

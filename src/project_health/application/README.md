@@ -29,11 +29,14 @@ data/raw/
 data/processed/
 data/curated/
 data/reports/batch_pipeline/
+data/monthly/
 ```
 
 上述路径是工作台的相对输出布局。源码入口 `python -m project_health app` 以当前工作目录为项目根，将 `data/` 与 `.env` 放在该目录下；桌面 EXE 的数据根优先级是 `--project-root`、`PROJECT_HEALTH_HOME`、程序内记住的工作区、`%LOCALAPPDATA%\ProjectHealth`，同样在该根下存放 `data/` 和 `.env`。EXE 使用打包资源中的 `config/health_models.json`，和用户可写数据分离；源码运行沿用仓库配置。默认端口分别为源码 `8765`、桌面 `8766`。普通 API 仍不启用任务控制。参见[桌面版说明](../../../docs/windows_desktop.md)。
 
 每次在线分析继续创建新的批次和仓库运行。现有运行、处理结果、指标和报告不会被覆盖；对已处理本地批次重复运行时，既有输出冲突会由流水线明确拒绝。
+
+本地应用默认在 `data/monthly/<批次 ID>/<运行键>/` 生成 `raw`、`processed` 和 `metrics` 月度文件。各层分别报告生成状态；评分已完成但某层文件生成失败时，任务标为部分失败，可用评分保留。早期任务不追加月文件；通过共享 Python 接口执行时，可用 `AnalysisPaths.projection_root` 显式启用。月度文件是可重建的副本，原运行文件仍是分析的权威来源。缺少某月行不等于零；覆盖信息请以原成果的来源与统计限制为准。
 
 ## 统一 CLI
 

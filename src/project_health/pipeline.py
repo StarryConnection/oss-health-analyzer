@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import hashlib
 import json
 from collections.abc import Mapping
 from pathlib import Path
@@ -15,6 +16,8 @@ from .analytics.metrics import calculate_metrics
 from .processing.normalizer import process_run
 from .platforms import normalize_platform_repository, validate_repository_identity
 from .commit_time import COMMITTED_TIME, LEGACY_COMMIT_TIME
+from .storage.monthly_partitions import PartitionError, _check_path, create_monthly_projection
+from .storage.raw_monthly_partitions import create_raw_monthly_projection
 
 
 class PipelineError(RuntimeError):
@@ -22,6 +25,7 @@ class PipelineError(RuntimeError):
 
 
 MODEL_NAMES = ("baseline-v1", "calibrated-v1")
+_PROJECTION_KINDS = ("raw", "processed", "metrics")
 _REPOSITORY_PATTERN = re.compile(
     r"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$"
 )
@@ -42,6 +46,7 @@ class _BatchItem:
     source_error: dict[str, Any] | None
     repository_identity: dict[str, str] | None = None
     page_resume_layout: bool = False
+    raw_access_path: Path | None = None
 
 
 def run_batch_pipeline(
@@ -51,6 +56,7 @@ def run_batch_pipeline(
     curated_root: Path = Path("data/curated"),
     report_file: Path | None = None,
     model_config: Path | None = None,
+    projection_root: Path | None = None,
 ) -> Path:
     """Process one batch manifest and atomically write a comparison report."""
 
@@ -63,6 +69,7 @@ def run_batch_pipeline(
     )
     if target.exists():
         raise PipelineError("report file already exists")
+    projection_batch = Path(projection_root) / batch_id if projection_root is not None else None
 
     report_items = [
         _run_item(
@@ -70,6 +77,7 @@ def run_batch_pipeline(
             processed_root=Path(processed_root),
             curated_root=Path(curated_root),
             model_config=model_config,
+            projection_batch=projection_batch,
         )
         for item in items
     ]
@@ -225,6 +233,7 @@ def _load_batch_manifest(
                 source_error=source_error,
                 repository_identity=identity,
                 page_resume_layout=page_resume_layout,
+                raw_access_path=raw_root.absolute() / normalized_directory,
             )
         )
 
@@ -237,6 +246,7 @@ def _run_item(
     processed_root: Path,
     curated_root: Path,
     model_config: Path | None,
+    projection_batch: Path | None,
 ) -> dict[str, Any]:
     stages = {
         "processing": "skipped",
@@ -245,6 +255,8 @@ def _run_item(
         "calibrated-v1": "skipped",
         "candidate-v1": "skipped",
     }
+    if projection_batch is not None:
+        stages.update({f"{kind}_projection": "skipped" for kind in _PROJECTION_KINDS})
     result: dict[str, Any] = {
         "repo": item.repo,
         "source_run_id": item.run_id,
@@ -295,7 +307,13 @@ def _run_item(
         result["processed_directory"] = _run_directory(item)
     except Exception as exc:  # ponytail: isolate one run; add retries if stages become remote
         _record_error(result, stages, "processing", exc)
+
+    if projection_batch is not None:
+        _project_layer(result, item, item.raw_access_path, projection_batch, "raw")
+    if stages["processing"] != "success":
         return result
+    if projection_batch is not None:
+        _project_layer(result, item, processed_directory, projection_batch, "processed")
 
     try:
         curated_directory = calculate_metrics(processed_directory, curated_root)
@@ -309,6 +327,9 @@ def _run_item(
     except Exception as exc:
         _record_error(result, stages, "metrics", exc)
         return result
+
+    if projection_batch is not None:
+        _project_layer(result, item, curated_directory, projection_batch, "metrics")
 
     try:
         baseline_file = calculate_health(
@@ -351,8 +372,39 @@ def _run_item(
     from project_health.analytics.coverage import coverage_summary_status
     summary_document = _read_json_object(curated_directory / "summary.json", "metrics summary")
     processing_partial = bool(item.repository_identity and coverage_summary_status(summary_document) == "partial")
-    result["status"] = "partial_failure" if item.source_status == "partial_failure" or processing_partial else "success"
+    projection_failed = any(stages.get(f"{kind}_projection") == "failed" for kind in _PROJECTION_KINDS)
+    result["status"] = "partial_failure" if item.source_status == "partial_failure" or processing_partial or projection_failed else "success"
     return result
+
+
+def _project_layer(
+    result: dict[str, Any], item: _BatchItem, source: Path | None,
+    projection_batch: Path, kind: str,
+) -> None:
+    stage = f"{kind}_projection"
+    stages = result["stages"]
+    try:
+        if item.run_id is None or source is None:
+            raise PartitionError("invalid projection identity")
+        repo = item.repository_identity["path"] if item.repository_identity else item.repo
+        identity = item.repository_identity["repository_id"] if item.repository_identity else item.repo.casefold()
+        run_key = hashlib.sha256(f"{identity}\n{item.run_id}".encode("utf-8")).hexdigest()
+        parent = projection_batch / run_key
+        _check_path(parent)
+        parent.mkdir(parents=True, exist_ok=True)
+        _check_path(parent)
+        if kind == "raw":
+            create_raw_monthly_projection(source, parent / kind,
+                                          expected_repo=repo, expected_run_id=item.run_id,
+                                          expected_repository_identity=item.repository_identity)
+        else:
+            create_monthly_projection(source, parent / kind,
+                                      kind=kind, expected_repo=repo, expected_run_id=item.run_id,
+                                      expected_repository_identity=item.repository_identity)
+        stages[stage] = "success"
+    except Exception as exc:
+        message = None if isinstance(exc, PartitionError) else "unable to generate monthly projection"
+        _record_error(result, stages, stage, exc, message=message)
 
 
 def _append_candidate_result(
@@ -536,13 +588,15 @@ def _record_error(
     stages: dict[str, str],
     stage: str,
     error: Exception,
+    *,
+    message: str | None = None,
 ) -> None:
     stages[stage] = "failed"
     result["errors"].append(
         {
             "stage": stage,
             "type": type(error).__name__,
-            "message": _sanitize_error(str(error)),
+            "message": _sanitize_error(str(error) if message is None else message),
         }
     )
 

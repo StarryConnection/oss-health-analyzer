@@ -90,7 +90,7 @@ def validate_workspace_storage_paths(
     *,
     jobs_root: Path | None = None,
 ) -> None:
-    """Reject links in the workspace's data, curated, runtime, and job-lock paths."""
+    """Reject links in workspace data paths and job-lock paths."""
 
     root = Path(os.path.abspath(workspace_root))
     expected_jobs = root / "data" / "runtime" / "jobs"
@@ -106,6 +106,7 @@ def validate_workspace_storage_paths(
     candidates = (
         root / "data",
         root / "data" / "curated",
+        root / "data" / "monthly",
         runtime,
         expected_jobs,
         expected_jobs / ".state.lock",
@@ -762,18 +763,19 @@ class SerialJobRunner:
     def _sanitize_error(self, message: str) -> str:
         cwd = Path.cwd()
         paths = (
-            str(cwd),
-            str(cwd.resolve()),
-            str(self.store.root),
-            str(self.paths.raw_root),
-            str(self.paths.processed_root),
-            str(self.paths.curated_root),
-            str(self.paths.reports_root),
+            cwd,
+            cwd.resolve(),
+            self.store.root,
+            self.paths.raw_root,
+            self.paths.processed_root,
+            self.paths.curated_root,
+            self.paths.reports_root,
+            self.paths.projection_root,
         )
         return sanitize_error_message(
             message,
             secrets=tuple(v for k, v in os.environ.items() if k in {"GITHUB_TOKEN", "GITEE_TOKEN", "GITLAB_TOKEN"} or k.startswith("GITLAB_TOKEN_")),
-            paths=paths,
+            paths=(str(path) for path in paths if path is not None),
         )
 
 
@@ -1476,7 +1478,9 @@ def _analysis_runner_lock_paths(paths: AnalysisPaths) -> tuple[Path, ...]:
             paths.processed_root,
             paths.curated_root,
             paths.reports_root,
+            paths.projection_root,
         )
+        if path is not None
     }
     locks: list[Path] = []
     for root in roots:

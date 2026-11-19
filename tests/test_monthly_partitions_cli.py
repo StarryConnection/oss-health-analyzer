@@ -95,7 +95,7 @@ def test_invalid_inputs_and_incomplete_target(tmp_path):
     manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
     target = tmp_path / 'incomplete'
     result = run_cli(tmp_path, 'create', '--kind', 'processed', '--source', source, '--destination', target)
-    assert result.returncode == 1 and target.is_dir() and not (target / 'projection.json').exists()
+    assert result.returncode == 1 and not target.exists()
     result = run_cli(tmp_path, 'read-month', '--projection', target, '--month', '2026-01', '--resource', 'issues')
     assert result.returncode == 1 and 'projection.json' in result.stderr
     assert run_cli(tmp_path, 'create', '--kind', 'unknown', '--source', source, '--destination', tmp_path / 'unsupported').returncode == 2
@@ -141,7 +141,8 @@ def test_deep_json_returns_json_error_without_traceback(tmp_path):
     result = run_cli(tmp_path, 'create', '--kind', 'processed', '--source', source, '--destination', target)
     assert result.returncode == 1 and json.loads(result.stderr)['status'] == 'failed'
     assert 'Traceback' not in result.stderr
-    assert target.is_dir() and not (target / 'projection.json').exists()
+    assert not target.exists()
+    target.mkdir()
     (target / 'projection.json').write_text('[' * 10000 + '0' + ']' * 10000, encoding='utf-8')
     result = run_cli(tmp_path, 'read-snapshot', '--projection', target)
     assert result.returncode == 1 and json.loads(result.stderr)['status'] == 'failed'
