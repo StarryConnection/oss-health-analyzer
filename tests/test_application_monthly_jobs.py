@@ -67,6 +67,7 @@ def test_job_projections(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, metric
 
     assert job["status"] == ("partial_failure" if metrics_failure else "success"), job
     item = job["result"]["items"][0]
+    assert "mysql_monthly" not in item["stages"]
     assert item["stages"]["raw_projection"] == item["stages"]["processed_projection"] == "success"
     assert item["stages"]["metrics_projection"] == ("failed" if metrics_failure else "success")
     assert item["stages"]["metrics"] == item["stages"]["calibrated-v1"] == "success"

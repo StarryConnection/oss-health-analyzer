@@ -35,7 +35,7 @@ def make_raw(root, kind, monkeypatch):
     return collect_platform_repository(config, platform=kind, instance_url=instance_url, repo='acme/demo', token='synthetic')
 
 
-def run_case(tmp_path, raw, *, output_tag='one'):
+def run_case(tmp_path, raw, *, output_tag='one', mysql_config=None):
     source = json.loads((raw / 'manifest.json').read_text(encoding='utf-8'))
     identity = source.get('repository_identity')
     item = {'repo': source['repo'], 'status': source['status'], 'run_id': raw.name,
@@ -48,7 +48,7 @@ def run_case(tmp_path, raw, *, output_tag='one'):
     batch_file.write_text(json.dumps(batch), encoding='utf-8')
     report = pipeline.run_batch_pipeline(batch_file, tmp_path / 'raw', tmp_path / f'processed-{output_tag}',
                                          tmp_path / f'curated-{output_tag}', tmp_path / f'report-{output_tag}.json',
-                                         projection_root=tmp_path / 'projections')
+                                         projection_root=tmp_path / 'projections', mysql_monthly_config=mysql_config)
     return json.loads(report.read_text(encoding='utf-8'))['items'][0]
 
 
@@ -120,3 +120,30 @@ def test_processing_failure_does_not_discard_available_raw_layer(tmp_path, monke
     assert item['status'] == 'failed'
     assert item['stages']['raw_projection'] == 'success'
     assert item['stages']['processed_projection'] == item['stages']['metrics_projection'] == 'skipped'
+
+
+def test_database_failure_keeps_local_files_and_uses_workspace_settings(tmp_path, monkeypatch):
+    from project_health.storage import mysql_monthly
+
+    raw = make_raw(tmp_path / 'raw', 'v1', monkeypatch)
+    config = tmp_path / 'monthly-mysql.env'
+    config.write_text(
+        'MYSQL_HOST=127.0.0.1\nMYSQL_PORT=3307\nMYSQL_DATABASE=lab\n'
+        'MYSQL_USER=writer\nMYSQL_PASSWORD=synthetic-selected-workspace\n',
+        encoding='utf-8',
+    )
+    calls = []
+
+    def fail(raw_run, processed_run, curated_run, *, settings, staging_parent):
+        calls.append((raw_run, processed_run, curated_run, settings, staging_parent))
+        raise OSError('private connection error')
+
+    monkeypatch.setattr(mysql_monthly, 'import_run', fail)
+    item = run_case(tmp_path, raw, mysql_config=config)
+    assert len(calls) == 1
+    assert calls[0][3]['MYSQL_PASSWORD'] == 'synthetic-selected-workspace'
+    assert calls[0][4] == tmp_path
+    assert item['status'] == 'partial_failure' and item['stages']['mysql_monthly'] == 'failed'
+    assert item['stages']['metrics_projection'] == 'success'
+    assert item['models']['baseline-v1'] and item['models']['calibrated-v1']
+    assert 'private connection error' not in json.dumps(item)

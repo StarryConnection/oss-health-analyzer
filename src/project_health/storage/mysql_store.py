@@ -73,18 +73,22 @@ _SCHEMA = (
 
 def _connect(access: Literal["writer", "reader"]) -> Any:
     load_dotenv(Path.cwd() / ".env", override=False)
-    host = os.getenv("MYSQL_HOST", "127.0.0.1").strip()
-    database = os.getenv("MYSQL_DATABASE", "").strip()
+    return _connect_settings(access, os.environ)
+
+
+def _connect_settings(access: Literal["writer", "reader"], settings: Mapping[str, str]) -> Any:
+    host = settings.get("MYSQL_HOST", "127.0.0.1").strip()
+    database = settings.get("MYSQL_DATABASE", "").strip()
     if access == "writer":
-        user = os.getenv("MYSQL_USER", "").strip()
-        password = os.getenv("MYSQL_PASSWORD", "")
+        user = settings.get("MYSQL_USER", "").strip()
+        password = settings.get("MYSQL_PASSWORD", "")
     elif access == "reader":
-        user = os.getenv("MYSQL_API_USER", "").strip()
-        password = os.getenv("MYSQL_API_PASSWORD", "")
+        user = settings.get("MYSQL_API_USER", "").strip()
+        password = settings.get("MYSQL_API_PASSWORD", "")
     else:
         raise MySQLStoreError("MySQL access mode is invalid")
     try:
-        port = int(os.getenv("MYSQL_PORT", "3307"))
+        port = int(settings.get("MYSQL_PORT", "3307"))
     except ValueError as exc:
         raise MySQLStoreError("MySQL backend configuration is invalid") from exc
     if not host or not database or not user or not password or not 1 <= port <= 65535:
@@ -106,8 +110,10 @@ def _connect(access: Literal["writer", "reader"]) -> Any:
 
 
 @contextmanager
-def _connection(access: Literal["writer", "reader"]) -> Iterator[Any]:
-    connection = _connect(access)
+def _connection(
+    access: Literal["writer", "reader"], *, settings: Mapping[str, str] | None = None,
+) -> Iterator[Any]:
+    connection = _connect(access) if settings is None else _connect_settings(access, settings)
     try:
         yield connection
     finally:

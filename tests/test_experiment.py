@@ -475,12 +475,13 @@ def test_pipeline_failed_status_is_preserved_and_existing_output_is_protected(
         )
 
 
-def test_projection_failure_preserves_eligible_experiment_results(tmp_path: Path) -> None:
+@pytest.mark.parametrize("failed_storage_stage", ["metrics_projection", "mysql_monthly"])
+def test_storage_failure_preserves_eligible_experiment_results(tmp_path: Path, failed_storage_stage: str) -> None:
     fixture = _make_fixture(tmp_path, pipeline_status="failed")
     payload = json.loads(fixture["pipeline"].read_text(encoding="utf-8"))
     projected, not_scored = payload["items"][:2]
     projected["status"] = not_scored["status"] = "partial_failure"
-    projected["stages"]["metrics_projection"] = "failed"
+    projected["stages"][failed_storage_stage] = "failed"
     not_scored["stages"].update(metrics="failed", metrics_projection="skipped")
     fixture["pipeline"].write_text(json.dumps(payload), encoding="utf-8")
 

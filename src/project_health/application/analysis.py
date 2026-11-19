@@ -94,6 +94,7 @@ class AnalysisPaths:
     curated_root: Path = Path("data/curated")
     reports_root: Path = Path("data/reports/batch_pipeline")
     projection_root: Path | None = None
+    mysql_monthly_config: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -325,6 +326,7 @@ def run_analysis(
         report_file=report_file,
         model_config=model_config,
         **({"projection_root": selected_paths.projection_root} if selected_paths.projection_root is not None else {}),
+        **({"mysql_monthly_config": selected_paths.mysql_monthly_config} if selected_paths.mysql_monthly_config is not None else {}),
     )
     manifest = _read_object(manifest_file, "batch manifest")
     report = _read_object(report_path, "pipeline report")
@@ -366,6 +368,7 @@ def run_existing_batch(
         report_file=report_file,
         model_config=model_config,
         **({"projection_root": selected_paths.projection_root} if selected_paths.projection_root is not None else {}),
+        **({"mysql_monthly_config": selected_paths.mysql_monthly_config} if selected_paths.mysql_monthly_config is not None else {}),
     )
     manifest = _read_object(manifest_file, "batch manifest")
     report = _read_object(report_path, "pipeline report")

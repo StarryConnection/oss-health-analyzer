@@ -54,6 +54,20 @@ test("monthly projection results distinguish generated, failed, skipped and unkn
   assert.equal(analysisItemStatusLabel({ status: "failed" }), "分析未完成");
 });
 
+test("optional MySQL monthly stage preserves local results and navigation", () => {
+  const stages = { raw_projection: "success", processed_projection: "success", metrics_projection: "success" };
+  const prefix = "原始月度资料：已生成；处理后月度资料：已生成；月度指标资料：已生成";
+  for (const [status, label] of [["success", "已生成"], ["failed", "生成失败"], ["skipped", "未生成（已跳过）"], ["future", "状态未知"]]) {
+    assert.equal(monthlyProjectionSummary({ ...stages, mysql_monthly: status }), `${prefix}；MySQL 月度资料：${label}`);
+  }
+  assert.equal(monthlyProjectionSummary(stages), prefix);
+  const item = { status: "success", repo: "owner/repo", source_run_id: "run-1", stages: { ...stages, mysql_monthly: "failed" } };
+  assert.equal(analysisItemStatusLabel(item), "部分完成");
+  assert.deepEqual(runFromAnalysisItem(item), { schema_version: 1, repo: "owner/repo", source_run_id: "run-1" });
+  assert.equal(analysisItemStatusLabel({ ...item, status: "partial_failure" }), "部分完成");
+  assert.deepEqual(runFromAnalysisItem({ ...item, status: "partial_failure" }), runFromAnalysisItem(item));
+});
+
 test("resource provenance keeps old snapshots and missing entries unknown, with MR wording", () => {
   assert.deepEqual(resourceProvenanceRows(null), []);
   assert.deepEqual(resourceProvenanceRows({ schema_version: 2, resources: {} }), []);

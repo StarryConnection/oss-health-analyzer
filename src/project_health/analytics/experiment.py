@@ -274,12 +274,14 @@ def _evaluate_item(
             f"pipeline_stage_failed:{name}" for name in failed_stages
         )
         return result
-    projection_only_failure = (
+    storage_only_failure = (
         item.get("status") == "partial_failure"
         and "repository_identity" not in item
-        and any(stages.get(f"{kind}_projection") == "failed" for kind in ("raw", "processed", "metrics"))
+        and any(stages.get(name) == "failed" for name in (
+            "raw_projection", "processed_projection", "metrics_projection", "mysql_monthly",
+        ))
     )
-    if item.get("status") != "success" and not projection_only_failure:
+    if item.get("status") != "success" and not storage_only_failure:
         result["exclusion_reasons"].append("pipeline_item_failed")
         return result
     if not isinstance(run_id, str) or not _is_safe_name(run_id):

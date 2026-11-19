@@ -6,6 +6,7 @@ import asyncio
 import errno
 import html
 from html.parser import HTMLParser
+import os
 from pathlib import Path
 import re
 import socket
@@ -148,12 +149,14 @@ def _create_local_application(
         )
 
     root = project_root.resolve()
+    mysql_monthly_config = root / "data" / "runtime" / "monthly-mysql.env"
     paths = AnalysisPaths(
         raw_root=root / "data" / "raw",
         processed_root=root / "data" / "processed",
         curated_root=root / "data" / "curated",
         reports_root=root / "data" / "reports" / "batch_pipeline",
         projection_root=root / "data" / "monthly",
+        mysql_monthly_config=mysql_monthly_config if os.path.lexists(mysql_monthly_config) else None,
     )
     try:
         validate_workspace_paths(root)

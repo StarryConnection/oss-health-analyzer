@@ -57,6 +57,7 @@ def run_batch_pipeline(
     report_file: Path | None = None,
     model_config: Path | None = None,
     projection_root: Path | None = None,
+    mysql_monthly_config: Path | None = None,
 ) -> Path:
     """Process one batch manifest and atomically write a comparison report."""
 
@@ -78,6 +79,7 @@ def run_batch_pipeline(
             curated_root=Path(curated_root),
             model_config=model_config,
             projection_batch=projection_batch,
+            mysql_monthly_config=mysql_monthly_config,
         )
         for item in items
     ]
@@ -247,6 +249,7 @@ def _run_item(
     curated_root: Path,
     model_config: Path | None,
     projection_batch: Path | None,
+    mysql_monthly_config: Path | None,
 ) -> dict[str, Any]:
     stages = {
         "processing": "skipped",
@@ -257,6 +260,8 @@ def _run_item(
     }
     if projection_batch is not None:
         stages.update({f"{kind}_projection": "skipped" for kind in _PROJECTION_KINDS})
+    if mysql_monthly_config is not None:
+        stages["mysql_monthly"] = "skipped"
     result: dict[str, Any] = {
         "repo": item.repo,
         "source_run_id": item.run_id,
@@ -368,12 +373,16 @@ def _run_item(
         return result
 
     _append_candidate_result(result, stages, curated_directory, item, model_config)
+    if mysql_monthly_config is not None:
+        _import_mysql_monthly(result, item, processed_directory, curated_directory, mysql_monthly_config)
 
     from project_health.analytics.coverage import coverage_summary_status
     summary_document = _read_json_object(curated_directory / "summary.json", "metrics summary")
     processing_partial = bool(item.repository_identity and coverage_summary_status(summary_document) == "partial")
-    projection_failed = any(stages.get(f"{kind}_projection") == "failed" for kind in _PROJECTION_KINDS)
-    result["status"] = "partial_failure" if item.source_status == "partial_failure" or processing_partial or projection_failed else "success"
+    storage_failed = stages.get("mysql_monthly") == "failed" or any(
+        stages.get(f"{kind}_projection") == "failed" for kind in _PROJECTION_KINDS
+    )
+    result["status"] = "partial_failure" if item.source_status == "partial_failure" or processing_partial or storage_failed else "success"
     return result
 
 
@@ -405,6 +414,28 @@ def _project_layer(
     except Exception as exc:
         message = None if isinstance(exc, PartitionError) else "unable to generate monthly projection"
         _record_error(result, stages, stage, exc, message=message)
+
+
+def _import_mysql_monthly(
+    result: dict[str, Any], item: _BatchItem, processed: Path, curated: Path, config: Path,
+) -> None:
+    stages = result["stages"]
+    try:
+        from .storage.mysql_monthly import import_run, read_writer_settings
+
+        if item.raw_access_path is None:
+            raise PipelineError("raw run path missing")
+        config = Path(config)
+        import_run(
+            item.raw_access_path, processed, curated,
+            settings=read_writer_settings(config), staging_parent=config.parent,
+        )
+        stages["mysql_monthly"] = "success"
+    except Exception as exc:
+        _record_error(
+            result, stages, "mysql_monthly", exc,
+            message="MySQL 月度资料写入失败，可继续查看本地评分。请检查当前工作区的数据库配置和服务。",
+        )
 
 
 def _append_candidate_result(

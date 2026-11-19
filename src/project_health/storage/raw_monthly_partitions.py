@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import secrets
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -21,6 +22,7 @@ from project_health.platforms import validate_repository_identity
 from project_health.storage.monthly_partitions import PartitionError, _check_path, _month
 
 _LIMIT = 256 * 1024 * 1024
+_MANIFEST_LIMIT = _LIMIT
 _INDEX_LIMIT = 32 * 1024 * 1024
 _MAX_ROWS = 500_000
 
@@ -255,10 +257,14 @@ def create_raw_monthly_projection(
 
 def _validated(projection: Path, resource: str):
     projection = Path(projection)
-    index = _loads(_read(projection / 'projection.json', _INDEX_LIMIT))
+    return _validate_raw_contents(lambda name, limit: _read(projection / name, limit), resource)
+
+
+def _validate_raw_contents(read_file: Callable[[str, int], bytes], resource: str):
+    index = _loads(read_file('projection.json', _INDEX_LIMIT))
     if not isinstance(index, dict) or type(index.get('version')) is not int or index['version'] != 1 or index.get('kind') != 'raw' or index.get('origin_authenticated') is not False or index.get('coverage') != 'unknown':
         raise PartitionError('invalid raw projection')
-    manifest = _read(projection / 'manifest.json')
+    manifest = read_file('manifest.json', _MANIFEST_LIMIT)
     if _hash(manifest) != index.get('manifest_sha256'):
         raise PartitionError('manifest checksum mismatch')
     manifest_obj = _loads(manifest)
@@ -294,7 +300,7 @@ def _validated(projection: Path, resource: str):
             if bucket not in ('snapshot', 'unassigned'):
                 if not isinstance(bucket, str) or not bucket.startswith('months/') or _month(bucket[7:] + '-01T00:00:00+00:00') != bucket[7:]:
                     raise ValueError()
-            content = _read(projection / bucket / (resource + '.jsonl'), evidence['bytes'])
+            content = read_file(f'{bucket}/{resource}.jsonl', evidence['bytes'])
             if _hash(content) != evidence['sha256'] or len(content) != evidence['bytes']:
                 raise ValueError()
             contents[bucket] = content
@@ -351,6 +357,11 @@ def _validated(projection: Path, resource: str):
 def reconstruct_raw_file(projection: Path, resource: str) -> bytes:
     """Return the original verified bytes; resource 'manifest' returns manifest bytes."""
     return _validated(projection, resource)[0]
+
+
+def reconstruct_raw_from_reader(read_file: Callable[[str, int], bytes], resource: str) -> bytes:
+    """Reconstruct from a reader that supplies bytes for a relative key and limit."""
+    return _validate_raw_contents(read_file, resource)[0]
 
 
 def read_raw_partition(projection: Path, resource: str, *, month: str | None = None, group: str = 'month') -> list[dict]:

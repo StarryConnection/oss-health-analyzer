@@ -781,7 +781,7 @@ Plan 35 窄屏初始基线页面右侧越界 `40.796875px`；应用窄屏 CSS �
 - [x] 新生成的月度指标在写入阶段异常退出后可由指标生成函数重新尝试；旧正式目录、任务其他阶段、断电和跨平台实机恢复不在本项通过范围。
 - [x] 本地显式 raw 月投影和无损重建通过合成联合回归。
 - [x] 本地工作台新任务生成并标记三层月文件；合成浏览器确认成功、单层失败可打开评分、旧任务兼容。见 `docs/experiments/proposal_auto_monthly_projection_2026-11-19.md`。
-- [ ] 按 `docs/plans/proposal_mysql_month_partitions_2026-11-19.md` 完成 MySQL 三层按月落库、查询与隔离验收。规模、真实数据和原生程序继续单列。
+- [x] MySQL 三层按月落库、查询和工作区可选接入通过真实 MySQL 与合成浏览器验收；规模、真实数据和原生程序继续单列。见 `docs/experiments/proposal_mysql_monthly_storage_2026-11-19.md`。
 - [x] 固定基期单项目和多项目结果可显式保存、重开、检查来源变化；相关限制及验收见 `docs/experiments/proposal_fixed_trend_snapshot_2026-11-17.md`。
 - [x] 页续传普通任务入口与显式重试已接入，合成子进程中断恢复通过；真实联网与原生程序仍待验。
 - [x] 页续传 v2 部分成果经合成验证接入资料库及手工构造的批量处理清单；仍不能证明完整采集，详见 `docs/experiments/github_page_resume_v2_2026-11-17.md`。

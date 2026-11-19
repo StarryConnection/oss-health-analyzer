@@ -1,0 +1,151 @@
+"""Import and read a three-layer monthly run through the optional MySQL store."""
+
+from __future__ import annotations
+
+import base64
+from collections.abc import Mapping
+from io import StringIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+
+from dotenv import dotenv_values
+
+from . import mysql_monthly_store
+from .monthly_partitions import _MONTH, _check_path
+from .mysql_monthly_sources import prepare_bundle
+from .mysql_store import MySQLStoreError
+from .raw_monthly_partitions import RESOURCE_FILENAMES, _read, reconstruct_raw_from_reader
+
+
+def read_writer_settings(path: Path) -> dict[str, str]:
+    """Use only the selected workspace's explicit writer configuration."""
+    _check_path(path)
+    content = _read(path, 16 * 1024).decode("utf-8-sig")
+    values = dotenv_values(stream=StringIO(content), interpolate=False)
+    required = {"MYSQL_HOST", "MYSQL_PORT", "MYSQL_DATABASE", "MYSQL_USER", "MYSQL_PASSWORD"}
+    if set(values) != required or any(not value or not value.strip() for value in values.values()):
+        raise ValueError("monthly MySQL writer settings are incomplete")
+    return {key: value for key, value in values.items() if value is not None}
+
+
+def import_run(
+    raw_run: Path,
+    processed_run: Path,
+    curated_run: Path,
+    *,
+    staging_parent: Path | None = None,
+    settings: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """Validate all three sources; publish all of the run's parts together."""
+    if staging_parent is not None:
+        _check_path(staging_parent)
+    with TemporaryDirectory(prefix="ph-months-", dir=staging_parent) as temporary:
+        staging = Path(temporary)
+        catalog = prepare_bundle(raw_run, processed_run, curated_run, staging)
+        status = mysql_monthly_store.import_bundle(staging, catalog, settings=settings)
+    return {
+        "status": status,
+        "repository_key": catalog["repository_key"],
+        "source_run_id": catalog["source_run_id"],
+    }
+
+
+def read_month(
+    repository_key: str,
+    source_run_id: str,
+    *,
+    layer: str,
+    month: str,
+    resource: str,
+) -> dict[str, Any]:
+    if not isinstance(month, str) or not _MONTH.fullmatch(month) or month < "1000-01":
+        raise ValueError("month must be YYYY-MM with a year of at least 1000")
+    if layer == "metrics" and resource == "metrics":
+        filename = "metrics.jsonl"
+    elif layer in {"raw", "processed"} and resource in RESOURCE_FILENAMES and resource != "contributors":
+        filename = RESOURCE_FILENAMES[resource]
+    else:
+        raise ValueError("invalid resource for a monthly layer")
+
+    store = mysql_monthly_store
+    catalog = store.get_catalog(repository_key, source_run_id)
+    info = {"layer": layer, "month": month, "resource": resource}
+    if catalog is None:
+        return {"status": "not_imported", "coverage": "unknown", **info, **_payload(layer, None)}
+    path = f"{layer}/months/{month}/{filename}"
+    content = store.get_file(repository_key, source_run_id, path)
+    coverage = _coverage(catalog, layer, month, resource)
+    if content is None:
+        status = "empty" if layer == "processed" and coverage == "full" else "unknown"
+    else:
+        status = "success"
+    return {"status": status, "coverage": coverage, **info, **_payload(layer, content)}
+
+
+def read_group(
+    repository_key: str,
+    source_run_id: str,
+    *,
+    layer: str,
+    group: str,
+    resource: str,
+) -> dict[str, Any]:
+    if group == "snapshot" and resource == "contributors" and layer in {"raw", "processed"}:
+        path = f"{layer}/{'snapshots' if layer == 'processed' else 'snapshot'}/contributors.jsonl"
+    elif group == "unassigned" and layer == "raw" and resource in RESOURCE_FILENAMES:
+        path = f"raw/unassigned/{RESOURCE_FILENAMES[resource]}"
+    else:
+        raise ValueError("invalid resource for a group")
+    catalog = mysql_monthly_store.get_catalog(repository_key, source_run_id)
+    if catalog is None:
+        status, content = "not_imported", None
+    else:
+        content = mysql_monthly_store.get_file(repository_key, source_run_id, path)
+        status = "success" if content is not None else "unknown"
+    return {"status": status, "coverage": "unknown", "layer": layer, "group": group,
+            "resource": resource, **_payload(layer, content)}
+
+
+def reconstruct_raw(repository_key: str, source_run_id: str, resource: str) -> bytes | None:
+    if resource != "manifest" and resource not in RESOURCE_FILENAMES:
+        raise ValueError("invalid raw resource")
+    if mysql_monthly_store.get_catalog(repository_key, source_run_id) is None:
+        return None
+
+    def read_file(name: str, limit: int) -> bytes:
+        value = mysql_monthly_store.get_file(
+            repository_key, source_run_id, f"raw/{name}", max_bytes=limit,
+        )
+        if value is None:
+            raise MySQLStoreError("raw file required for reconstruction is unavailable")
+        return value
+
+    return reconstruct_raw_from_reader(read_file, resource)
+
+
+def _coverage(catalog: dict[str, Any], layer: str, month: str, resource: str) -> str:
+    if layer == "raw":
+        return "unknown"
+    coverage = catalog["coverage"]
+    period = next((item for item in coverage["periods"] if item["period"] == month), None)
+    if period is None:
+        return "unknown"
+    status = period["status"]
+    if layer == "metrics" or status != "full":
+        return status
+    if period["window_status"] != "full":
+        return "unknown"
+    return coverage["resources"][resource]["status"]
+
+
+def _payload(layer: str, content: bytes | None) -> dict[str, Any]:
+    if layer == "raw":
+        return {"bytes_base64": None if content is None else base64.b64encode(content).decode("ascii")}
+    if content is None:
+        return {"records": []}
+    records = [json.loads(line) for line in content.decode("utf-8").split("\n") if line.strip()]
+    if any(not isinstance(record, dict) for record in records):
+        raise MySQLStoreError("monthly row is invalid")
+    return {"records": records}

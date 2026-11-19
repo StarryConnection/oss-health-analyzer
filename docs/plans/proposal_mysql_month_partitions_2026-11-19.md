@@ -1,10 +1,10 @@
 # 下一阶段：MySQL 三层存储与按月读写
 
-状态：待实施。先读[总对齐计划](proposal_remaining_alignment_2026-11-06.md)及[任务月度文件验收](../experiments/proposal_auto_monthly_projection_2026-11-19.md)，核对当前 Git 提交和用户已有修改。以[修订版开题报告](../../../文档/开题报告/38范华伟开源软件项目活跃度分析与健康度趋势评估系统设计与实现开题报告_修订稿.docx)必须完成模块（2）为准：原始数据、处理数据、分析结果三层都能以月份读写，第一版同时保留本地分区文件和 MySQL。
+状态：源码实现完成，已用真实 MySQL 8.4.11 和隔离合成数据验证。先读[总对齐计划](proposal_remaining_alignment_2026-11-06.md)及[任务月度文件验收](../experiments/proposal_auto_monthly_projection_2026-11-19.md)，核对当前 Git 提交和用户已有修改。以[修订版开题报告](../../../文档/开题报告/38范华伟开源软件项目活跃度分析与健康度趋势评估系统设计与实现开题报告_修订稿.docx)必须完成模块（2）为准：原始数据、处理数据、分析结果三层都能以月份读写，第一版同时保留本地分区文件和 MySQL。
 
 当前 `mysql_store.py` 和 `mysql-import` 只覆盖既有聚合结果及报告，不能作为三层数据库完成的证据。现有工作区 `data/monthly` 提供三层派生文件，权威输入及来源证明仍保留在相应运行目录，缺乏证明的原始记录保留未分配。本阶段从已验证的小规模运行开始，最终由真实 MySQL 8 容器或实例的隔离验收给出结论。
 
-MySQL 8.4 的 InnoDB 用户分区表不支持外键；主键和其他唯一键须包含分区列。既有 `curated_metrics` 带外键，从新建三个层级的表验证按月范围分区，配套用运行登记和事务约束保证一致性。先验证完整导入与失败回滚，再以 `EXPLAIN` 检查按月查询只进入目标分区。参见 MySQL 8.4 手册：[分区限制](https://dev.mysql.com/doc/refman/8.4/en/partitioning-limitations.html)、[唯一键规则](https://dev.mysql.com/doc/refman/8.4/en/partitioning-limitations-partitioning-keys-unique-keys.html)、[分区剪枝](https://dev.mysql.com/doc/refman/8.4/en/partitioning-pruning.html)。
+MySQL 8.4 的 InnoDB 用户分区表不支持外键；主键和其他唯一键须包含分区列。既有 `curated_metrics` 带外键，因此新增三个层级的表，按 UTC 月首日做 `LIST COLUMNS` 物理分区，配套用运行登记和事务保证一致性。这种方式可为新增或补录的月份追加分区。先验证完整导入与失败回滚，再以 `EXPLAIN` 检查按月查询只进入目标分区。参见 MySQL 8.4 手册：[分区限制](https://dev.mysql.com/doc/refman/8.4/en/partitioning-limitations.html)、[唯一键规则](https://dev.mysql.com/doc/refman/8.4/en/partitioning-limitations-partitioning-keys-unique-keys.html)、[LIST COLUMNS](https://dev.mysql.com/doc/refman/8.4/en/partitioning-columns-list.html)、[分区剪枝](https://dev.mysql.com/doc/refman/8.4/en/partitioning-pruning.html)。
 
 | 顺序 | 实施 | 通过条件 |
 | --- | --- | --- |
@@ -18,3 +18,5 @@ MySQL 8.4 的 InnoDB 用户分区表不支持外键；主键和其他唯一键�
 开始时先检查当前 MySQL 模式、已有版本迁移和本机可用的隔离环境，准备两月合成夹具，先实现并验证一个可往返的运行，再接入多项目及失败恢复。GH Archive、Parquet/Spark、大规模流式采集、真实评分有效性和原生 EXE 仍在总计划内，不由这次数据库验收代替。
 
 2026-11-19 准备：确认本机已有仓库所固定的 MySQL 8.4.11 镜像，未启动实例。用真实本地文件流水线和假采集客户端生成两月非空夹具 `build/acceptance/mp19/seed/`，核对 2026-01、2026-02 各有一条 UTC 提交及对应指标，全部原始资源与清单逐字节重建。期望数据见 `seed/fixture.json`，生成脚本为同轮次的 `seed.py`；这是文件侧对照，数据库写读和分区尚未验收。
+
+本轮实现从 `ec43df8` 起步。显式导入从三个相同运行的权威目录重新验证月文件，保存实际字节、摘要和覆盖；保留用于复核的原始索引与活跃天数证据。数据库以 UTC 月选择三个独立分区表，未分配和运行级附件单独存，逐块写入；登记与数据在同一事务发布。工作区可显式启用普通任务写入，数据库失败仅影响该步骤，本地评分仍可用。见[使用说明](../mysql_monthly_storage.md)及[实际验收](../experiments/proposal_mysql_monthly_storage_2026-11-19.md)。真实联网、规模与新原生 EXE 的范围仍由总计划跟进。

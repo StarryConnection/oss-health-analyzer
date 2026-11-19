@@ -1,0 +1,147 @@
+"""Prepare a verified, disposable source bundle for monthly storage."""
+from __future__ import annotations
+
+import hashlib
+import os
+from pathlib import Path
+
+from project_health.analytics.active_development_days import validate_active_days
+from project_health.analytics.coverage import build_coverage
+from project_health.platforms import validate_repository_identity
+from project_health.storage.monthly_partitions import (
+    PartitionError, _check_path, _read_index, _read_partition, create_monthly_projection,
+)
+from project_health.storage.raw_monthly_partitions import (
+    _loads, _read, create_raw_monthly_projection, reconstruct_raw_from_reader,
+)
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def prepare_bundle(raw_run: Path, processed_run: Path, curated_run: Path, staging: Path) -> dict:
+    """Rebuild and verify projections in an already-created empty private directory.
+
+    Integrity checks bind local bytes; they do not authenticate their origin.
+    """
+    raw_run, processed_run, curated_run, staging = map(Path, (raw_run, processed_run, curated_run, staging))
+    for path in (raw_run, processed_run, curated_run, staging):
+        _check_path(path)
+        if not path.is_dir():
+            raise PartitionError("run and staging paths must be directories")
+    if any(staging.iterdir()):
+        raise PartitionError("staging directory must be empty")
+    resolved = [path.resolve() for path in (raw_run, processed_run, curated_run, staging)]
+    for i, left in enumerate(resolved):
+        for right in resolved[i + 1:]:
+            if left == right or left in right.parents or right in left.parents:
+                raise PartitionError("run and staging paths must not overlap")
+    run_id = raw_run.name
+    if not run_id or processed_run.name != run_id or curated_run.name != run_id:
+        raise PartitionError("run directory identity mismatch")
+    raw_manifest_bytes = _read(raw_run / "manifest.json")
+    manifest = _loads(raw_manifest_bytes)
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("repo"), str) or not manifest["repo"]:
+        raise PartitionError("invalid raw identity")
+    repo = manifest["repo"]
+    version = manifest.get("schema_version", 1)
+    if type(version) is not int or version not in (1, 2):
+        raise PartitionError("invalid raw schema")
+    identity = validate_repository_identity(manifest.get("repository_identity")) if version == 2 else None
+    if identity is not None and identity["path"] != repo:
+        raise PartitionError("raw repository identity mismatch")
+    if version == 1 and "repository_identity" in manifest:
+        raise PartitionError("unexpected repository identity")
+    api_url = manifest.get("api_url", "")
+    if not isinstance(api_url, str):
+        raise PartitionError("invalid raw api_url")
+    repository_key = identity["repository_id"] if identity else "github-legacy-" + _sha((api_url + "\n" + repo.casefold()).encode("utf-8"))
+    expected = dict(expected_repo=repo, expected_run_id=run_id, expected_repository_identity=identity)
+    create_raw_monthly_projection(raw_run, staging / "raw", **expected)
+    create_monthly_projection(processed_run, staging / "processed", kind="processed", **expected)
+    create_monthly_projection(curated_run, staging / "metrics", kind="metrics", **expected)
+
+    raw = staging / "raw"
+    raw_index_bytes = _read(raw / "projection.json", 32 * 1024 * 1024)
+    raw_index = _loads(raw_index_bytes)
+    raw_manifest = _read(raw / "manifest.json")
+    def raw_reader(name, limit):
+        if name == "projection.json":
+            return raw_index_bytes
+        if name == "manifest.json":
+            return raw_manifest
+        return _read(raw.joinpath(*name.split("/")), limit)
+    if reconstruct_raw_from_reader(raw_reader, "manifest") != raw_manifest_bytes:
+        raise PartitionError("raw manifest changed")
+    if not isinstance(raw_index, dict) or not isinstance(raw_index.get("resources"), dict):
+        raise PartitionError("invalid raw projection index")
+    expected_hashes = {"raw/manifest.json": _sha(raw_manifest), "raw/projection.json": _sha(raw_index_bytes)}
+    expected_sizes = {"raw/manifest.json": len(raw_manifest), "raw/projection.json": len(raw_index_bytes)}
+    for resource, entry in raw_index["resources"].items():
+        reconstruct_raw_from_reader(raw_reader, resource)
+        for bucket, evidence in entry["files"].items():
+            name = f"raw/{bucket}/{resource}.jsonl"
+            expected_hashes[name] = evidence["sha256"]
+            expected_sizes[name] = evidence["bytes"]
+
+    indexes = {}
+    for kind in ("processed", "metrics"):
+        projection = staging / kind
+        index_bytes = _read(projection / "projection.json")
+        index = _read_index(projection)
+        if _loads(index_bytes) != index or _read(projection / "projection.json") != index_bytes:
+            raise PartitionError("projection index changed")
+        indexes[kind] = index
+        expected_hashes[f"{kind}/projection.json"] = _sha(index_bytes)
+        expected_sizes[f"{kind}/projection.json"] = len(index_bytes)
+        for name in index["files"]:
+            _read_partition(projection, index, Path(name))
+            expected_hashes[f"{kind}/{name}"] = index["files"][name]["sha256"]
+    summary_bytes = _read(curated_run / "summary.json")
+    metrics_bytes = _read(curated_run / "metrics.jsonl")
+    index = indexes["metrics"]
+    if _sha(summary_bytes) != index["source_sha256"]["summary.json"] or _sha(metrics_bytes) != index["source_sha256"]["metrics.jsonl"]:
+        raise PartitionError("curated source changed")
+    summary = _loads(summary_bytes)
+    if summary != index["source_metadata"]:
+        raise PartitionError("curated metadata changed")
+    rows = [_loads(line) for line in metrics_bytes.splitlines()]
+    coverage = build_coverage(summary, rows)
+    for name, data in (("summary.json", summary_bytes), ("metrics.jsonl", metrics_bytes)):
+        (staging / "metrics" / name).write_bytes(data)
+        expected_hashes[f"metrics/{name}"] = _sha(data)
+        expected_sizes[f"metrics/{name}"] = len(data)
+    activity = curated_run / "activity-days.json"
+    _check_path(activity)
+    if os.path.lexists(activity):
+        activity_bytes = _read(activity, 16 * 1024 * 1024)
+        extension = validate_active_days(activity_bytes, summary_bytes, metrics_bytes, summary, rows)
+        if extension["processed_commits_sha256"] != indexes["processed"]["source_sha256"]["commits.jsonl"]:
+            raise PartitionError("active-day processed commits mismatch")
+        (staging / "metrics" / "activity-days.json").write_bytes(activity_bytes)
+        expected_hashes["metrics/activity-days.json"] = _sha(activity_bytes)
+        expected_sizes["metrics/activity-days.json"] = len(activity_bytes)
+
+    files = {}
+    allowed = set(expected_hashes)
+    for name in sorted(allowed):
+        path = staging.joinpath(*name.split("/"))
+        data = _read(path)
+        digest = _sha(data)
+        if digest != expected_hashes[name] or (name in expected_sizes and len(data) != expected_sizes[name]):
+            raise PartitionError("bundle file changed after validation")
+        files[name] = {"size": len(data), "sha256": digest}
+    found, found_dirs = set(), set()
+    expected_dirs = {parent.as_posix() for name in allowed for parent in Path(name).parents if parent != Path(".")}
+    for root, dirs, filenames in os.walk(staging, followlinks=False):
+        for name in dirs + filenames:
+            _check_path(Path(root) / name)
+        for name in dirs:
+            found_dirs.add((Path(root) / name).relative_to(staging).as_posix())
+        for name in filenames:
+            found.add((Path(root) / name).relative_to(staging).as_posix())
+    if found != allowed or found_dirs != expected_dirs:
+        raise PartitionError("unexpected or missing bundle file")
+    return {"schema_version": 1, "repository_key": repository_key, "repo": repo,
+            "source_run_id": run_id, "repository_identity": identity, "coverage": coverage, "files": files}
