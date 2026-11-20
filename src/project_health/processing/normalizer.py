@@ -235,7 +235,8 @@ def validate_raw_issue_history(manifest: Mapping[str, Any], *, repo: str, source
                         or window_end != datetime.fromisoformat(descriptor["until"]).replace(tzinfo=timezone.utc) + timedelta(days=1)):
                     raise ValueError("issue history source descriptor mismatch")
                 issue_history_repository_id = identity["remote_id"] if descriptor["platform"] == "github" else None
-            issue_history = validate_issue_history(manifest["issue_history"], repo=repo, run_id=source_run_id, repository_id=issue_history_repository_id)
+            issue_history = validate_issue_history(manifest["issue_history"], repo=repo, run_id=source_run_id, repository_id=issue_history_repository_id, window_start=window_start, window_end=window_end,
+                                                   per_page=descriptor["per_page"] if descriptor else None, max_pages=descriptor["max_pages"] if descriptor else None)
             if issue_history["repository_id"] != issue_history_repository_id:
                 raise ValueError("issue history source identity mismatch")
             if descriptor is None and (issue_history["status"] != "unavailable" or issue_history["reason"] != "unsupported_repository"):

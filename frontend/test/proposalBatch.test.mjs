@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parse, compileScript, compileTemplate } from "@vue/compiler-sfc";
-import { DIMENSIONS, makePayload, validateResponse, validateReleaseTiming, validateIssueMaintenance } from "../src/proposalBatch.js";
+import { DIMENSIONS, makePayload, validateResponse, validateReleaseTiming, validateIssueMaintenance, describeIssueCohort } from "../src/proposalBatch.js";
 const workspaceId = "workspace-" + "a".repeat(64);
 const run = { repo: "owner/repo", source_run_id: "run-1", schema_version: 1 };
 const dimensions = Object.fromEntries(DIMENSIONS.map(key => [key, { metric: "commit_count", direction: "lower", historyId: "synthetic", history: "0, 1.25" }]));
@@ -28,6 +28,25 @@ test("Issue history distinguishes observed zero, incomplete history and an absen
   assert.deepEqual(validateIssueMaintenance(null, [period]), [null]);
   assert.throws(() => validateIssueMaintenance({ ...incomplete, periods: [row] }, [period]), /Issue 历史证据/);
   assert.throws(() => validateIssueMaintenance(evidence, ["2025-02"]), /Issue 历史证据/);
+});
+test("Issue cohort preserves an observed zero response and verifies the rate denominator", () => {
+  const period = "2026-03";
+  const row = {
+    period, issue_repository_closed_count: 1, issue_backlog_at_month_end: 0, reason: null,
+    issue_cohort_close_rate: 0.5, issue_first_response_mean_days: 0,
+    cohort: { opened: 2, pending: 0, closed: 1, responded: 1, unanswered: 1, unknown: 0,
+      confirmed_mean_days: 0, reason: null, response_reason: null },
+  };
+  const evidence = {
+    basis: "github_visible_issue_lifecycle_v1", repository_id: "42", observed_at: "2026-05-01T00:00:00Z",
+    history_sha256: "b".repeat(64), status: "complete", reason: null,
+    cohort_basis: { observation_days: 30, response_basis: "other_github_user_v1", comment_status: "complete", comment_reason: null },
+    periods: [row],
+  };
+  assert.deepEqual(validateIssueMaintenance(evidence, [period]), [row]);
+  assert.match(describeIssueCohort(row), /关闭 1 \/ 2 个（50%）.*平均 0 天/);
+  assert.throws(() => validateIssueMaintenance({ ...evidence, periods: [{ ...row, issue_cohort_close_rate: 0.75 }] }, [period]), /Issue 历史证据/);
+  assert.throws(() => validateIssueMaintenance({ ...evidence, periods: [{ ...row, issue_first_response_mean_days: null }] }, [period]), /Issue 历史证据/);
 });
 test("builds explicit selection and history without implicit policy", () => {
   const payload = makePayload(args);

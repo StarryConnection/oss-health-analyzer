@@ -787,4 +787,5 @@ Plan 35 窄屏初始基线页面右侧越界 `40.796875px`；应用窄屏 CSS �
 - [x] 页续传普通任务入口与显式重试已接入，合成子进程中断恢复通过；真实联网与原生程序仍待验。
 - [x] 页续传 v2 部分成果经合成验证接入资料库及手工构造的批量处理清单；仍不能证明完整采集，详见 `docs/experiments/github_page_resume_v2_2026-11-17.md`。
 - [x] 公开 GitHub 可见 Issue 的月关闭量和月末积压贯通合成采集、评分、趋势、快照及本地和 MySQL 月度存储。[验收记录](docs/experiments/proposal_issue_maintenance_2026-11-20.md)
-- [ ] 补 Issue 首次响应与关闭率，确认评论、参与者和观察期的研究口径。[阶段计划](docs/plans/proposal_issue_maintenance_2026-11-20.md)
+- [x] Issue 平均首次响应与 30 天关闭率完成合成采集、评分、趋势、浏览器及两种月度存储验证。30 天为探索口径，实际样本代表性待验。[验收记录](docs/experiments/proposal_issue_cohorts_2026-11-20.md)
+- [ ] 补提交间隔与贡献者变化，核对事件时间口径、月界与身份来源。[总计划](docs/plans/proposal_remaining_alignment_2026-11-06.md)

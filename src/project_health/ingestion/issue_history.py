@@ -4,8 +4,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import datetime, timezone
-from urllib.parse import quote
+from datetime import datetime, timedelta, timezone
+from urllib.parse import quote, urlsplit
 
 from .github_client import GitHubApiError
 
@@ -31,11 +31,17 @@ def _digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False, allow_nan=False).encode('utf-8')).hexdigest()
 
 
-def validate_issue_history(value, *, repo: str, run_id: str, repository_id: str | None = None) -> dict:
+def _comment_since(window_start):
+    return max(window_start, datetime.min.replace(tzinfo=timezone.utc) + timedelta(seconds=1)) - timedelta(seconds=1)
+
+
+def validate_issue_history(value, *, repo: str, run_id: str, repository_id: str | None = None, window_start=None, window_end=None, per_page=None, max_pages=None) -> dict:
     if not isinstance(value, dict):
         raise ValueError('invalid issue history')
     status = value.get('status')
     fields = _COMMON | ({'pages', 'issues', 'events'} if status == 'complete' else set())
+    if status == 'complete' and 'response_evidence' in value:
+        fields.add('response_evidence')
     if set(value) != fields or type(value.get('schema_version')) is not int or value['schema_version'] != 1 or value.get('basis') != ISSUE_HISTORY_BASIS or not isinstance(status, str) or status not in {'complete', 'unavailable'}:
         raise ValueError('invalid issue history fields')
     rid = value['repository_id']
@@ -84,11 +90,47 @@ def validate_issue_history(value, *, repo: str, run_id: str, repository_id: str 
             last_at = event['at']
         if state != issue['state'] or (state == 'closed' and last_close != issue['closed_at']):
             raise ValueError('issue lifecycle mismatch')
+    if 'response_evidence' in value:
+        _validate_response(value['response_evidence'], by_id, observed, window_start, window_end, per_page, max_pages)
     return dict(value)
 
 
+def _validate_response(response, by_id, observed, window_start, window_end, per_page, max_pages):
+    if not isinstance(response, dict):
+        raise ValueError('invalid response evidence')
+    if response.get('status') == 'unavailable':
+        if set(response) != {'status', 'reason'} or response['reason'] not in {'capture_failed', 'capture_limit', 'history_unverifiable'}:
+            raise ValueError('invalid response failure')
+        return
+    if set(response) != {'status', 'reason', 'since', 'pages', 'issues', 'comments'} or response['status'] != 'complete' or response['reason'] is not None:
+        raise ValueError('invalid response fields')
+    since = _timestamp(response['since'])
+    pages, issues, comments = response['pages'], response['issues'], response['comments']
+    if not _positive(pages) or pages > _PAGES or (max_pages is not None and pages > max_pages) or not isinstance(issues, list) or not isinstance(comments, list) or len(issues) > _LIMIT or len(comments) > _LIMIT or (per_page is not None and len(comments) > pages * per_page):
+        raise ValueError('invalid response counts')
+    if window_start is not None and since != _comment_since(window_start):
+        raise ValueError('response start does not match the cohort window')
+    ids = set()
+    for item in issues:
+        if not isinstance(item, dict) or set(item) != {'issue_id', 'author_id', 'expected_count'} or not _positive(item['issue_id']) or item['issue_id'] not in by_id or item['issue_id'] in ids or (item['author_id'] is not None and not _positive(item['author_id'])) or (item['expected_count'] is not None and (type(item['expected_count']) is not int or item['expected_count'] < 0)):
+            raise ValueError('invalid response issue')
+        ids.add(item['issue_id'])
+    if window_start is not None and window_end is not None:
+        expected = {key for key, item in by_id.items() if window_start <= _timestamp(item['created_at']) < window_end}
+        if ids != expected:
+            raise ValueError('response cohort mismatch')
+    seen = set()
+    for item in comments:
+        if not isinstance(item, dict) or set(item) != {'id', 'issue_id', 'at', 'author_id', 'kind'} or not _positive(item['id']) or item['id'] in seen or not _positive(item['issue_id']) or item['issue_id'] not in ids or (item['author_id'] is not None and not _positive(item['author_id'])) or item['kind'] not in {'user', 'excluded', 'unknown'} or (item['kind'] == 'user' and item['author_id'] is None):
+            raise ValueError('invalid response comment')
+        at = _timestamp(item['at'])
+        if not _timestamp(by_id[item['issue_id']]['created_at']) <= at <= observed:
+            raise ValueError('invalid response time')
+        seen.add(item['id'])
+
+
 def capture_issue_history(client, *, repo, run_id, repository_detail, supported, per_page=100,
-                          max_pages=100, cancel_requested=None, capture_limit=False):
+                          max_pages=100, cancel_requested=None, capture_limit=False, window_start=None, window_end=None):
     observed = datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
     raw_id = repository_detail.get('id') if isinstance(repository_detail, dict) else None
     rid = str(raw_id) if (type(raw_id) is int and raw_id > 0) or (isinstance(raw_id, str) and re.fullmatch(r'[1-9][0-9]*', raw_id)) else None
@@ -124,16 +166,23 @@ def capture_issue_history(client, *, repo, run_id, repository_detail, supported,
 
     try:
         cutoff = _timestamp(observed)
-        issues, all_issue_ids = [], set()
+        issues, all_issue_ids, opener_metadata, pr_numbers = [], set(), {}, set()
         for row in read_rows('issues', '', {'state': 'all', 'sort': 'created', 'direction': 'asc'}):
             if not _positive(row.get('id')) or row['id'] in all_issue_ids:
                 raise ValueError('invalid or duplicate issue id')
             all_issue_ids.add(row['id'])
             if 'pull_request' in row:
+                if _positive(row.get('number')):
+                    pr_numbers.add(row['number'])
                 continue
             if _timestamp(row.get('updated_at')) > cutoff:
                 raise ValueError('issue changed during capture')
             issues.append({k: row.get(k) for k in ('id', 'number', 'created_at', 'state', 'closed_at')})
+            user = row.get('user')
+            author = user.get('id') if isinstance(user, dict) and _positive(user.get('id')) else None
+            count = row.get('comments')
+            opener_metadata[row['id']] = {'issue_id': row['id'], 'author_id': author,
+                                          'expected_count': count if type(count) is int and count >= 0 else None}
         events = []
         all_event_ids = set()
         for row in read_rows('events', '/events', {}):
@@ -150,7 +199,17 @@ def capture_issue_history(client, *, repo, run_id, repository_detail, supported,
                 raise ValueError('unsupported issue history')
             if kind in {'closed', 'reopened'}:
                 events.append({'id': row['id'], 'issue_id': issue.get('id'), 'type': kind, 'at': row.get('created_at')})
-        value.update(status='complete', reason=None, pages=counts, issues=issues, events=events)
+        value.update(status='complete', reason=None, pages=dict(counts), issues=issues, events=events)
+        # Validate lifecycle first so reply failures never invalidate closure evidence.
+        finish()
+        value.pop('content_sha256')
+        response = _capture_response(read_rows, counts, opener_metadata, issues, pr_numbers, repository_detail['full_name'], rid,
+                                     cutoff, window_start, window_end, cancel_requested, getattr(client, 'base_url', 'https://api.github.com'))
+        try:
+            _validate_response(response, {issue['id']: issue for issue in issues}, cutoff, window_start, window_end, per_page, max_pages)
+        except (ValueError, TypeError, KeyError):
+            response = {'status': 'unavailable', 'reason': 'history_unverifiable'}
+        value['response_evidence'] = response
         return finish()
     except GitHubApiError as exc:
         if cancel_requested and cancel_requested():
@@ -167,3 +226,64 @@ def capture_issue_history(client, *, repo, run_id, repository_detail, supported,
     value = {k: v for k, v in value.items() if k in _COMMON and k != 'content_sha256'}
     value.update(status='unavailable', reason=reason)
     return finish()
+
+
+def _capture_response(read_rows, counts, opener_metadata, issues, pr_numbers, full_name, rid, cutoff, window_start, window_end, cancel_requested, base_url):
+    try:
+        if window_start is None or window_end is None:
+            raise ValueError('missing window')
+        since_text = _comment_since(window_start).isoformat(timespec='seconds').replace('+00:00', 'Z')
+        cohort = [item for item in issues if window_start <= _timestamp(item['created_at']) < window_end]
+        by_number = {item['number']: item for item in cohort}
+        all_numbers = {item['number'] for item in issues} | pr_numbers
+        metadata = [opener_metadata[item['id']] for item in cohort]
+        comments, seen = [], set()
+        base = urlsplit(base_url)
+        base_path = base.path.rstrip('/')
+        named = (base_path + '/repos/' + full_name + '/issues/').casefold()
+        numeric = base_path + '/repositories/' + rid + '/issues/'
+        for row in read_rows('comments', '/comments', {'sort': 'created', 'direction': 'asc', 'since': since_text}):
+            if not isinstance(row, dict) or not _positive(row.get('id')) or row['id'] in seen:
+                raise ValueError('invalid comment id')
+            seen.add(row['id'])
+            at = _timestamp(row.get('created_at'))
+            url = row.get('issue_url')
+            if not isinstance(url, str):
+                raise ValueError('missing issue URL')
+            parsed = urlsplit(url)
+            path = parsed.path
+            prefix = next((p for p in (named, numeric) if path.casefold().startswith(p)), None)
+            number_text = path[len(prefix):] if prefix else ''
+            if (parsed.scheme, parsed.netloc) != (base.scheme, base.netloc) or parsed.query or parsed.fragment or not number_text.isascii() or not number_text.isdecimal() or not _positive(int(number_text)):
+                raise ValueError('invalid issue URL')
+            number = int(number_text)
+            if number not in all_numbers:
+                raise ValueError('unmatched issue URL')
+            if number not in by_number or at > cutoff:
+                continue
+            issue = by_number[number]
+            if at < _timestamp(issue['created_at']):
+                raise ValueError('comment before issue')
+            user = row.get('user')
+            author = user.get('id') if isinstance(user, dict) and _positive(user.get('id')) else None
+            if row.get('performed_via_github_app') is not None or row.get('minimized') is True or row.get('is_minimized') is True or (isinstance(user, dict) and user.get('type') == 'Bot'):
+                kind = 'excluded'
+            elif isinstance(user, dict) and user.get('type') == 'User' and author is not None:
+                kind = 'user'
+            else:
+                kind = 'unknown'
+            comments.append({'id': row['id'], 'issue_id': issue['id'], 'at': row['created_at'], 'author_id': author, 'kind': kind})
+        return {'status': 'complete', 'reason': None, 'since': since_text, 'pages': counts['comments'], 'issues': metadata, 'comments': comments}
+    except GitHubApiError as exc:
+        if cancel_requested and cancel_requested():
+            raise
+        reason = 'capture_limit' if 'pagination limit' in str(exc) else 'capture_failed'
+    except OverflowError:
+        reason = 'capture_limit'
+    except (ValueError, TypeError, KeyError):
+        reason = 'history_unverifiable'
+    except Exception:
+        if cancel_requested and cancel_requested():
+            raise GitHubApiError('GitHub collection cancelled')
+        reason = 'capture_failed'
+    return {'status': 'unavailable', 'reason': reason}

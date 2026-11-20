@@ -5,6 +5,7 @@ export const METRICS = Object.freeze([
   ["commit_count", "提交数（次）"], ["active_development_days", "活跃开发天数（UTC 日）"], ["commit_frequency_per_day", "日均提交次数（次/天）"], ["issue_opened_count", "新建 Issue（个）"],
   ["issue_closed_count", "关闭 Issue（窗口内创建，个）"], ["issue_repository_closed_count", "仓库月关闭 Issue（个）"],
   ["issue_backlog_at_month_end", "月末积压 Issue（个）"], ["pr_opened_count", "新建 PR（个）"],
+  ["issue_cohort_close_rate", "Issue 30 天关闭率（比例）"], ["issue_first_response_mean_days", "Issue 平均首次响应时间（天）"],
   ["pr_closed_count", "关闭 PR（个）"], ["pr_merged_count", "合并 PR（个）"],
   ["pr_merge_rate", "PR 合并率（比例）"], ["active_contributor_count", "活跃贡献者（人）"],
   ["release_count", "发布数（次）"], ["days_since_latest_release", "月末距最近发布（天）"],
@@ -15,8 +16,10 @@ export const METRICS = Object.freeze([
 
 export const RELEASE_TIMING_HELP = "按 UTC 月末计算，只用采集时可见且记有实际发布时间的发布。无证据时保留未知；发布间隔至少需要两次发布。";
 export const ISSUE_MAINTENANCE_HELP = "使用公开 GitHub 仓库可核对的关闭和重开历史。包含窗口前创建的 Issue，数据不足时原值为未知。";
+export const ISSUE_COHORT_HELP = "按 UTC 创建月分组，自每个 Issue 创建起观察 30 天。整月队列观察期满后可计分。";
 const RELEASE_METRICS = ["days_since_latest_release", "latest_release_interval_days"];
-const ISSUE_METRICS = ["issue_repository_closed_count", "issue_backlog_at_month_end"];
+const ISSUE_COUNT_METRICS = ["issue_repository_closed_count", "issue_backlog_at_month_end"];
+const ISSUE_COHORT_METRICS = ["issue_cohort_close_rate", "issue_first_response_mean_days"];
 const ISSUE_HISTORY_FAILURES = {
   unsupported_repository: "当前仓库或采集方式不支持 Issue 历史",
   capture_failed: "Issue 历史采集未完成",
@@ -25,12 +28,21 @@ const ISSUE_HISTORY_FAILURES = {
 };
 const ISSUE_MONTH_REASONS = { ...ISSUE_HISTORY_FAILURES, window_partial: "未覆盖完整自然月", month_after_capture: "采集时该月尚未结束" };
 export const ISSUE_HISTORY_UNKNOWN = "这次运行没有采集 Issue 历史，原值为未知。";
+export const ISSUE_COHORT_UNKNOWN = "此运行缺少创建月队列证据，首次响应和关闭率原值为未知。";
+const COMMENT_FAILURE_MESSAGES = {
+  capture_failed: "评论采集未完成",
+  capture_limit: "评论超出采集上限",
+  history_unverifiable: "评论记录无法核对",
+  no_responses: "没有可确认的响应样本",
+  unknown_samples: "部分 Issue 的首响无法核对，评分原值为未知",
+};
 const RELEASE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{6})?Z$/;
 const utcTime = value => typeof value === "string" && RELEASE_TIME.test(value) && Number.isFinite(Date.parse(value));
 const exactUtc = value => value.includes(".") ? value : value.replace("Z", ".000000Z");
 
 export const isReleaseTimingMetric = metric => RELEASE_METRICS.includes(metric);
-export const isIssueMaintenanceMetric = metric => ISSUE_METRICS.includes(metric);
+export const isIssueCohortMetric = metric => ISSUE_COHORT_METRICS.includes(metric);
+export const isIssueMaintenanceMetric = metric => ISSUE_COUNT_METRICS.includes(metric) || isIssueCohortMetric(metric);
 
 export function usesReleaseTiming(dimensions) {
   return DIMENSIONS.some(key => {
@@ -41,16 +53,65 @@ export function usesReleaseTiming(dimensions) {
 }
 
 export function usesIssueMaintenance(dimensions) {
+  return dimensionsUseMetric(dimensions, isIssueMaintenanceMetric);
+}
+
+export function usesIssueCohort(dimensions) {
+  return dimensionsUseMetric(dimensions, isIssueCohortMetric);
+}
+
+function dimensionsUseMetric(dimensions, predicate) {
   return DIMENSIONS.some(key => {
     const entry = dimensions?.[key];
     const values = Array.isArray(entry) ? entry : Array.isArray(entry?.metrics) ? entry.metrics : [entry];
-    return values.some(item => isIssueMaintenanceMetric(item?.metric));
+    return values.some(item => predicate(item?.metric));
   });
 }
 
 export function describeIssueMonth(row) {
   const detail = row.reason ? ISSUE_MONTH_REASONS[row.reason] : `关闭 ${row.issue_repository_closed_count} 个，月末积压 ${row.issue_backlog_at_month_end} 个`;
   return `${row.period} · ${detail}`;
+}
+
+export function describeIssueCohort(row) {
+  const cohort = row.cohort;
+  if (cohort.reason === "follow_up_pending") return `创建 ${cohort.opened} 个，其中 ${cohort.pending} 个观察期未满。`;
+  if (cohort.reason !== null) return "该月队列无法计算。";
+  const closed = cohort.opened ? `30 天内关闭 ${cohort.closed} / ${cohort.opened} 个（${Number((row.issue_cohort_close_rate * 100).toFixed(2))}%）` : "创建队列为空，关闭率未知";
+  const samples = `已响应 ${cohort.responded} 个，未响应 ${cohort.unanswered} 个，未知 ${cohort.unknown} 个`;
+  const average = cohort.confirmed_mean_days === null ? "" : `。已确认样本平均 ${Number(cohort.confirmed_mean_days.toFixed(2))} 天`;
+  const status = cohort.response_reason ? `。${COMMENT_FAILURE_MESSAGES[cohort.response_reason]}` : "";
+  return `${closed}。${samples}${average}${status}。`;
+}
+
+const cohortCounts = ["opened", "pending", "closed", "responded", "unanswered", "unknown"];
+const count = value => Number.isSafeInteger(value) && value >= 0;
+
+function validateCohortRow(row, basis, invalid) {
+  const keys = ["cohort", ...ISSUE_COHORT_METRICS];
+  if (!basis) {
+    if (keys.some(key => Object.hasOwn(row, key))) invalid();
+    return;
+  }
+  const { cohort, issue_cohort_close_rate: rate, issue_first_response_mean_days: mean } = row;
+  if (!cohort || typeof cohort !== "object" || Array.isArray(cohort)) invalid();
+  const { opened, pending, closed, responded, unanswered, unknown, confirmed_mean_days: confirmed } = cohort;
+  if (cohort.reason !== null) {
+    if (rate !== null || mean !== null || confirmed !== null || cohort.response_reason !== null) invalid();
+    if (row.reason !== null) {
+      if (cohort.reason !== row.reason || cohortCounts.some(key => cohort[key] !== null)) invalid();
+    } else if (cohort.reason !== "follow_up_pending" || !count(opened) || !count(pending) || pending === 0 || pending > opened
+        || [closed, responded, unanswered, unknown].some(value => value !== null)) invalid();
+    return;
+  }
+  if (row.reason !== null || !cohortCounts.every(key => count(cohort[key])) || pending !== 0 || closed > opened
+      || responded + unanswered + unknown !== opened || rate !== (opened ? closed / opened : null)
+      || (responded ? !Number.isFinite(confirmed) || confirmed < 0 || confirmed >= basis.observation_days : confirmed !== null)
+      || mean !== (responded && unknown === 0 ? confirmed : null)) invalid();
+  const responseReason = opened && basis.comment_status === "unavailable" ? basis.comment_reason
+    : unknown ? "unknown_samples" : responded ? null : "no_responses";
+  if (cohort.response_reason !== responseReason
+      || (basis.comment_status === "unavailable" && (responded !== 0 || unanswered !== 0 || unknown !== opened))) invalid();
 }
 
 export function validateIssueMaintenance(evidence, periods) {
@@ -64,12 +125,18 @@ export function validateIssueMaintenance(evidence, periods) {
   const idValid = typeof evidence.repository_id === "string" && /^[1-9][0-9]*$/.test(evidence.repository_id);
   if (complete ? (!idValid || evidence.reason !== null)
       : ((!idValid && evidence.repository_id !== null) || !Object.hasOwn(ISSUE_HISTORY_FAILURES, evidence.reason))) invalid();
+  const basis = Object.hasOwn(evidence, "cohort_basis") ? evidence.cohort_basis : undefined;
+  if (Object.hasOwn(evidence, "cohort_basis") && (!complete || !basis || basis.observation_days !== 30
+      || basis.response_basis !== "other_github_user_v1" || !["complete", "unavailable"].includes(basis.comment_status)
+      || (basis.comment_status === "complete" ? basis.comment_reason !== null
+        : !["capture_failed", "capture_limit", "history_unverifiable"].includes(basis.comment_reason)))) invalid();
   evidence.periods.forEach((row, index) => {
     if (!row || row.period !== periods[index]) invalid();
     if (complete ? ![null, "window_partial", "month_after_capture"].includes(row.reason) : row.reason !== evidence.reason) invalid();
-    if (ISSUE_METRICS.some(metric => row.reason === null
+    if (ISSUE_COUNT_METRICS.some(metric => row.reason === null
       ? !Number.isSafeInteger(row[metric]) || row[metric] < 0
       : row[metric] !== null)) invalid();
+    validateCohortRow(row, basis, invalid);
   });
   return evidence.periods;
 }

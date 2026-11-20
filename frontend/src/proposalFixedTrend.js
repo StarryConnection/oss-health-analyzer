@@ -3,6 +3,7 @@ import {
   activeDaysProvenanceLabel, isReleaseTimingMetric, usesReleaseTiming, validateReleaseTiming,
   releaseTimingBasisLabel, releaseTimingReasonLabel, describeIssueMonth, isIssueMaintenanceMetric,
   usesIssueMaintenance, validateIssueMaintenance, ISSUE_HISTORY_UNKNOWN,
+  describeIssueCohort, isIssueCohortMetric, usesIssueCohort, ISSUE_COHORT_HELP, ISSUE_COHORT_UNKNOWN,
 } from "./proposalBatch.js";
 import { runFromAnalysisItem, runIdentity } from "./workspace.js";
 
@@ -84,7 +85,10 @@ const finite = value => typeof value === "number" && Number.isFinite(value);
 const scoreValue = value => value === null || finite(value) && value >= 0 && value <= 100;
 const close = (left, right) => Math.abs(left - right) <= 1e-9 * Math.max(1, Math.abs(left), Math.abs(right));
 const qualities = ["observed", "missing_filled_zero", "negative_filled_zero"];
-const nonCount = new Set(["commit_frequency_per_day", "pr_merge_rate", "issue_closed_median_days", "pr_merged_median_days", ...METRICS.map(([metric]) => metric).filter(isReleaseTimingMetric)]);
+const nonCount = new Set([
+  "commit_frequency_per_day", "pr_merge_rate", "issue_closed_median_days", "pr_merged_median_days",
+  ...METRICS.map(([metric]) => metric).filter(metric => isReleaseTimingMetric(metric) || isIssueCohortMetric(metric)),
+]);
 const sameList = (actual, expected) => Array.isArray(actual) && actual.length === expected.length && actual.every((value, index) => value === expected[index]);
 function reject() { throw new Error("趋势结果字段不一致或无效。"); }
 function validateRow(row, payload, earlier) {
@@ -266,8 +270,14 @@ export function createFixedTrendHtml(result) {
   }
   if (usesIssueMaintenance(result.basis.dimensions)) {
     const history = result.source.issue_maintenance;
+    const showCohort = usesIssueCohort(result.basis.dimensions);
+    const cohortInfo = showCohort ? `<p>${history?.cohort_basis ? ISSUE_COHORT_HELP : ISSUE_COHORT_UNKNOWN}</p>` : "";
+    const months = history?.periods.map(row => {
+      const cohort = showCohort && row.cohort ? `<div>${escape(describeIssueCohort(row))}</div>` : "";
+      return `<li>${escape(describeIssueMonth(row))}${cohort}</li>`;
+    }).join("");
     const summary = history
-      ? `<p>公开 GitHub 仓库可见的 Issue 历史。观察截至 ${escape(history.observed_at)}。</p><ul>${history.periods.map(row => `<li>${escape(describeIssueMonth(row))}</li>`).join("")}</ul>`
+      ? `<p>公开 GitHub 仓库可见的 Issue 历史。观察截至 ${escape(history.observed_at)}。</p>${cohortInfo}<ul>${months}</ul>`
       : `<p>${ISSUE_HISTORY_UNKNOWN}</p>`;
     content = content.replace("</body>", `<section><h2>Issue 历史证据（UTC）</h2>${summary}</section></body>`);
   }

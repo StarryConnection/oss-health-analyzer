@@ -14,7 +14,7 @@
 | Issue：关闭量 | `issue_closed_count` 统计窗口内创建且在窗口内关闭的 Issue。`issue_repository_closed_count` 另从采集时可见的历史中统计当月至少有一次关闭事件的不同 Issue，包含旧 Issue。 | 两者使用不同的样本范围。历史指标需显式启用，已用合成数据验证。真实仓库待验。 |
 | Issue：解决时间 | `issue_closed_median_days`：上述创建队列中有有效样本的关闭 Issue，从创建到关闭的时长中位数；另有 `issue_closed_duration_sample_count`。 | 非平均解决时间；未关闭项不计入，存在选择偏差，样本数为零时中位数为 `null`。样本数是质量信息，不应直接当作同义的解决时间指标。 |
 | Issue：积压量 | `issue_backlog_at_month_end` 根据已核对的创建、关闭与重开历史，重建 UTC 月末仍打开的 Issue 数。 | 仅支持已核对的公开 GitHub 历史范围。证据不足时原值为未知。[实验记录](experiments/proposal_issue_maintenance_2026-11-20.md) |
-| Issue：关闭率、响应时间 | 待接入。 | 关闭率需固定队列及观察期限，首次响应需可核验的评论时间和参与者。 |
+| Issue：关闭率、响应时间 | `issue_cohort_close_rate` 和 `issue_first_response_mean_days` 按 UTC 创建月对可见 Issue 分组，对每项使用固定 30 天探索观察期。 | 保留关闭分子和分母，以及响应、未响应、未知和等待期满样本。空队列或缺首响样本时相应原值未知，评论失败仍可用已核对的关闭率。真实样本有效性待验。[实验记录](experiments/proposal_issue_cohorts_2026-11-20.md) |
 | PR：合并情况 | `pr_opened_count`、`pr_closed_count`、`pr_merged_count`、`pr_merge_rate` 和 `pr_merged_median_days` 等。 | 仅覆盖窗口内创建的 PR 队列；当前月合并率为该口径下当月合并数/关闭数，分母为零为 `null`，不代表全历史合并率。`pr_merged_duration_sample_count` 是时长样本量。 |
 | 社区：贡献者变化 | `active_contributor_count` 是当月提交、Issue 和 PR 创建及 Release 中非空作者账号的去重数。 | 不包含评论者/评审者，也不是贡献者总数、流失人数或历史快照；若仅分析月活账号变化，必须明确写出这个较窄口径及身份质量。 |
 | 版本：发布频率 | `release_count` 为窗口内 Release 的月度数量，按发布时间、缺失时按创建时间归月。 | 可说明窗口内每月发布量，不自动等同于已确定的其他发布频率定义；需注意历史事件和完整覆盖。 |
@@ -24,7 +24,7 @@
 
 1. 为每个准备接入的指标明确单位、时间字段、统计窗口、所需资源、完整覆盖条件、缺失/零值以及适用的正逆向；对于开题未定义的细节，先记录研究口径及依据。
 2. 活跃开发天数和 Release 时间指标已通过合成链路验证并接入。真实样本、原生程序及完整任务的中断恢复仍待验证。
-3. Issue 历史关闭量与积压已接入。首次响应、关闭率、提交间隔与贡献者变化仍需补齐来源和统计口径。
+3. Issue 历史关闭量、积压、首次响应和关闭率已接入。提交间隔与贡献者变化仍需补齐来源和统计口径。
 4. 用新建的隔离合成数据做边界回归，再依据授权选择真实样本；历史基期的声明、哈希与来源认证是不同事项。指标可计算也不意味着模型准确。
 
 本清单与[剩余对齐计划](plans/proposal_remaining_alignment_2026-11-06.md)一起使用；开题中的候选指标及不同维度的组合仍需研究论证，不要求一次全部纳入综合分。

@@ -588,7 +588,10 @@ def _read_source_metadata(source_dir: Path, fingerprints: dict[Path, tuple] | No
             if source is None or window_start is None or window_end is None:
                 raise ValueError("missing issue source window")
             anchor = manifest["issue_history_repository_id"]
-            issue_history = validate_issue_history(manifest["issue_history"], repo=repo, run_id=source_run_id, repository_id=anchor)
+            issue_history = validate_issue_history(
+                manifest["issue_history"], repo=repo, run_id=source_run_id, repository_id=anchor,
+                window_start=window_start, window_end=window_end,
+            )
             if issue_history["repository_id"] != anchor:
                 raise ValueError("issue repository anchor mismatch")
             if _parse_timestamp(issue_history["observed_at"], "observed_at") > _parse_timestamp(manifest["processed_at"], "processed_at"):

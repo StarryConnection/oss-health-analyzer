@@ -16,7 +16,7 @@ python -m project_health proposal-score --config 'D:\自行准备的目录\propo
 | `runs` | 项目别名到**绝对路径**的映射，每条路径指向一个已有 curated 运行目录。 |
 | `dimensions` | `DA`、`IM`、`PR`、`CA`、`RM` 五个键；每维明确指定一个或多个现有 `metric` 字段及各自的 `reverse` 方向。 |
 
-例如，旧的单指标写法 `"DA": {"metric": "commit_count", "reverse": false}` 仍受支持，多指标格式可写成 `"RM": {"metrics": [{"metric": "release_count", "reverse": false}, {"metric": "latest_release_interval_days", "reverse": true}]}`。每个指标独立标准化后在维度内等权平均。任一指标无法评分时，该维度不可评分。同一维度不能重复选择指标。桥接支持 13 项基础月度指标，另可选日均提交次数、活跃开发天数、两个发布时间指标及两个 Issue 历史指标。[指标数据字典](experiments/data_dictionary.md)
+例如，旧的单指标写法 `"DA": {"metric": "commit_count", "reverse": false}` 仍受支持，多指标格式可写成 `"RM": {"metrics": [{"metric": "release_count", "reverse": false}, {"metric": "latest_release_interval_days", "reverse": true}]}`。每个指标独立标准化后在维度内等权平均。任一指标无法评分时，该维度不可评分。同一维度不能重复选择指标。桥接支持 13 项基础月度指标，另可选日均提交次数、活跃开发天数、两个发布时间指标及四个 Issue 历史指标。[指标数据字典](experiments/data_dictionary.md)
 
 `commit_frequency_per_day` 是**日均提交次数**，计算方式为当月 `commit_count` 除以 UTC 自然月天数，单位为次/天；闰年按实际天数计算。只从通过完整月份覆盖校验的成果计算，原计数为零时结果为零，原计数为 null 时结果为 null。它是连续值，不执行计数指标的 `ln(1+x)`；为避免极大整数转换为浮点后相邻数量无法区分，原提交数超过 `2**52` 时拒绝计算。
 
@@ -25,6 +25,8 @@ python -m project_health proposal-score --config 'D:\自行准备的目录\propo
 可选的 `days_since_latest_release` 和 `latest_release_interval_days` 使用同一 UTC 月末之前的发布时间。前者需要最近一次发布，后者需要最近两次。两项均以天为单位，按连续值标准化。页面显示观测时点和所用发布时间。缺失按既有补零策略处理，原值与质量单独保留。选择任一发布时间指标时，已知来源之间混用 `published_at` 和 `released_at` 会拒绝比较。[发布时间口径与验收](experiments/proposal_release_timing_2026-11-20.md)
 
 `issue_repository_closed_count` 和 `issue_backlog_at_month_end` 根据可见的 GitHub Issue 历史计算，均按计数指标标准化。若所选成果未采集历史或采集证据不足，原值为 `null`。页面显示原因，并按现有补零设置计算和标记。窗口内创建队列的 `issue_closed_count` 仍可单独选择。[Issue 指标口径与验收](experiments/proposal_issue_maintenance_2026-11-20.md)
+
+`issue_cohort_close_rate` 和 `issue_first_response_mean_days` 按 UTC 创建月计算，使用 30 天观察期。关闭率可按正向指标使用，平均首次响应时间可按逆向指标使用。历史值分别使用比例和天数，保持相同观察期与样本定义。无回复或缺评论证据时首响原值可能未知，页面显示样本数及原因。[Issue 队列计分说明](experiments/proposal_issue_cohorts_2026-11-20.md)
 
 本入口按同月、同一批次计算。若所选项目不足五个，每个指标还必须显式传入 `historical_values` 和 `historical_baseline_id`；历史值必须已按该指标同一量纲执行必要的截断和变换。当前代码记录基期标识、样本数量和摘要，**不独立证明**历史样本来自何处、是否早于当前月份或适合该指标。
 

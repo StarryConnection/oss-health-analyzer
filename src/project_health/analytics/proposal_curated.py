@@ -30,6 +30,7 @@ _METRICS = {
     "pr_merged_duration_sample_count": "count", "pr_merged_median_days": "days",
     "days_since_latest_release": "days", "latest_release_interval_days": "days",
     "issue_repository_closed_count": "count", "issue_backlog_at_month_end": "count",
+    "issue_cohort_close_rate": "ratio", "issue_first_response_mean_days": "days",
 }
 
 
@@ -67,7 +68,7 @@ def _metric_value(row: Mapping[str, Any], metric: str, active_days: Mapping[str,
     if metric in RELEASE_TIMING_METRICS:
         return None if release_timing is None else release_timing[row["period"]][metric]
     if metric in ISSUE_MAINTENANCE_METRICS:
-        return None if issue_maintenance is None else issue_maintenance[row["period"]][metric]
+        return None if issue_maintenance is None else issue_maintenance[row["period"]].get(metric)
     if metric != "commit_frequency_per_day":
         return row[metric]
     count = row["commit_count"]

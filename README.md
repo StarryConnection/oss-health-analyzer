@@ -14,7 +14,7 @@
 
 比较页面提供单月五维探索评分及固定历史基期趋势，可选月末距最近发布和最近两次发布间隔。各维内等权，默认允许补零计分并标记，可切换。[发布指标](docs/experiments/proposal_release_timing_2026-11-20.md) · [固定历史基期趋势](docs/proposal_curated_trend.md) · [成果评分](docs/proposal_curated_scoring.md) · [权重敏感性](docs/proposal_sensitivity.md)
 
-常规公开 GitHub 仓库任务可选采集 Issue 历史。完成核对的成果可用于仓库月关闭量和 UTC 月末积压量。更早创建、当月关闭的 Issue 也可纳入。首次响应和关闭率待实施。[Issue 指标与验收](docs/experiments/proposal_issue_maintenance_2026-11-20.md)
+常规公开 GitHub 仓库任务可选采集 Issue 历史。完成核对的成果支持仓库月关闭量、UTC 月末积压，以及按创建月计算的 30 天关闭率和平均首次响应时间。[月关闭量和积压](docs/experiments/proposal_issue_maintenance_2026-11-20.md) · [首次响应与关闭率](docs/experiments/proposal_issue_cohorts_2026-11-20.md)
 
 缺项指标仍在补齐。真实样本研究验证和新原生 EXE 验收待完成，现有 0.10.1 发布包早于这些源码更新。[剩余工作](docs/plans/proposal_remaining_alignment_2026-11-06.md)
 

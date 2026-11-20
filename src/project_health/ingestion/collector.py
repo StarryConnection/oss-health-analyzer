@@ -320,6 +320,7 @@ class RepositoryCollector:
                     supported=(not public_commit_pages and request_descriptor is not None
                                and repository_detail.get("private") is False),
                     per_page=request.per_page, max_pages=request.max_pages, cancel_requested=cancel_requested,
+                    window_start=request.window_start, window_end=request.window_end,
                     capture_limit=((request.until.year - request.since.year) * 12
                                    + request.until.month - request.since.month + 1 > MAX_ISSUE_HISTORY_MONTHS),
                 )

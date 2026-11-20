@@ -125,7 +125,7 @@
           <input v-model="draft.issueHistory" type="checkbox" :disabled="busy || draft.pageResumeV2" @change="invalidatePreflight" />
           采集 Issue 历史（公开 GitHub 仓库）
         </label>
-        <p>另外分页采集 Issue 和状态事件，受设置的每类资源页数及系统上限限制；未完整覆盖时相关指标可能未知。</p>
+        <p>另外分页采集 Issue、状态事件和评论。分页受每类资源的设置及系统上限限制，证据不足的指标保留未知。</p>
       </div>
       <div v-if="selectedPlatform === 'github'" class="analysis-credential-box">
         <label>
@@ -448,7 +448,7 @@
             <span>采集模式</span>
             <strong>{{ confirmedPayload?.page_resume_v2 === true ? "匿名公开仓库页续传" : "常规采集" }}</strong>
             <small v-if="confirmedPayload?.page_resume_v2 === true">不使用令牌；仅公开仓库，覆盖不完整，指标可能未知</small>
-            <small v-else>使用当前实例的会话凭据{{ confirmedPayload?.issue_history === true ? "；另外分页采集 Issue 和状态事件，受设置的每类资源页数及系统上限限制" : "" }}</small>
+            <small v-else>使用当前实例的会话凭据{{ confirmedPayload?.issue_history === true ? "。另外分页采集 Issue、状态事件和评论，受每类资源的设置及系统上限限制" : "" }}</small>
           </article>
           <article>
             <span>运行方式</span>
