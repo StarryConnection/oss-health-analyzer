@@ -15,6 +15,7 @@ from typing import Any
 from project_health.analytics.resource_provenance import (
     ResourceProvenanceError,
     validate_raw_resource_provenance_with_pages,
+    validate_raw_resource_provenance_with_resource_pages,
 )
 from project_health.platforms import validate_repository_identity
 from project_health.ingestion.release_history import validate_release_history
@@ -62,6 +63,7 @@ class SourceMetadata:
     resource_provenance: dict[str, Any] | None = None
     commit_time_basis: str | None = None
     verified_commits_bytes: bytes | None = None
+    verified_resource_pages: dict[str, bytes] | None = None
     release_history: dict[str, Any] | None = None
     verified_releases_bytes: bytes | None = None
     issue_history: dict[str, Any] | None = None
@@ -100,7 +102,7 @@ def process_run(
                 and metadata.collection_evidence[name].get("status") == "incomplete"
                 and metadata.collection_evidence[name].get("end_reached") is False
                 and metadata.collection_evidence[name].get("reason") == (
-                    "pagination_drift_unknown" if name == "commits" else "pagination_completion_unverified"
+                    "pagination_drift_unknown" if (metadata.resource_provenance or {}).get("schema_version") == 2 or name == "commits" else "pagination_completion_unverified"
                 )
                 for name in RESOURCE_FILES
             )
@@ -113,6 +115,7 @@ def process_run(
         for resource, filename in RESOURCE_FILES.items()
         if not (source_dir / filename).is_file()
         and not (resource == "commits" and metadata.verified_commits_bytes is not None)
+        and resource not in (metadata.verified_resource_pages or {})
         and not (
             metadata.schema_version == 2
             and metadata.collection_evidence is not None
@@ -172,6 +175,7 @@ def process_run(
 
             try:
                 verified_bytes = (
+                    (metadata.verified_resource_pages or {}).get(resource) if resource in (metadata.verified_resource_pages or {}) else
                     metadata.verified_commits_bytes if resource == "commits" else
                     metadata.verified_releases_bytes if resource == "releases" else None
                 )
@@ -328,11 +332,19 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
     if not source_run_id or source_run_id in {".", ".."}:
         raise ProcessingError("source run directory name is invalid")
     try:
-        resource_provenance, verified_commits_bytes = validate_raw_resource_provenance_with_pages(
-            manifest,
-            source_dir,
-            source_run_id=source_run_id,
-        )
+        verified_resource_pages = {}
+        raw_provenance = manifest.get("resource_provenance")
+        if isinstance(raw_provenance, Mapping) and raw_provenance.get("schema_version") == 2:
+            resource_provenance, verified_resource_pages = validate_raw_resource_provenance_with_resource_pages(
+                manifest, source_dir, source_run_id=source_run_id,
+            )
+            if set(verified_resource_pages) != set(RESOURCE_FILES) or any(type(data) is not bytes for data in verified_resource_pages.values()):
+                raise ProcessingError("page resume validation did not provide all resource snapshots")
+            verified_commits_bytes = verified_resource_pages["commits"]
+        else:
+            resource_provenance, verified_commits_bytes = validate_raw_resource_provenance_with_pages(
+                manifest, source_dir, source_run_id=source_run_id,
+            )
     except ResourceProvenanceError as exc:
         raise ProcessingError("source resource provenance is invalid") from exc
 
@@ -389,6 +401,7 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
         resource_provenance=resource_provenance,
         commit_time_basis=manifest.get("commit_time_basis") if schema_version == 2 else None,
         verified_commits_bytes=verified_commits_bytes,
+        verified_resource_pages=verified_resource_pages,
         release_history=release_history,
         verified_releases_bytes=verified_releases_bytes,
         issue_history=issue_history,

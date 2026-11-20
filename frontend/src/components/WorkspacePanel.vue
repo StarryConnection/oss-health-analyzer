@@ -227,7 +227,7 @@
                   <label>
                     <input type="checkbox" v-model="resumeChoices[job.job_id]"
                       :disabled="busyJobId === job.job_id" />
-                    从已保存的提交页续传
+                    从已保存的采集页面续传
                   </label>
                   <p>默认重新采集。选择续传时，已开始采集的仓库缺少有效检查点会失败；尚未开始的仓库从头采集。可取消勾选后重新采集。</p>
                 </template>

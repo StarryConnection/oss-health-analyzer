@@ -516,7 +516,9 @@ def _read_source_metadata(source_dir: Path, fingerprints: dict[Path, tuple] | No
             and manifest["source_collection"][name].get("status") == "incomplete"
             and manifest["source_collection"][name].get("end_reached") is False
             and manifest["source_collection"][name].get("reason") == (
-                "pagination_drift_unknown" if name == "commits" else "pagination_completion_unverified"
+                "pagination_drift_unknown"
+                if name == "commits" or provenance.get("schema_version") == 2
+                else "pagination_completion_unverified"
             )
             for name in RESOURCE_FILES
         )

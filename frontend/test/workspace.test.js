@@ -1095,11 +1095,11 @@ test("retry options show page resume only for page-resume jobs", async () => {
     return renderToString(app);
   }
   const resumed = await options(true);
-  assert.match(resumed, /从已保存的提交页续传/);
+  assert.match(resumed, /从已保存的采集页面续传/);
   assert.match(resumed, /已开始采集的仓库缺少有效检查点会失败/);
   assert.match(resumed, /尚未开始的仓库从头采集/);
   assert.doesNotMatch(resumed, /复用已完整资源|保留旧快照|复用会创建新运行/);
   const regular = await options(false);
   assert.match(regular, /复用已完整资源/);
-  assert.doesNotMatch(regular, /从已保存的提交页续传/);
+  assert.doesNotMatch(regular, /从已保存的采集页面续传/);
 });

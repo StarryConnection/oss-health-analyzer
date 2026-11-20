@@ -1,10 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildComparisonSnapshot, buildRunEvidenceSnapshot, COMPARISON_METRICS } from "../src/comparison.js";
+import { assertPageCoverage, buildComparisonSnapshot, buildRunEvidenceSnapshot, COMPARISON_METRICS } from "../src/comparison.js";
 
 const FULL_COMPONENTS = Object.freeze(["activity", "collaboration", "responsiveness"]);
 const FULL_RESOURCES = Object.freeze(["commits", "issues", "pull_requests", "contributors", "releases"]);
+
+test("resumed pages cannot claim full coverage for any resumed resource", () => {
+  for (const name of FULL_RESOURCES) {
+    const summary = { source: { resource_provenance: { resources: { [name]: { source: "page_resumed" } } } } };
+    const coverage = { status: "partial", periods: [{ status: "partial" }], resources: coverageResources() };
+    assert.throws(() => assertPageCoverage(summary, coverage), { code: "invalid_coverage_document" });
+    coverage.resources[name].status = "partial";
+    assert.doesNotThrow(() => assertPageCoverage(summary, coverage));
+    coverage.status = "full";
+    assert.throws(() => assertPageCoverage(summary, coverage), { code: "invalid_coverage_document" });
+    coverage.status = "partial";
+    coverage.periods[0].status = "full";
+    assert.throws(() => assertPageCoverage(summary, coverage), { code: "invalid_coverage_document" });
+  }
+});
 
 function identity({ platform = "gitlab", host = "https://gitlab.example.test", path, id = "1" }) {
   return {

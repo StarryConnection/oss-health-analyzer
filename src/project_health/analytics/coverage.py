@@ -136,11 +136,11 @@ def validate_source(
             raise ValueError("summary source resource provenance is invalid") from exc
 
     window = source.get("requested_window")
-    page_entry = canonical_source.get("resource_provenance", {}).get("resources", {}).get("commits", {})
-    if page_entry.get("source") == "page_resumed":
-        request = page_entry["request"]
-        if not isinstance(window, Mapping) or window.get("start") != request["window_start"] or window.get("end_exclusive") != request["window_end_exclusive"]:
-            raise ValueError("page provenance window mismatch")
+    for page_entry in canonical_source.get("resource_provenance", {}).get("resources", {}).values():
+        if page_entry.get("source") == "page_resumed":
+            request = page_entry["request"]
+            if not isinstance(window, Mapping) or window.get("start") != request["window_start"] or window.get("end_exclusive") != request["window_end_exclusive"]:
+                raise ValueError("page provenance window mismatch")
     if not isinstance(window, Mapping) or set(window) != _WINDOW_FIELDS:
         raise ValueError("summary source requested_window is invalid")
     start = _parse_utc_timestamp(window.get("start"), "source window start")
@@ -155,6 +155,17 @@ def validate_source(
     resources = source.get("resources")
     if not isinstance(resources, Mapping) or set(resources) != set(RESOURCE_NAMES):
         raise ValueError("summary source resources are invalid")
+    page_extension = canonical_source.get("resource_provenance", {})
+    if page_extension.get("schema_version") == 2:
+        if version != 2:
+            raise ValueError("page resource provenance requires source schema 2")
+        for name in RESOURCE_NAMES:
+            entry = resources.get(name)
+            collection = entry.get("collection") if isinstance(entry, Mapping) else None
+            if (not isinstance(collection, Mapping) or collection.get("status") != "incomplete"
+                    or collection.get("end_reached") is not False
+                    or collection.get("reason") != "pagination_drift_unknown"):
+                raise ValueError("page resource provenance requires incomplete collection")
     if version == 2:
         result = _validate_v2_source_resources(canonical_source, resources)
         validate_commit_time_basis(result, resources["commits"]["collection"],

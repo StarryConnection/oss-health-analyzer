@@ -11,7 +11,8 @@ from project_health.application.jobs import JobStateError, JobStore, SerialJobRu
 from project_health.application import github_page_batch
 from project_health.ingestion.github_client import GitHubApiError
 from test_control_api import control_context, analysis_payload, write_headers
-from test_public_commit_resume_v4 import Client, commit
+from test_public_commit_resume_v4 import commit
+from test_page_resumed_v2_producer import V2Client as Client
 
 
 def setup_runner(root):
@@ -73,7 +74,8 @@ from pathlib import Path
 from project_health.application.analysis import AnalysisPaths
 from project_health.application.jobs import JobStore, SerialJobRunner
 from project_health.application import github_page_batch
-from test_public_commit_resume_v4 import Client, commit
+from test_public_commit_resume_v4 import commit
+from test_page_resumed_v2_producer import V2Client as Client
 root = Path(sys.argv[1])
 class TerminatingClient(Client):
     def _request_json(self, url, *, opener=None):

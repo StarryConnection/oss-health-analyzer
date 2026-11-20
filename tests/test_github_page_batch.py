@@ -6,7 +6,8 @@ from project_health.application import github_page_batch as adapter
 from project_health.application.analysis import AnalysisCancelled, preflight_analysis
 from project_health.ingestion.collector import RepositoryCollector
 from project_health.ingestion.github_client import GitHubApiError
-from test_public_commit_resume_v4 import Client, commit
+from test_public_commit_resume_v4 import commit
+from test_page_resumed_v2_producer import V2Client as Client
 
 
 def plan(*repos):

@@ -76,3 +76,110 @@ def build_public_commit_request(*, repo_id: int | str, repo: str, window_start: 
     owner, name = repo.split("/", 1)
     url = "https://api.github.com/repos/" + quote(owner, safe="") + "/" + quote(name, safe="") + "/commits?" + urlencode({"per_page": per_page, "since": start, "until": end})
     return {"version": 1, "platform": "github", "api_url": "https://api.github.com", "auth": "anonymous", "visibility": "public", "repository_id": str(int(repo_id)), "repository_path": repo.casefold(), "resource": "commits", "window_start": start, "window_end_exclusive": end, "per_page": per_page, "max_pages": max_pages, "initial_url": url}
+
+
+def build_public_page_request(resource: str, *, repo_id: int | str, repo: str,
+                              window_start: datetime, window_end: datetime,
+                              per_page: int, max_pages: int) -> dict[str, Any]:
+    """Build the existing public request descriptor for any supported endpoint."""
+    from urllib.parse import urlencode
+    from .github_page_checkpoint import PUBLIC_PAGE_ENDPOINTS
+
+    if resource not in PUBLIC_PAGE_ENDPOINTS:
+        raise ValueError("unsupported resource")
+    descriptor = build_public_commit_request(repo_id=repo_id, repo=repo, window_start=window_start,
+                                             window_end=window_end, per_page=per_page, max_pages=max_pages)
+    if resource == "commits":
+        return descriptor
+    params: dict[str, str | int] = {"per_page": per_page}
+    if resource == "issues":
+        params.update(since=descriptor["window_start"], state="all", sort="created", direction="asc")
+    elif resource == "pull_requests":
+        params.update(state="all", sort="created", direction="desc")
+    base = descriptor["initial_url"].split("/commits?", 1)[0]
+    descriptor.update(resource=resource, initial_url=base + "/" + PUBLIC_PAGE_ENDPOINTS[resource] + "?" + urlencode(params))
+    return descriptor
+
+
+def _window(window_start: datetime, window_end: datetime) -> tuple[datetime, datetime]:
+    if (any(not isinstance(v, datetime) or v.tzinfo is None or v.utcoffset() is None
+            for v in (window_start, window_end)) or window_start >= window_end):
+        raise ValueError("an explicit ordered time window is required")
+    return window_start.astimezone(timezone.utc), window_end.astimezone(timezone.utc)
+
+
+def public_page_crosses_window(resource: str, records: list[dict[str, Any]], *,
+                               window_start: datetime, window_end: datetime) -> bool:
+    """Check the whole page before using ordered timestamps as a stopping boundary."""
+    from .collector import _parse_timestamp, _record_timestamp
+
+    start, end = _window(window_start, window_end)
+    if resource not in {"issues", "pull_requests"} or not isinstance(records, list) or not records:
+        return False
+    if any(not isinstance(record, dict) for record in records):
+        return False
+    stamps = [_parse_timestamp(_record_timestamp(resource, record)) for record in records]
+    if any(stamp is None for stamp in stamps):
+        return False
+    if resource == "issues":
+        return all(a <= b for a, b in zip(stamps, stamps[1:])) and stamps[-1] >= end
+    return all(a >= b for a, b in zip(stamps, stamps[1:])) and stamps[-1] < start
+
+
+def rebuild_resource_pages(state: dict[str, Any], *, window_start: datetime, window_end: datetime) -> bytes:
+    """Rebuild deterministic JSONL from a fully consumed resource checkpoint."""
+    from .collector import _parse_timestamp, _record_timestamp
+    from .github_page_checkpoint import PUBLIC_PAGE_ENDPOINTS
+
+    if isinstance(state, dict) and state.get("resource") == "commits":
+        return rebuild_commit_pages(state, window_start=window_start, window_end=window_end)
+    start, end = _window(window_start, window_end)
+    if not isinstance(state, dict) or state.get("version") != 4:
+        raise ValueError("a complete v4 checkpoint is required")
+    resource = state.get("resource")
+    if resource not in PUBLIC_PAGE_ENDPOINTS or resource == "commits":
+        raise ValueError("unsupported resource")
+    pages = state.get("pages")
+    if not isinstance(pages, list) or not pages:
+        raise ValueError("checkpoint has no pages")
+    boundary = state.get("termination") == "window_boundary"
+    if boundary:
+        if (resource not in {"issues", "pull_requests"} or not isinstance(state.get("next_url"), str)
+                or not state["next_url"] or not isinstance(pages[-1], dict)
+                or pages[-1].get("next_url") != state["next_url"]
+                or not public_page_crosses_window(resource, pages[-1].get("records"),
+                                                   window_start=start, window_end=end)):
+            raise ValueError("invalid window boundary")
+    elif state.get("termination") != "exhausted" or state.get("next_url") is not None:
+        raise ValueError("a complete v4 checkpoint is required")
+    seen: dict[int, str] = {}
+    lines: list[bytes] = []
+    for index, page in enumerate(pages):
+        if not isinstance(page, dict) or not isinstance(page.get("records"), list):
+            raise ValueError("invalid page")
+        records = page["records"]
+        expected = "window_boundary" if boundary and index == len(pages) - 1 else "complete"
+        if page.get("termination") != expected or type(page.get("consumed")) is not int or page["consumed"] != len(records):
+            raise ValueError("checkpoint page is not fully consumed")
+        for record in records:
+            if not isinstance(record, dict) or type(record.get("id")) is not int or record["id"] <= 0:
+                raise ValueError("record identity is invalid")
+            try:
+                canonical = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+                line = json.dumps(record, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8") + b"\n"
+            except (ValueError, TypeError, UnicodeError, RecursionError) as exc:
+                raise ValueError("record is invalid") from exc
+            identity = record["id"]
+            if identity in seen:
+                if seen[identity] != canonical:
+                    raise ValueError("conflicting duplicate record")
+                continue
+            seen[identity] = canonical
+            if resource == "issues" and "pull_request" in record:
+                continue
+            if resource != "contributors":
+                stamp = _parse_timestamp(_record_timestamp(resource, record))
+                if stamp is None or not start <= stamp < end:
+                    continue
+            lines.append(line)
+    return b"".join(lines)

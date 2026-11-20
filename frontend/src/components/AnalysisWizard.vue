@@ -132,7 +132,7 @@
           <input v-model="draft.pageResumeV2" type="checkbox" :disabled="busy || draft.issueHistory" @change="invalidatePreflight" />
           启用匿名公开仓库页续传模式（可选）
         </label>
-        <p>此模式不使用访问令牌，只支持 GitHub 公开仓库；采集不保证完整覆盖，结果指标可能未知。中断后可在任务中心选择续传。</p>
+        <p>此模式不使用访问令牌，只支持 GitHub 公开仓库；会保存提交、Issue、PR、贡献者和发布的采集页面。采集不保证完整覆盖，结果指标可能未知。中断后可在任务中心选择续传。</p>
       </div>
 
       <details v-if="selectedPlatform === 'gitlab'" class="analysis-advanced analysis-instance-settings">

@@ -82,9 +82,11 @@ function fail(code) {
 
 export function assertPageCoverage(summary, coverage) {
   const source = summary?.source ?? summary?.source_metadata;
-  const pageSource = source?.resource_provenance?.resources?.commits?.source === "page_resumed";
-  if (pageSource && coverage && (coverage.status === "full" ||
-      coverage.resources?.commits?.status === "full" || coverage.periods?.some(period => period.status === "full"))) {
+  const resumedResources = RESOURCE_NAMES.filter(name =>
+    source?.resource_provenance?.resources?.[name]?.source === "page_resumed");
+  if (resumedResources.length && coverage && (coverage.status === "full" ||
+      resumedResources.some(name => coverage.resources?.[name]?.status === "full") ||
+      coverage.periods?.some(period => period.status === "full"))) {
     fail("invalid_coverage_document");
   }
 }

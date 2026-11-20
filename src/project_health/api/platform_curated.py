@@ -55,13 +55,16 @@ def validate_summary_v2(summary: Mapping[str, Any], *, expected_repo: str | None
         raise curated.CuratedDataError(500, "platform source or identity is invalid") from exc
     if identity["platform"] == "github":
         source = summary["source"]
-        page = source.get("resource_provenance", {}).get("resources", {}).get("commits", {})
+        provenance = source.get("resource_provenance", {})
+        page = provenance.get("resources", {}).get("commits", {})
         resources = source["resources"]
         if page.get("source") != "page_resumed" or any(
             resources[name]["collection"].get("status") != "incomplete"
             or resources[name]["collection"].get("end_reached") is not False
             or resources[name]["collection"].get("reason") != (
-                "pagination_drift_unknown" if name == "commits" else "pagination_completion_unverified"
+                "pagination_drift_unknown"
+                if name == "commits" or provenance.get("schema_version") == 2
+                else "pagination_completion_unverified"
             )
             for name in ("commits", "issues", "pull_requests", "contributors", "releases")
         ):

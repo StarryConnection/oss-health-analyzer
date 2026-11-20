@@ -6,6 +6,16 @@ import pytest
 from project_health.analytics.resource_provenance import ResourceProvenanceError, validate_raw_resource_provenance_with_pages
 from project_health.ingestion.collector import CollectionRequest, RepositoryCollector
 from project_health.ingestion.github_client import GitHubClient
+from test_public_commit_resume_v4 import Client as CommitClient
+
+
+class V2Client(CommitClient):
+    def stream_pages(self, path, *, params, max_pages=100, resume_url=None, pagination_alias=None):
+        if path.endswith('/commits'):
+            yield from super().stream_pages(path, params=params, max_pages=max_pages,
+                                            resume_url=resume_url, pagination_alias=pagination_alias)
+        else:
+            yield {'url': resume_url or self._build_url(path, params), 'records': [], 'next_url': None}
 
 
 class Client(GitHubClient):
@@ -15,6 +25,8 @@ class Client(GitHubClient):
     def get_json(self, path):
         return {"id": 42, "full_name": "owner/repo", "private": self.private}
     def _request_json(self, url, *, opener=None):
+        if '/commits?' not in url:
+            return [], {}
         return [{"sha": "1" * 40, "commit": {"author": {"date": "2024-01-02T00:00:00Z"}}}], {}
     def paginate(self, *args, **kwargs):
         kwargs["on_page"](1)
@@ -30,8 +42,13 @@ def produce(tmp_path, **kwargs):
 def test_produce_and_verify_v2(tmp_path):
     run, manifest = produce(tmp_path, page_resume_v2=True)
     assert manifest["status"] == "partial_failure"
+    assert manifest["schema_version"] == 2
+    assert manifest["resource_provenance"]["schema_version"] == 2
     assert manifest["repository_identity"]["remote_id"] == "42"
     assert all(manifest["resources"][r]["status"] == "incomplete" for r in ("commits", "issues", "pull_requests", "contributors", "releases"))
+    assert all(manifest["resources"][r]["reason"] == "pagination_drift_unknown"
+               and manifest["resource_provenance"]["resources"][r]["source"] == "page_resumed"
+               for r in ("commits", "issues", "pull_requests", "contributors", "releases"))
     _, data = validate_raw_resource_provenance_with_pages(manifest, run, source_run_id=run.name)
     assert data == (run / "commits.jsonl").read_bytes()
     for field, value in (("repo", "owner/other"), ("api_url", "https://example.com"), ("since", "2024-01-02"), ("status", "success")):

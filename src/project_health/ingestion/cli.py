@@ -40,7 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--public-commit-pages", action="store_true", help="enable experimental anonymous public commits page checkpoints")
     parser.add_argument("--issue-history", action="store_true", help="collect issue history for public GitHub repositories (additional page requests)")
-    parser.add_argument("--page-resume-v2", action="store_true", help="emit partial v2 provenance for public commit pages")
+    parser.add_argument("--page-resume-v2", action="store_true", help="verify and resume pages for all five public GitHub resources")
     parser.add_argument("--resume-commit-run", type=Path, help="explicit prior v4 checkpoint run")
     return parser
 

@@ -34,3 +34,23 @@
 同一实现以归档公开仓库 `jepler/sufograph`、UTC 2017-07-21 单日窗口再次复验。首次进程收到并保存第 1 页后受控退出 `73`。第二个进程通过普通任务重试入口从第 2 页开始，收到第 3 页后依次访问 Issue、PR、贡献者与 Release 接口。任务内 9 次真实匿名 GET，另有 2 次选样请求。重试进程退出 `0`，任务报告部分成功，规范化、指标和评分阶段执行成功。[请求序列](../../build/acceptance/align21/public-pilot/requests.jsonl) · [任务回执](../../build/acceptance/align21/public-pilot/retry.log)
 
 三个页文件匹配检查点内容摘要，首次与续传后的第一页字节摘要相同。输出 5 条提交，SHA-256 为 `97be69b7147dd40e7e6f0aad645d50c9c99596b71d53033a463167c251bb6847`。五类成果的资源覆盖均为 `incomplete`；月行中的提交数和活跃贡献者数及汇总计数仍为空。该证据覆盖真实五类接口的请求链、一次提交分页的进程重试与下游保守输出。完整五类采集、各类页独立续传、断电和远端列表变化仍是不同的验证条件。[页文件、输出和覆盖核对](../../build/acceptance/align21/public-pilot/inspect.log)
+
+## 2026-11-21 五类资源连续恢复复验
+
+同一个匿名任务现在为五类资源各自保存可复核的响应页、观察时间、请求条件及前向链接。重试先核对并复制已经保存的页，然后继续未完成的资源。复制中断的运行会拒绝作为续传来源，可选择上一次拥有完整检查点的任务。已发布的仅提交页成果可继续读取。标准化直接消费经过校验的内容，资源来源的读写摘要匹配后才生成结果。
+
+在独立目录使用公开仓库 `sharkdp/hexyl`（仓库 ID `156294298`）。请求窗口为 UTC 2025-01-01 至 2026-11-01，终点不含。每页 10 条，每类最多 16 页。任务阶段共 32 次匿名 GET，另有 8 次选样或链接探测。五次进程均在相应资源的第 1 页保存后以 73 退出。每次下一进程确认仓库身份后，从保存的第 2 页地址开始，五类第 1 页的字节、摘要和观察时间均与首次一致。最后一个进程退出 0。[请求顺序](../../build/acceptance/rp21/online/hexyl-chain1/requests.jsonl) · [进程退出记录](../../build/acceptance/rp21/online/hexyl-chain1/status.txt) · [核对结果](../../build/acceptance/rp21/online/hexyl-chain1/evidence.json)
+
+| 资源 | 最终页数 | 标准化记录 |
+| --- | ---: | ---: |
+| 提交 | 3 | 25 |
+| Issue | 8 | 17 |
+| PR | 5 | 47 |
+| 贡献者 | 6 | 57 |
+| Release | 2 | 1 |
+
+真实 Issue 列表既返回页码，也返回标准和 URL-safe 两种 Base64 游标。仅支持标准编码时第 3 页响应的后续链接校验失败，加入 URL-safe 支持后从失败运行已保存的页接续。游标仅用于同仓库的官方 Issue 列表，仍校验筛选项、链接方向和相邻页码。PR 按创建时间越过窗口边界后停止，Release 读取到最后一页。[首次失败记录](../../build/acceptance/rp21/online/hexyl-chain1/pulls.log) · [GitHub REST 分页说明](https://docs.github.com/en/rest/using-the-rest-api/using-pagination-in-the-rest-api)
+
+最终任务显示部分失败。标准化、月度指标、三个已有模型和三层文件分别生成成功。五类资源为 `incomplete`，22 个月的提交、Issue、PR、活跃贡献者和发布计数仍为 `null`。该样本验证跨进程恢复和结果链路。远端跨页漂移、完整覆盖及实证模型表现继续待验。[最终运行的核对回执](../../build/acceptance/rp21/online/hexyl-chain1/verify.log)
+
+同轮以本机实际应用服务和合成 GitHub 请求验证浏览器任务向导。首个任务的 Issue 第 2 页返回受控失败。在任务中心选中“从已保存的采集页面续传”后，重试直接请求 Issue 第 2 页，随后访问其余未开始资源。结果页显示部分覆盖，相关指标为未知。1440 px 和 390 px 检查通过，主代理复核桌面截图。结果页有两项未生成的可选贡献结构请求返回 404，页面对应显示扩展未生成。隔离服务退出 0，端口 54726 已释放。[任务中心](../../build/acceptance/rp21/studio/04-desktop-retry.png) · [结果页面](../../build/acceptance/rp21/studio/06-result.png) · [浏览器交互记录](../../build/acceptance/rp21/studio/flow.log) · [关闭记录](../../build/acceptance/rp21/studio/shutdown.log)

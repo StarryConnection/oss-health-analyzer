@@ -193,7 +193,7 @@ class GitHubClient:
         initial = self._build_url(path, params)
         alias_initial = None
         if pagination_alias is not None:
-            match = re.fullmatch(r'/repos/[^/]+/[^/]+(/issues/events|/issues|/commits)', path)
+            match = re.fullmatch(r'/repos/[^/]+/[^/]+(/issues/events|/issues|/commits|/pulls|/contributors|/releases)', path)
             if match is None or not re.fullmatch(r'/repositories/[1-9][0-9]*' + re.escape(match[1]), pagination_alias):
                 raise ValueError('invalid pagination alias')
             parts = urlsplit(initial)
@@ -208,7 +208,8 @@ class GitHubClient:
         if not url_ok(url):
             raise ValueError("invalid resume page URL")
         query = _query(url)
-        if query is None:
+        if (query is None or "before" in query
+                or ("after" in query and int(query["page"]) <= 1)):
             raise ValueError("invalid resume page URL")
         page_number = int(query.get("page", "1"))
         if page_number > max_pages:
@@ -250,6 +251,12 @@ class GitHubClient:
                     link_url = urljoin(url, match.group(1))
                     if not url_ok(link_url):
                         raise GitHubApiError("invalid pagination link", url=url)
+                    relation_query = _query(link_url)
+                    if relation_query is None:
+                        raise GitHubApiError("invalid pagination relation", url=url)
+                    if (("after" in relation_query and relations != ["next"])
+                            or ("before" in relation_query and relations != ["prev"])):
+                        raise GitHubApiError("invalid pagination cursor relation", url=url)
                     for relation in ("first", "prev"):
                         if relation in relations:
                             if relation in seen_relations or relations.count(relation) != 1:

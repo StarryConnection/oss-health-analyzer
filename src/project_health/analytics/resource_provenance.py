@@ -1,4 +1,4 @@
-"""Strict validators for optional collected/reused resource provenance.
+"""Strict validators for optional resource provenance.
 
 The provenance extension is intentionally independent from the core source
 schema. Historical manifests without it remain unknown and are left unchanged.
@@ -15,7 +15,10 @@ from pathlib import Path
 import re
 import stat
 from typing import Any
+from urllib.parse import urlsplit
 
+from project_health.ingestion.github_commit_page_rebuild import build_public_page_request, rebuild_resource_pages
+from project_health.ingestion.github_page_checkpoint import GitHubPageCheckpointV4, PAGE_RESUME_COPY_MARKER, PageCheckpointError
 from project_health.ingestion.resource_reuse import (
     RESOURCE_FILENAMES,
     ResourceReuseContractError,
@@ -110,7 +113,7 @@ def validate_resource_provenance_extension(
     if (
         isinstance(version, bool)
         or not isinstance(version, int)
-        or version != RESOURCE_PROVENANCE_SCHEMA_VERSION
+        or version not in {RESOURCE_PROVENANCE_SCHEMA_VERSION, 2}
     ):
         raise ResourceProvenanceError("resource provenance version is unsupported")
     resources = value.get("resources")
@@ -118,6 +121,9 @@ def validate_resource_provenance_extension(
         raise ResourceProvenanceError("resource provenance resources are invalid")
     if any(not isinstance(name, str) or name not in RESOURCE_FILENAMES for name in resources):
         raise ResourceProvenanceError("resource provenance resource is unsupported")
+
+    if version == 2 and set(resources) != set(RESOURCE_FILENAMES):
+        raise ResourceProvenanceError("resource provenance resources are invalid")
 
     target_identity: dict[str, str] | None = None
     if repository_identity is not None:
@@ -127,13 +133,15 @@ def validate_resource_provenance_extension(
             raise ResourceProvenanceError("resource provenance target identity is invalid") from exc
 
     result: dict[str, Any] = {
-        "schema_version": RESOURCE_PROVENANCE_SCHEMA_VERSION,
+        "schema_version": version,
         "resources": {},
     }
     for name, raw_entry in resources.items():
         if not isinstance(raw_entry, Mapping):
             raise ResourceProvenanceError("resource provenance entry is invalid")
         source = raw_entry.get("source")
+        if version == 2 and source != "page_resumed":
+            raise ResourceProvenanceError("resource provenance source is unsupported")
         if source == "collected":
             if set(raw_entry) - _COLLECTED_REASON_FIELDS:
                 raise ResourceProvenanceError("collected provenance fields are unsupported")
@@ -147,13 +155,13 @@ def validate_resource_provenance_extension(
                 entry["reason_code"] = reason_code
         elif source == "page_resumed":
             fields = {"source", "schema_version", "request", "request_sha256", "checkpoint_index_sha256", "output_sha256", "page_count", "first_observed_at", "last_observed_at", "origin_run_ids", "source_run_id", "limitation"}
-            if name != "commits" or set(raw_entry) != fields or type(raw_entry["schema_version"]) is not int or raw_entry["schema_version"] != 1:
+            if (version == 1 and name != "commits") or set(raw_entry) != fields or type(raw_entry["schema_version"]) is not int or raw_entry["schema_version"] != 1:
                 raise ResourceProvenanceError("invalid page provenance")
             request = raw_entry["request"]
             request_fields = {"version", "platform", "api_url", "auth", "visibility", "repository_id", "repository_path", "resource", "window_start", "window_end_exclusive", "per_page", "max_pages", "initial_url"}
             if not isinstance(request, Mapping) or set(request) != request_fields:
                 raise ResourceProvenanceError("invalid page request")
-            if (type(request["version"]) is not int or request["version"] != 1 or request["platform"] != "github" or request["api_url"] != "https://api.github.com" or request["auth"] != "anonymous" or request["visibility"] != "public" or request["resource"] != "commits"):
+            if (type(request["version"]) is not int or request["version"] != 1 or request["platform"] != "github" or request["api_url"] != "https://api.github.com" or request["auth"] != "anonymous" or request["visibility"] != "public" or request["resource"] != name):
                 raise ResourceProvenanceError("unsupported page request")
             if not isinstance(request["repository_id"], str) or not re.fullmatch(r"[1-9][0-9]*", request["repository_id"]) or not isinstance(request["repository_path"], str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", request["repository_path"]):
                 raise ResourceProvenanceError("invalid page repository")
@@ -163,6 +171,22 @@ def validate_resource_provenance_extension(
                 raise ResourceProvenanceError("page repository mismatch")
             if type(request["per_page"]) is not int or not 1 <= request["per_page"] <= 100 or type(request["max_pages"]) is not int or not 1 <= request["max_pages"] <= 1000000:
                 raise ResourceProvenanceError("invalid page bounds")
+            if version == 2:
+                try:
+                    if not isinstance(request["initial_url"], str):
+                        raise ValueError("invalid request URL")
+                    url = urlsplit(request["initial_url"])
+                    url_repo = "/".join(url.path.split("/")[2:4])
+                    expected = build_public_page_request(
+                        name, repo_id=request["repository_id"], repo=url_repo,
+                        window_start=_validate_timestamp(request["window_start"], "window start"),
+                        window_end=_validate_timestamp(request["window_end_exclusive"], "window end"),
+                        per_page=request["per_page"], max_pages=request["max_pages"],
+                    )
+                    if expected != request:
+                        raise ValueError("initial resource request mismatch")
+                except (TypeError, ValueError, OverflowError) as exc:
+                    raise ResourceProvenanceError("invalid page request filters or endpoint") from exc
             if type(raw_entry["page_count"]) is not int or not 1 <= raw_entry["page_count"] <= request["max_pages"]:
                 raise ResourceProvenanceError("invalid page count")
             for key in ("request_sha256", "checkpoint_index_sha256", "output_sha256"):
@@ -246,7 +270,7 @@ def validate_raw_resource_provenance(
     raw_run_dir: Path,
     *,
     source_run_id: str,
-    _page_output: list[bytes] | None = None,
+    _page_output: dict[str, bytes] | None = None,
 ) -> dict[str, Any] | None:
     """Validate collector provenance against its request, proof, and raw files.
 
@@ -255,27 +279,31 @@ def validate_raw_resource_provenance(
     verifies the fixed claims and the resource bytes copied into this run.
     """
 
-    index_path = Path(raw_run_dir) / "commits.pages.index.json"
-    marker = Path(raw_run_dir) / "commits.pages.copy-in-progress"
+    marker = Path(raw_run_dir) / PAGE_RESUME_COPY_MARKER
     if marker.exists() or marker.is_symlink():
         raise ResourceProvenanceError("checkpoint copy is incomplete")
-    if index_path.exists() or index_path.is_symlink():
-        try:
-            safe_index = _plain_resource_path(index_path)
-            with safe_index.open("rb") as handle:
-                index_bytes = handle.read(32 * 1024 * 1024 + 1)
-            if len(index_bytes) > 32 * 1024 * 1024:
-                raise ValueError("index too large")
-            index = json.loads(index_bytes)
-            if (not isinstance(index, dict) or set(index) != {"state", "sha256"} or not isinstance(index["state"], dict)
-                    or hashlib.sha256(json.dumps(index["state"], ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest() != index["sha256"]):
-                raise ValueError("invalid checkpoint index")
-            if index["state"].get("version") == 4:
-                ext = manifest.get("resource_provenance", {})
-                if not isinstance(ext, Mapping) or not isinstance(ext.get("resources"), Mapping) or ext["resources"].get("commits", {}).get("source") != "page_resumed":
-                    raise ValueError("v4 requires page provenance")
-        except (OSError, ValueError, TypeError, AttributeError, RecursionError) as exc:
-            raise ResourceProvenanceError("checkpoint provenance cannot be verified") from exc
+    for resource in RESOURCE_FILENAMES:
+        index_path = Path(raw_run_dir) / f"{resource}.pages.index.json"
+        marker = Path(raw_run_dir) / f"{resource}.pages.copy-in-progress"
+        if marker.exists() or marker.is_symlink():
+            raise ResourceProvenanceError("checkpoint copy is incomplete")
+        if index_path.exists() or index_path.is_symlink():
+            try:
+                safe_index = _plain_resource_path(index_path)
+                with safe_index.open("rb") as handle:
+                    index_bytes = handle.read(32 * 1024 * 1024 + 1)
+                if len(index_bytes) > 32 * 1024 * 1024:
+                    raise ValueError("index too large")
+                index = json.loads(index_bytes)
+                if (not isinstance(index, dict) or set(index) != {"state", "sha256"} or not isinstance(index["state"], dict)
+                        or hashlib.sha256(json.dumps(index["state"], ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest() != index["sha256"]):
+                    raise ValueError("invalid checkpoint index")
+                if index["state"].get("version") == 4:
+                    ext = manifest.get("resource_provenance", {})
+                    if not isinstance(ext, Mapping) or not isinstance(ext.get("resources"), Mapping) or ext["resources"].get(resource, {}).get("source") != "page_resumed":
+                        raise ValueError("v4 requires page provenance")
+            except (OSError, ValueError, TypeError, AttributeError, RecursionError) as exc:
+                raise ResourceProvenanceError("checkpoint provenance cannot be verified") from exc
     if "resource_provenance" not in manifest:
         return None
     if not isinstance(source_run_id, str) or not _RUN_ID.fullmatch(source_run_id):
@@ -287,6 +315,8 @@ def validate_raw_resource_provenance(
     raw_schema = manifest.get("schema_version", 1)
     if isinstance(raw_schema, bool) or not isinstance(raw_schema, int) or raw_schema not in {1, 2}:
         raise ResourceProvenanceError("raw manifest version is unsupported")
+    if extension["schema_version"] == 2 and raw_schema != 2:
+        raise ResourceProvenanceError("page resource provenance requires raw schema 2")
     raw_resources = manifest.get("resources")
     if not isinstance(raw_resources, Mapping):
         raise ResourceProvenanceError("raw manifest resources are invalid")
@@ -367,7 +397,7 @@ def validate_raw_resource_provenance(
                 raise ResourceProvenanceError("page provenance cannot use resource reuse proof")
             if _page_output is None:
                 raise ResourceProvenanceError("page provenance requires verified byte consumption")
-            _page_output.append(_validate_page_provenance(manifest, Path(raw_run_dir), provenance, stats, source_run_id))
+            _page_output[name] = _validate_page_provenance(manifest, Path(raw_run_dir), name, provenance, stats, source_run_id)
         if proof is not None:
             _require_complete_resource(stats, raw_schema, name)
             expected_snapshot = stats.get("snapshot_at")
@@ -385,16 +415,20 @@ def validate_raw_resource_provenance(
     return extension
 
 
-def validate_raw_resource_provenance_with_pages(manifest: Mapping[str, Any], raw_run_dir: Path, *, source_run_id: str) -> tuple[dict[str, Any] | None, bytes | None]:
-    """Return verified bytes for direct consumption; never reopen that file."""
-    output: list[bytes] = []
+def validate_raw_resource_provenance_with_resource_pages(manifest: Mapping[str, Any], raw_run_dir: Path, *, source_run_id: str) -> tuple[dict[str, Any] | None, dict[str, bytes]]:
+    """Return the exact verified bytes for each page-resumed resource."""
+    output: dict[str, bytes] = {}
     extension = validate_raw_resource_provenance(manifest, raw_run_dir, source_run_id=source_run_id, _page_output=output)
-    return extension, output[0] if output else None
+    return extension, output
 
 
-def _validate_page_provenance(manifest: Mapping[str, Any], directory: Path, entry: Mapping[str, Any], stats: Mapping[str, Any], current_run_id: str) -> bytes:
-    from project_health.ingestion.github_page_checkpoint import GitHubPageCheckpointV4, PageCheckpointError
-    from project_health.ingestion.github_commit_page_rebuild import build_public_commit_request, rebuild_commit_pages
+def validate_raw_resource_provenance_with_pages(manifest: Mapping[str, Any], raw_run_dir: Path, *, source_run_id: str) -> tuple[dict[str, Any] | None, bytes | None]:
+    """Preserve the legacy commit snapshot interface."""
+    extension, output = validate_raw_resource_provenance_with_resource_pages(manifest, raw_run_dir, source_run_id=source_run_id)
+    return extension, output.get("commits")
+
+
+def _validate_page_provenance(manifest: Mapping[str, Any], directory: Path, resource: str, entry: Mapping[str, Any], stats: Mapping[str, Any], current_run_id: str) -> bytes:
     schema = manifest.get("schema_version", 1)
     if schema not in (1, 2) or type(schema) is not int:
         raise ResourceProvenanceError("unsupported page manifest")
@@ -411,7 +445,7 @@ def _validate_page_provenance(manifest: Mapping[str, Any], directory: Path, entr
             raise ResourceProvenanceError("invalid v2 page resource statuses")
         for name in ("commits", "issues", "pull_requests", "contributors", "releases"):
             item = resources.get(name)
-            reason = "pagination_drift_unknown" if name == "commits" else "pagination_completion_unverified"
+            reason = "pagination_drift_unknown" if manifest["resource_provenance"]["schema_version"] == 2 or name == "commits" else "pagination_completion_unverified"
             if not isinstance(item, Mapping) or item.get("status") != "incomplete" or item.get("end_reached") is not False or item.get("reason") != reason:
                 raise ResourceProvenanceError("invalid v2 page resource statuses")
     detail, params, window = manifest.get("repository_detail"), manifest.get("collection_parameters"), manifest.get("window")
@@ -422,7 +456,10 @@ def _validate_page_provenance(manifest: Mapping[str, Any], directory: Path, entr
     try:
         start = _validate_timestamp(window["start"], "window start")
         end = _validate_timestamp(window["end_exclusive"], "window end")
-        expected = build_public_commit_request(repo_id=detail["id"], repo=detail["full_name"], window_start=start, window_end=end, per_page=params["per_page"], max_pages=params["max_pages"])
+        expected = build_public_page_request(
+            resource, repo_id=detail["id"], repo=detail["full_name"], window_start=start,
+            window_end=end, per_page=params["per_page"], max_pages=params["max_pages"],
+        )
         if schema == 2 and (identity["remote_id"] != expected["repository_id"] or identity["path"].casefold() != expected["repository_path"]):
             raise ValueError("identity mismatch")
         from datetime import timedelta
@@ -435,12 +472,12 @@ def _validate_page_provenance(manifest: Mapping[str, Any], directory: Path, entr
         if identity != entry["request_sha256"]:
             raise ValueError("request digest mismatch")
         checkpoint = GitHubPageCheckpointV4(
-            directory, resource="commits", identity=identity, initial_url=expected["initial_url"],
+            directory, resource=resource, identity=identity, initial_url=expected["initial_url"],
             repository_id=expected["repository_id"],
         )
         index_before = checkpoint._read_file(checkpoint.filename)
         state = checkpoint.load()
-        if state["version"] != 4 or state["termination"] != "exhausted" or len(state["pages"]) != entry["page_count"]:
+        if state["version"] != 4 or state["termination"] not in ({"exhausted", "window_boundary"} if resource in {"issues", "pull_requests"} else {"exhausted"}) or len(state["pages"]) != entry["page_count"]:
             raise ValueError("invalid checkpoint")
         pages = state["pages"]
         origins = list(dict.fromkeys(page["origin_run_id"] for page in pages))
@@ -454,8 +491,8 @@ def _validate_page_provenance(manifest: Mapping[str, Any], directory: Path, entr
         current_origin = hashlib.sha256(("github-page-origin-v1\n" + identity + "\n" + current_run_id).encode("utf-8")).hexdigest()
         if (source_id is None and origins != [current_origin]) or (source_id is not None and (source_id == current_run_id or all(x == current_origin for x in origins))):
             raise ValueError("invalid origin declaration")
-        rebuilt = rebuild_commit_pages(state, window_start=start, window_end=end)
-        actual = checkpoint._read_file(RESOURCE_FILENAMES["commits"])
+        rebuilt = rebuild_resource_pages(state, window_start=start, window_end=end)
+        actual = checkpoint._read_file(RESOURCE_FILENAMES[resource])
         written = actual.count(b"\n")
         if (rebuilt != actual or hashlib.sha256(actual).hexdigest() != entry["output_sha256"]
                 or written != stats.get("written") or stats.get("requests") != len(pages)
@@ -467,7 +504,7 @@ def _validate_page_provenance(manifest: Mapping[str, Any], directory: Path, entr
             _require_complete_resource(stats, 1, "commits")
         elif stats.get("status") != "incomplete" or stats.get("end_reached") is not False or stats.get("reason") != "pagination_drift_unknown" or stats.get("pages") != len(pages):
             raise ValueError("invalid partial page status")
-        if checkpoint._read_file(checkpoint.filename) != index_before or checkpoint.load() != state or checkpoint._read_file(RESOURCE_FILENAMES["commits"]) != actual:
+        if checkpoint._read_file(checkpoint.filename) != index_before or checkpoint.load() != state or checkpoint._read_file(RESOURCE_FILENAMES[resource]) != actual:
             raise ValueError("page evidence changed")
         return actual
     except (PageCheckpointError, OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError) as exc:

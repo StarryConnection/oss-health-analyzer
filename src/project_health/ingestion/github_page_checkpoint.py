@@ -14,6 +14,8 @@ and the index are limited to 32 MiB. Target-scale performance is unverified.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import json
 import os
@@ -30,7 +32,9 @@ from .platform_collector import (
 )
 
 _MAX_BYTES = 32 * 1024 * 1024
-_RESOURCES = frozenset({"commits", "issues", "pull_requests", "contributors", "releases"})
+PUBLIC_PAGE_ENDPOINTS = {"commits": "commits", "issues": "issues", "pull_requests": "pulls", "contributors": "contributors", "releases": "releases"}
+PAGE_RESUME_COPY_MARKER = "github-pages-copy-in-progress"
+_RESOURCES = frozenset(PUBLIC_PAGE_ENDPOINTS)
 _STATS = frozenset({"requests", "fetched", "written", "skipped"})
 _V2_STATS = _STATS | {"consumed"}
 _TERMINATIONS = {"complete", "interrupted", "window_boundary"}
@@ -60,10 +64,29 @@ def _query(url: str) -> dict[str, str] | None:
         if re.search(r"%(?![0-9A-Fa-f]{2})", parsed.query):
             return None
         pairs = parse_qsl(parsed.query, keep_blank_values=True, strict_parsing=True,
-                          encoding="utf-8", errors="strict", max_num_fields=7)
+                          encoding="utf-8", errors="strict", max_num_fields=8)
         values = dict(pairs)
-        if len(values) != len(pairs) or set(values) - {"per_page", "page", "since", "until", "state", "sort", "direction"}:
+        if len(values) != len(pairs) or set(values) - {"per_page", "page", "since", "until", "state", "sort", "direction", "after", "before"}:
             return None
+        cursors = {name for name in ("after", "before") if name in values}
+        if cursors:
+            if (len(cursors) != 1 or "page" not in values
+                    or _origin(url) != _origin("https://api.github.com")
+                    or not re.fullmatch(r"/(?:repos/[^/]+/[^/]+|repositories/[1-9][0-9]*)/issues", parsed.path)):
+                return None
+            cursor = values[next(iter(cursors))]
+            if (len(cursor) > 256 or not re.fullmatch(r"[A-Za-z0-9+/_-]+={0,2}", cursor)
+                    or (any(c in cursor for c in "+/") and any(c in cursor for c in "-_"))):
+                return None
+            url_safe = any(c in cursor for c in "-_")
+            try:
+                decoded = base64.b64decode(cursor, altchars=b"-_" if url_safe else None, validate=True)
+            except (ValueError, binascii.Error):
+                return None
+            encoded = base64.urlsafe_b64encode(decoded) if url_safe else base64.b64encode(decoded)
+            if (not decoded.startswith(b"cursor:v2:") or len(decoded) <= len(b"cursor:v2:")
+                    or encoded.decode("ascii") != cursor):
+                return None
         for name in ("per_page", "page"):
             if name in values and (not re.fullmatch(r"[1-9][0-9]{0,8}", values[name])
                                    or (name == "per_page" and int(values[name]) > 100)):
@@ -98,8 +121,12 @@ def _url_ok(url: object, initial_url: str) -> bool:
         query, original = _query(url), _query(initial_url)
         if query is None or original is None:
             return False
-        # The server may change only the page cursor; all filters stay bound.
+        # Cursor values are opaque server state; only the original filters are bound.
+        if "after" in original or "before" in original:
+            return False
         query.pop("page", None)
+        query.pop("after", None)
+        query.pop("before", None)
         original.pop("page", None)
         return bool(parsed.path) and parsed.path == initial.path and not parsed.fragment and query == original
     except ValueError:
@@ -131,12 +158,13 @@ class GitHubPageCheckpoint:
         self.alias_initial = None
         if repository_id is not None:
             parts = urlsplit(initial_url)
-            if (resource != 'commits' or not isinstance(repository_id, str)
+            endpoint = PUBLIC_PAGE_ENDPOINTS[resource]
+            if (not isinstance(repository_id, str)
                     or not re.fullmatch(r'[1-9][0-9]*', repository_id)
                     or _origin(initial_url) != _origin('https://api.github.com')
-                    or not re.fullmatch(r'/repos/[^/]+/[^/]+/commits', parts.path)):
+                    or not re.fullmatch(r'/repos/[^/]+/[^/]+/' + re.escape(endpoint), parts.path)):
                 raise PageCheckpointError('invalid repository pagination binding')
-            self.alias_initial = urlunsplit((parts.scheme, parts.netloc, f'/repositories/{repository_id}/commits', parts.query, ''))
+            self.alias_initial = urlunsplit((parts.scheme, parts.netloc, f'/repositories/{repository_id}/{endpoint}', parts.query, ''))
         self.filename = f"{resource}.pages.index.json"
         self.legacy_filename = f"{resource}.pages.json"
 
@@ -242,9 +270,12 @@ class GitHubPageCheckpoint:
         prior_observed = None
 
         def valid_url(url: object) -> bool:
-            return _url_ok(url, self.initial_url) or (
-                version == 4 and self.alias_initial is not None and _url_ok(url, self.alias_initial)
-            )
+            query = _query(url) if isinstance(url, str) else None
+            return (query is not None and "before" not in query
+                    and ("after" not in query or int(query["page"]) > 1)
+                    and (_url_ok(url, self.initial_url) or (
+                        version == 4 and self.alias_initial is not None and _url_ok(url, self.alias_initial)
+                    )))
 
         for i, page in enumerate(pages):
             page_keys = {"url", "records", "next_url", "stats"}

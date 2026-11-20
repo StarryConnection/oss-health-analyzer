@@ -37,7 +37,8 @@ def test_numeric_alias_interruption_resume_and_downstream_validation(tmp_path):
     import json
     from project_health.analytics.resource_provenance import validate_raw_resource_provenance_with_pages
     from project_health.ingestion.collector import RepositoryCollector
-    from test_public_commit_resume_v4 import Client, commit, req
+    from test_public_commit_resume_v4 import commit, req
+    from test_page_resumed_v2_producer import V2Client as Client
 
     class AliasClient(Client):
         def _request_json(self, url, *, opener=None):

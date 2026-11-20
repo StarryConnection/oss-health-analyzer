@@ -18,7 +18,7 @@
 
 常规公开 GitHub 仓库任务可选采集 Issue 历史。完成核对的成果支持仓库月关闭量、UTC 月末积压，以及按创建月计算的 30 天关闭率和平均首次响应时间。[月关闭量和积压](docs/experiments/proposal_issue_maintenance_2026-11-20.md) · [首次响应与关闭率](docs/experiments/proposal_issue_cohorts_2026-11-20.md)
 
-已用公开小仓库复验提交页续传到月度结果，并完成约 20 万条混合合成记录的本地三层复验。五类资源各自的续传、真实混合规模及五维模型的研究验证仍待完成。[剩余工作](docs/plans/proposal_remaining_alignment_2026-11-06.md)
+公开 GitHub 仓库的提交、Issue、PR、贡献者和 Release 已分别通过逐页重启恢复和三层写入复验。该成果显示部分覆盖，相关月度计数保持未知。真实混合规模、五维模型研究和原生在线恢复继续验收。[续传复验](docs/experiments/github_page_resume_tasks_2026-11-17.md#2026-11-21-五类资源连续恢复复验) · [剩余工作](docs/plans/proposal_remaining_alignment_2026-11-06.md)
 
 2026-10-24 **0.10.1数值修复包限定交付完成（D0–D4）**：[新EXE](dist/windows-numeric-0101-20261024-od101/ProjectHealthStudio.exe)来自clean `69da7a2`，SHA `4d384947…`，已纳入`4e18ce6`。Python1570通过/6权限skip/2既有warnings、前端515通过；D4独立证据复核OK with notes、无发现，独立浏览器及普通candidate补验、最终包原生保存/双取消/占用保护、A/B切换和空argv恢复已核验，5轮父/GUI均0/0、7端口释放，184项保护不变（另24项raw/processed按禁读排除）。401位PR包内API正常但前端失败关闭，明确不支持任意大整数GUI；未证明真实模型更准。范围、原失败与当前复核状态见[本轮报告](docs/experiments/optimization_delivery_2026-10-24.md)。
 

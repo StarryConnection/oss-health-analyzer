@@ -10,7 +10,8 @@ from project_health.platforms import repository_identity
 from project_health.analytics.metrics import calculate_metrics, MetricsError
 from project_health.ingestion.collector import RepositoryCollector
 from project_health.ingestion.github_client import GitHubApiError
-from test_public_commit_resume_v4 import Client, commit, req
+from test_public_commit_resume_v4 import commit, req
+from test_page_resumed_v2_producer import V2Client as Client
 
 
 def _metadata(**overrides):

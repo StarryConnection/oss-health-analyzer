@@ -763,3 +763,5 @@ Windows 原生测试进程使用隔离目录时需要设定自身的个人目录
 GitHub 提交页实际返回仓库数字 ID 路径。只有来自任务已核对仓库 ID 的同资源地址可以成为续传链接，且需校验同源、查询和页序。单仓单日有完整的 HTTP 请求与本地页证据，下游仍保留远端漂移不确定性。`github/gitignore` 触及贡献者分页上限的证据应与完成下游的 `jepler/sufograph` 小样本分别使用。[真链路复验](docs/experiments/github_page_resume_tasks_2026-11-17.md)
 
 原生迁移的源基期和评分分属两个运行，缺其中基期即拒绝导入。恢复成功后，目标快照能按原编号重开，并保持源结果和创建时间。合成混合量达到 194,000 条，贡献者快照无事件日期，所以按运行保存。结构验证和本地耗时不能代替实际联网、数据库同规模或研究结论。[迁移记录](docs/experiments/proposal_trend_transfer_2026-11-20.md) · [混合规模](docs/experiments/proposal_local_scale_2026-11-20.md)
+
+公开 Issue 列表的分页链接含前后向游标。实测同时出现标准和 URL-safe Base64，接续时保留服务器返回的前向地址，同时绑定仓库 ID、页码和原筛选项。PR 可在创建时间越过窗口时停止，Release 直到最后一页。支持页级恢复的五类资源实际完成 24 页验证，未知数据持续标为未知。[真实资源复验](docs/experiments/github_page_resume_tasks_2026-11-17.md#2026-11-21-五类资源连续恢复复验)
