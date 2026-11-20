@@ -6,6 +6,8 @@
 
 实际浏览器使用与当前包内一致的前端资源，模拟桌面保存接口尚未就绪时显示保存不可用提示。清除模拟后，三工作区的下载、导入、重复导入、重开、HTML 导出和缺资料提示均通过。390 像素页面无横向溢出，服务和浏览器均退出 `0`，三个端口已释放。原生窗口及保存对话框待验，源码层的桌面保存入口已通过模拟系统对话框的自动测试。[模拟桌面提示](../../build/acceptance/nd20b/browser1/bridge-unavailable-wide.png) · [窄屏重开](../../build/acceptance/nd20b/browser1/target-reopened-mobile.png) · [最终交互结果](../../build/acceptance/nd20b/browser1/results.json) · [退出复核](../../build/acceptance/nd20b/browser1/exit.json) · [既有文件摘要核对](../../build/acceptance/nd20b/protection-after.json)
 
+随后进行了两次独立 EXE 原生启动复验。已取得启动、无障碍内容和退出证据，实际画面与原生保存待验。[原生启动复验](proposal_native_window_2026-11-20.md)
+
 ## 首个候选的构建与复验证据
 
 候选程序包含平均提交间隔、贡献者变化和趋势快照跨工作区恢复。包从独立的干净源码 `a533689719b69d9c34e19bdb860c52203cc1a4d0` 构建。产品版本为 `0.10.1`，构建编号为 `plan61-20261120T075940Z-5c9d3b55`。[ProjectHealthStudio.exe](../../dist/windows-proposal-20261120-a533689/ProjectHealthStudio.exe) · [构建身份](../../dist/windows-proposal-20261120-a533689/ProjectHealthStudio.build-info.json)
