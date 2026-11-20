@@ -786,3 +786,4 @@ Plan 35 窄屏初始基线页面右侧越界 `40.796875px`；应用窄屏 CSS �
 - [x] 固定基期单项目和多项目结果可显式保存、重开、检查来源变化；相关限制及验收见 `docs/experiments/proposal_fixed_trend_snapshot_2026-11-17.md`。
 - [x] 页续传普通任务入口与显式重试已接入，合成子进程中断恢复通过；真实联网与原生程序仍待验。
 - [x] 页续传 v2 部分成果经合成验证接入资料库及手工构造的批量处理清单；仍不能证明完整采集，详见 `docs/experiments/github_page_resume_v2_2026-11-17.md`。
+- [ ] 按 Issue 阶段计划先补可见 Issue 的月关闭量和月末积压，再处理首次响应与关闭率。[阶段计划](docs/plans/proposal_issue_maintenance_2026-11-20.md)
