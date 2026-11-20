@@ -285,6 +285,10 @@ export function calculateProposalBatch(payload, { signal } = {}) {
   });
 }
 
+export function previewFixedTrendHistoryBasis(payload, { signal } = {}) {
+  return requestControlJson("/proposal/fixed-trend/history-basis", { method: "POST", payload, signal, timeoutMs: CURATED_OPERATION_TIMEOUT_MS });
+}
+
 export function calculateProposalFixedTrend(payload, { signal } = {}) {
   return requestControlJson("/proposal/fixed-trend", {
     method: "POST", payload, signal, timeoutMs: CURATED_OPERATION_TIMEOUT_MS

@@ -15,6 +15,88 @@ const numeric = (value, label) => {
 };
 const monthIndex = value => Number(value.slice(0, 4)) * 12 + Number(value.slice(5));
 
+function projectFor(run, index) {
+  const project = { project_id: `project-${index + 1}`, schema_version: run.schema_version, run_id: run.source_run_id };
+  if (run.schema_version === 2) project.repository_id = run.repository_identity.repository_id;
+  else [project.owner, project.repo] = run.repo.split("/");
+  return project;
+}
+
+export function makeHistoryBasisPayload({ workspaceId, runs, form }) {
+  if (!/^workspace-[a-f0-9]{64}$/.test(workspaceId || "") || !form.baselineId?.trim() || form.baselineId.trim().length > 256 || !MONTH.test(form.baselineEnd || "")) throw new Error("请填写有效的工作区、基期名称和截止月。");
+  if (!Array.isArray(form.historyRuns) || form.historyRuns.length < 1 || form.historyRuns.length > 20) throw new Error("请选择 1 至 20 份历史运行。");
+  const available = (runs || []).map(runFromAnalysisItem).filter(Boolean);
+  const selected = new Set();
+  const history = form.historyRuns.map((entry, index) => {
+    const matches = available.filter(run => runIdentity(run) === entry.selected);
+    if (matches.length !== 1 || selected.has(entry.selected)) throw new Error("请选择不同的有效历史运行。");
+    selected.add(entry.selected);
+    if (![entry.start, entry.end].every(value => MONTH.test(value || ""))) throw new Error("请选择每份历史运行的起止月。");
+    const start = monthIndex(entry.start), end = monthIndex(entry.end);
+    if (end < start || end - start >= 24 || end > monthIndex(form.baselineEnd)) throw new Error("历史月份须为截止月内的 1 至 24 个连续月。");
+    const periods = Array.from({ length: end - start + 1 }, (_, offset) => {
+      const index = start + offset - 1;
+      const year = String(Math.floor(index / 12)).padStart(4, "0");
+      const month = String(index % 12 + 1).padStart(2, "0");
+      return `${year}-${month}`;
+    });
+    return { project: projectFor(matches[0], index), periods };
+  });
+  const dimensions = {};
+  for (const key of DIMENSIONS) {
+    const entries = form.dimensions?.[key];
+    if (!Array.isArray(entries) || !entries.length || entries.length > METRICS.length || new Set(entries.map(item => item.metric)).size !== entries.length) throw new Error(`${key} 的指标无效或重复。`);
+    dimensions[key] = entries.map(entry => {
+      if (!METRICS.some(([metric]) => metric === entry.metric) || !["higher", "lower"].includes(entry.direction)) throw new Error(`${key} 请选择指标和方向。`);
+      return { metric: entry.metric, reverse: entry.direction === "lower" };
+    });
+  }
+  return { workspace_id: workspaceId, baseline_id: form.baselineId.trim(), baseline_end: form.baselineEnd, runs: history, dimensions };
+}
+
+export function validateHistoryBasis(response, payload) {
+  const basis = response?.basis, evidence = basis?.historical_basis;
+  if (response?.workspace_id !== payload.workspace_id || basis?.baseline_id !== payload.baseline_id ||
+      basis?.baseline_end !== payload.baseline_end || typeof evidence?.sha256 !== "string" ||
+      !/^[a-f0-9]{64}$/.test(evidence.sha256) || basis.baseline_source !== `Reproduced local history SHA-256 ${evidence.sha256}`) {
+    throw new Error("历史基期响应无效。");
+  }
+  const count = value => Number.isSafeInteger(value) && value >= 0;
+  const sampleCount = payload.runs.reduce((n, run) => n + run.periods.length, 0);
+  if (evidence.source_count !== payload.runs.length || evidence.sample_count !== sampleCount ||
+      sampleCount < 2 || !count(evidence.recorded_by_cutoff_count) || evidence.recorded_by_cutoff_count > evidence.source_count ||
+      (usesCommitMetrics(payload.dimensions) ? !commitTimeBasisLabel(evidence.commit_time_basis) : evidence.commit_time_basis !== null) ||
+      (evidence.release_time_basis !== null && typeof evidence.release_time_basis !== "string")) {
+    throw new Error("历史基期样本证据无效。");
+  }
+  const metrics = new Set();
+  for (const key of DIMENSIONS) {
+    const expected = payload.dimensions[key], actual = basis.dimensions?.[key];
+    if (!Array.isArray(actual) || actual.length !== expected.length) throw new Error("历史基期指标不匹配。");
+    actual.forEach((item, index) => {
+      if (item?.metric !== expected[index].metric || item.reverse !== expected[index].reverse ||
+          ![item.iqr_lower, item.iqr_upper, item.reference_min, item.reference_max].every(finite) ||
+          item.iqr_lower > item.iqr_upper || item.iqr_upper < 0 || item.reference_min < 0 || item.reference_min > item.reference_max) {
+        throw new Error("历史基期指标参数无效。");
+      }
+      const metricEvidence = evidence.metric_evidence?.[item.metric];
+      const countMetric = !nonCount.has(item.metric);
+      if (!metricEvidence || typeof metricEvidence.unit !== "string" || metricEvidence.count_metric !== countMetric ||
+          (item.count_metric !== undefined && item.count_metric !== countMetric) || metricEvidence.sample_count !== sampleCount ||
+          ![metricEvidence.missing_filled_zero_count, metricEvidence.negative_filled_zero_count, metricEvidence.clipped_count].every(count) ||
+          metricEvidence.missing_filled_zero_count + metricEvidence.negative_filled_zero_count > sampleCount ||
+          metricEvidence.clipped_count > sampleCount || !finite(metricEvidence.clipped_fraction) ||
+          !close(metricEvidence.clipped_fraction, metricEvidence.clipped_count / sampleCount) ||
+          metricEvidence.equal_reference_bounds !== (item.reference_min === item.reference_max)) {
+        throw new Error("历史基期指标证据无效。");
+      }
+      metrics.add(item.metric);
+    });
+  }
+  if (!evidence.metric_evidence || Object.keys(evidence.metric_evidence).length !== metrics.size) throw new Error("历史基期指标证据不完整。");
+  return basis;
+}
+
 export function makeTrendPayload({ workspaceId, runs, form }) {
   if (!/^workspace-[a-f0-9]{64}$/.test(workspaceId || "")) throw new Error("工作区身份不可用，请刷新资料库。");
   const available = (runs || []).map(runFromAnalysisItem).filter(Boolean).filter(run => runIdentity(run) === form.selected);
@@ -24,7 +106,9 @@ export function makeTrendPayload({ workspaceId, runs, form }) {
   const start = monthIndex(form.start), end = monthIndex(form.end);
   if (end < start || end - start >= 24) throw new Error("月份范围须为 1 至 24 个连续月。");
   if (monthIndex(form.baselineEnd) >= start) throw new Error("基期截止月须早于开始月。");
-  const baselineId = (form.baselineId || "").trim(), baselineSource = (form.baselineSource || "").trim();
+  const historical = form.basisMode === "history";
+  if (historical && (!form.historyBasis || !form.historyPayload)) throw new Error("请先预览当前历史基期。");
+  const baselineId = (form.baselineId || "").trim(), baselineSource = historical ? form.historyBasis.baseline_source : (form.baselineSource || "").trim();
   if (!baselineId || !baselineSource || baselineId.length > 256 || baselineSource.length > 256) throw new Error("请填写基期名称和来源（各不超过 256 字）。");
   const stable = numeric(form.stable, "稳定阈值"), fast = numeric(form.fast, "快速下降阈值");
   if (!(0 <= stable && stable < fast && fast <= 100)) throw new Error("阈值须满足 0 ≤ 稳定阈值 < 快速下降阈值 ≤ 100。");
@@ -39,18 +123,22 @@ export function makeTrendPayload({ workspaceId, runs, form }) {
       if (!METRICS.some(([metric]) => metric === entry.metric) || !["higher", "lower"].includes(entry.direction)) throw new Error(`${label}请选择指标和方向。`);
       if (used.has(entry.metric)) throw new Error(`${key} 的指标不能重复。`);
       used.add(entry.metric);
+      if (historical) {
+        const frozen = form.historyBasis.dimensions?.[key]?.[index];
+        if (!frozen || frozen.metric !== entry.metric || frozen.reverse !== (entry.direction === "lower")) throw new Error("请先预览当前历史基期。");
+        const { metric, reverse, iqr_lower, iqr_upper, reference_min, reference_max } = frozen;
+        return { metric, reverse, iqr_lower, iqr_upper, reference_min, reference_max };
+      }
       const iqr_lower = numeric(entry.lower, `${label}裁剪下界`), iqr_upper = numeric(entry.upper, `${label}裁剪上界`);
       const reference_min = numeric(entry.min, `${label}参考下界`), reference_max = numeric(entry.max, `${label}参考上界`);
       if (iqr_lower > iqr_upper || iqr_upper < 0 || reference_min < 0 || reference_min > reference_max) throw new Error(`${label}的裁剪或参考上下界无效。`);
       return { metric: entry.metric, reverse: entry.direction === "lower", iqr_lower, iqr_upper, reference_min, reference_max };
     });
   }
-  const project = { project_id: "project-1", schema_version: run.schema_version, run_id: run.source_run_id };
-  if (run.schema_version === 2) project.repository_id = run.repository_identity.repository_id;
-  else [project.owner, project.repo] = run.repo.split("/");
-  return { workspace_id: workspaceId, project, start_period: form.start, end_period: form.end,
+  return { workspace_id: workspaceId, project: projectFor(run, 0), start_period: form.start, end_period: form.end,
     baseline_id: baselineId, baseline_end: form.baselineEnd, baseline_source: baselineSource,
-    dimensions, allow_imputed: form.allowImputed === "yes", stable_threshold: stable, fast_decline_threshold: fast };
+    dimensions, allow_imputed: form.allowImputed === "yes", stable_threshold: stable, fast_decline_threshold: fast,
+    ...(historical ? { baseline_history: { runs: form.historyPayload.runs, sha256: form.historyBasis.historical_basis.sha256 } } : {}) };
 }
 
 // Prefix the selected run's platform/instance label with a unique ordinal.
@@ -74,6 +162,7 @@ export function validateCompareTrendResponse(response, payload) {
     if (!entry || entry.project_id !== project.project_id) throw new Error("对比结果项目身份不匹配。");
     return validateTrendResponse({ experimental: response.experimental, workspace_id: response.workspace_id, project_id: entry.project_id, result: entry.result }, { ...payload, project });
   });
+  if (results.some(result => JSON.stringify(result.historical_basis ?? null) !== JSON.stringify(results[0].historical_basis ?? null))) throw new Error("对比结果的历史基期证据不一致。");
   if (results.some(result => result.basis_sha256 !== results[0].basis_sha256 || (usesCommitMetrics(payload.dimensions) && result.source.commit_time_basis !== results[0].source.commit_time_basis))) throw new Error("对比结果的基期摘要或提交时间口径不一致。");
   const releaseBases = new Set(results.map(result => result.source.release_timing?.basis).filter(Boolean));
   if (usesReleaseTiming(payload.dimensions) && releaseBases.size > 1) throw new Error("对比结果的发布时间口径不一致。");
@@ -207,6 +296,11 @@ export function buildTrendSeries(months) {
 export function validateTrendResponse(response, payload) {
   const result = response?.result, source = result?.source, basis = result?.basis;
   if (response?.experimental !== true || response.project_id !== payload.project.project_id || response.workspace_id !== payload.workspace_id || result?.model !== "proposal-fixed-history-trend-v1" || !source || !basis || !Array.isArray(result.months) || !result.thresholds || result.thresholds.status !== "exploratory") throw new Error("趋势结果结构或工作区不匹配。");
+  if (payload.baseline_history) {
+    validateHistoryBasis({ workspace_id: payload.workspace_id, basis: { ...basis, historical_basis: result.historical_basis } }, { workspace_id: payload.workspace_id, baseline_id: payload.baseline_id, baseline_end: payload.baseline_end, runs: payload.baseline_history.runs, dimensions: payload.dimensions });
+    if (result.historical_basis.sha256 !== payload.baseline_history.sha256) throw new Error("历史基期摘要不匹配。");
+    if (result.historical_basis.commit_time_basis !== (source.commit_time_basis ?? null)) throw new Error("历史基期提交时间口径不匹配。");
+  } else if (result.historical_basis != null) throw new Error("历史基期证据与请求不匹配。");
   if (usesActiveDays(payload.dimensions)) validateActiveDaysSource(source);
   if (usesCommitMetrics(payload.dimensions) && !commitTimeBasisLabel(source.commit_time_basis)) throw new Error("提交时间口径缺失或无效。");
   if (source.source_run_id !== payload.project.run_id || (payload.project.schema_version === 1 ? source.repo !== `${payload.project.owner}/${payload.project.repo}` : source.repository_identity?.repository_id !== payload.project.repository_id)) throw new Error("趋势结果的运行身份不匹配。");
@@ -264,12 +358,20 @@ export function createFixedTrendHtml(result) {
   const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>固定历史基期趋势探索</title><style>body{font:15px/1.6 sans-serif;margin:2rem;max-width:1100px;color:#1d2d42;overflow-wrap:anywhere}table{display:block;overflow-x:auto;border-collapse:collapse;width:100%;margin:1rem 0}th,td{border:1px solid #cbd5e1;padding:.4rem;text-align:left;white-space:nowrap}pre{white-space:pre-wrap;overflow-wrap:anywhere}section{margin:2rem 0}@media print{body{margin:0}section{break-inside:avoid}}</style></head><body><h1>固定历史基期趋势探索</h1><p>单项目逐月探索，基期名称、来源与截止月由使用者声明，尚未认证。阈值仅供探索，未经实测校准；评分准确性和原因未验证。补零可能影响结果，逆向指标补零可能得到高分。</p><p>平台 ${escape(platformLabel)}；仓库 ${escape(result.source.repo)}；运行 ${escape(result.source.source_run_id)}；提交时间口径 ${escape(commitTimeBasisLabel(result.source.commit_time_basis))}；基期 ${escape(result.basis.baseline_id)}；来源 ${escape(result.basis.baseline_source)}；截止月 ${escape(result.basis.baseline_end)}。</p><p>稳定阈值 ${escape(result.thresholds.stable)}；快速下降阈值 ${escape(result.thresholds.fast_decline)} 分/月；允许补零参与总分：${result.basis.allow_imputed ? "是" : "否"}。</p><p>基期摘要 ${escape(result.basis_sha256)}；来源摘要 ${escape(result.source.summary_sha256)}；指标摘要 ${escape(result.source.metrics_sha256)}。覆盖不证明指标适用或评分准确。</p>${usesActiveDays(result.basis.dimensions) ? `<p>活跃开发天数来自处理时记录的活跃提交 UTC 日期数；旧成果缺该证据为未知，启用缺失补零时会标记且可能影响评分。活跃日期摘要 ${escape(result.source.activity_days_sha256)}；来源状态 ${escape(activeDaysProvenanceLabel(result.source.activity_days_provenance))}；摘要不认证来源。</p>` : ""}<h2>逐月汇总</h2><table><thead><tr><th>月份</th><th>综合分</th><th>等级</th><th>趋势</th><th>变化</th><th>高风险</th><th>补零维度</th></tr></thead><tbody>${rows}</tbody></table><h2>逐月维度及指标质量</h2>${monthly}<h2>基期参数与来源证据</h2><pre>${detail({ basis: result.basis, source: result.source, thresholds: result.thresholds, limitations: result.limitations ?? [] })}</pre><p>缺失值不等于零；不可比月份不能推断变化原因。历史基期提交时间口径未知，尚未核验，不能认定与当前成果一致。来源证据与基期声明不构成认证。</p></body></html>`;
   const timing = result.source.release_timing;
   let content = html;
+  if (result.historical_basis) {
+    const history = result.historical_basis;
+    const section = `<section><h2>历史样本与复算证据</h2><p>${escape(history.source_count)} 份历史运行，${escape(history.sample_count)} 个月份样本。截止前已记录 ${escape(history.recorded_by_cutoff_count)} 份。复算 SHA-256 ${escape(history.sha256)}。历史记录受采集时点限制，缺失和负值补零可能影响基期。</p><pre>${detail(history)}</pre></section>`;
+    content = content
+      .replace("单项目逐月探索，基期名称、来源与截止月由使用者声明，尚未认证。", "单项目逐月探索，历史基期来源证据不构成认证。")
+      .replace("历史基期提交时间口径未知，尚未核验，不能认定与当前成果一致。", "历史基期时间口径及采集限制请参见证据。")
+      .replace("</body>", `${section}</body>`);
+  }
   if (usesReleaseTiming(result.basis.dimensions)) {
     const rows = timing?.periods?.map(row => `<li>${escape(row.period)}：最近发布 ${escape(row.latest_published_at)}；前一次发布 ${escape(row.previous_published_at)}。${escape(releaseTimingReasonLabel(row.reason))}</li>`).join("");
     const summary = timing
       ? `<p>${escape(releaseTimingBasisLabel(timing.basis))}；观察截至 ${escape(timing.observed_at)}，只反映采集时可见记录。摘要不认证来源。</p><ul>${rows}</ul>`
       : "<p>这次运行没有可用的发布时间证据，原值为未知。</p>";
-    content = html.replace("</body>", `<section><h2>发布时间证据（UTC）</h2>${summary}</section></body>`);
+    content = content.replace("</body>", `<section><h2>发布时间证据（UTC）</h2>${summary}</section></body>`);
   }
   if (usesIssueMaintenance(result.basis.dimensions)) {
     const history = result.source.issue_maintenance;
@@ -302,5 +404,6 @@ export function createCompareFixedTrendHtml(results) {
     const body = report.content.slice(report.content.indexOf("<body>") + 6, report.content.lastIndexOf("</body>"));
     return `<article><h1>项目 ${index + 1}</h1>${body}</article>`;
   }).join("");
-  return { format: "html", filename: "fixed-history-trend-comparison.html", mimeType: "text/html;charset=utf-8", content: `${head}<h1>多项目固定历史基期趋势对比</h1><p>各项目使用相同的基期和参数，以下逐项列出来源、逐月状态与指标明细。基期为使用者声明，未经认证；阈值仅供探索。</p>${sections}</body></html>` };
+  const basisNote = results[0].historical_basis ? "历史基期源自所选资料库记录。" : "基期参数由使用者填写。";
+  return { format: "html", filename: "fixed-history-trend-comparison.html", mimeType: "text/html;charset=utf-8", content: `${head}<h1>多项目固定历史基期趋势对比</h1><p>各项目使用相同的基期和参数。${basisNote}阈值仅供探索。</p>${sections}</body></html>` };
 }

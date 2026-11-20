@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
@@ -11,8 +12,11 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr
 from starlette.concurrency import run_in_threadpool
 
-from project_health.analytics.proposal_curated_trend import evaluate_curated_trend
+from project_health.analytics.proposal_curated_trend import CuratedObservations, evaluate_curated_trend
 from project_health.analytics.proposal_curated import COMMIT_METRICS, _METRICS
+from project_health.analytics.proposal_history_basis import (
+    evaluate_trend_on_history_basis, history_trend_parameters, read_history_basis,
+)
 from project_health.analytics.release_timing import RELEASE_TIMING_METRICS
 from project_health.api import data_access
 from project_health.api.context import current_project_root
@@ -24,21 +28,50 @@ from project_health.application import proposal_trend_snapshots as snapshots
 
 
 WorkspaceIdentity = Annotated[str, Query(pattern=r"^workspace-[a-f0-9]{64}$")]
+WorkspaceField = Annotated[StrictStr, Field(pattern=r"^workspace-[a-f0-9]{64}$")]
+_SOURCE_ERRORS = (ValueError, TypeError, OSError, RuntimeError, KeyError, OverflowError, RecursionError, CuratedDataError)
 
 
-class FrozenMetric(BaseModel):
+class HistoryMetric(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
     metric: Annotated[StrictStr, Field(min_length=1, max_length=128)]
     reverse: StrictBool
+
+
+class FrozenMetric(HistoryMetric):
     iqr_lower: float
     iqr_upper: float
     reference_min: float
     reference_max: float
 
 
+class HistoryRun(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    project: ProjectSelection
+    periods: Annotated[list[Annotated[StrictStr, Field(min_length=7, max_length=7)]], Field(min_length=1, max_length=24)]
+
+
+HistoryRuns = Annotated[list[HistoryRun], Field(min_length=1, max_length=20)]
+
+
+class HistoryBasisRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    workspace_id: WorkspaceField
+    baseline_id: Annotated[StrictStr, Field(min_length=1, max_length=256)]
+    baseline_end: Annotated[StrictStr, Field(min_length=7, max_length=7)]
+    runs: HistoryRuns
+    dimensions: Annotated[dict[str, Annotated[list[HistoryMetric], Field(min_length=1, max_length=len(_METRICS))]], Field(min_length=5, max_length=5)]
+
+
+class PinnedHistory(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    runs: HistoryRuns
+    sha256: Annotated[StrictStr, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
 class FixedTrendParameters(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
-    workspace_id: Annotated[StrictStr, Field(pattern=r"^workspace-[a-f0-9]{64}$")]
+    workspace_id: WorkspaceField
     start_period: Annotated[StrictStr, Field(min_length=7, max_length=7)]
     end_period: Annotated[StrictStr, Field(min_length=7, max_length=7)]
     baseline_id: Annotated[StrictStr, Field(min_length=1, max_length=256)]
@@ -48,6 +81,7 @@ class FixedTrendParameters(BaseModel):
     allow_imputed: StrictBool
     stable_threshold: float
     fast_decline_threshold: float
+    baseline_history: PinnedHistory | None = None
 
 
 class FixedTrendRequest(FixedTrendParameters):
@@ -58,29 +92,89 @@ class FixedTrendCompareRequest(FixedTrendParameters):
     projects: Annotated[list[ProjectSelection], Field(min_length=2, max_length=20)]
 
 
-def _evaluate_in_workspace(body: FixedTrendRequest, workspace_root: Path) -> dict:
+def _selected_run(workspace_root: Path, item: ProjectSelection) -> Path:
     root = workspace_root / "data" / "curated"
+    if item.schema_version == 2:
+        return _plain_path(root, item.repository_id, item.run_id).absolute()
+    owner, repo, run_id = (_safe_component(item.owner, "owner"), _safe_component(item.repo, "repo"),
+                           _safe_component(item.run_id, "run_id"))
+    path = root / f"{owner}__{repo}" / run_id
+    if not _contained_without_reparse(path, root) or not path.is_dir():
+        raise ValueError("invalid source")
+    return path.absolute()
+
+
+def _check_selected_source(item: ProjectSelection, source: dict) -> None:
+    identity = source["repository_identity"]
+    if source["source_run_id"] != item.run_id:
+        raise ValueError("source run mismatch")
+    if item.schema_version == 1:
+        if identity is not None or source["repo"] != f"{item.owner}/{item.repo}":
+            raise ValueError("source identity mismatch")
+    elif not isinstance(identity, dict) or identity.get("repository_id") != item.repository_id:
+        raise ValueError("source identity mismatch")
+
+
+@dataclass(frozen=True)
+class PreparedHistory:
+    basis: dict
+    evidence: dict
+    observations: list[CuratedObservations]
+
+    def recheck(self) -> None:
+        for observation in self.observations:
+            observation.recheck()
+
+
+def _read_workspace_history(root: Path, selection: HistoryBasisRequest) -> PreparedHistory:
+    try:
+        config = selection.model_dump(exclude={"workspace_id", "runs"})
+        config["runs"] = [{"path": str(_selected_run(root, item.project)), "periods": item.periods}
+                          for item in selection.runs]
+        basis, observations = read_history_basis(config)
+        for item, observation in zip(selection.runs, observations, strict=True):
+            _check_selected_source(item.project, observation.source)
+    except _SOURCE_ERRORS as exc:
+        raise HTTPException(status_code=400, detail="invalid or unavailable fixed historical basis") from exc
+    sources = basis["sources"]
+    evidence = {key: basis[key] for key in ("sha256", "commit_time_basis", "release_time_basis", "metric_evidence")}
+    evidence.update(source_count=len(sources), sample_count=sum(len(source["periods"]) for source in sources),
+                    recorded_by_cutoff_count=sum(source["recorded_by_cutoff"] for source in sources))
+    return PreparedHistory(basis, evidence, observations)
+
+
+def _prepare_pinned_history(body: FixedTrendParameters, root: Path, pinned: PinnedHistory) -> PreparedHistory:
+    selection = HistoryBasisRequest(
+        workspace_id=body.workspace_id, baseline_id=body.baseline_id, baseline_end=body.baseline_end,
+        runs=pinned.runs, dimensions={name: [HistoryMetric(metric=item.metric, reverse=item.reverse) for item in items]
+                                     for name, items in body.dimensions.items()},
+    )
+    history = _read_workspace_history(root, selection)
+    params = history_trend_parameters(history.basis)
+    if (history.evidence["sha256"] != pinned.sha256 or params["baseline_source"] != body.baseline_source
+            or params["dimensions"] != body.model_dump(include={"dimensions"})["dimensions"]):
+        raise HTTPException(status_code=409, detail="fixed historical basis changed")
+    return history
+
+
+def _evaluate_in_workspace(body: FixedTrendRequest, workspace_root: Path, history: PreparedHistory | None = None) -> dict:
     item = body.project
     try:
-        if item.schema_version == 1:
-            owner, repo, run_id = (_safe_component(item.owner, "owner"), _safe_component(item.repo, "repo"),
-                                   _safe_component(item.run_id, "run_id"))
-            path = root / f"{owner}__{repo}" / run_id
-            if not _contained_without_reparse(path, root) or not path.is_dir():
-                raise ValueError("invalid source")
+        path = _selected_run(workspace_root, item)
+        payload = body.model_dump(exclude={"workspace_id", "project", "baseline_history"})
+        single_history = body.baseline_history is not None and history is None
+        if single_history:
+            history = _prepare_pinned_history(body, workspace_root, body.baseline_history)
+        if history is None:
+            result = evaluate_curated_trend(path, payload)
         else:
-            path = _plain_path(root, item.repository_id, item.run_id)
-        payload = body.model_dump(exclude={"workspace_id", "project"})
-        result = evaluate_curated_trend(path.absolute(), payload)
-        source = result["source"]
-        identity = source["repository_identity"]
-        if item.schema_version == 1:
-            if identity is not None or source["repo"] != f"{item.owner}/{item.repo}":
-                raise ValueError("source identity mismatch")
-        elif not isinstance(identity, dict) or identity.get("repository_id") != item.repository_id:
-            raise ValueError("source identity mismatch")
+            result = evaluate_trend_on_history_basis(path, payload, history.basis)
+            if single_history:
+                history.recheck()
+            result["historical_basis"] = history.evidence
+        _check_selected_source(item, result["source"])
         return {"experimental": True, "workspace_id": body.workspace_id, "project_id": item.project_id, "result": result}
-    except (ValueError, TypeError, OSError, RuntimeError, KeyError, OverflowError, RecursionError, CuratedDataError) as exc:
+    except _SOURCE_ERRORS as exc:
         raise HTTPException(status_code=400, detail="invalid or unavailable fixed trend") from exc
 
 
@@ -89,12 +183,14 @@ def _evaluate_compare_in_workspace(body: FixedTrendCompareRequest, root: Path) -
     ids = [item.project_id for item in projects]
     if len(set(ids)) != len(ids):
         raise HTTPException(status_code=400, detail="invalid or unavailable fixed trend comparison")
+    history = _prepare_pinned_history(body, root, body.baseline_history) if body.baseline_history is not None else None
     common = body.model_dump(exclude={"projects"})
     results = []
     identities, paths = set(), {}
     for item in projects:
         single = FixedTrendRequest.model_validate({**common, "project": item.model_dump()})
-        evaluated = _evaluate_in_workspace(single, root)
+        evaluated = (_evaluate_in_workspace(single, root) if history is None
+                     else _evaluate_in_workspace(single, root, history))
         source = evaluated["result"]["source"]
         identity = source["repository_identity"]
         key = ((identity["platform"], identity["instance_url"], identity["remote_id"])
@@ -116,10 +212,15 @@ def _evaluate_compare_in_workspace(body: FixedTrendCompareRequest, root: Path) -
                  if (timing := row["result"]["source"].get("release_timing")) is not None}
         if len(bases) > 1:
             raise HTTPException(status_code=400, detail="invalid or unavailable fixed trend comparison")
+    if history is not None:
+        try:
+            history.recheck()
+        except _SOURCE_ERRORS as exc:
+            raise HTTPException(status_code=409, detail="fixed historical basis changed") from exc
     return {"experimental": True, "workspace_id": body.workspace_id, "projects": results}
 
 
-def _evaluate_guarded(body: FixedTrendRequest | FixedTrendCompareRequest, runtime) -> dict:
+def _evaluate_guarded(body: FixedTrendRequest | FixedTrendCompareRequest | HistoryBasisRequest, runtime) -> dict:
     with runtime._activation_lock:
         if runtime._stopping:
             raise HTTPException(status_code=409, detail="workspace changing")
@@ -136,6 +237,10 @@ def _evaluate_guarded(body: FixedTrendRequest | FixedTrendCompareRequest, runtim
         identity = "workspace-" + hashlib.sha256(("v1\n" + os.path.normcase(str(Path(root).resolve())) + "\n" + backend).encode("utf-8")).hexdigest()
         if body.workspace_id != identity:
             raise HTTPException(status_code=409, detail="workspace identity changed")
+        if isinstance(body, HistoryBasisRequest):
+            history = _read_workspace_history(Path(root), body)
+            return {"workspace_id": identity, "basis": {**history_trend_parameters(history.basis),
+                                                         "historical_basis": history.evidence}}
         if isinstance(body, FixedTrendCompareRequest):
             return _evaluate_compare_in_workspace(body, Path(root))
         return _evaluate_in_workspace(body, Path(root))
@@ -307,6 +412,11 @@ def create_proposal_fixed_trend_router(runtime) -> APIRouter:
     @router.post("/proposal/fixed-trend/compare")
     async def compare_fixed_trends(request: Request) -> dict:
         body = await parse_request(request, FixedTrendCompareRequest)
+        return await run_in_threadpool(_evaluate_guarded, body, runtime)
+
+    @router.post("/proposal/fixed-trend/history-basis")
+    async def history_basis(request: Request) -> dict:
+        body = await parse_request(request, HistoryBasisRequest)
         return await run_in_threadpool(_evaluate_guarded, body, runtime)
 
     @router.post("/proposal/fixed-trend/snapshots/single")

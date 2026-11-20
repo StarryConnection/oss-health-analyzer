@@ -14,7 +14,7 @@
 
 2026-11-20 **修订版开题对齐进行中**。源码工作台支持新任务三层月度文件、可选 MySQL 存储及显式匿名 GitHub 页续传。[本地三层文件](docs/experiments/proposal_auto_monthly_projection_2026-11-19.md) · [MySQL 三层存储](docs/mysql_monthly_storage.md)
 
-比较页面提供单月五维探索评分及固定历史基期趋势，可选月末距最近发布和最近两次发布间隔。各维内等权，默认允许补零计分并标记，可切换。[发布指标](docs/experiments/proposal_release_timing_2026-11-20.md) · [固定历史基期趋势](docs/proposal_curated_trend.md) · [成果评分](docs/proposal_curated_scoring.md) · [权重敏感性](docs/proposal_sensitivity.md)
+比较页面提供单月五维探索评分及固定历史基期趋势。可从资料库选取运行与月份生成基期，预览参数和补零记录后计算单项目或多项目趋势。各维内等权，默认允许补零计分并标记，可切换。[发布指标](docs/experiments/proposal_release_timing_2026-11-20.md) · [固定历史基期趋势](docs/proposal_curated_trend.md) · [成果评分](docs/proposal_curated_scoring.md) · [权重敏感性](docs/proposal_sensitivity.md)
 
 常规公开 GitHub 仓库任务可选采集 Issue 历史。完成核对的成果支持仓库月关闭量、UTC 月末积压，以及按创建月计算的 30 天关闭率和平均首次响应时间。[月关闭量和积压](docs/experiments/proposal_issue_maintenance_2026-11-20.md) · [首次响应与关闭率](docs/experiments/proposal_issue_cohorts_2026-11-20.md)
 

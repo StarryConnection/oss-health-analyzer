@@ -793,5 +793,6 @@ Plan 35 窄屏初始基线页面右侧越界 `40.796875px`；应用窄屏 CSS �
 - [x] 本地 20 个合成项目各 24 个月的流程与读回通过两次复验，实际处理 10,560 条标准化提交。真实规模和在线性能待验。[规模记录](docs/experiments/proposal_local_scale_2026-11-20.md)
 - [x] 从新干净源码构建 Windows 候选 EXE，核对包内资源并用同字节前端完成三工作区浏览器复验。[构建记录](docs/experiments/proposal_desktop_candidate_2026-11-20.md)
 - [x] 本地命令可按固定历史仓库月复算基期、绑定摘要和计算后续趋势。合成命令、旧快照和 240 个历史项目月均已验证。[验收记录](docs/experiments/proposal_history_basis_2026-11-20.md)
+- [x] 资料库历史复算接入单项目和多项目趋势。合成浏览器已核对预览、修改输入、评分、重开和导出；单仓及多仓的快照成功跨工作区迁移已通过本地接口测试。[页面复验](docs/experiments/proposal_history_basis_2026-11-20.md#资料库页面复验)
 - [ ] 候选 EXE 已验证启动、无障碍信息可读和关闭释放端口。窗口画面、系统保存及重开待验。[原生复验](docs/experiments/proposal_native_window_2026-11-20.md)
 - [ ] 对真实仓库覆盖和规模、固定基期及五维模型效果、原生窗口与保存重开进行专项验收。依据本轮证据继续核对修订版要求。[总计划](docs/plans/proposal_remaining_alignment_2026-11-06.md)

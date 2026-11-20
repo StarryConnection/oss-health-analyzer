@@ -73,7 +73,8 @@ def _source_entry(snapshot: CuratedObservations, cutoff: datetime) -> dict:
     return entry
 
 
-def _build(config: Mapping) -> tuple[dict, list[CuratedObservations]]:
+def read_history_basis(config: Mapping) -> tuple[dict, list[CuratedObservations]]:
+    """Fit selected months and retain the source checks for a subsequent read."""
     if not isinstance(config, Mapping) or set(config) != _HISTORY_FIELDS:
         raise ValueError("invalid historical basis configuration")
     baseline_id = config["baseline_id"]
@@ -163,7 +164,31 @@ def _build(config: Mapping) -> tuple[dict, list[CuratedObservations]]:
 
 def build_history_basis(config: Mapping) -> dict:
     """Read the selected historical sources and reproduce one immutable basis."""
-    return _build(config)[0]
+    return read_history_basis(config)[0]
+
+
+def history_trend_parameters(basis: Mapping) -> dict:
+    return {"baseline_id": basis["baseline_id"], "baseline_end": basis["baseline_end"],
+            "baseline_source": "Reproduced local history SHA-256 " + basis["sha256"], "dimensions": basis["dimensions"]}
+
+
+def evaluate_trend_on_history_basis(run: Path, trend_config: Mapping, basis: Mapping) -> dict:
+    """Apply one fitted basis and verify that the target uses the same time conventions."""
+    if _month(basis["baseline_end"]) >= _month(trend_config["start_period"]):
+        raise ValueError("historical basis must end before the first scored month")
+    result = evaluate_curated_trend(run, {**trend_config, **history_trend_parameters(basis)})
+    source = result["source"]
+    if source.get("commit_time_basis") != basis["commit_time_basis"]:
+        raise ValueError("scored and historical commit time basis mismatch")
+    timing = source.get("release_timing")
+    if timing is not None and basis["release_time_basis"] is not None and timing["basis"] != basis["release_time_basis"]:
+        raise ValueError("scored and historical release time basis mismatch")
+    result["limitations"] = [
+        message for message in result["limitations"] if message not in {
+            MANUAL_BASELINE_LIMITATION, MANUAL_TIME_BASIS_LIMITATION, MANUAL_CUTOFF_LIMITATION,
+        }
+    ] + basis["limitations"]
+    return result
 
 
 def evaluate_trend_with_history(run: Path, trend_config: Mapping, history_config: Mapping, expected_sha256: str) -> dict:
@@ -172,30 +197,13 @@ def evaluate_trend_with_history(run: Path, trend_config: Mapping, history_config
         raise ValueError("invalid trend configuration for a reproduced basis")
     if not isinstance(expected_sha256, str) or not re.fullmatch(r"[a-f0-9]{64}", expected_sha256):
         raise ValueError("expected historical basis digest is required")
-    basis, snapshots = _build(history_config)
+    basis, snapshots = read_history_basis(history_config)
     if not hmac.compare_digest(basis["sha256"], expected_sha256):
         raise ValueError("historical basis digest mismatch")
-    if _month(basis["baseline_end"]) >= _month(trend_config["start_period"]):
-        raise ValueError("historical basis must end before the first scored month")
-    data = {**trend_config, "baseline_id": basis["baseline_id"], "baseline_end": basis["baseline_end"],
-            "baseline_source": "Reproduced local history SHA-256 " + basis["sha256"], "dimensions": basis["dimensions"]}
-    result = evaluate_curated_trend(run, data)
-    source = result["source"]
-    if source.get("commit_time_basis") != basis["commit_time_basis"]:
-        raise ValueError("scored and historical commit time basis mismatch")
-    timing = source.get("release_timing")
-    if timing is not None and basis["release_time_basis"] is not None and timing["basis"] != basis["release_time_basis"]:
-        raise ValueError("scored and historical release time basis mismatch")
+    result = evaluate_trend_on_history_basis(run, trend_config, basis)
     for snapshot in snapshots:
         snapshot.recheck()
-
-    result["historical_basis"] = basis
-    result["limitations"] = [
-        message for message in result["limitations"] if message not in {
-            MANUAL_BASELINE_LIMITATION, MANUAL_TIME_BASIS_LIMITATION, MANUAL_CUTOFF_LIMITATION,
-        }
-    ] + basis["limitations"]
-    return result
+    return {**result, "historical_basis": basis}
 
 
 def _read_config(path: Path):

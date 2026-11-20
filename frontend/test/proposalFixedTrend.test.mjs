@@ -471,3 +471,37 @@ test("late imports cannot display results in a different workspace", async () =>
   await pending;
   assert.deepEqual(harness.shown, []);
 });
+
+test("history basis pins explicit months and validates evidence", async () => {
+  const { makeHistoryBasisPayload, validateHistoryBasis } = await import("../src/proposalFixedTrend.js");
+  const historyForm = { ...form, basisMode: "history", historyRuns: [{ selected: form.selected, start: "2024-11", end: "2024-12" }] };
+  const request = makeHistoryBasisPayload({ ...args, form: historyForm });
+  assert.deepEqual(request.runs[0].periods, ["2024-11", "2024-12"]);
+  assert.throws(() => makeHistoryBasisPayload({ ...args, form: { ...historyForm, historyRuns: [{ ...historyForm.historyRuns[0], start: "2022-01" }] } }), /24/);
+  const sha256 = "a".repeat(64), metric = { metric: "commit_count", reverse: false, iqr_lower: 0, iqr_upper: 10, reference_min: 0, reference_max: 2 };
+  const historical_basis = { sha256, source_count: 1, sample_count: 2, recorded_by_cutoff_count: 0, commit_time_basis: "committed_at", release_time_basis: null, metric_evidence: { commit_count: { unit: "count", count_metric: true, sample_count: 2, missing_filled_zero_count: 1, negative_filled_zero_count: 0, clipped_count: 0, clipped_fraction: 0, equal_reference_bounds: false } } };
+  const basis = { baseline_id: request.baseline_id, baseline_end: request.baseline_end, baseline_source: `Reproduced local history SHA-256 ${sha256}`, dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, [metric]])), historical_basis };
+  assert.equal(validateHistoryBasis({ workspace_id: workspaceId, basis }, request), basis);
+  const score = makeTrendPayload({ ...args, form: { ...historyForm, historyBasis: basis, historyPayload: request } });
+  assert.deepEqual(score.baseline_history, { runs: request.runs, sha256 });
+  const changed = structuredClone(basis); changed.historical_basis.metric_evidence.commit_count.sample_count = 1;
+  assert.throws(() => validateHistoryBasis({ workspace_id: workspaceId, basis: changed }, request));
+  changed.historical_basis.metric_evidence.commit_count.sample_count = 2; changed.baseline_source = "tampered";
+  assert.throws(() => validateHistoryBasis({ workspace_id: workspaceId, basis: changed }, request));
+});
+
+test("historical trend exports retain calibration and release evidence together", async () => {
+  const { createFixedTrendHtml, createCompareFixedTrendHtml } = await import("../src/proposalFixedTrend.js");
+  const dimensions = { ...form.dimensions, RM: [{ ...entry, metric: "days_since_latest_release" }] };
+  const payload = makeTrendPayload({ ...args, form: { ...form, dimensions } });
+  const { result } = validResponse(payload);
+  result.historical_basis = { sha256: "b".repeat(64), source_count: 1, sample_count: 2, recorded_by_cutoff_count: 0 };
+  const report = createFixedTrendHtml(result).content;
+  assert.match(report, /历史样本与复算证据/);
+  assert.match(report, /发布时间证据（UTC）/);
+  assert.match(report, /截止前已记录 0 份/);
+  assert.doesNotMatch(report, /基期名称、来源与截止月由使用者声明/);
+  const comparison = createCompareFixedTrendHtml([result, result]).content;
+  assert.equal([...comparison.matchAll(/历史样本与复算证据/g)].length, 2);
+  assert.equal([...comparison.matchAll(/发布时间证据（UTC）/g)].length, 2);
+});

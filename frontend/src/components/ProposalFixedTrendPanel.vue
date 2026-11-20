@@ -1,7 +1,7 @@
 <template>
   <section class="fixed-trend panel" aria-labelledby="fixed-trend-title">
     <h2 id="fixed-trend-title">固定历史基期趋势探索</h2>
-    <p>单项目或多个项目逐月使用相同基期参数。基期名称、来源和截止月由使用者声明，尚未认证；结果与阈值仅供探索，评分准确性和原因均未验证。</p>
+    <p>单项目或多个项目逐月使用相同基期参数。基期来源证据不构成认证；结果与阈值仅供探索，评分准确性和原因均未验证。</p>
     <p>每个维度的指标等权。指标不可评分会使该维度不可用；缺失不等同于健康，补零可能影响结果，逆向指标补零可能得到高分。</p>
     <p>日均提交次数由当月提交数除以该 UTC 自然月天数得到；同时选择提交数与日均提交次数会重复计权。</p>
     <form @submit.prevent="calculate">
@@ -12,12 +12,46 @@
         <label>开始月份<input v-model="form.start" type="month" required></label>
         <label>结束月份<input v-model="form.end" type="month" required></label>
         <label>基期名称<input v-model="form.baselineId" maxlength="256" required></label>
-        <label>基期来源（声明，未认证）<input v-model="form.baselineSource" maxlength="256" required></label>
+        <label>基期方式<select v-model="form.basisMode"><option value="manual">手动填写</option><option value="history">从资料库历史运行生成</option></select></label>
+        <label v-if="form.basisMode === 'manual'">基期来源（声明，未认证）<input v-model="form.baselineSource" maxlength="256" required></label>
         <label>基期截止月<input v-model="form.baselineEnd" type="month" required></label>
         <label>补零是否参与总分<select v-model="form.allowImputed"><option value="yes">允许</option><option value="no">不允许</option></select></label>
         <label>稳定阈值（分/月）<input v-model="form.stable" type="number" min="0" max="100" step="any" required></label>
         <label>快速下降阈值（分/月）<input v-model="form.fast" type="number" min="0" max="100" step="any" required></label>
       </div>
+      <fieldset v-if="form.basisMode === 'history'"><legend>历史基期资料（1 至 20 份运行）</legend>
+        <p>为每份运行选择连续月份，最多 24 个月，且不晚于基期截止月。历史只反映采集时可见记录；缺失和负值会补零。</p>
+        <div v-for="(entry, index) in form.historyRuns" :key="entry.id" class="grid">
+          <label>历史运行 {{ index + 1 }}<select v-model="entry.selected"><option value="" disabled>请选择</option><option v-for="run in validRuns" :key="run.key" :value="run.key">{{ run.label }}</option></select></label>
+          <label>历史开始月<input v-model="entry.start" type="month"></label><label>历史结束月<input v-model="entry.end" type="month"></label>
+          <button type="button" :disabled="form.historyRuns.length === 1" @click="form.historyRuns.splice(index, 1)">删除历史运行</button>
+        </div>
+        <button type="button" :disabled="form.historyRuns.length >= 20" @click="form.historyRuns.push(newHistoryRun())">添加历史运行</button>
+        <button type="button" :disabled="previewLoading" @click="previewHistory">{{ previewLoading ? '预览中…' : '预览历史基期' }}</button>
+        <p v-if="previewError" role="alert">{{ previewError }}</p>
+        <template v-if="historyBasis">
+          <p role="status">已预览 {{ historyBasis.historical_basis.source_count }} 份运行、{{ historyBasis.historical_basis.sample_count }} 个月份样本。截止前已记录 {{ historyBasis.historical_basis.recorded_by_cutoff_count }} 份。</p>
+          <details>
+            <summary>查看基期参数和补零记录</summary>
+            <p>复算 SHA-256 {{ historyBasis.historical_basis.sha256 }}</p>
+            <div class="table-wrap" tabindex="0" aria-label="基期指标参数，可横向滚动">
+              <table>
+                <thead><tr><th>维度与指标</th><th>原值裁剪范围</th><th>参考范围</th><th>缺失补零</th><th>负值补零</th><th>裁剪数</th></tr></thead>
+                <tbody v-for="dimension in dimensionList" :key="dimension.key">
+                  <tr v-for="item in historyBasis.dimensions[dimension.key]" :key="item.metric">
+                    <th scope="row">{{ dimension.key }} · {{ metricLabel(item.metric) }}</th>
+                    <td>{{ number(item.iqr_lower) }} 至 {{ number(item.iqr_upper) }}</td>
+                    <td>{{ number(item.reference_min) }} 至 {{ number(item.reference_max) }}</td>
+                    <td>{{ historyBasis.historical_basis.metric_evidence[item.metric].missing_filled_zero_count }}</td>
+                    <td>{{ historyBasis.historical_basis.metric_evidence[item.metric].negative_filled_zero_count }}</td>
+                    <td>{{ historyBasis.historical_basis.metric_evidence[item.metric].clipped_count }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </template>
+      </fieldset>
       <p>阈值 2 和 5 是可调整的探索示例，没有实测依据，不代表已验证的预警标准。基期截止月必须早于开始月；范围最多 24 个月。</p>
       <p>各指标裁剪界限使用原值；计数类指标的参考上下界使用裁剪后 ln(1+x) 的量纲，其余指标使用裁剪后的原单位。参考上下界相等时不能计算分数。</p>
       <fieldset v-for="dimension in dimensionList" :key="dimension.key"><legend>{{ dimension.key }} · {{ dimension.label }}</legend>
@@ -25,10 +59,10 @@
           <div class="grid">
             <label>指标<select v-model="entry.metric" required><option value="" disabled>请选择</option><option v-for="metric in METRICS" :key="metric[0]" :value="metric[0]">{{ metric[1] }}</option></select></label>
             <label>方向<select v-model="entry.direction" required><option value="" disabled>请选择</option><option value="higher">数值越高得分越高</option><option value="lower">数值越低得分越高</option></select></label>
-            <label>裁剪下界<input v-model="entry.lower" type="number" step="any" required></label>
-            <label>裁剪上界<input v-model="entry.upper" type="number" step="any" required></label>
-            <label>参考下界<input v-model="entry.min" type="number" min="0" step="any" required></label>
-            <label>参考上界<input v-model="entry.max" type="number" min="0" step="any" required></label>
+            <label v-if="form.basisMode === 'manual'">裁剪下界<input v-model="entry.lower" type="number" step="any" required></label>
+            <label v-if="form.basisMode === 'manual'">裁剪上界<input v-model="entry.upper" type="number" step="any" required></label>
+            <label v-if="form.basisMode === 'manual'">参考下界<input v-model="entry.min" type="number" min="0" step="any" required></label>
+            <label v-if="form.basisMode === 'manual'">参考上界<input v-model="entry.max" type="number" min="0" step="any" required></label>
           </div>
           <p v-if="entry.metric === 'active_development_days'">活跃开发天数来自处理时记录的活跃提交 UTC 日期数；旧成果缺该证据为未知，启用缺失补零时会标记且可能影响评分。摘要不认证来源。</p>
           <p v-if="isCommitActivityMetric(entry.metric)">{{ COMMIT_ACTIVITY_HELP }}</p>
@@ -39,7 +73,8 @@
         </fieldset>
         <button type="button" :disabled="form.dimensions[dimension.key].length >= METRICS.length" :aria-label="`为 ${dimension.key} 添加指标`" @click="addMetric(dimension.key)">添加指标</button>
       </fieldset>
-      <div class="actions"><button type="submit" :disabled="loading || !validRuns.length">{{ loading ? '计算中…' : '计算固定基期趋势' }}</button><button v-if="loading" type="button" @click="cancel">取消</button></div>
+      <p v-if="form.basisMode === 'history' && !historyBasis">预览当前历史基期后即可计算趋势。</p>
+      <div class="actions"><button type="submit" :disabled="loading || !validRuns.length || (form.basisMode === 'history' && !historyBasis)">{{ loading ? '计算中…' : '计算固定基期趋势' }}</button><button v-if="loading" type="button" @click="cancel">取消</button></div>
     </form>
     <p v-if="!validRuns.length" role="status">资料库暂无可选择的运行。</p>
     <p v-if="status" role="status">{{ status }}</p><p v-if="error" role="alert">{{ error }}</p>
@@ -61,7 +96,7 @@
       <button v-if="!snapshot" type="button" :disabled="snapshotBusy || !workspaceValid" @click="saveSnapshot">{{ snapshotBusy ? '保存中…' : '保存结果到当前工作区' }}</button>
       <button v-if="snapshot" type="button" :disabled="!workspaceValid || transferBusy" @click="downloadSnapshot">备份快照 JSON</button>
       <p v-if="snapshotMessage" role="status">{{ snapshotMessage }}</p>
-      <p v-if="results.length > 1">各项目使用同一组声明的基期与参数。</p>
+      <p v-if="results.length > 1">各项目使用同一组基期与参数。</p>
       <p>缺失值或月份之间不可比较时折线断开；断点两侧保留数据点。</p>
       <div v-if="results.some(item => item.months.some(row => row.score !== null))" ref="chartRoot" class="chart" role="img" aria-label="各项目固定基期逐月综合分趋势图，缺失及不可比较处断线"></div>
       <p v-else role="status">没有可绘制的综合分；不可用值不按零显示。</p>
@@ -70,7 +105,8 @@
       <p v-if="saveMessage" role="status">{{ saveMessage }}</p>
       <div v-for="(result, resultIndex) in results" :key="resultIndex">
       <h3 v-if="results.length > 1">{{ projectLabel(resultIndex) }}</h3>
-      <p>探索性趋势；阈值稳定 {{ result.thresholds.stable }}、快速下降 {{ result.thresholds.fast_decline }} 分/月，未经实测校准。基期“{{ result.basis.baseline_id }}”，来源“{{ result.basis.baseline_source }}”，截止 {{ result.basis.baseline_end }}：均为使用者声明，尚未认证。</p>
+      <p>探索性趋势；阈值稳定 {{ result.thresholds.stable }}、快速下降 {{ result.thresholds.fast_decline }} 分/月，未经实测校准。基期“{{ result.basis.baseline_id }}”，来源“{{ result.basis.baseline_source }}”，截止 {{ result.basis.baseline_end }}：来源证据不构成认证。</p>
+      <p v-if="result.historical_basis">历史基期使用 {{ result.historical_basis.source_count }} 份运行、{{ result.historical_basis.sample_count }} 个月份样本。截止前已记录 {{ result.historical_basis.recorded_by_cutoff_count }} 份。记录受采集时点限制，缺失和负值补零可能影响结果。</p>
       <div class="table-wrap" tabindex="0" aria-label="固定基期逐月结果，可横向滚动"><table><thead><tr><th>月份</th><th>综合分</th><th>变化与可比性说明</th><th>高风险标记</th><th>缺失与补零</th></tr></thead>
         <tbody><tr v-for="row in result.months" :key="row.period"><th scope="row">{{ row.period }}</th><td>{{ number(row.score) }}</td><td>{{ trendLabel(row.trend?.trend) }}；变化 {{ number(row.trend?.change) }}<small v-if="row.trend?.reason">{{ reason(row.trend.reason) }}</small></td><td>{{ row.high_risk === null ? '未知' : row.high_risk ? '是' : '否' }}</td><td>{{ row.imputed_dimensions?.length ? row.imputed_dimensions.join('、') + ' 补零' : '未标记补零' }}<small v-if="row.unavailable_reason">{{ reason(row.unavailable_reason) }}</small></td></tr></tbody>
       </table></div>
@@ -87,7 +123,7 @@
       <CommitActivityEvidence v-if="usesCommitActivity(result.basis.dimensions)" :evidence="result.source.commit_activity" />
       <ReleaseTimingEvidence v-if="result.source.release_timing !== undefined" :evidence="result.source.release_timing" />
       <IssueMaintenanceEvidence v-if="result.source.issue_maintenance !== undefined" :evidence="result.source.issue_maintenance" :show-cohort="usesIssueCohort(result.basis.dimensions)" />
-      <details><summary>来源与基期证据（声明不等于认证）</summary><p>仓库 {{ result.source.repo }}；运行 {{ result.source.source_run_id }}；基期摘要 {{ result.basis_sha256 }}。</p><p v-if="commitTimeBasisLabel(result.source.commit_time_basis)">提交时间口径：{{ commitTimeBasisLabel(result.source.commit_time_basis) }}。历史基期提交时间口径未知，尚未核验，不能认定与当前成果一致。</p><p>摘要 SHA-256：{{ result.source.summary_sha256 }}；指标 SHA-256：{{ result.source.metrics_sha256 }}。</p><p v-if="result.source.activity_days_provenance">活跃日期摘要：{{ result.source.activity_days_sha256 || '不可用' }}；来源状态：{{ activeDaysProvenanceLabel(result.source.activity_days_provenance) }}。摘要不认证来源。</p><p>API 要求所选月份的来源覆盖满足条件；覆盖不证明指标适用或评分准确。</p><pre>{{ JSON.stringify(result.source.period_coverage, null, 2) }}</pre></details>
+      <details><summary>来源与基期证据（声明不等于认证）</summary><p>仓库 {{ result.source.repo }}；运行 {{ result.source.source_run_id }}；基期摘要 {{ result.basis_sha256 }}。</p><p v-if="commitTimeBasisLabel(result.source.commit_time_basis)">提交时间口径：{{ commitTimeBasisLabel(result.source.commit_time_basis) }}。历史基期提交时间口径请参见历史基期证据。</p><p>摘要 SHA-256：{{ result.source.summary_sha256 }}；指标 SHA-256：{{ result.source.metrics_sha256 }}。</p><p v-if="result.source.activity_days_provenance">活跃日期摘要：{{ result.source.activity_days_sha256 || '不可用' }}；来源状态：{{ activeDaysProvenanceLabel(result.source.activity_days_provenance) }}。摘要不认证来源。</p><p>API 要求所选月份的来源覆盖满足条件；覆盖不证明指标适用或评分准确。</p><pre>{{ JSON.stringify(result.source.period_coverage, null, 2) }}</pre></details>
       </div>
     </div>
   </section>
@@ -96,7 +132,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import * as echarts from "echarts";
-import { saveFixedTrendSnapshot, listFixedTrendSnapshots, getFixedTrendSnapshot, downloadFixedTrendSnapshot, importFixedTrendSnapshot } from "../api.js";
+import { previewFixedTrendHistoryBasis, saveFixedTrendSnapshot, listFixedTrendSnapshots, getFixedTrendSnapshot, downloadFixedTrendSnapshot, importFixedTrendSnapshot } from "../api.js";
 import {
   isCommitActivityMetric, usesCommitActivity, COMMIT_ACTIVITY_HELP, DIMENSIONS, METRICS, commitTimeBasisLabel, activeDaysProvenanceLabel, isReleaseTimingMetric,
   RELEASE_TIMING_HELP, isIssueMaintenanceMetric, ISSUE_MAINTENANCE_HELP,
@@ -108,14 +144,28 @@ import IssueMaintenanceEvidence from "./IssueMaintenanceEvidence.vue";
 import { runFromAnalysisItem, runIdentity } from "../workspace.js";
 import { saveDiagnosticHtmlArtifact } from "../diagnosticReportAction.js";
 import { saveDashboardExport } from "../export.js";
-import { buildTrendSeries, createFixedTrendHtml, createCompareFixedTrendHtml, compareTrendLabel, describeObservedChanges, makeTrendPayload, validateTrendResponse, makeCompareTrendPayload, validateCompareTrendResponse } from "../proposalFixedTrend.js";
+import { buildTrendSeries, createFixedTrendHtml, createCompareFixedTrendHtml, compareTrendLabel, describeObservedChanges, makeTrendPayload, validateTrendResponse, makeCompareTrendPayload, validateCompareTrendResponse, makeHistoryBasisPayload, validateHistoryBasis } from "../proposalFixedTrend.js";
 
 const props = defineProps({ workspaceId: { type: String, default: "" }, runs: { type: Array, default: () => [] }, calculateTrend: { type: Function, required: true }, calculateCompare: { type: Function, required: true } });
 const dimensionList = [{ key: "DA", label: "开发活跃度" }, { key: "IM", label: "Issue 维护效率" }, { key: "PR", label: "Pull Request 协作" }, { key: "CA", label: "社区活跃度" }, { key: "RM", label: "版本维护" }];
 let id = 0;
 function newMetric() { return { id: ++id, metric: "", direction: "", lower: "", upper: "", min: "", max: "" }; }
-const form = reactive({ mode: "single", selected: "", selectedProjects: [], start: "", end: "", baselineId: "", baselineSource: "", baselineEnd: "", allowImputed: "yes", stable: "2", fast: "5", dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, [newMetric()]])) });
+function newHistoryRun() { return { id: ++id, selected: "", start: "", end: "" }; }
+const form = reactive({ basisMode: "manual", historyRuns: [newHistoryRun()], mode: "single", selected: "", selectedProjects: [], start: "", end: "", baselineId: "", baselineSource: "", baselineEnd: "", allowImputed: "yes", stable: "2", fast: "5", dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, [newMetric()]])) });
 const validRuns = computed(() => props.runs.map(runFromAnalysisItem).filter(Boolean).map(run => ({ key: runIdentity(run), label: `${run.repo} · ${run.schema_version === 2 ? `${run.repository_identity.platform} · ${run.repository_identity.instance_url}` : 'GitHub'} · ${run.source_run_id}` })));
+const historyBasis = ref(null), historyPayload = ref(null), previewLoading = ref(false), previewError = ref("");
+let previewGeneration = 0, previewController = null;
+function invalidatePreview() { previewGeneration++; previewController?.abort(); previewController = null; previewLoading.value = false; historyBasis.value = null; historyPayload.value = null; previewError.value = ""; }
+watch(() => [props.workspaceId, props.runs, form.basisMode, form.baselineId, form.baselineEnd, form.historyRuns, DIMENSIONS.map(key => form.dimensions[key].map(entry => [entry.metric, entry.direction]))], invalidatePreview, { deep: true, flush: "sync" });
+async function previewHistory() {
+  invalidatePreview();
+  let payload;
+  try { payload = makeHistoryBasisPayload({ workspaceId: props.workspaceId, runs: props.runs, form }); } catch (failure) { previewError.value = failure.message; return; }
+  const ticket = previewGeneration, abort = new AbortController(); previewController = abort; previewLoading.value = true;
+  try { const response = await previewFixedTrendHistoryBasis(payload, { signal: abort.signal }); if (ticket !== previewGeneration || abort.signal.aborted) return; historyBasis.value = validateHistoryBasis(response, payload); historyPayload.value = payload; }
+  catch { if (ticket === previewGeneration && !abort.signal.aborted) previewError.value = "历史基期预览失败或资料不可用，请检查月份覆盖和指标后重试。"; }
+  finally { if (ticket === previewGeneration) { previewLoading.value = false; previewController = null; } }
+}
 const results = ref([]), loading = ref(false), error = ref(""), status = ref(""), chartRoot = ref(null);
 const saving = ref(false), saveMessage = ref("");
 const snapshotIdInput = ref("");
@@ -127,7 +177,7 @@ let generation = 0, controller = null, chart = null, disposed = false;
 function invalidate() { transferBusy.value = false; generation++; controller?.abort(); controller = null; loading.value = false; results.value = []; currentPayload = null; snapshot.value = null; snapshotBusy.value = false; snapshotMessage.value = ""; error.value = ""; status.value = ""; saveMessage.value = ""; if (chart) { chart.dispose(); chart = null; } }
 watch([form, () => props.workspaceId, () => props.runs], invalidate, { deep: true, flush: "sync" });
 watch(() => props.workspaceId, () => { transferFile.value = null; transferBusy.value = false; transferMessage.value = ""; if (transferInput.value) transferInput.value.value = ""; historyGeneration++; historyController?.abort(); history.value = []; historyMessage.value = ""; historyLoading.value = false; if (workspaceValid.value) void loadHistory(); }, { immediate: true, flush: "sync" });
-onBeforeUnmount(() => { disposed = true; historyGeneration++; historyController?.abort(); invalidate(); window.removeEventListener("resize", resizeChart); });
+onBeforeUnmount(() => { invalidatePreview(); disposed = true; historyGeneration++; historyController?.abort(); invalidate(); window.removeEventListener("resize", resizeChart); });
 window.addEventListener("resize", resizeChart);
 function resizeChart() { chart?.resize(); }
 function addMetric(key) { if (form.dimensions[key].length < METRICS.length) form.dimensions[key].push(newMetric()); }
@@ -146,7 +196,7 @@ async function saveTrend() {
 async function calculate() {
   invalidate();
   let payload;
-  try { payload = (form.mode === "compare" ? makeCompareTrendPayload : makeTrendPayload)({ workspaceId: props.workspaceId, runs: props.runs, form }); }
+  try { payload = (form.mode === "compare" ? makeCompareTrendPayload : makeTrendPayload)({ workspaceId: props.workspaceId, runs: props.runs, form: { ...form, historyBasis: historyBasis.value, historyPayload: historyPayload.value } }); }
   catch (failure) { results.value = []; error.value = failure.message; return; }
   const ticket = generation, abort = new AbortController(); controller = abort; loading.value = true;
   try {
@@ -155,7 +205,17 @@ async function calculate() {
     results.value = payload.projects ? validateCompareTrendResponse(response, payload) : [validateTrendResponse(response, payload)];
     currentPayload = payload;
     await drawChart(ticket);
-  } catch (failure) { if (ticket === generation && !abort.signal.aborted) { invalidate(); error.value = "趋势计算失败，请检查所选运行、月份覆盖和基期参数后重试。"; } }
+  } catch (failure) {
+    if (ticket === generation && !abort.signal.aborted) {
+      invalidate();
+      if (["fixed historical basis changed", "invalid or unavailable fixed historical basis"].includes(failure.message)) {
+        invalidatePreview();
+        error.value = "历史基期资料已变化或不可用，请重新预览后再计算。";
+      } else {
+        error.value = "趋势计算失败，请检查所选运行、月份覆盖和基期参数后重试。";
+      }
+    }
+  }
   finally { if (ticket === generation) { loading.value = false; controller = null; } }
 }
 async function drawChart(ticket) {
@@ -280,6 +340,7 @@ function quality(value) { return ({ observed: "原始值", missing_filled_zero: 
 
 <style scoped>
 .fixed-trend { padding: 20px; min-width: 0; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 p { line-height: 1.6; overflow-wrap: anywhere; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; }
 label { display: grid; gap: 5px; min-width: 0; }
