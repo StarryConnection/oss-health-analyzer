@@ -2,6 +2,14 @@
 
 ## 当前候选
 
+源码 `540f4287922ea90e2397c314aa529964275df8b0` 的独立干净工作树构建通过。产品版本 `0.10.1`，构建编号 `plan61-20261120T124610Z-2ddd295d`，文件 19,135,671 字节，SHA-256 为 `bb84d13c5e6e5d3e7bfcdab2894ed4cb318336fd639829eb8a1f7ae2db7796c4`。前端和 PyInstaller 各退出 `0`。已核对交付副本、包内前端字节、历史基期模块及快照模块。构建记录仍有 `pycparser.lextab` 和 `pycparser.yacctab` 的缺失导入提示。[ProjectHealthStudio.exe](../../dist/windows-proposal-20261120-540f428/ProjectHealthStudio.exe) · [构建身份](../../dist/windows-proposal-20261120-540f428/ProjectHealthStudio.build-info.json) · [包内核对](../../build/acceptance/hui20/artifact-verification.json) · [构建日志](../../build/acceptance/hui20/desktop-build.log)
+
+实际浏览器加载了与包内逐字节一致的前端，历经预览、修改输入后清除、单仓和双仓评分、快照重开、HTML 导出及缺来源拒绝。宽屏与 390 像素的画面已核对。浏览器和本地服务均退出 `0`，两端口已释放。[预览截图](../../build/acceptance/hui20/browser/pack1/preview-wide.png) · [窄屏重开](../../build/acceptance/hui20/browser/pack1/reopened-mobile.png) · [浏览器日志](../../build/acceptance/hui20/browser/pack1/browser-log.json) · [退出证据](../../build/acceptance/hui20/browser/pack1/exit.json)
+
+同一 EXE 的两个原生进程均正常关闭。使用同一隔离资料验证了实际窗口、重启后快照重开、系统对话框取消保存，以及保存 JSON 和 HTML。已用程序读回文件并核对原始内容。真实来源和在线恢复待验。[原生复验](proposal_native_window_2026-11-20.md#当前候选的原生保存与重开) · [保护核对](../../build/acceptance/hui20/protection-after-package.json)
+
+## 上一候选
+
 源码 `8e980f9a1ebd189deaeeb120c7da21825a0754ec` 修正了桌面保存接口尚未就绪时的快照备份判断。独立干净源码构建完成，仍为版本 `0.10.1`，构建编号 `plan61-20261120T080620Z-7cf0a91b`。EXE 大小 19,117,673 字节，SHA-256 为 `9ebd955090424e26a0eec50774d3cb5413775b7cde8fbe6459fc49113d4d2cd3`。前端构建与 PyInstaller 都退出 `0`，前端复验 565 项通过。已核对交付副本、内嵌前端的全部字节及提交活动、快照、桌面模块。[当前 ProjectHealthStudio.exe](../../dist/windows-proposal-20261120-8e980f9/ProjectHealthStudio.exe) · [构建身份](../../dist/windows-proposal-20261120-8e980f9/ProjectHealthStudio.build-info.json) · [资源核对](../../build/acceptance/nd20b/artifact-verification.json) · [前端复验](../../build/acceptance/tt20/core/frontend-final.log)
 
 实际浏览器使用与当前包内一致的前端资源，模拟桌面保存接口尚未就绪时显示保存不可用提示。清除模拟后，三工作区的下载、导入、重复导入、重开、HTML 导出和缺资料提示均通过。390 像素页面无横向溢出，服务和浏览器均退出 `0`，三个端口已释放。原生窗口及保存对话框待验，源码层的桌面保存入口已通过模拟系统对话框的自动测试。[模拟桌面提示](../../build/acceptance/nd20b/browser1/bridge-unavailable-wide.png) · [窄屏重开](../../build/acceptance/nd20b/browser1/target-reopened-mobile.png) · [最终交互结果](../../build/acceptance/nd20b/browser1/results.json) · [退出复核](../../build/acceptance/nd20b/browser1/exit.json) · [既有文件摘要核对](../../build/acceptance/nd20b/protection-after.json)

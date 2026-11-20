@@ -794,5 +794,5 @@ Plan 35 窄屏初始基线页面右侧越界 `40.796875px`；应用窄屏 CSS �
 - [x] 从新干净源码构建 Windows 候选 EXE，核对包内资源并用同字节前端完成三工作区浏览器复验。[构建记录](docs/experiments/proposal_desktop_candidate_2026-11-20.md)
 - [x] 本地命令可按固定历史仓库月复算基期、绑定摘要和计算后续趋势。合成命令、旧快照和 240 个历史项目月均已验证。[验收记录](docs/experiments/proposal_history_basis_2026-11-20.md)
 - [x] 资料库历史复算接入单项目和多项目趋势。合成浏览器已核对预览、修改输入、评分、重开和导出；单仓及多仓的快照成功跨工作区迁移已通过本地接口测试。[页面复验](docs/experiments/proposal_history_basis_2026-11-20.md#资料库页面复验)
-- [ ] 候选 EXE 已验证启动、无障碍信息可读和关闭释放端口。窗口画面、系统保存及重开待验。[原生复验](docs/experiments/proposal_native_window_2026-11-20.md)
-- [ ] 对真实仓库覆盖和规模、固定基期及五维模型效果、原生窗口与保存重开进行专项验收。依据本轮证据继续核对修订版要求。[总计划](docs/plans/proposal_remaining_alignment_2026-11-06.md)
+- [x] 新候选 `540f428` 通过合成资料的 Windows 原生窗口、重启后趋势重开、系统保存取消和实际 JSON、HTML 保存。两个进程正常退出并释放端口。[原生复验](docs/experiments/proposal_native_window_2026-11-20.md#当前候选的原生保存与重开)
+- [ ] 验证真实仓库覆盖、在线采集中断恢复、混合资源规模、固定基期和五维模型效果。原生跨工作区迁移另验。[总计划](docs/plans/proposal_remaining_alignment_2026-11-06.md)

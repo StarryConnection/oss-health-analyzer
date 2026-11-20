@@ -29,4 +29,4 @@
 
 首次定向回归发现历史截止错误信息与旧契约不一致，恢复具体错误后通过全量回归。首轮浏览器脚本的路径解析遇到 Windows 权限限制，之后调整隔离执行，并修正自动化定位及刷新后的输入顺序。[首次定向测试](../../build/acceptance/hui20/core/targeted-local.log) · [隔离浏览器结果](../../build/acceptance/hui20/browser/attempt6/results.json)
 
-浏览器验收在本地合成工作区完成。真实仓库覆盖、在线恢复、研究有效性和 Windows 原生窗口中的保存重开仍待验证。
+随后以 `540f428` 新包完成合成资料的 Windows 原生快照重开、保存取消和实际 JSON、HTML 保存。真实仓库覆盖、在线恢复与研究有效性待验证。[原生复验](proposal_native_window_2026-11-20.md#当前候选的原生保存与重开)
