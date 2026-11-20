@@ -367,6 +367,7 @@ def read_month(projection: Path, month: str, resource: str) -> list[dict[str, An
 
 def read_month_payload(projection: Path, month: str, resource: str) -> dict[str, Any]:
     """Return the month rows and optional evidence for the selected month."""
+    from project_health.analytics.commit_activity import commit_activity_source, validate_commit_activity
     from project_health.analytics.issue_maintenance import issue_maintenance_source, validate_issue_maintenance
 
     rows, index = _read_month(projection, month, resource)
@@ -376,6 +377,16 @@ def read_month_payload(projection: Path, month: str, resource: str) -> dict[str,
         if len(rows) != 1 or rows[0].get("period") != month:
             raise PartitionError("issue maintenance does not match the partition")
         result["issue_maintenance"] = issue_maintenance_source(summary, validate_issue_maintenance(summary), [month])
+    if index["kind"] == "metrics" and rows and "commit_activity" in index["source_metadata"]:
+        summary = index["source_metadata"]
+        try:
+            activity = validate_commit_activity(summary)
+            expected = activity[month]["commit_count"]
+            if len(rows) != 1 or rows[0]["period"] != month or rows[0]["commit_count"] != expected:
+                raise ValueError("commit activity does not match the partition")
+            result["commit_activity"] = commit_activity_source(summary, activity, [month])
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise PartitionError("invalid monthly commit activity") from exc
     return result
 
 

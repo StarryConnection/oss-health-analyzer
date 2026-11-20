@@ -1,4 +1,5 @@
 import {
+  isCommitActivityMetric, usesCommitActivity, validateCommitActivity, commitActivityValue, describeCommitActivity,
   DIMENSIONS, METRICS, commitTimeBasisLabel, usesCommitMetrics, usesActiveDays, validateActiveDaysSource,
   activeDaysProvenanceLabel, isReleaseTimingMetric, usesReleaseTiming, validateReleaseTiming,
   releaseTimingBasisLabel, releaseTimingReasonLabel, describeIssueMonth, isIssueMaintenanceMetric,
@@ -86,7 +87,7 @@ const scoreValue = value => value === null || finite(value) && value >= 0 && val
 const close = (left, right) => Math.abs(left - right) <= 1e-9 * Math.max(1, Math.abs(left), Math.abs(right));
 const qualities = ["observed", "missing_filled_zero", "negative_filled_zero"];
 const nonCount = new Set([
-  "commit_frequency_per_day", "pr_merge_rate", "issue_closed_median_days", "pr_merged_median_days",
+  "commit_mean_interval_days", "commit_author_retention_rate", "commit_frequency_per_day", "pr_merge_rate", "issue_closed_median_days", "pr_merged_median_days",
   ...METRICS.map(([metric]) => metric).filter(metric => isReleaseTimingMetric(metric) || isIssueCohortMetric(metric)),
 ]);
 const sameList = (actual, expected) => Array.isArray(actual) && actual.length === expected.length && actual.every((value, index) => value === expected[index]);
@@ -219,6 +220,7 @@ export function validateTrendResponse(response, payload) {
   const releaseMonths = usesReleaseTiming(payload.dimensions)
     ? validateReleaseTiming(source.release_timing, result.months.map(row => row?.period), true)
     : null;
+  const commitMonths = usesCommitActivity(payload.dimensions) ? validateCommitActivity(source.commit_activity, result.months.map(row => row?.period), source.commit_time_basis) : null;
   const issueMonths = usesIssueMaintenance(payload.dimensions)
     ? validateIssueMaintenance(source.issue_maintenance, result.months.map(row => row?.period))
     : null;
@@ -236,6 +238,7 @@ export function validateTrendResponse(response, payload) {
       isReleaseTimingMetric(metric) && normalization.original !== (releaseMonths[index]?.[metric] ?? null)))) {
       throw new Error("指标原值与发布时间证据不符，请重新计算。");
     }
+    if (commitMonths && DIMENSIONS.some(key => row.metrics[key].some(({ metric, normalization }) => isCommitActivityMetric(metric) && normalization.original !== commitActivityValue(commitMonths[index], metric)))) throw new Error("指标原值与提交活动证据不符，请重新计算。");
     if (issueMonths && DIMENSIONS.some(key => row.metrics[key].some(({ metric, normalization }) =>
       isIssueMaintenanceMetric(metric) && normalization.original !== (issueMonths[index]?.[metric] ?? null)))) {
       throw new Error("指标原值与 Issue 历史证据不符，请重新计算。");
@@ -280,6 +283,11 @@ export function createFixedTrendHtml(result) {
       ? `<p>公开 GitHub 仓库可见的 Issue 历史。观察截至 ${escape(history.observed_at)}。</p>${cohortInfo}<ul>${months}</ul>`
       : `<p>${ISSUE_HISTORY_UNKNOWN}</p>`;
     content = content.replace("</body>", `<section><h2>Issue 历史证据（UTC）</h2>${summary}</section></body>`);
+  }
+  if (usesCommitActivity(result.basis.dimensions)) {
+    const activity = result.source.commit_activity;
+    const summary = activity ? `<p>提交时间口径 ${escape(commitTimeBasisLabel(activity.commit_time_basis))}；处理后提交摘要 ${escape(activity.processed_commits_sha256)}。</p><ul>${activity.periods.map(row => `<li>${escape(describeCommitActivity(row))}</li>`).join("")}</ul>` : "<p>这次运行没有提交活动证据，原值为未知。</p>";
+    content = content.replace("</body>", `<section><h2>提交活动证据（UTC）</h2>${summary}</section></body>`);
   }
   return { format: "html", filename: "fixed-history-trend.html", mimeType: "text/html;charset=utf-8", content };
 }

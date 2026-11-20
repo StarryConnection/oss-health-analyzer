@@ -310,6 +310,8 @@ python -m project_health.ingestion.cli `
 
 Issue/PR 关闭和合并只统计落入本次采集窗口的动作；Issue/PR 属于窗口内创建队列。Contributor 是采集时快照，不是按月人数。完整定义与不能推导的结论见[实验数据字典](docs/experiments/data_dictionary.md)。
 
+五维评分和固定基期趋势可选平均提交间隔及贡献者留存率。新成果保存间隔样本数、跨月样本数和相邻 UTC 月的作者变化人数。[指标口径与验收](docs/experiments/proposal_commit_activity_2026-11-20.md)
+
 ## 文档导航
 
 - [文档总索引](docs/README.md)

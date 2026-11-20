@@ -7,8 +7,10 @@ from datetime import datetime
 from pathlib import Path
 
 from project_health.analytics.active_development_days import validate_active_days
+from project_health.analytics.commit_activity import CommitActivity, validate_commit_activity
 from project_health.analytics.coverage import build_coverage
 from project_health.analytics.issue_maintenance import build_issue_maintenance, validate_issue_maintenance
+from project_health.analytics.metrics import _build_source_metadata
 from project_health.analytics.release_timing import build_release_timing, validate_release_timing
 from project_health.ingestion.release_history import validate_release_history
 from project_health.platforms import validate_repository_identity
@@ -100,9 +102,6 @@ def prepare_bundle(raw_run: Path, processed_run: Path, curated_run: Path, stagin
         indexes[kind] = index
         expected_hashes[f"{kind}/projection.json"] = _sha(index_bytes)
         expected_sizes[f"{kind}/projection.json"] = len(index_bytes)
-        for name in index["files"]:
-            _read_partition(projection, index, Path(name))
-            expected_hashes[f"{kind}/{name}"] = index["files"][name]["sha256"]
     summary_bytes = _read(curated_run / "summary.json")
     metrics_bytes = _read(curated_run / "metrics.jsonl")
     index = indexes["metrics"]
@@ -113,8 +112,21 @@ def prepare_bundle(raw_run: Path, processed_run: Path, curated_run: Path, stagin
         raise PartitionError("curated metadata changed")
     rows = [_loads(line) for line in metrics_bytes.splitlines()]
     coverage = build_coverage(summary, rows)
+    processed_index = indexes["processed"]
+    accumulator = _commit_activity_accumulator(processed_index, summary, rows)
+    for kind, index in indexes.items():
+        for name, evidence in index["files"].items():
+            relative = Path(name)
+            records = _read_partition(staging / kind, index, relative)
+            if accumulator is not None and kind == "processed" and relative.name == "commits.jsonl":
+                for record in records:
+                    accumulator.observe(record)
+            expected_hashes[f"{kind}/{name}"] = evidence["sha256"]
+    if accumulator is not None:
+        digest = processed_index["source_sha256"]["commits.jsonl"]
+        if accumulator.build(summary, rows, digest) != summary["commit_activity"]:
+            raise PartitionError("commit activity differs from the stored source")
     if validate_release_timing(summary, rows) is not None:
-        processed_index = indexes["processed"]
         processed_meta = processed_index["source_metadata"]
         history = validate_release_history(
             manifest.get("release_history"), repo=repo, run_id=run_id, repository_identity=identity,
@@ -124,7 +136,7 @@ def prepare_bundle(raw_run: Path, processed_run: Path, curated_run: Path, stagin
                 or processed_meta.get("release_history_processed_sha256") != processed_index["source_sha256"]["releases.jsonl"]
                 or build_release_timing(rows, history) != summary["release_timing"]):
             raise PartitionError("release timing differs from the stored source")
-    processed_meta = indexes["processed"]["source_metadata"]
+    processed_meta = processed_index["source_metadata"]
     if "issue_history" in manifest or "issue_history" in processed_meta or "issue_maintenance" in summary:
         try:
             window = manifest["window"]
@@ -149,8 +161,11 @@ def prepare_bundle(raw_run: Path, processed_run: Path, curated_run: Path, stagin
     _check_path(activity)
     if os.path.lexists(activity):
         activity_bytes = _read(activity, 16 * 1024 * 1024)
-        extension = validate_active_days(activity_bytes, summary_bytes, metrics_bytes, summary, rows)
-        if extension["processed_commits_sha256"] != indexes["processed"]["source_sha256"]["commits.jsonl"]:
+        try:
+            extension = validate_active_days(activity_bytes, summary_bytes, metrics_bytes, summary, rows)
+        except ValueError as exc:
+            raise PartitionError("active-day evidence does not match the stored source or processed commits") from exc
+        if extension["processed_commits_sha256"] != processed_index["source_sha256"]["commits.jsonl"]:
             raise PartitionError("active-day processed commits mismatch")
         (staging / "metrics" / "activity-days.json").write_bytes(activity_bytes)
         expected_hashes["metrics/activity-days.json"] = _sha(activity_bytes)
@@ -178,3 +193,20 @@ def prepare_bundle(raw_run: Path, processed_run: Path, curated_run: Path, stagin
         raise PartitionError("unexpected or missing bundle file")
     return {"schema_version": 1, "repository_key": repository_key, "repo": repo,
             "source_run_id": run_id, "repository_identity": identity, "coverage": coverage, "files": files}
+
+
+def _commit_activity_accumulator(index: dict, summary: dict, rows: list[dict]) -> CommitActivity | None:
+    try:
+        if validate_commit_activity(summary, rows) is None:
+            return None
+        metadata = index["source_metadata"]
+        window = metadata["window"]
+        start = datetime.fromisoformat(window["start"].replace("Z", "+00:00"))
+        end = datetime.fromisoformat(window["end_exclusive"].replace("Z", "+00:00"))
+        source = _build_source_metadata(metadata, window_start=start, window_end=end,
+                                        schema_version=summary["schema_version"])
+        if source != summary["source"]:
+            raise ValueError("commit coverage differs from the processed manifest")
+        return CommitActivity(summary.get("repository_identity"), start, end)
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise PartitionError("commit activity differs from the stored source") from exc

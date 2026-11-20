@@ -361,11 +361,18 @@ def calculate_metrics(
         raise MetricsError(f"output directory already exists: {destination_dir}")
 
     accumulator = _Accumulator(metadata)
+    commit_activity = None
+    if metadata.source is not None:
+        from .commit_activity import CommitActivity
+
+        commit_activity = CommitActivity(metadata.repository_identity, metadata.window_start, metadata.window_end)
     commit_digest = hashlib.sha256()
     release_digest = hashlib.sha256() if metadata.release_history is not None else None
     for resource, filename in RESOURCE_FILES.items():
         digest = commit_digest if resource == "commits" else release_digest if resource == "releases" else None
         for record in _read_records(source_dir / filename, resource, metadata, digest, fingerprints):
+            if resource == "commits" and commit_activity is not None:
+                commit_activity.observe(record)
             if metadata.schema_version == 1 or accumulator.resource_complete[resource]:
                 accumulator.add(resource, record)
 
@@ -383,6 +390,8 @@ def calculate_metrics(
         assert metadata.window_start is not None and metadata.window_end is not None
         summary["issue_maintenance"] = build_issue_maintenance(month_records, metadata.issue_history, window_start=metadata.window_start, window_end=metadata.window_end)
         validate_issue_maintenance(summary, month_records)
+    if commit_activity is not None:
+        summary["commit_activity"] = commit_activity.build(summary, month_records, commit_digest.hexdigest())
     metrics_bytes = ("".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n" for row in month_records)).encode("utf-8")
     summary_bytes = (json.dumps(summary, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     from .active_development_days import derive_reasons

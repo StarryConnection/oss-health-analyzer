@@ -308,6 +308,7 @@ def _copy_as_legacy_v1(source_run: Path, curated_root: Path, repo: str) -> Path:
     summary["repo"] = repo
     summary.pop("repository_identity")
     summary.pop("source")
+    summary.pop("commit_activity")
     (target / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
     rows = [
         json.loads(line)

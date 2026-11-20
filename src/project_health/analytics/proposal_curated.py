@@ -18,6 +18,7 @@ from project_health.analytics.coverage import build_coverage
 from project_health.analytics.proposal_ahp import DIMENSIONS
 from project_health.application.curated_import import _read_source_file, _validate_metrics_run
 from project_health.ingestion.platform_collector import _safe_existing_path
+from .commit_activity import COMMIT_ACTIVITY_METRICS, commit_activity_source, validate_commit_activity
 from .issue_maintenance import ISSUE_MAINTENANCE_METRICS, issue_maintenance_source, validate_issue_maintenance
 from .release_timing import RELEASE_TIMING_METRICS, validate_release_timing
 
@@ -31,7 +32,10 @@ _METRICS = {
     "days_since_latest_release": "days", "latest_release_interval_days": "days",
     "issue_repository_closed_count": "count", "issue_backlog_at_month_end": "count",
     "issue_cohort_close_rate": "ratio", "issue_first_response_mean_days": "days",
+    "commit_mean_interval_days": "days", "commit_author_retention_rate": "ratio",
 }
+
+COMMIT_METRICS = COMMIT_ACTIVITY_METRICS | {"commit_count", "commit_frequency_per_day", "active_development_days"}
 
 
 
@@ -62,13 +66,21 @@ def _commit_time_basis(summary: Mapping[str, Any]) -> str:
 
 def _metric_value(row: Mapping[str, Any], metric: str, active_days: Mapping[str, int | None] | None = None,
                   release_timing: Mapping[str, Mapping[str, Any]] | None = None,
-                  issue_maintenance: Mapping[str, Mapping[str, Any]] | None = None) -> int | float | None:
+                  issue_maintenance: Mapping[str, Mapping[str, Any]] | None = None,
+                  commit_activity: Mapping[str, Mapping[str, Any]] | None = None) -> int | float | None:
     if metric == "active_development_days":
         return None if active_days is None else active_days.get(row["period"])
     if metric in RELEASE_TIMING_METRICS:
         return None if release_timing is None else release_timing[row["period"]][metric]
     if metric in ISSUE_MAINTENANCE_METRICS:
         return None if issue_maintenance is None else issue_maintenance[row["period"]].get(metric)
+    if metric in COMMIT_ACTIVITY_METRICS:
+        if commit_activity is None:
+            return None
+        activity = commit_activity[row["period"]]
+        if metric == "commit_mean_interval_days":
+            return activity["interval"]["mean_days"]
+        return activity["authors"]["retention_rate"]
     if metric != "commit_frequency_per_day":
         return row[metric]
     count = row["commit_count"]
@@ -133,7 +145,8 @@ def build_proposal_batch(
     uses_days = "active_development_days" in chosen_metrics
     uses_release_timing = bool(chosen_metrics & RELEASE_TIMING_METRICS)
     uses_issue_maintenance = bool(chosen_metrics & ISSUE_MAINTENANCE_METRICS)
-    uses_commits = uses_days or bool(chosen_metrics & {"commit_count", "commit_frequency_per_day"})
+    uses_commit_activity = bool(chosen_metrics & COMMIT_ACTIVITY_METRICS)
+    uses_commits = bool(chosen_metrics & COMMIT_METRICS)
     common_commit_basis = None
     common_release_basis = None
     sources = {}
@@ -153,6 +166,7 @@ def build_proposal_batch(
             coverage = build_coverage(summary, rows, start_period=period, end_period=period)
             release_timing = validate_release_timing(summary, rows) if uses_release_timing else None
             issue_maintenance = validate_issue_maintenance(summary, rows) if uses_issue_maintenance else None
+            commit_activity = validate_commit_activity(summary, rows) if uses_commit_activity else None
             if uses_days:
                 from .active_days_source import read_active_days
                 active_days, days_token = read_active_days(directory, summary_bytes, metrics_bytes, summary, rows)
@@ -185,7 +199,7 @@ def build_proposal_batch(
             if common_release_basis is not None and release_basis != common_release_basis:
                 raise ProposalCuratedError("release time basis mismatch")
             common_release_basis = release_basis
-        inputs = (active_days, release_timing, issue_maintenance)
+        inputs = (active_days, release_timing, issue_maintenance, commit_activity)
         for name in DIMENSIONS:
             entries = specs[name].get("metrics")
             if entries is None:
@@ -214,6 +228,8 @@ def build_proposal_batch(
             }
         if uses_issue_maintenance:
             sources[project]["issue_maintenance"] = issue_maintenance_source(summary, issue_maintenance, [period])
+        if uses_commit_activity:
+            sources[project]["commit_activity"] = commit_activity_source(summary, commit_activity, [period])
     # Re-read all inputs after building the batch, including the earliest run.
     # This detects ordinary changes, not adversarial change-and-restore races or
     # an atomic snapshot across independent files/projects.
@@ -249,4 +265,6 @@ def build_proposal_batch(
         result["limitations"].append("Release timing describes the releases visible when collected and does not recover releases that were hidden or deleted.")
     if uses_issue_maintenance:
         result["limitations"].append("Issue maintenance metrics use reconciled GitHub lifecycle events visible when collected.")
+    if uses_commit_activity:
+        result["limitations"].append("Commit intervals begin with the first commit observed within the run. Author retention compares the adjacent months' identifiable non-bot commit authors.")
     return result

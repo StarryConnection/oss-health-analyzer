@@ -25,6 +25,7 @@
             <label>历史值（逗号或空格分隔）<input v-model="entry.history" :required="form.selected.length > 0 && form.selected.length < 5"></label>
           </div>
           <p v-if="entry.metric === 'active_development_days'">活跃开发天数来自处理时记录的活跃提交 UTC 日期数；旧成果缺该证据为未知，启用缺失补零时会标记且可能影响评分。摘要不认证来源。</p>
+          <p v-if="isCommitActivityMetric(entry.metric)">{{ COMMIT_ACTIVITY_HELP }}</p>
           <p v-if="isReleaseTimingMetric(entry.metric)">{{ RELEASE_TIMING_HELP }}</p>
           <p v-if="isIssueCohortMetric(entry.metric)">{{ ISSUE_COHORT_HELP }}</p>
           <p v-else-if="isIssueMaintenanceMetric(entry.metric)">{{ ISSUE_MAINTENANCE_HELP }}</p>
@@ -48,6 +49,7 @@
           <h4>{{ key }} · 等权维度得分 {{ number(project.value.dimensions?.[key]?.score) }}</h4>
           <ul><li v-for="item in projectMetrics(project.value.dimensions?.[key], result.data, key)" :key="item.metric">{{ metricLabel(item.metric) }}：原值 {{ number(item.normalization?.original) }}，质量 {{ quality(item.normalization?.quality) }}，得分 {{ number(item.normalization?.score) }}<span v-if="item.normalization?.unavailable_reason">（{{ reasonText(item.normalization.unavailable_reason) }}）</span></li></ul>
         </div>
+        <CommitActivityEvidence v-if="usesCommitActivity(result.data.metric_selections)" :evidence="result.data.sources[project.id].commit_activity" />
         <ReleaseTimingEvidence v-if="result.data.sources?.[project.id]?.release_timing !== undefined" :evidence="result.data.sources[project.id].release_timing" />
         <IssueMaintenanceEvidence v-if="result.data.sources?.[project.id]?.issue_maintenance !== undefined" :evidence="result.data.sources[project.id].issue_maintenance" :show-cohort="usesIssueCohort(result.data.metric_selections)" />
         <details><summary>来源证据</summary><p>仓库：{{ result.data.sources?.[project.id]?.repo }}；运行：{{ result.data.sources?.[project.id]?.source_run_id }}；月份覆盖：{{ result.data.sources?.[project.id]?.period_coverage?.status }}。</p><p v-if="commitTimeBasisLabel(result.data.sources?.[project.id]?.commit_time_basis)">提交时间口径：{{ commitTimeBasisLabel(result.data.sources[project.id].commit_time_basis) }}。历史基期提交时间口径未知，尚未核验，不能认定与当前成果一致。</p><p v-if="result.data.sources?.[project.id]?.activity_days_provenance">活跃日期摘要：{{ result.data.sources[project.id].activity_days_sha256 || '不可用' }}；来源状态：{{ activeDaysProvenanceLabel(result.data.sources[project.id].activity_days_provenance) }}。摘要不认证来源。</p><p>完整覆盖仅表示所选来源证据满足检查，不代表评分准确。</p><p>摘要 SHA-256：{{ result.data.sources?.[project.id]?.summary_sha256 }}；指标 SHA-256：{{ result.data.sources?.[project.id]?.metrics_sha256 }}</p><ul><li v-for="(limitation, index) in result.data.sources?.[project.id]?.limitations || []" :key="index">{{ limitation.code }} {{ limitation.resource || '' }}</li></ul></details>
@@ -58,10 +60,11 @@
 <script setup>
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import HealthRadar from "./HealthRadar.vue";
+import CommitActivityEvidence from "./CommitActivityEvidence.vue";
 import ReleaseTimingEvidence from "./ReleaseTimingEvidence.vue";
 import IssueMaintenanceEvidence from "./IssueMaintenanceEvidence.vue";
 import {
-  DIMENSIONS, METRICS, makePayload, validateResponse, commitTimeBasisLabel, activeDaysProvenanceLabel,
+  isCommitActivityMetric, usesCommitActivity, COMMIT_ACTIVITY_HELP, DIMENSIONS, METRICS, makePayload, validateResponse, commitTimeBasisLabel, activeDaysProvenanceLabel,
   isReleaseTimingMetric, RELEASE_TIMING_HELP, isIssueMaintenanceMetric, ISSUE_MAINTENANCE_HELP,
   isIssueCohortMetric, ISSUE_COHORT_HELP, usesIssueCohort,
 } from "../proposalBatch.js";

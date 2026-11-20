@@ -201,6 +201,7 @@ def test_v1_collector_pipeline_three_month_fact_and_sparse_unknown_boundaries(
         (curated / "activity-days.json").unlink()
         del summary["source"]
         del summary["release_timing"]
+        del summary["commit_activity"]
         summary_path.write_text(json.dumps(summary), encoding="utf-8")
     config = Path(__file__).resolve().parents[1] / "config/health_models.json"
     for model in ("baseline-v1", "calibrated-v1"):

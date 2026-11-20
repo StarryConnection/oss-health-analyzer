@@ -1149,7 +1149,7 @@ def _validate_metrics_run(
     required = (_SUMMARY_SOURCE_FIELDS | {"repository_identity"}) if summary.get("schema_version") == 2 else (
         _SUMMARY_SOURCE_FIELDS if "source" in summary else _SUMMARY_FIELDS
     )
-    optional = {"release_timing"}
+    optional = {"release_timing", "commit_activity"}
     if summary.get("schema_version") == 1:
         optional.add("issue_maintenance")
     _require_keys(summary, required | (summary.keys() & optional))
@@ -1198,6 +1198,10 @@ def _validate_metrics_run(
         from project_health.analytics.issue_maintenance import validate_issue_maintenance
 
         validate_issue_maintenance(summary, rows)
+    if "commit_activity" in summary:
+        from project_health.analytics.commit_activity import validate_commit_activity
+
+        validate_commit_activity(summary, rows)
     return summary, rows
 
 

@@ -377,6 +377,7 @@ def _validate_summary(
         from .platform_curated import validate_summary_v2
         validate_summary_v2(summary, expected_repo=expected_repo, expected_run_id=expected_run_id, expected_repository_dir=expected_repository_dir)
         _validate_release_timing(summary)
+        _validate_commit_activity(summary)
         return
     if summary.get("schema_version") != 1:
         raise CuratedDataError(500, "summary.json has an unsupported schema")
@@ -436,6 +437,7 @@ def _validate_summary(
         _parse_timestamp(period_start, "summary period_start")
         _parse_timestamp(period_end, "summary period_end")
     _validate_release_timing(summary)
+    _validate_commit_activity(summary)
     if "issue_maintenance" in summary:
         from project_health.analytics.issue_maintenance import validate_issue_maintenance
 
@@ -443,6 +445,16 @@ def _validate_summary(
             validate_issue_maintenance(summary)
         except (ValueError, KeyError, TypeError, OverflowError) as exc:
             raise CuratedDataError(500, "summary.json issue maintenance is invalid") from exc
+
+
+def _validate_commit_activity(summary: Mapping[str, Any]) -> None:
+    if "commit_activity" in summary:
+        from project_health.analytics.commit_activity import validate_commit_activity
+
+        try:
+            validate_commit_activity(summary)
+        except (ValueError, KeyError, TypeError, OverflowError) as exc:
+            raise CuratedDataError(500, "summary.json commit activity is invalid") from exc
 
 
 def _validate_release_timing(summary: Mapping[str, Any]) -> None:
@@ -493,6 +505,13 @@ def _read_metrics(path: Path, summary: Mapping[str, Any]) -> list[dict[str, Any]
     for previous, current in zip(rows, rows[1:]):
         if previous["period_end"] != current["period_start"]:
             raise CuratedDataError(500, "metrics.jsonl periods are not contiguous")
+    if "commit_activity" in summary:
+        from project_health.analytics.commit_activity import validate_commit_activity
+
+        try:
+            validate_commit_activity(summary, rows)
+        except (ValueError, KeyError, TypeError, OverflowError) as exc:
+            raise CuratedDataError(500, "summary.json commit activity does not match metrics.jsonl") from exc
     return rows
 
 

@@ -195,3 +195,18 @@ test("active day provenance labels are understandable", async () => {
   assert.equal(activeDaysProvenanceLabel("unavailable"), "无活跃日期证据");
   assert.equal(activeDaysProvenanceLabel("invalid"), "来源状态不可用");
 });
+
+import { validateCommitActivity, describeCommitActivity, commitActivityValue, usesCommitActivity } from "../src/proposalBatch.js";
+test("commit activity preserves zero, unknown and rejects inconsistent evidence", () => {
+  const row = { period: "2025-02", commit_count: 0, interval: { reason: "no_adjacent_commits", sample_count: 0, cross_month_count: 0, mean_days: null }, authors: { reason: "no_previous_authors", previous_period: "2025-01", previous_count: 0, current_count: 0, retained_count: 0, joined_count: 0, inactive_count: 0, retention_rate: null } };
+  const evidence = { commit_time_basis: "committed_at", processed_commits_sha256: "a".repeat(64), periods: [row] };
+  assert.equal(validateCommitActivity(evidence, [row.period], "committed_at")[0], row);
+  assert.match(describeCommitActivity(row), /样本 0，跨月 0/);
+  assert.equal(commitActivityValue(row, "commit_author_retention_rate"), null);
+  assert.deepEqual(validateCommitActivity(null, [row.period], "committed_at"), [null]);
+  assert.equal(usesCommitActivity({ DA: [{ metric: "commit_mean_interval_days" }] }), true);
+  const bad = structuredClone(evidence); bad.periods[0].authors.retention_rate = 0;
+  assert.throws(() => validateCommitActivity(bad, [row.period], "committed_at"));
+  const unknown = structuredClone(evidence); unknown.periods[0].interval = { reason: "coverage_incomplete", sample_count: null, cross_month_count: null, mean_days: null }; unknown.periods[0].authors = { reason: "coverage_incomplete", previous_period: "2025-01", previous_count: null, current_count: null, retained_count: null, joined_count: null, inactive_count: null, retention_rate: null };
+  assert.doesNotThrow(() => validateCommitActivity(unknown, [row.period], "committed_at"));
+});

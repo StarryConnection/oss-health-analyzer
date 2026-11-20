@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr
 from starlette.concurrency import run_in_threadpool
 
 from project_health.analytics.proposal_curated_trend import evaluate_curated_trend
-from project_health.analytics.proposal_curated import _METRICS
+from project_health.analytics.proposal_curated import COMMIT_METRICS, _METRICS
 from project_health.analytics.release_timing import RELEASE_TIMING_METRICS
 from project_health.api import data_access
 from project_health.api.context import current_project_root
@@ -102,7 +102,7 @@ def _evaluate_compare_in_workspace(body: FixedTrendCompareRequest, root: Path) -
         identities.add(key)
         paths[path_key] = kind
         results.append({"project_id": evaluated["project_id"], "result": evaluated["result"]})
-    if any(metric.metric in {"commit_count", "commit_frequency_per_day", "active_development_days"}
+    if any(metric.metric in COMMIT_METRICS
            for metrics in body.dimensions.values() for metric in metrics):
         bases = {row["result"]["source"].get("commit_time_basis") for row in results}
         if len(bases) != 1 or not bases.issubset({"authored_with_committer_fallback", "committed_at"}):

@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 开发：Commit 数量 | `commit_count`：窗口内、按成果提交时间口径归月的提交数量。 | 满足观测范围才可用于该口径；选择提交指标比较时，不同、冲突或未知提交时间口径必须拒绝。旧成果与新平台口径可能不同。 |
 | 开发：提交频率 | `commit_frequency_per_day`：完整 UTC 自然月提交数除以当月天数，单位次/天；桥接时派生。 | 基于同一提交数，若与 `commit_count` 同时使用会重复计权；不等于相邻提交间隔。 |
-| 开发：提交间隔 | 月度成果无此字段。 | 需定义事件排序、跨月首末间隔、时间口径和样本不足时的语义，不能从月提交总数还原。 |
+| 开发：提交间隔 | `commit_mean_interval_days` 按后一次提交所在 UTC 月统计相邻提交的平均间隔，记录总样本和跨月样本数。 | 同一运行内使用标准化时间，真实零间隔保留为 `0`。前序或覆盖证据不足时可能无可用样本。[验收记录](experiments/proposal_commit_activity_2026-11-20.md) |
 | 开发：活跃开发天数 | `active_development_days`：新成果按提交时间换算 UTC 后统计当月不同日期数，已接入评分、趋势、界面及资料归档。 | 旧成果无证据为未知；按用户设置补零计分时保留缺失标记。摘要只检查一致性，不认证来源，也无法在缺少原始提交字节时独立重算；真实样本和原生程序待验。见[实验记录](experiments/proposal_active_development_days_2026-11-17.md)。 |
 | Issue：新增量 | `issue_opened_count`：采集窗口内创建的 Issue 按创建月计数。 | 这是当前窗口和资源覆盖下的创建量，不能超出来源覆盖范围推断。 |
 | Issue：关闭量 | `issue_closed_count` 统计窗口内创建且在窗口内关闭的 Issue。`issue_repository_closed_count` 另从采集时可见的历史中统计当月至少有一次关闭事件的不同 Issue，包含旧 Issue。 | 两者使用不同的样本范围。历史指标需显式启用，已用合成数据验证。真实仓库待验。 |
@@ -16,7 +16,7 @@
 | Issue：积压量 | `issue_backlog_at_month_end` 根据已核对的创建、关闭与重开历史，重建 UTC 月末仍打开的 Issue 数。 | 仅支持已核对的公开 GitHub 历史范围。证据不足时原值为未知。[实验记录](experiments/proposal_issue_maintenance_2026-11-20.md) |
 | Issue：关闭率、响应时间 | `issue_cohort_close_rate` 和 `issue_first_response_mean_days` 按 UTC 创建月对可见 Issue 分组，对每项使用固定 30 天探索观察期。 | 保留关闭分子和分母，以及响应、未响应、未知和等待期满样本。空队列或缺首响样本时相应原值未知，评论失败仍可用已核对的关闭率。真实样本有效性待验。[实验记录](experiments/proposal_issue_cohorts_2026-11-20.md) |
 | PR：合并情况 | `pr_opened_count`、`pr_closed_count`、`pr_merged_count`、`pr_merge_rate` 和 `pr_merged_median_days` 等。 | 仅覆盖窗口内创建的 PR 队列；当前月合并率为该口径下当月合并数/关闭数，分母为零为 `null`，不代表全历史合并率。`pr_merged_duration_sample_count` 是时长样本量。 |
-| 社区：贡献者变化 | `active_contributor_count` 是当月提交、Issue 和 PR 创建及 Release 中非空作者账号的去重数。 | 不包含评论者/评审者，也不是贡献者总数、流失人数或历史快照；若仅分析月活账号变化，必须明确写出这个较窄口径及身份质量。 |
+| 社区：贡献者变化 | `commit_author_retention_rate` 是本月仍有提交的前月可确认非机器人作者占比，另提供留存、新进入和本月未出现的人数。`active_contributor_count` 继续反映当月多类事件账号数。 | 按稳定账号比较相邻月。缺前月、前月分母为零或身份不全时留存率为 `null`。账号本月未出现只说明本月状态。[验收记录](experiments/proposal_commit_activity_2026-11-20.md) |
 | 版本：发布频率 | `release_count` 为窗口内 Release 的月度数量，按发布时间、缺失时按创建时间归月。 | 可说明窗口内每月发布量，不自动等同于已确定的其他发布频率定义；需注意历史事件和完整覆盖。 |
 | 版本：最近发布时间、发布间隔 | 新成果保存逐月 UTC 发布证据，可选 `days_since_latest_release`（月末距最近发布）及 `latest_release_interval_days`（最近两次发布间隔）。 | 以采集时可见且有明确发布时间的 Release 为范围，需覆盖该月。无证据为未知，只有一次发布时间时仅能得出距最近发布的天数。真实样本和原生程序待验。[实验记录](experiments/proposal_release_timing_2026-11-20.md) |
 
@@ -24,7 +24,7 @@
 
 1. 为每个准备接入的指标明确单位、时间字段、统计窗口、所需资源、完整覆盖条件、缺失/零值以及适用的正逆向；对于开题未定义的细节，先记录研究口径及依据。
 2. 活跃开发天数和 Release 时间指标已通过合成链路验证并接入。真实样本、原生程序及完整任务的中断恢复仍待验证。
-3. Issue 历史关闭量、积压、首次响应和关闭率已接入。提交间隔与贡献者变化仍需补齐来源和统计口径。
+3. Issue 历史关闭量、积压、首次响应和关闭率，以及提交间隔与贡献者变化均已接入，并有合成链路验收。真实样本、覆盖及统计有效性待核验。
 4. 用新建的隔离合成数据做边界回归，再依据授权选择真实样本；历史基期的声明、哈希与来源认证是不同事项。指标可计算也不意味着模型准确。
 
 本清单与[剩余对齐计划](plans/proposal_remaining_alignment_2026-11-06.md)一起使用；开题中的候选指标及不同维度的组合仍需研究论证，不要求一次全部纳入综合分。

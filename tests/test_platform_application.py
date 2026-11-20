@@ -243,8 +243,15 @@ def test_import_is_offline_and_homonyms_do_not_conflict(tmp_path):
     for path in new_dir.iterdir():
         text = path.read_text(encoding="utf-8").replace(second_dir.name, common)
         path.write_text(text, encoding="utf-8")
-    # Rebind the sidecar to the deliberately renamed snapshot bytes.
+    # Rebind the evidence to the deliberately renamed synthetic run.
     import hashlib
+    summary_path = new_dir / "summary.json"
+    summary = json.loads(summary_path.read_bytes())
+    activity = summary["commit_activity"]
+    del activity["content_sha256"]
+    canonical_activity = json.dumps(activity, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    activity["content_sha256"] = hashlib.sha256(canonical_activity).hexdigest()
+    summary_path.write_text(json.dumps(summary, ensure_ascii=False), encoding="utf-8")
     sidecar_path = new_dir / "activity-days.json"
     sidecar = json.loads(sidecar_path.read_text(encoding="utf-8"))
     for field, filename in (("summary_sha256", "summary.json"), ("metrics_sha256", "metrics.jsonl")):

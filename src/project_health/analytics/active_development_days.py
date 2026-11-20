@@ -106,6 +106,8 @@ def validate_active_days(extension_bytes, summary_bytes, metrics_bytes, summary,
             raise ValueError("active-day digest mismatch")
     if not isinstance(value["processed_commits_sha256"], str) or not re.fullmatch(r"[a-f0-9]{64}", value["processed_commits_sha256"]):
         raise ValueError("invalid processed digest")
+    if "commit_activity" in summary and value["processed_commits_sha256"] != summary["commit_activity"]["processed_commits_sha256"]:
+        raise ValueError("commit activity and active days refer to different processed commits")
     basis, reasons = derive_reasons(summary, rows)
     if value["commit_time_basis"] != basis:
         raise ValueError("commit time basis mismatch")

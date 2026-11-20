@@ -1,6 +1,8 @@
 from copy import deepcopy
 import json
 
+import pytest
+
 from test_curated_backup import _make_v1_run, _make_v2_run
 from test_proposal_batch_api import headers
 from test_proposal_curated import add_source
@@ -52,7 +54,8 @@ def test_compare_rejects_duplicates_and_missing_coverage(tmp_path, monkeypatch):
     assert client.post(URL, json=bad, headers=headers()).status_code == 400
 
 
-def test_compare_rejects_mixed_and_unknown_commit_time(tmp_path, monkeypatch):
+@pytest.mark.parametrize("metric", ["commit_count", "commit_mean_interval_days", "commit_author_retention_rate"])
+def test_compare_rejects_mixed_and_unknown_commit_time(tmp_path, monkeypatch, metric):
     monkeypatch.setenv("API_DATA_BACKEND", "files")
     selections = []
     for number in (1, 2):
@@ -60,6 +63,7 @@ def test_compare_rejects_mixed_and_unknown_commit_time(tmp_path, monkeypatch):
         selections.append({"project_id": str(number), "schema_version": 2, "repository_id": identity["repository_id"], "run_id": run.name})
     client, _, workspace = client_for(tmp_path)
     body = request(workspace); body.pop("project"); body["projects"] = selections
+    body["dimensions"]["DA"][0]["metric"] = metric
     path = run / "summary.json"
     summary = json.loads(path.read_text(encoding="utf-8"))
     summary["source"]["commit_time_basis"] = "committed_at"

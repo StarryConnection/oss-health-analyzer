@@ -83,6 +83,7 @@ def read_month(
         status = "success"
     result = {"status": status, "coverage": coverage, **info, **_payload(layer, content)}
     if layer == "metrics" and content is not None:
+        from project_health.analytics.commit_activity import commit_activity_source, validate_commit_activity
         from project_health.analytics.issue_maintenance import issue_maintenance_source, validate_issue_maintenance
         from project_health.analytics.release_timing import validate_release_timing
 
@@ -103,6 +104,12 @@ def read_month(
                 if len(rows) != 1 or rows[0].get("period") != month:
                     raise ValueError("issue maintenance does not match the partition")
                 result["issue_maintenance"] = issue_maintenance_source(summary, issue_months, [month])
+            activity = validate_commit_activity(summary)
+            if activity is not None:
+                rows = result["records"]
+                if len(rows) != 1 or rows[0]["period"] != month or rows[0]["commit_count"] != activity[month]["commit_count"]:
+                    raise ValueError("commit activity does not match the partition")
+                result["commit_activity"] = commit_activity_source(summary, activity, [month])
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
             raise MySQLStoreError("stored monthly evidence is invalid") from exc
     return result
