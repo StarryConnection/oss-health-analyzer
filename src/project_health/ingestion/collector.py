@@ -366,9 +366,14 @@ class RepositoryCollector:
         fingerprint = hashlib.sha256(json.dumps(descriptor, ensure_ascii=False, sort_keys=True,
                                     separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
         initial = descriptor["initial_url"]
-        target = GitHubPageCheckpointV4(run_dir, resource="commits", identity=fingerprint, initial_url=initial)
+        repository_id = descriptor["repository_id"]
+        target = GitHubPageCheckpointV4(
+            run_dir, resource="commits", identity=fingerprint, initial_url=initial, repository_id=repository_id,
+        )
         if source is not None:
-            old = GitHubPageCheckpointV4(Path(source), resource="commits", identity=fingerprint, initial_url=initial)
+            old = GitHubPageCheckpointV4(
+                Path(source), resource="commits", identity=fingerprint, initial_url=initial, repository_id=repository_id,
+            )
             old_state = old.load()
             if not old_state["pages"] or old_state["termination"] not in {"ready", "exhausted"} or len(old_state["pages"]) > request.max_pages:
                 raise PageCheckpointError("incomplete or unsafe source checkpoint")
@@ -380,7 +385,10 @@ class RepositoryCollector:
         params = {"per_page": request.per_page, "since": _format_timestamp(request.window_start), "until": _format_timestamp(request.window_end)}
         origin = hashlib.sha256(("github-page-origin-v1\n" + fingerprint + "\n" + run_dir.name).encode()).hexdigest()
         if next_url is not None:
-            iterator = iter(self.client.stream_pages(path, params=params, max_pages=request.max_pages, resume_url=next_url))
+            iterator = iter(self.client.stream_pages(
+                path, params=params, max_pages=request.max_pages, resume_url=next_url,
+                pagination_alias=f'/repositories/{repository_id}/commits',
+            ))
             while True:
                 if cancel_requested is not None and cancel_requested():
                     raise GitHubApiError("GitHub collection cancelled")

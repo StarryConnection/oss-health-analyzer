@@ -434,7 +434,10 @@ def _validate_page_provenance(manifest: Mapping[str, Any], directory: Path, entr
         identity = hashlib.sha256(encoded).hexdigest()
         if identity != entry["request_sha256"]:
             raise ValueError("request digest mismatch")
-        checkpoint = GitHubPageCheckpointV4(directory, resource="commits", identity=identity, initial_url=expected["initial_url"])
+        checkpoint = GitHubPageCheckpointV4(
+            directory, resource="commits", identity=identity, initial_url=expected["initial_url"],
+            repository_id=expected["repository_id"],
+        )
         index_before = checkpoint._read_file(checkpoint.filename)
         state = checkpoint.load()
         if state["version"] != 4 or state["termination"] != "exhausted" or len(state["pages"]) != entry["page_count"]:

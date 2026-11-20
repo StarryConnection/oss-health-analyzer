@@ -20,6 +20,23 @@ def stats(n):
     return {"requests": n, "fetched": n, "consumed": n, "written": n, "skipped": 0}
 
 
+def test_commit_alias_checkpoint_reopen_copy_and_binding(tmp_path):
+    alias = "https://api.github.com/repositories/1062897/commits?per_page=100&page=2"
+    def bound(path, rid="1062897"):
+        return GitHubPageCheckpointV4(path, resource="commits", identity=IDENTITY, initial_url=URL, repository_id=rid)
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir(); b.mkdir()
+    store = bound(a)
+    store.commit_page(url=URL, records=[{}], next_url=alias, stats=stats(1), first_observed_at="2025-01-01T00:00:00Z", origin_run_id=ORIGIN)
+    assert bound(a).load()["next_url"] == alias
+    with pytest.raises(PageCheckpointError): bound(a, "1062898").load()
+    with pytest.raises(PageCheckpointError): GitHubPageCheckpointV4(a, resource="commits", identity=IDENTITY, initial_url=URL).load()
+    store.copy_to(bound(b))
+    resumed = bound(b)
+    resumed.commit_page(url=alias, records=[{}], next_url=None, stats=stats(2), first_observed_at="2025-01-02T00:00:00Z", origin_run_id=ORIGIN)
+    assert bound(b).load()["termination"] == "exhausted"
+
+
 def test_repeated_copy_retains_first_provenance(tmp_path):
     a, b, c = (cp(tmp_path / name) for name in "abc")
     a.commit_page(url=URL, records=[{"id": 1}], next_url=NEXT, stats=stats(1), first_observed_at="2025-01-01T00:00:00Z", origin_run_id=ORIGIN)

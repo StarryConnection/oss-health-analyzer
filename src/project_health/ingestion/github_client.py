@@ -193,9 +193,8 @@ class GitHubClient:
         initial = self._build_url(path, params)
         alias_initial = None
         if pagination_alias is not None:
-            suffix = '/issues/events' if path.endswith('/issues/events') else '/issues' if path.endswith('/issues') else None
-            if (suffix is None or not re.fullmatch(r'/repos/[^/]+/[^/]+' + re.escape(suffix), path)
-                    or not re.fullmatch(r'/repositories/[1-9][0-9]*' + re.escape(suffix), pagination_alias)):
+            match = re.fullmatch(r'/repos/[^/]+/[^/]+(/issues/events|/issues|/commits)', path)
+            if match is None or not re.fullmatch(r'/repositories/[1-9][0-9]*' + re.escape(match[1]), pagination_alias):
                 raise ValueError('invalid pagination alias')
             parts = urlsplit(initial)
             alias_initial = urlunsplit((parts.scheme, parts.netloc, pagination_alias, parts.query, ''))

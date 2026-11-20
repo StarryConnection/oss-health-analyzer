@@ -15,6 +15,51 @@ def link(url):
     return {"Link": f'<{url}>; rel="next"'}
 
 
+def test_commit_numeric_alias_is_bound_and_resumable():
+    client = GitHubClient(base_url="https://api.github.com")
+    path = "/repos/git/git/commits"
+    params = {"per_page": 100, "since": "2025-01-01T00:00:00Z", "until": "2025-02-01T00:00:00Z"}
+    query = "per_page=100&since=2025-01-01T00%3A00%3A00Z&until=2025-02-01T00%3A00%3A00Z"
+    next_url = "https://api.github.com/repositories/1062897/commits?" + query + "&page=2"
+    last = next_url.replace("page=2", "page=3")
+    with patch.object(client, "_request_json", side_effect=[([], {"Link": f'<{next_url}>; rel="next", <{last}>; rel="last"'}), ([], {})]):
+        pages = list(client.stream_pages(path, params=params, pagination_alias="/repositories/1062897/commits"))
+    assert pages[0]["next_url"] == pages[1]["url"] == next_url
+    with patch.object(client, "_request_json", return_value=([], {})):
+        assert list(client.stream_pages(path, params=params, pagination_alias="/repositories/1062897/commits", resume_url=next_url))[0]["url"] == next_url
+    for bad in (next_url.replace("1062897", "1062898"), next_url.replace("/commits?", "/issues?"), next_url.replace("page=2", "page=3"), next_url.replace("per_page=100", "per_page=99")):
+        with patch.object(client, "_request_json", return_value=([], link(bad))):
+            with pytest.raises(GitHubApiError):
+                next(client.stream_pages(path, params=params, pagination_alias="/repositories/1062897/commits"))
+
+
+def test_numeric_alias_interruption_resume_and_downstream_validation(tmp_path):
+    import json
+    from project_health.analytics.resource_provenance import validate_raw_resource_provenance_with_pages
+    from project_health.ingestion.collector import RepositoryCollector
+    from test_public_commit_resume_v4 import Client, commit, req
+
+    class AliasClient(Client):
+        def _request_json(self, url, *, opener=None):
+            self.calls.append(url)
+            item = self.pages.pop(0)
+            if isinstance(item, Exception):
+                raise item
+            records, more = item
+            alias = url.replace('/repos/owner/repo/commits?', '/repositories/42/commits?') + '&page=2'
+            return records, link(alias) if more else {}
+
+    first = RepositoryCollector(AliasClient([([commit(1)], True), GitHubApiError('interrupted')]))
+    with pytest.raises(GitHubApiError):
+        first.collect(req(tmp_path), public_commit_pages=True, page_resume_v2=True)
+    client = AliasClient([([commit(2)], False)])
+    run = RepositoryCollector(client).collect(req(tmp_path), public_commit_pages=True, page_resume_v2=True, resume_commit_run=first.last_run_dir)
+    assert '/repositories/42/commits?' in client.calls[0]
+    manifest = json.loads((run / 'manifest.json').read_text(encoding='utf-8'))
+    assert manifest['status'] == 'partial_failure'
+    assert validate_raw_resource_provenance_with_pages(manifest, run, source_run_id=run.name)[1] == (run / 'commits.jsonl').read_bytes()
+
+
 def test_complete_pages_and_explicit_resume():
     client = GitHubClient(base_url=BASE, token="synthetic-secret")
     with patch.object(client, "_request_json", side_effect=[([{"id": 1}], link(SECOND)), ([{"id": 2}], {})]) as request:

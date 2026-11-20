@@ -18,3 +18,19 @@
 - 当前未执行真实 GitHub 在线采集、真实数据研究或新原生 EXE 验收。所有动态数据均为合成、放在独立验收工作区；不声称远端来源已认证或采集完整。
 
 续传的底层来源验证和历史浏览器证据见 [页续传 v2 链路](github_page_resume_v2_2026-11-17.md)。
+
+## 2026-11-20 真实公开仓库复验与分页修复
+
+选择公开 `github/gitignore`，使用匿名 GET 和 UTC 2026-11-14 单日窗口，每页 2 条。仓库元数据给出数字 ID `1062897`。首次真实提交首页返回 HTTP 200，后续分页地址使用 `/repositories/1062897/commits`。原验证器仅接受仓库名称路径，拒绝该 Link，任务失败且没有形成可复用页。[原始响应与失败记录](../../build/acceptance/align21/public-resume/attempt2/link-probe.txt) · [基线任务](../../build/acceptance/align21/public-resume/attempt2/first.log)
+
+修复把数字路径绑定到任务核对的仓库 ID，保留同源、资源路径、查询值和相邻页面顺序校验。真实 Link 和最初观察时点随检查点保存。新进程从原检查点恢复时，以及下游验证已完成的页链时，都使用同一仓库身份。旧检查点和名称路径仍可读。
+
+修复后首个进程从真实 GitHub 收到 2 条提交并落盘第一页，再受控退出 `73`。新进程重新确认仓库身份，直接请求数字路径的第 2、3 页。最终文件为 3 页、5 条提交，第一页的内容摘要在复制前后一致，重建输出 SHA-256 为 `589c926e1daedbf20b96e621ff37ab906e48dbe148583efdca178c3da8c15c7c`。后半段贡献者采集达到本轮配置的 10 页上限，完整任务失败，处理和指标步骤跳过。累计 30 次匿名 GET，含连通性和选样探测。本轮实证覆盖提交分页续传及文件重建；其余资源的完整采集、多资源中断恢复和月度指标仍需对应证据。[实际请求](../../build/acceptance/align21/public-resume/attempt3/requests.jsonl) · [显式续传](../../build/acceptance/align21/public-resume/attempt3/retry.log) · [页与输出核对](../../build/acceptance/align21/public-resume/attempt3/inspect.log)
+
+合成回归覆盖数字路径、绑定 ID 错误、资源或查询变更、进程中断后恢复和下游页证据重建。完整后端回归 2090 项通过，12 项因系统或权限条件跳过；构建未涉及前端变更。[全量回归](../../build/acceptance/align21/core/full.log)
+
+## 2026-11-21 真实小仓库的下游复验
+
+同一实现以归档公开仓库 `jepler/sufograph`、UTC 2017-07-21 单日窗口再次复验。首次进程收到并保存第 1 页后受控退出 `73`。第二个进程通过普通任务重试入口从第 2 页开始，收到第 3 页后依次访问 Issue、PR、贡献者与 Release 接口。任务内 9 次真实匿名 GET，另有 2 次选样请求。重试进程退出 `0`，任务报告部分成功，规范化、指标和评分阶段执行成功。[请求序列](../../build/acceptance/align21/public-pilot/requests.jsonl) · [任务回执](../../build/acceptance/align21/public-pilot/retry.log)
+
+三个页文件匹配检查点内容摘要，首次与续传后的第一页字节摘要相同。输出 5 条提交，SHA-256 为 `97be69b7147dd40e7e6f0aad645d50c9c99596b71d53033a463167c251bb6847`。五类成果的资源覆盖均为 `incomplete`；月行中的提交数和活跃贡献者数及汇总计数仍为空。该证据覆盖真实五类接口的请求链、一次提交分页的进程重试与下游保守输出。完整五类采集、各类页独立续传、断电和远端列表变化仍是不同的验证条件。[页文件、输出和覆盖核对](../../build/acceptance/align21/public-pilot/inspect.log)

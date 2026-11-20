@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import tempfile
 from typing import Any
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 from .github_client import _origin
 from .platform_collector import (
@@ -118,7 +118,7 @@ class GitHubPageCheckpoint:
     replacement; filesystem access to the run directory must be controlled.
     """
 
-    def __init__(self, run_dir: Path, *, resource: str, identity: str, initial_url: str) -> None:
+    def __init__(self, run_dir: Path, *, resource: str, identity: str, initial_url: str, repository_id: str | None = None) -> None:
         if resource not in _RESOURCES or not isinstance(identity, str) or not re.fullmatch(r"[0-9a-f]{64}", identity):
             raise PageCheckpointError("invalid checkpoint identity")
         if not isinstance(initial_url, str) or _origin(initial_url) is None or not _url_ok(initial_url, initial_url):
@@ -128,6 +128,15 @@ class GitHubPageCheckpoint:
         except (OSError, _ReuseSourceChanged) as exc:
             raise PageCheckpointError("unsafe checkpoint directory") from exc
         self.resource, self.identity, self.initial_url = resource, identity, initial_url
+        self.alias_initial = None
+        if repository_id is not None:
+            parts = urlsplit(initial_url)
+            if (resource != 'commits' or not isinstance(repository_id, str)
+                    or not re.fullmatch(r'[1-9][0-9]*', repository_id)
+                    or _origin(initial_url) != _origin('https://api.github.com')
+                    or not re.fullmatch(r'/repos/[^/]+/[^/]+/commits', parts.path)):
+                raise PageCheckpointError('invalid repository pagination binding')
+            self.alias_initial = urlunsplit((parts.scheme, parts.netloc, f'/repositories/{repository_id}/commits', parts.query, ''))
         self.filename = f"{resource}.pages.index.json"
         self.legacy_filename = f"{resource}.pages.json"
 
@@ -231,13 +240,19 @@ class GitHubPageCheckpoint:
         seen_urls: set[str] = set()
         expected_termination = "ready"
         prior_observed = None
+
+        def valid_url(url: object) -> bool:
+            return _url_ok(url, self.initial_url) or (
+                version == 4 and self.alias_initial is not None and _url_ok(url, self.alias_initial)
+            )
+
         for i, page in enumerate(pages):
             page_keys = {"url", "records", "next_url", "stats"}
             if version in (2, 3, 4):
                 page_keys |= {"consumed", "termination"}
             if version == 4:
                 page_keys |= {"first_observed_at", "source", "origin_run_id"}
-            if not isinstance(page, dict) or set(page) != page_keys or page["url"] != expected_url or not _url_ok(page["url"], self.initial_url) or page["url"] in seen_urls:
+            if not isinstance(page, dict) or set(page) != page_keys or page["url"] != expected_url or not valid_url(page["url"]) or page["url"] in seen_urls:
                 raise PageCheckpointError("invalid checkpoint page chain")
             if version == 4:
                 stamp = page["first_observed_at"]
@@ -257,7 +272,7 @@ class GitHubPageCheckpoint:
             if not isinstance(records, list) or any(not isinstance(record, dict) for record in records):
                 raise PageCheckpointError("invalid checkpoint records")
             if next_url is not None:
-                if not _url_ok(next_url, self.initial_url) or next_url in seen_urls:
+                if not valid_url(next_url) or next_url in seen_urls:
                     raise PageCheckpointError("invalid checkpoint next URL")
                 current_query, next_query = _query(page["url"]), _query(next_url)
                 if current_query is None or next_query is None or int(next_query.get("page", "1")) != int(current_query.get("page", "1")) + 1:
