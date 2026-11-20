@@ -48,6 +48,10 @@
       <button type="button" :disabled="!workspaceValid || historyLoading" @click="loadHistory">{{ historyLoading ? '读取中…' : '刷新历史结果' }}</button>
       <label>按快照编号打开<input v-model.trim="snapshotIdInput" maxlength="32" placeholder="32 位小写十六进制编号"></label>
       <button type="button" :disabled="!workspaceValid || !/^[a-f0-9]{32}$/.test(snapshotIdInput)" @click="openSnapshot(snapshotIdInput)">按编号打开</button>
+      <p>迁移前请先在目标工作区恢复对应的来源资料。</p>
+      <label>选择趋势快照 JSON 文件<input ref="transferInput" type="file" accept=".json,application/json" :disabled="!workspaceValid || transferBusy" @change="selectTransferFile"></label>
+      <button type="button" :disabled="!workspaceValid || !transferFile || transferBusy" @click="importSnapshot">{{ transferBusy ? '处理中…' : '导入趋势快照' }}</button>
+      <p v-if="transferMessage" role="status">{{ transferMessage }}</p>
       <p v-if="historyMessage" role="status">{{ historyMessage }}</p>
       <ul v-if="history.length"><li v-for="item in history" :key="item.snapshot_id">{{ item.created_at }} · {{ item.mode === 'single' ? '单项目' : '多项目' }} · {{ item.snapshot_id }} <button type="button" @click="openSnapshot(item.snapshot_id)">打开</button></li></ul>
     </section>
@@ -55,6 +59,7 @@
       <p v-if="snapshot" role="status">历史快照 {{ snapshot.snapshot_id }} · {{ snapshot.created_at }}。{{ snapshot.verification === 'verified' ? '本次检查时，当前来源摘要及该请求的重算结果与保存结果一致；基期声明未认证。' : '来源或计算规则已变化，或来源不可用；显示的是原保存结果，不能核验当前来源。' }}</p>
       <p v-else>当前表单计算结果，尚未保存为历史快照。</p>
       <button v-if="!snapshot" type="button" :disabled="snapshotBusy || !workspaceValid" @click="saveSnapshot">{{ snapshotBusy ? '保存中…' : '保存结果到当前工作区' }}</button>
+      <button v-if="snapshot" type="button" :disabled="!workspaceValid || transferBusy" @click="downloadSnapshot">备份快照 JSON</button>
       <p v-if="snapshotMessage" role="status">{{ snapshotMessage }}</p>
       <p v-if="results.length > 1">各项目使用同一组声明的基期与参数。</p>
       <p>缺失值或月份之间不可比较时折线断开；断点两侧保留数据点。</p>
@@ -91,7 +96,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import * as echarts from "echarts";
-import { saveFixedTrendSnapshot, listFixedTrendSnapshots, getFixedTrendSnapshot } from "../api.js";
+import { saveFixedTrendSnapshot, listFixedTrendSnapshots, getFixedTrendSnapshot, downloadFixedTrendSnapshot, importFixedTrendSnapshot } from "../api.js";
 import {
   isCommitActivityMetric, usesCommitActivity, COMMIT_ACTIVITY_HELP, DIMENSIONS, METRICS, commitTimeBasisLabel, activeDaysProvenanceLabel, isReleaseTimingMetric,
   RELEASE_TIMING_HELP, isIssueMaintenanceMetric, ISSUE_MAINTENANCE_HELP,
@@ -102,6 +107,7 @@ import ReleaseTimingEvidence from "./ReleaseTimingEvidence.vue";
 import IssueMaintenanceEvidence from "./IssueMaintenanceEvidence.vue";
 import { runFromAnalysisItem, runIdentity } from "../workspace.js";
 import { saveDiagnosticHtmlArtifact } from "../diagnosticReportAction.js";
+import { saveDashboardExport } from "../export.js";
 import { buildTrendSeries, createFixedTrendHtml, createCompareFixedTrendHtml, compareTrendLabel, describeObservedChanges, makeTrendPayload, validateTrendResponse, makeCompareTrendPayload, validateCompareTrendResponse } from "../proposalFixedTrend.js";
 
 const props = defineProps({ workspaceId: { type: String, default: "" }, runs: { type: Array, default: () => [] }, calculateTrend: { type: Function, required: true }, calculateCompare: { type: Function, required: true } });
@@ -114,12 +120,13 @@ const results = ref([]), loading = ref(false), error = ref(""), status = ref("")
 const saving = ref(false), saveMessage = ref("");
 const snapshotIdInput = ref("");
 const snapshot = ref(null), snapshotBusy = ref(false), snapshotMessage = ref(""), history = ref([]), historyLoading = ref(false), historyMessage = ref("");
+const transferFile = ref(null), transferInput = ref(null), transferBusy = ref(false), transferMessage = ref("");
 const workspaceValid = computed(() => /^workspace-[a-f0-9]{64}$/.test(props.workspaceId || ""));
 let currentPayload = null, historyGeneration = 0, historyController = null;
 let generation = 0, controller = null, chart = null, disposed = false;
-function invalidate() { generation++; controller?.abort(); controller = null; loading.value = false; results.value = []; currentPayload = null; snapshot.value = null; snapshotBusy.value = false; snapshotMessage.value = ""; error.value = ""; status.value = ""; saveMessage.value = ""; if (chart) { chart.dispose(); chart = null; } }
+function invalidate() { transferBusy.value = false; generation++; controller?.abort(); controller = null; loading.value = false; results.value = []; currentPayload = null; snapshot.value = null; snapshotBusy.value = false; snapshotMessage.value = ""; error.value = ""; status.value = ""; saveMessage.value = ""; if (chart) { chart.dispose(); chart = null; } }
 watch([form, () => props.workspaceId, () => props.runs], invalidate, { deep: true, flush: "sync" });
-watch(() => props.workspaceId, () => { historyGeneration++; historyController?.abort(); history.value = []; historyMessage.value = ""; historyLoading.value = false; if (workspaceValid.value) void loadHistory(); }, { immediate: true, flush: "sync" });
+watch(() => props.workspaceId, () => { transferFile.value = null; transferBusy.value = false; transferMessage.value = ""; if (transferInput.value) transferInput.value.value = ""; historyGeneration++; historyController?.abort(); history.value = []; historyMessage.value = ""; historyLoading.value = false; if (workspaceValid.value) void loadHistory(); }, { immediate: true, flush: "sync" });
 onBeforeUnmount(() => { disposed = true; historyGeneration++; historyController?.abort(); invalidate(); window.removeEventListener("resize", resizeChart); });
 window.addEventListener("resize", resizeChart);
 function resizeChart() { chart?.resize(); }
@@ -213,6 +220,51 @@ async function openSnapshot(id) {
     await showSnapshot(value, ticket, id);
   } catch { if (ticket === generation && !abort.signal.aborted) error.value = "历史结果读取失败或内容无法核对。"; }
   finally { if (ticket === generation) { loading.value = false; controller = null; } }
+}
+function selectTransferFile(event) {
+  transferFile.value = event.target.files?.[0] || null;
+  transferMessage.value = "";
+}
+async function importSnapshot() {
+  const file = transferFile.value;
+  if (!file || !workspaceValid.value || transferBusy.value) return;
+  if (file.size > 16 * 1024 * 1024) { transferMessage.value = "文件超过 16 MiB，请选择较小的快照文件。"; return; }
+  invalidate();
+  const ticket = generation, workspace = props.workspaceId, abort = new AbortController();
+  controller = abort; transferBusy.value = true; transferMessage.value = "";
+  try {
+    const value = await importFixedTrendSnapshot(workspace, file, { signal: abort.signal });
+    if (ticket !== generation || abort.signal.aborted) return;
+    if (!["imported", "unchanged"].includes(value?.import_status)) throw new Error();
+    await showSnapshot(value, ticket);
+    if (ticket === generation) {
+      transferMessage.value = value.import_status === "imported" ? "快照已导入并打开。" : "该快照已存在，已打开原结果。";
+      transferFile.value = null; if (transferInput.value) transferInput.value.value = "";
+      void loadHistory();
+    }
+  } catch (failure) {
+    if (ticket === generation && !abort.signal.aborted) transferMessage.value = ({
+      "invalid trend snapshot file": "快照文件无效，请检查文件后重试。",
+      "snapshot source is missing or different": "来源资料缺失或不一致，请先恢复对应的来源资料。",
+      "snapshot ID already exists with different content": "快照编号已存在，但内容不同，无法导入。"
+    })[failure.message] || "导入失败或结果无法核对，请检查工作区及权限后刷新历史列表。";
+  } finally { if (ticket === generation) { transferBusy.value = false; controller = null; } }
+}
+async function downloadSnapshot() {
+  if (!snapshot.value || !workspaceValid.value || transferBusy.value) return;
+  const ticket = generation, workspace = props.workspaceId, id = snapshot.value.snapshot_id, abort = new AbortController();
+  controller = abort; transferBusy.value = true; snapshotMessage.value = "";
+  try {
+    const blob = await downloadFixedTrendSnapshot(workspace, id, { signal: abort.signal });
+    const bridge = window.pywebview?.api;
+    const content = bridge ? await blob.text() : blob;
+    if (ticket !== generation || abort.signal.aborted) return;
+    const result = await saveDashboardExport({
+      format: "json", filename: `project-health-trend-${id}.json`, mimeType: "application/json", content,
+    }, { bridge });
+    if (ticket === generation) snapshotMessage.value = result.message;
+  } catch { if (ticket === generation && !abort.signal.aborted) snapshotMessage.value = "备份失败，请检查工作区及权限后重试。"; }
+  finally { if (ticket === generation) { transferBusy.value = false; controller = null; } }
 }
 function projectLabel(index) {
   if (snapshot.value) return compareTrendLabel(index, `${results.value[index]?.source?.repo || "运行身份不可用"} · ${results.value[index]?.source?.source_run_id || ""}`);

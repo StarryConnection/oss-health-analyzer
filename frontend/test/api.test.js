@@ -3,7 +3,7 @@ import { afterEach, test } from "node:test";
 
 import {
   ApiError,
-  saveFixedTrendSnapshot, listFixedTrendSnapshots, getFixedTrendSnapshot,
+  saveFixedTrendSnapshot, listFixedTrendSnapshots, getFixedTrendSnapshot, downloadFixedTrendSnapshot, importFixedTrendSnapshot,
   cancelControlJob,
   createRepositoryAnalysisJob,
   deleteControlInstance,
@@ -684,4 +684,21 @@ test("fixed trend snapshot endpoints use the protected session and forward abort
   assert.deepEqual(JSON.parse(calls[0].options.body), single);
   assert.deepEqual(JSON.parse(calls[1].options.body), compare);
   assert.ok(calls.every(call => call.options.headers["X-Project-Health-Session"] === SESSION_VALUE && call.options.signal));
+});
+
+
+test("trend snapshot transfer preserves original bytes and session", async () => {
+  globalThis.document = documentWithSession(SESSION_VALUE);
+  const calls = [], raw = new Blob([new Uint8Array([123, 32, 34, 120, 34, 58, 49, 125, 10])], { type: "application/json" });
+  globalThis.fetch = async (url, options) => { calls.push({ url, options }); return options.method === "GET" ? { ok: true, status: 200, blob: async () => raw } : jsonResponse({ import_status: "imported" }); };
+  const workspace = "workspace-" + "a".repeat(64), id = "b".repeat(32);
+  const downloaded = await downloadFixedTrendSnapshot(workspace, id);
+  assert.deepEqual(new Uint8Array(await downloaded.arrayBuffer()), new Uint8Array(await raw.arrayBuffer()));
+  await importFixedTrendSnapshot(workspace, raw);
+  assert.equal(calls[0].url, `/api/v1/control/proposal/fixed-trend/snapshots/${id}/file?workspace_id=${workspace}`);
+  assert.equal(calls[0].options.cache, "no-store");
+  assert.equal(calls[1].url, `/api/v1/control/proposal/fixed-trend/snapshots/import?workspace_id=${workspace}`);
+  assert.equal(calls[1].options.body, raw);
+  assert.equal(calls[1].options.headers["Content-Type"], "application/json");
+  assert.ok(calls.every(call => call.options.headers["X-Project-Health-Session"] === SESSION_VALUE));
 });

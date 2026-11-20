@@ -30,6 +30,14 @@ _ID = re.compile(r"^[0-9a-f]{32}$")
 _FIELDS = {"version", "snapshot_id", "created_at", "request", "response", "sha256"}
 
 
+class SnapshotConflict(ValueError):
+    """The destination already holds different content for this snapshot ID."""
+
+
+class SnapshotSourceMismatch(ValueError):
+    """The transferred request and result differ from the target evaluation."""
+
+
 def _json_value(value, depth=0):
     if depth > MAX_DEPTH:
         raise ValueError("snapshot nesting too deep")
@@ -102,8 +110,41 @@ def save_snapshot(workspace_root, request_body, computed_response):
     content = {"version": 1, "snapshot_id": snapshot_id,
                "created_at": datetime.now(timezone.utc).isoformat(),
                "request": request_body, "response": computed_response}
-    digest = hashlib.sha256(_encode(content)).hexdigest()
-    payload = _encode({**content, "sha256": digest})
+    _publish_snapshot(workspace_root, _with_digest(content))
+    return snapshot_id
+
+
+def _with_digest(content):
+    return {**content, "sha256": hashlib.sha256(_encode(content)).hexdigest()}
+
+
+def transfer_snapshot(workspace_root, original, request_body, computed_response):
+    """Publish a validated snapshot after an exact destination replay."""
+    workspace_id = request_body["workspace_id"]
+    if (_encode({**original["request"], "workspace_id": workspace_id}) != _encode(request_body)
+            or _encode({**original["response"], "workspace_id": workspace_id}) != _encode(computed_response)):
+        raise SnapshotSourceMismatch("snapshot differs from the target evaluation")
+    doc = _with_digest({
+        "version": original["version"], "snapshot_id": original["snapshot_id"],
+        "created_at": original["created_at"], "request": request_body, "response": computed_response,
+    })
+    try:
+        _publish_snapshot(workspace_root, doc)
+    except FileExistsError as exc:
+        try:
+            current = load_snapshot(workspace_root, doc["snapshot_id"])
+        except (ValueError, OSError, RuntimeError) as read_exc:
+            raise SnapshotConflict("the destination snapshot cannot be matched") from read_exc
+        if current["sha256"] != doc["sha256"]:
+            raise SnapshotConflict("a different destination snapshot already exists") from exc
+        return doc, "unchanged"
+    return doc, "imported"
+
+
+def _publish_snapshot(workspace_root, doc):
+    snapshot_id = doc["snapshot_id"]
+    _valid_id(snapshot_id)
+    payload = _encode(doc)
     if len(payload) > MAX_SNAPSHOT_BYTES:
         raise ValueError("snapshot too large")
     directory = _directory(workspace_root, create=True)
@@ -123,7 +164,6 @@ def save_snapshot(workspace_root, request_body, computed_response):
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
-    return snapshot_id
 
 
 def load_snapshot(workspace_root, snapshot_id):
@@ -158,16 +198,24 @@ def _load_snapshot(workspace_root, snapshot_id, byte_limit):
             raise ValueError("snapshot changed")
     finally:
         os.close(fd)
+    return decode_snapshot(raw, snapshot_id)
+
+
+def decode_snapshot(raw: bytes, expected_id: str | None = None) -> dict:
+    """Check the bounded snapshot document independently of its storage path."""
+    if type(raw) is not bytes or len(raw) > MAX_SNAPSHOT_BYTES:
+        raise ValueError("invalid snapshot file length")
     try:
         doc = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique,
                          parse_constant=lambda _: (_ for _ in ()).throw(ValueError("invalid number")))
         _json_value(doc)
         if (type(doc) is not dict or set(doc) != _FIELDS or type(doc["version"]) is not int
-                or doc["version"] != 1 or doc["snapshot_id"] != snapshot_id
+                or doc["version"] != 1 or (expected_id is not None and doc["snapshot_id"] != expected_id)
                 or type(doc["request"]) is not dict or type(doc["response"]) is not dict
                 or type(doc["created_at"]) is not str or type(doc["sha256"]) is not str
                 or not re.fullmatch(r"[0-9a-f]{64}", doc["sha256"])):
             raise ValueError("invalid snapshot document")
+        _valid_id(doc["snapshot_id"])
         timestamp = datetime.fromisoformat(doc["created_at"])
         if timestamp.utcoffset() != timezone.utc.utcoffset(None):
             raise ValueError("invalid snapshot time")

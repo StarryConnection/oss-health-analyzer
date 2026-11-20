@@ -312,6 +312,8 @@ Issue/PR 关闭和合并只统计落入本次采集窗口的动作；Issue/PR �
 
 五维评分和固定基期趋势可选平均提交间隔及贡献者留存率。新成果保存间隔样本数、跨月样本数和相邻 UTC 月的作者变化人数。[指标口径与验收](docs/experiments/proposal_commit_activity_2026-11-20.md)
 
+趋势历史可以把已保存的结果备份为 JSON。在另一个工作区恢复对应资料 ZIP 后，应用按原编号导入并核对来源和结果。[迁移说明](docs/experiments/proposal_trend_transfer_2026-11-20.md)
+
 ## 文档导航
 
 - [文档总索引](docs/README.md)

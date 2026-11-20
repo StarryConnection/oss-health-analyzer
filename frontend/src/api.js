@@ -16,7 +16,7 @@ export class ApiError extends Error {
 
 async function requestJson(
   path,
-  { timeoutMs = REQUEST_TIMEOUT_MS, method = "GET", headers = {}, body, signal, cache } = {}
+  { timeoutMs = REQUEST_TIMEOUT_MS, method = "GET", headers = {}, body, signal, cache, responseType = "json" } = {}
 ) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
@@ -40,7 +40,7 @@ async function requestJson(
 
     let payload = null;
     try {
-      payload = await response.json();
+      payload = response.ok && responseType === "blob" ? await response.blob() : await response.json();
     } catch (error) {
       if (error?.name === "AbortError") {
         throw error;
@@ -311,6 +311,14 @@ export function getFixedTrendSnapshot(workspaceId, snapshotId, { signal } = {}) 
   return requestControlJson(`/proposal/fixed-trend/snapshots/${encodeURIComponent(snapshotId)}?${new URLSearchParams({ workspace_id: workspaceId })}`, { signal, timeoutMs: CURATED_OPERATION_TIMEOUT_MS });
 }
 
+export function downloadFixedTrendSnapshot(workspaceId, snapshotId, { signal } = {}) {
+  return requestControlJson(`/proposal/fixed-trend/snapshots/${encodeURIComponent(snapshotId)}/file?${new URLSearchParams({ workspace_id: workspaceId })}`, { signal, cache: "no-store", responseType: "blob" });
+}
+
+export function importFixedTrendSnapshot(workspaceId, file, { signal } = {}) {
+  return requestControlJson(`/proposal/fixed-trend/snapshots/import?${new URLSearchParams({ workspace_id: workspaceId })}`, { method: "POST", rawBody: file, signal, timeoutMs: CURATED_OPERATION_TIMEOUT_MS });
+}
+
 function repositoryRunPath(repositoryId, runId, resource) {
   return (
     "/repositories/" + encodeURIComponent(repositoryId) +
@@ -518,7 +526,7 @@ export function importCuratedResults(previewId) {
   });
 }
 
-async function requestControlJson(path, { method = "GET", payload, timeoutMs = REQUEST_TIMEOUT_MS, signal, cache } = {}) {
+async function requestControlJson(path, { method = "GET", payload, rawBody, timeoutMs = REQUEST_TIMEOUT_MS, signal, cache, responseType } = {}) {
   if (!isSameOriginControlBase()) {
     throw new ApiError(
       "本地控制 API 必须与当前页面同源。请检查前端 API 地址配置。",
@@ -538,11 +546,11 @@ async function requestControlJson(path, { method = "GET", payload, timeoutMs = R
     [CONTROL_SESSION_HEADER]: sessionToken
   };
   let body;
-  if (payload !== undefined) {
+  if (payload !== undefined || rawBody !== undefined) {
     headers["Content-Type"] = "application/json";
-    body = JSON.stringify(payload);
+    body = rawBody !== undefined ? rawBody : JSON.stringify(payload);
   }
-  return requestJson("/control" + path, { method, headers, body, timeoutMs, signal, cache });
+  return requestJson("/control" + path, { method, headers, body, timeoutMs, signal, cache, responseType });
 }
 
 export function isSameOriginControlBase(

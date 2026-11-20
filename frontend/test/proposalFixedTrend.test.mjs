@@ -449,3 +449,25 @@ test("active days use count transformation, day units and consistent evidence", 
   source.activity_days_sha256 = null; source.activity_days_provenance = "unavailable";
   assert.match(createFixedTrendHtml(response.result).content, /无活跃日期证据/);
 });
+
+
+test("late imports cannot display results in a different workspace", async () => {
+  const source = readFileSync(new URL("../src/components/ProposalFixedTrendPanel.vue", import.meta.url), "utf8");
+  const body = source.slice(source.indexOf("async function importSnapshot("), source.indexOf("async function downloadSnapshot("));
+  const makeHarness = new Function("importFixedTrendSnapshot", `
+    let generation = 0, controller = null;
+    const transferFile = { value: { size: 1 } }, transferInput = { value: null }, transferBusy = { value: false }, transferMessage = { value: "" };
+    const workspaceValid = { value: true }, props = { workspaceId: "old" }, shown = [];
+    function invalidate() { generation++; controller?.abort(); controller = null; transferBusy.value = false; }
+    async function showSnapshot(value) { shown.push(value); }
+    function loadHistory() {}
+    ${body}
+    return { importSnapshot, shown, changeWorkspace() { props.workspaceId = "new"; invalidate(); } };
+  `);
+  let finish;
+  const harness = makeHarness(() => new Promise(resolve => { finish = resolve; }));
+  const pending = harness.importSnapshot();
+  harness.changeWorkspace(); finish({ import_status: "imported" });
+  await pending;
+  assert.deepEqual(harness.shown, []);
+});

@@ -41,11 +41,26 @@ def test_cancel_and_invalid_origin_do_not_write(tmp_path):
     assert not calls
 
 
+def test_native_save_preserves_valid_snapshot_bytes(tmp_path):
+    from project_health.application.proposal_trend_snapshots import save_snapshot
+
+    snapshot_id = save_snapshot(tmp_path, {"name": "趋势快照"}, {"score": 0.125})
+    filename = f"project-health-trend-{snapshot_id}.json"
+    source = tmp_path / "data" / "reports" / "proposal_fixed_trend" / (snapshot_id + ".json")
+    target = tmp_path / "中文快照.json"
+    bridge, calls = bridge_for(tmp_path, [str(target)])
+    payload = source.read_bytes()
+    assert bridge.save_report("json", filename, payload.decode("utf-8"))["status"] == "saved"
+    assert calls[0][1]["file_types"] == ("趋势快照 (*.json)",)
+    assert target.read_bytes() == payload
+
+
 @pytest.mark.parametrize("format,filename,content", [
     ("exe", "report.exe", "data"), ("csv", "../outside.csv", "data"),
     ("csv", r"C:\outside.csv", "data"), ("csv", "report.html", "data"),
     ("csv", "report.csv", ""), ("html", "report.html", "x" * (8 * 1024 * 1024 + 1)),
-], ids=["invalid-format", "traversal", "absolute-path", "wrong-extension", "empty", "too-large"])
+    ("json", "report.json", "{}"), ("json", "project-health-trend-" + "a" * 32 + ".json", "{}"),
+], ids=["invalid-format", "traversal", "absolute-path", "wrong-extension", "empty", "too-large", "json-name", "json-content"])
 def test_invalid_payload_is_rejected_before_dialog(tmp_path, format, filename, content):
     bridge, calls = bridge_for(tmp_path, [str(tmp_path / "result.csv")])
     assert bridge.save_report(format, filename, content)["code"] == "invalid_report"

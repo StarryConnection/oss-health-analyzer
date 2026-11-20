@@ -499,11 +499,11 @@ class DesktopBridge:
         return {"status": "selected", "selection_id": selection_id}
 
     def save_report(self, format: str, filename: str, content: str) -> dict[str, str]:
-        """Save CSV/HTML through a native dialog; JavaScript never supplies a path."""
+        """Save a report or validated trend snapshot through the native dialog."""
         if not self._authorized_window():
             return self._failed("unauthorized_origin", "请从本应用窗口操作。")
         if (
-            format not in ("csv", "html")
+            format not in ("csv", "html", "json")
             or not isinstance(filename, str)
             or re.fullmatch(r'[^<>:"/\\|?*\x00-\x1f]{1,180}', filename) is None
             or not filename.endswith("." + format)
@@ -514,7 +514,18 @@ class DesktopBridge:
             payload = content.encode("utf-8")
         except UnicodeError:
             return self._failed("invalid_report", "报告包含无法保存的文字。")
-        if not payload or len(payload) > 8 * 1024 * 1024:
+        file_types = {"csv": "CSV (*.csv)", "html": "HTML (*.html)", "json": "趋势快照 (*.json)"}
+        if format == "json":
+            from project_health.application.proposal_trend_snapshots import decode_snapshot
+
+            match = re.fullmatch(r"project-health-trend-([a-f0-9]{32})\.json", filename)
+            try:
+                if match is None:
+                    raise ValueError("invalid trend snapshot filename")
+                decode_snapshot(payload, match.group(1))
+            except ValueError:
+                return self._failed("invalid_report", "趋势快照文件无效或超过 16 MiB 保存上限。")
+        elif not payload or len(payload) > 8 * 1024 * 1024:
             return self._failed("invalid_report", "报告为空或超过 8 MiB 保存上限。")
         if not self._report_save_lock.acquire(blocking=False):
             return self._failed("report_save_busy", "报告保存窗口已经打开，请先完成或取消。")
@@ -527,7 +538,7 @@ class DesktopBridge:
                     self._webview.FileDialog.SAVE,
                     allow_multiple=False,
                     save_filename=filename,
-                    file_types=("CSV (*.csv)",) if format == "csv" else ("HTML (*.html)",),
+                    file_types=(file_types[format],),
                 )
             except Exception:
                 return self._failed("native_dialog_failed", "无法打开系统保存窗口，请稍后重试。")
