@@ -42,3 +42,17 @@
 ```
 
 示例复用同一指标仅用于说明格式，不是五维指标的研究配置。用户可将成功输出保存到自行选择的新文件；重定向会由终端决定目标文件是否覆盖，请勿指向已有成果。输出含各月指标原值、质量、得分、固定基期、阈值、覆盖和源文件摘要，错误时无 JSON 输出。文件摘要用于识别内容，不构成来源认证。此命令是只读的命令行输出，不提供多项目比较或自动持久化。
+
+## 从指定历史月复算基期
+
+本地命令可从历史成果生成并核验固定基期。历史配置包含 `baseline_id`、`baseline_end`、`runs`、`dimensions`。`runs` 是最多 20 个运行的列表，每项提供绝对目录 `path` 及最多 24 个明确的 `periods`。各维度列出至少一个 `{ "metric": "…", "reverse": false }`，单位和计数变换由系统按指标确定。同一仓库月只计一次，所选历史月份必须达到完整覆盖且不晚于截止月。Issue 队列指标所需的 30 天观察期也须在基期截止前结束。
+
+```powershell
+python -m project_health proposal-history-basis --config .\history.json > .\basis.json
+$basisDigest = (Get-Content .\basis.json -Raw | ConvertFrom-Json).sha256
+python -m project_health proposal-curated-trend --run 'D:\分析工作区\data\curated\owner__repo\run-002' --config .\trend.json --history-config .\history.json --history-sha256 $basisDigest
+```
+
+复算模式的 `trend.json` 仅填写 `start_period`、`end_period`、`allow_imputed`、`stable_threshold`、`fast_decline_threshold`。基期截止月、各指标和边界均由历史配置决定。保留历史配置及生成的 `basis.json`，以同一摘要对照后续结果。来源或参数有变化时，命令会拒绝原摘要。对多个目标运行可分别使用同一份历史配置和摘要。
+
+基期输出记录各仓库月及摘要、时间口径、指标原值和质量。按原尺度计算 IQR，计数经 `ln(1+x)` 后与其他指标共同按各自的 P5/P95 确定参考上下界。合成回归、真实命令退出和时点证据限制见专项记录。页面上的基期字段当前由用户显式填写。[历史复算验收](experiments/proposal_history_basis_2026-11-20.md)

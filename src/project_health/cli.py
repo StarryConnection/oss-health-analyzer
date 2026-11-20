@@ -79,11 +79,19 @@ def build_parser() -> argparse.ArgumentParser:
     proposal_trend.add_argument("--input-file", required=True, type=Path, help="fixed-basis trend input JSON")
     proposal_trend.set_defaults(handler=_proposal_trend_command)
 
+    history_basis = subparsers.add_parser(
+        "proposal-history-basis", help="reproduce a historical trend basis from selected local curated months"
+    )
+    history_basis.add_argument("--config", required=True, type=Path, help="historical runs, months and metric selections JSON")
+    history_basis.set_defaults(handler=_proposal_history_basis_command)
+
     curated_trend = subparsers.add_parser(
         "proposal-curated-trend", help="export a fixed-basis trend from one local curated run as JSON"
     )
     curated_trend.add_argument("--run", required=True, type=Path, help="absolute path of the curated run")
     curated_trend.add_argument("--config", required=True, type=Path, help="fixed-basis trend configuration JSON")
+    curated_trend.add_argument("--history-config", type=Path, help="reproduce the basis from the same historical selection JSON")
+    curated_trend.add_argument("--history-sha256", help="expected digest from proposal-history-basis")
     curated_trend.set_defaults(handler=_proposal_curated_trend_command)
 
     analyze = subparsers.add_parser(
@@ -255,7 +263,19 @@ def _proposal_trend_command(args: argparse.Namespace) -> int:
     return trend_main(["--input-file", str(args.input_file)])
 
 
+def _proposal_history_basis_command(args: argparse.Namespace) -> int:
+    from .analytics.proposal_history_basis import export_history_basis
+
+    return export_history_basis(args.config)
+
+
 def _proposal_curated_trend_command(args: argparse.Namespace) -> int:
+    if args.history_config is not None or args.history_sha256 is not None:
+        if args.history_config is None or args.history_sha256 is None:
+            return _input_error("--history-config and --history-sha256 must be supplied together")
+        from .analytics.proposal_history_basis import export_trend_with_history
+
+        return export_trend_with_history(args.run, args.config, args.history_config, args.history_sha256)
     from .analytics.proposal_curated_trend import export_curated_trend
 
     return export_curated_trend(args.run, args.config)

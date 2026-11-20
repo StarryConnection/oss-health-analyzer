@@ -71,11 +71,46 @@ def reference_bounds(
         return {"source": "batch", "minimum": batch[0], "maximum": batch[-1]}
     if historical_values is None:
         raise ValueError("historical values are required for fewer than five projects")
+    return historical_reference_bounds(historical_values)
+
+
+def historical_reference_bounds(historical_values: Sequence[float]) -> dict[str, float | str]:
+    """Use the historical P5 and P95 regardless of the calibration sample size."""
     history = _values(historical_values, "historical_values")
     if len(history) < 2:
         raise ValueError("at least two historical values are required")
     return {"source": "historical", "minimum": _percentile(history, 0.05),
             "maximum": _percentile(history, 0.95)}
+
+
+def _impute(value: int | float | None) -> tuple[float | None, float, str]:
+    original = None if value is None else _finite(value, "value")
+    if original is None:
+        return None, 0.0, "missing_filled_zero"
+    if original < 0:
+        return original, 0.0, "negative_filled_zero"
+    return original, max(0.0, original), "observed"
+
+
+def _transform(filled: float, lower: float, upper: float, count_metric: bool) -> tuple[float, float]:
+    clipped = min(max(filled, lower), upper)
+    return clipped, math.log1p(clipped) if count_metric else clipped
+
+
+def fit_historical_metric(values: Sequence[int | float | None], *, count_metric: bool) -> tuple[dict, list[dict]]:
+    """Freeze clipping and reference parameters and retain calibration quality."""
+    if not isinstance(count_metric, bool):
+        raise ValueError("count_metric must be boolean")
+    filled = [_impute(value) for value in values]
+    lower, upper = iqr_fences([item[1] for item in filled])
+    observations = []
+    for original, value, quality in filled:
+        clipped, transformed = _transform(value, lower, upper, count_metric)
+        observations.append({"original": original, "quality": quality, "filled": value,
+                             "clipped": clipped, "transformed": transformed})
+    bounds = historical_reference_bounds([item["transformed"] for item in observations])
+    return {"iqr_lower": lower, "iqr_upper": upper, "reference_min": bounds["minimum"],
+            "reference_max": bounds["maximum"]}, observations
 
 
 def normalize_batch(
@@ -102,10 +137,9 @@ def normalize_batch(
     for project, value in observations.items():
         if not isinstance(project, str) or not project:
             raise ValueError("project IDs must be nonempty strings")
-        filled.append(max(0.0, _finite(value, "value")) if value is not None else 0.0)
+        filled.append(_impute(value)[1])
     lower, upper = iqr_fences(filled)
-    clipped = [min(max(value, lower), upper) for value in filled]
-    transformed = [math.log1p(value) for value in clipped] if count_metric else clipped
+    transformed = [_transform(value, lower, upper, count_metric)[1] for value in filled]
     reference = reference_bounds(transformed, historical_values=historical_values)
     if reference["source"] == "historical":
         if not isinstance(historical_baseline_id, str) or not historical_baseline_id.strip():
@@ -155,13 +189,8 @@ def normalize_observation(
     if lower > upper or upper < 0 or minimum < 0 or minimum > maximum:
         raise ValueError("invalid IQR fences or reference bounds")
 
-    original = None if value is None else _finite(value, "value")
-    quality = "missing_filled_zero" if original is None else (
-        "negative_filled_zero" if original < 0 else "observed"
-    )
-    filled = max(0.0, original) if original is not None else 0.0
-    clipped = min(max(filled, lower), upper)
-    transformed = math.log1p(clipped) if count_metric else clipped
+    original, filled, quality = _impute(value)
+    clipped, transformed = _transform(filled, lower, upper, count_metric)
 
     score = None
     if minimum < maximum:
