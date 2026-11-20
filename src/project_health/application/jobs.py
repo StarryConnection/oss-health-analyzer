@@ -1425,6 +1425,8 @@ def preview_retry_resource_reuse(store: JobStore, job_id: str, raw_root: Path) -
                         raise ValueError("source identity mismatch")
                     descriptor.update(since=plan.since.isoformat(), until=plan.until.isoformat(),
                                       per_page=plan.per_page, max_pages=plan.max_pages)
+                    if plan.platform == "github" and not plan.page_resume_v2:
+                        descriptor["release_page_policy"] = "exhaust"
                     observed = _inspect_resource_file(source["run_dir"], filename, None)
                     decision = evaluate_resource_reuse(
                         source_manifest, source_run_id=source["run_id"], resource=resource,

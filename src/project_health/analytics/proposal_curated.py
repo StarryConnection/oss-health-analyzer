@@ -18,6 +18,7 @@ from project_health.analytics.coverage import build_coverage
 from project_health.analytics.proposal_ahp import DIMENSIONS
 from project_health.application.curated_import import _read_source_file, _validate_metrics_run
 from project_health.ingestion.platform_collector import _safe_existing_path
+from .release_timing import RELEASE_TIMING_METRICS, validate_release_timing
 
 # These units follow the existing curated metric export contract.
 _METRICS = {
@@ -26,6 +27,7 @@ _METRICS = {
     "pr_merge_rate": "ratio", "active_contributor_count": "count", "release_count": "count",
     "issue_closed_duration_sample_count": "count", "issue_closed_median_days": "days",
     "pr_merged_duration_sample_count": "count", "pr_merged_median_days": "days",
+    "days_since_latest_release": "days", "latest_release_interval_days": "days",
 }
 
 
@@ -55,9 +57,12 @@ def _commit_time_basis(summary: Mapping[str, Any]) -> str:
         raise ProposalCuratedError("commit time basis conflict")
     return basis
 
-def _metric_value(row: Mapping[str, Any], metric: str, active_days: Mapping[str, int | None] | None = None) -> int | float | None:
+def _metric_value(row: Mapping[str, Any], metric: str, active_days: Mapping[str, int | None] | None = None,
+                  release_timing: Mapping[str, Mapping[str, Any]] | None = None) -> int | float | None:
     if metric == "active_development_days":
         return None if active_days is None else active_days.get(row["period"])
+    if metric in RELEASE_TIMING_METRICS:
+        return None if release_timing is None else release_timing[row["period"]][metric]
     if metric != "commit_frequency_per_day":
         return row[metric]
     count = row["commit_count"]
@@ -119,8 +124,10 @@ def build_proposal_batch(
         specs[name] = {"metrics": [dict(entry, metric=choice["metric"], unit=choice["unit"]) for entry, choice in zip(built, chosen)]} if multi else built[0]
         selections[name] = {"metrics": chosen} if multi else chosen[0]
     uses_days = any(any(choice["metric"] == "active_development_days" for choice in (selection["metrics"] if "metrics" in selection else [selection])) for selection in selections.values())
+    uses_release_timing = any(any(choice["metric"] in RELEASE_TIMING_METRICS for choice in (selection["metrics"] if "metrics" in selection else [selection])) for selection in selections.values())
     uses_commits = uses_days or any(any(choice["metric"] in {"commit_count", "commit_frequency_per_day"} for choice in (selection["metrics"] if "metrics" in selection else [selection])) for selection in selections.values())
     common_commit_basis = None
+    common_release_basis = None
     sources = {}
     seen = set()
     seen_paths: dict[str, set[str]] = {}
@@ -136,6 +143,7 @@ def build_proposal_batch(
                                                   expected_run_id=directory.name,
                                                   expected_repository_dir=directory.parent.name)
             coverage = build_coverage(summary, rows, start_period=period, end_period=period)
+            release_timing = validate_release_timing(summary, rows) if uses_release_timing else None
             if uses_days:
                 from .active_days_source import read_active_days
                 active_days, days_token = read_active_days(directory, summary_bytes, metrics_bytes, summary, rows)
@@ -163,13 +171,18 @@ def build_proposal_batch(
             if common_commit_basis is not None and basis != common_commit_basis:
                 raise ProposalCuratedError("commit time basis mismatch")
             common_commit_basis = basis
+        if release_timing is not None:
+            release_basis = summary["release_timing"]["basis"]
+            if common_release_basis is not None and release_basis != common_release_basis:
+                raise ProposalCuratedError("release time basis mismatch")
+            common_release_basis = release_basis
         for name in DIMENSIONS:
             entries = specs[name].get("metrics")
             if entries is None:
-                specs[name]["observations"][project] = _metric_value(selected[0], selections[name]["metric"], active_days)
+                specs[name]["observations"][project] = _metric_value(selected[0], selections[name]["metric"], active_days, release_timing)
             else:
                 for entry in entries:
-                    entry["observations"][project] = _metric_value(selected[0], entry["metric"], active_days)
+                    entry["observations"][project] = _metric_value(selected[0], entry["metric"], active_days, release_timing)
         snapshots.append((directory, summary_fingerprint, hashlib.sha256(summary_bytes).digest(),
                           metrics_fingerprint, hashlib.sha256(metrics_bytes).digest(), days_token))
         sources[project] = {
@@ -184,6 +197,11 @@ def build_proposal_batch(
         if uses_days:
             sources[project]["activity_days_sha256"] = days_token[1] if days_token else None
             sources[project]["activity_days_provenance"] = "producer_recorded_unverified" if days_token else "unavailable"
+        if uses_release_timing:
+            sources[project]["release_timing"] = None if release_timing is None else {
+                **{key: summary["release_timing"][key] for key in ("basis", "observed_at", "history_sha256")},
+                **release_timing[period],
+            }
     # Re-read all inputs after building the batch, including the earliest run.
     # This detects ordinary changes, not adversarial change-and-restore races or
     # an atomic snapshot across independent files/projects.
@@ -215,4 +233,6 @@ def build_proposal_batch(
         result["limitations"].append("commit_frequency_per_day is derived from the same monthly commit_count divided by UTC calendar days, not an independent observation.")
     if uses_days:
         result["limitations"].append("Active development days are producer-recorded UTC commit dates; their digest does not authenticate origin or independently verify the count.")
+    if uses_release_timing:
+        result["limitations"].append("Release timing describes the releases visible when collected and does not recover releases that were hidden or deleted.")
     return result

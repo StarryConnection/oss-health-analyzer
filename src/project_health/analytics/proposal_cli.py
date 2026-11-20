@@ -16,7 +16,7 @@ from typing import Any
 
 from .proposal_ahp import DIMENSIONS
 from .proposal_health import score_dimensions, score_normalized_batches
-from .proposal_normalization import _values, normalize_batch
+from .proposal_normalization import MAX_DIMENSION_METRICS, _values, normalize_batch
 
 
 def evaluate_batch(data: Mapping[str, Any]) -> dict[str, Any]:
@@ -63,7 +63,7 @@ def _evaluate_multimetric(data: Mapping[str, Any]) -> dict[str, Any]:
         spec = data["dimensions"][name]
         multi = isinstance(spec, Mapping) and set(spec) == {"metrics"}
         items = spec["metrics"] if multi else [spec]
-        if not isinstance(items, list) or not 1 <= len(items) <= 15:
+        if not isinstance(items, list) or not 1 <= len(items) <= MAX_DIMENSION_METRICS:
             raise ValueError(f"invalid dimension input: {name}")
         entries = []
         seen = set()

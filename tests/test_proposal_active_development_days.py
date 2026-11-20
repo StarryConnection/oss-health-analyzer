@@ -73,7 +73,7 @@ def test_old_run_without_days_remains_missing_and_is_marked(tmp_path, monkeypatc
     assert result['source']['activity_days_provenance'] == 'unavailable'
 
 
-def test_fifteen_metrics_fit_one_fixed_trend_dimension(tmp_path, monkeypatch):
+def test_all_curated_metrics_fit_one_fixed_trend_dimension(tmp_path, monkeypatch):
     from project_health.analytics.proposal_curated import _METRICS
     monkeypatch.setenv('API_DATA_BACKEND', 'files')
     make_run(tmp_path)
@@ -83,10 +83,10 @@ def test_fifteen_metrics_fit_one_fixed_trend_dimension(tmp_path, monkeypatch):
                           'run_id': 'run-001'}, start_period='2026-02', end_period='2026-02', baseline_end='2026-01')
     template = trend['dimensions']['DA'][0]
     trend['dimensions']['DA'] = [{**template, 'metric': name} for name in _METRICS]
-    assert len(trend['dimensions']['DA']) == 15
+    assert len(trend['dimensions']['DA']) == 17
     response = client.post('/api/v1/control/proposal/fixed-trend', json=trend, headers=headers())
     assert response.status_code == 200, response.text
-    assert len(response.json()['result']['months'][0]['metrics']['DA']) == 15
+    assert len(response.json()['result']['months'][0]['metrics']['DA']) == 17
 
 
 def test_active_day_extension_change_during_trend_read_is_rejected(tmp_path, monkeypatch):

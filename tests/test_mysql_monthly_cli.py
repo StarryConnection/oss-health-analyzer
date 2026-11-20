@@ -28,7 +28,10 @@ def test_month_command_distinguishes_empty_unknown_and_unimported(monkeypatch, c
     )
     monkeypatch.setattr(
         mysql_monthly_store, "get_file",
-        lambda key, run, path: b'{"commit_count":null}\n' if path == "metrics/months/2026-02/metrics.jsonl" else None,
+        lambda key, run, path: {
+            "metrics/months/2026-02/metrics.jsonl": b'{"commit_count":null}\n',
+            "metrics/summary.json": b'{"period_count":1}',
+        }.get(path),
     )
 
     def read(layer, month, resource, run=RUN):

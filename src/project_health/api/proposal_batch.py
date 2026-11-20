@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, Strict
 from starlette.concurrency import run_in_threadpool
 
 from project_health.analytics.proposal_curated_cli import evaluate_curated_config
+from project_health.analytics.proposal_curated import _METRICS
 from project_health.api import data_access
 from project_health.api.context import current_project_root
 from project_health.api.curated import CuratedDataError, _safe_component
@@ -62,7 +63,7 @@ class DimensionSelection(BaseModel):
 
 class MultiDimensionSelection(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    metrics: Annotated[list[DimensionSelection], Field(min_length=1, max_length=15)]
+    metrics: Annotated[list[DimensionSelection], Field(min_length=1, max_length=len(_METRICS))]
 
     @model_validator(mode="after")
     def unique_metrics(self):

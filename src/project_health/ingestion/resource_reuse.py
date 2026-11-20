@@ -79,6 +79,7 @@ def build_request_descriptor(
     per_page: int,
     max_pages: int,
     format_version: int,
+    release_page_policy: str | None = None,
 ) -> dict[str, Any]:
     """Build the strict, secret-free descriptor used for a resource fingerprint.
 
@@ -111,6 +112,8 @@ def build_request_descriptor(
         "max_pages": max_pages,
         "format_version": format_version,
     }
+    if release_page_policy is not None:
+        descriptor["release_page_policy"] = release_page_policy
     return validate_request_descriptor(descriptor)
 
 
@@ -120,9 +123,9 @@ def validate_request_descriptor(value: object) -> dict[str, Any]:
     if not isinstance(value, Mapping):
         raise ResourceReuseContractError("request_parameters_invalid")
     keys = set(value)
-    if keys - REQUEST_FIELDS:
+    if keys - (REQUEST_FIELDS | {"release_page_policy"}):
         raise ResourceReuseContractError("request_parameters_unknown")
-    if keys != REQUEST_FIELDS:
+    if not REQUEST_FIELDS <= keys:
         raise ResourceReuseContractError("request_parameters_invalid")
     if not _exact_integer(value.get("schema_version"), CONTRACT_VERSION):
         raise ResourceReuseContractError("request_contract_unsupported")
@@ -130,6 +133,8 @@ def validate_request_descriptor(value: object) -> dict[str, Any]:
     platform = value.get("platform")
     if platform not in PLATFORMS:
         raise ResourceReuseContractError("request_parameters_invalid")
+    if "release_page_policy" in value and (platform != "github" or value["release_page_policy"] != "exhaust"):
+        raise ResourceReuseContractError("request_parameters_unsupported")
     try:
         instance_url = normalize_instance_url(value.get("instance_url"))
     except (TypeError, ValueError) as exc:
@@ -194,6 +199,7 @@ def validate_request_descriptor(value: object) -> dict[str, Any]:
         "per_page": per_page,
         "max_pages": max_pages,
         "format_version": expected_format,
+        **({"release_page_policy": "exhaust"} if "release_page_policy" in value else {}),
     }
 
 
@@ -530,7 +536,7 @@ def _resource_semantics(request: Mapping[str, Any], resource: str) -> dict[str, 
             early_stop = "created_at>=end_exclusive"
         elif resource == "releases":
             timestamps = ["published_at", "created_at"]
-            early_stop = "timestamp<start"
+            early_stop = None if request.get("release_page_policy") == "exhaust" else "timestamp<start"
         else:
             timestamps, early_stop = [], None
         return {

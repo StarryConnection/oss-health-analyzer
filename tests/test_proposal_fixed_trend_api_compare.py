@@ -78,3 +78,27 @@ def test_compare_rejects_mixed_and_unknown_commit_time(tmp_path, monkeypatch):
     add_source(_make_v1_run(tmp_path, repo="example/r2"))
     body["projects"][0]["repo"] = "r2"
     assert client.post(URL, json=body, headers=headers()).status_code == 400
+
+
+def test_compare_release_basis_mismatch_and_missing_evidence(tmp_path, monkeypatch):
+    import project_health.api.proposal_fixed_trend as api
+
+    client, _, body = setup_comparison(tmp_path, monkeypatch)
+    for values in body["dimensions"].values():
+        values[0]["metric"] = "days_since_latest_release"
+    bases = {"a": "published_at", "b": "released_at"}
+
+    def evaluate(item, _root):
+        project = item.project
+        basis = bases[project.project_id]
+        return {"project_id": project.project_id, "result": {"source": {
+            "repo": f"{project.owner}/{project.repo}", "repository_identity": None,
+            "release_timing": {"basis": basis} if basis else None,
+        }}}
+
+    monkeypatch.setattr(api, "_evaluate_in_workspace", evaluate)
+    assert client.post(URL, json=body, headers=headers()).status_code == 400
+    bases["b"] = None
+    assert client.post(URL, json=body, headers=headers()).status_code == 200
+    bases["b"] = "published_at"
+    assert client.post(URL, json=body, headers=headers()).status_code == 200

@@ -197,9 +197,10 @@ def test_v1_collector_pipeline_three_month_fact_and_sparse_unknown_boundaries(
     summary_path = curated / "summary.json"
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
     if not known_source:
-        # Simulate a historical summary without source metadata or its newer sidecar.
+        # Simulate a historical summary from before source-bound evidence was produced.
         (curated / "activity-days.json").unlink()
         del summary["source"]
+        del summary["release_timing"]
         summary_path.write_text(json.dumps(summary), encoding="utf-8")
     config = Path(__file__).resolve().parents[1] / "config/health_models.json"
     for model in ("baseline-v1", "calibrated-v1"):

@@ -30,6 +30,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from project_health.commit_time import COMMITTED_TIME, COMMITTED_TIME_FIELDS, LEGACY_COMMIT_TIME
 from .platform_window import window_parameters
+from .release_history import ReleaseHistoryCollector
 from .resource_reuse import (
     ResourceReuseContractError,
     build_request_descriptor,
@@ -920,6 +921,16 @@ def collect_platform_repository(
             manifest["resources"][resource] = stats
             if stats["status"] == "complete" and request_descriptor is not None:
                 file_evidence = _measure_written_resource(storage.run_dir / filename)
+                if resource == "releases" and stats["end_reached"]:
+                    history = ReleaseHistoryCollector(platform, stats["snapshot_at"])
+                    for record in records:
+                        history.add(record)
+                    block = history.finish(
+                        repo=identity["path"], run_id=storage.run_dir.name, identity=identity,
+                        pages=stats["pages"], releases_sha256=file_evidence["sha256"],
+                    )
+                    if block is not None:
+                        manifest["release_history"] = block
                 resource_proofs[resource] = build_resource_proof(
                     request_descriptor,
                     resource,

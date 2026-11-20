@@ -25,6 +25,7 @@
             <label>历史值（逗号或空格分隔）<input v-model="entry.history" :required="form.selected.length > 0 && form.selected.length < 5"></label>
           </div>
           <p v-if="entry.metric === 'active_development_days'">活跃开发天数来自处理时记录的活跃提交 UTC 日期数；旧成果缺该证据为未知，启用缺失补零时会标记且可能影响评分。摘要不认证来源。</p>
+          <p v-if="isReleaseTimingMetric(entry.metric)">{{ RELEASE_TIMING_HELP }}</p>
           <button type="button" :disabled="form.dimensions[dimension.key].length === 1" :aria-label="`删除 ${dimension.key} 的指标 ${index + 1}`" @click="removeMetric(dimension.key, index)">删除指标</button>
         </fieldset>
         <button type="button" :disabled="form.dimensions[dimension.key].length >= METRICS.length" :aria-label="`为 ${dimension.key} 添加指标`" @click="addMetric(dimension.key)">添加指标</button>
@@ -45,6 +46,7 @@
           <h4>{{ key }} · 等权维度得分 {{ number(project.value.dimensions?.[key]?.score) }}</h4>
           <ul><li v-for="item in projectMetrics(project.value.dimensions?.[key], result.data, key)" :key="item.metric">{{ metricLabel(item.metric) }}：原值 {{ number(item.normalization?.original) }}，质量 {{ quality(item.normalization?.quality) }}，得分 {{ number(item.normalization?.score) }}<span v-if="item.normalization?.unavailable_reason">（{{ reasonText(item.normalization.unavailable_reason) }}）</span></li></ul>
         </div>
+        <ReleaseTimingEvidence v-if="result.data.sources?.[project.id]?.release_timing !== undefined" :evidence="result.data.sources[project.id].release_timing" />
         <details><summary>来源证据</summary><p>仓库：{{ result.data.sources?.[project.id]?.repo }}；运行：{{ result.data.sources?.[project.id]?.source_run_id }}；月份覆盖：{{ result.data.sources?.[project.id]?.period_coverage?.status }}。</p><p v-if="commitTimeBasisLabel(result.data.sources?.[project.id]?.commit_time_basis)">提交时间口径：{{ commitTimeBasisLabel(result.data.sources[project.id].commit_time_basis) }}。历史基期提交时间口径未知，尚未核验，不能认定与当前成果一致。</p><p v-if="result.data.sources?.[project.id]?.activity_days_provenance">活跃日期摘要：{{ result.data.sources[project.id].activity_days_sha256 || '不可用' }}；来源状态：{{ activeDaysProvenanceLabel(result.data.sources[project.id].activity_days_provenance) }}。摘要不认证来源。</p><p>完整覆盖仅表示所选来源证据满足检查，不代表评分准确。</p><p>摘要 SHA-256：{{ result.data.sources?.[project.id]?.summary_sha256 }}；指标 SHA-256：{{ result.data.sources?.[project.id]?.metrics_sha256 }}</p><ul><li v-for="(limitation, index) in result.data.sources?.[project.id]?.limitations || []" :key="index">{{ limitation.code }} {{ limitation.resource || '' }}</li></ul></details>
       </article>
     </div>
@@ -53,7 +55,8 @@
 <script setup>
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import HealthRadar from "./HealthRadar.vue";
-import { DIMENSIONS, METRICS, makePayload, validateResponse, commitTimeBasisLabel, activeDaysProvenanceLabel } from "../proposalBatch.js";
+import ReleaseTimingEvidence from "./ReleaseTimingEvidence.vue";
+import { DIMENSIONS, METRICS, makePayload, validateResponse, commitTimeBasisLabel, activeDaysProvenanceLabel, isReleaseTimingMetric, RELEASE_TIMING_HELP } from "../proposalBatch.js";
 import { runFromAnalysisItem, runIdentity } from "../workspace.js";
 
 const props = defineProps({ workspaceId: { type: String, default: "" }, runs: { type: Array, default: () => [] }, calculateBatch: { type: Function, required: true } });
@@ -103,6 +106,7 @@ function limitationText(value) {
     "Each dimension uses exactly one caller-selected metric; multiple metrics are not implemented.": "每个维度仅使用一个所选指标，尚未实现多指标组合。",
     "Full source coverage does not establish metric suitability or score accuracy.": "来源覆盖完整不代表指标适用或评分准确。",
     "Historical renames across legacy and platform identities cannot be verified from path alone.": "仅凭路径无法核实旧成果与平台身份之间的历史更名。",
+    "Release timing describes the releases visible when collected and does not recover releases that were hidden or deleted.": "发布时间只反映采集时可见的发布，无法还原隐藏或已删除的版本。",
     "Rechecks do not guarantee an atomic multi-file or multi-project snapshot.": "重新检查不保证多个文件和项目构成同一时刻的快照。"
   };
   return translations[value] || "还有未识别的限制，请查看原始评分结果。";

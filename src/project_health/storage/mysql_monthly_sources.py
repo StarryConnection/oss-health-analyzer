@@ -7,6 +7,8 @@ from pathlib import Path
 
 from project_health.analytics.active_development_days import validate_active_days
 from project_health.analytics.coverage import build_coverage
+from project_health.analytics.release_timing import build_release_timing, validate_release_timing
+from project_health.ingestion.release_history import validate_release_history
 from project_health.platforms import validate_repository_identity
 from project_health.storage.monthly_partitions import (
     PartitionError, _check_path, _read_index, _read_partition, create_monthly_projection,
@@ -108,6 +110,17 @@ def prepare_bundle(raw_run: Path, processed_run: Path, curated_run: Path, stagin
         raise PartitionError("curated metadata changed")
     rows = [_loads(line) for line in metrics_bytes.splitlines()]
     coverage = build_coverage(summary, rows)
+    if validate_release_timing(summary, rows) is not None:
+        processed_index = indexes["processed"]
+        processed_meta = processed_index["source_metadata"]
+        history = validate_release_history(
+            manifest.get("release_history"), repo=repo, run_id=run_id, repository_identity=identity,
+        )
+        if (raw_index["resources"].get("releases", {}).get("sha256") != history["releases_sha256"]
+                or processed_meta.get("release_history") != history
+                or processed_meta.get("release_history_processed_sha256") != processed_index["source_sha256"]["releases.jsonl"]
+                or build_release_timing(rows, history) != summary["release_timing"]):
+            raise PartitionError("release timing differs from the stored source")
     for name, data in (("summary.json", summary_bytes), ("metrics.jsonl", metrics_bytes)):
         (staging / "metrics" / name).write_bytes(data)
         expected_hashes[f"metrics/{name}"] = _sha(data)

@@ -19,7 +19,7 @@ from typing import Any
 from .proposal_ahp import DIMENSIONS
 from .proposal_cli import _unique_object
 from .proposal_health import classify_trend, high_risk_marker, score_dimensions
-from .proposal_normalization import normalize_observation
+from .proposal_normalization import MAX_DIMENSION_METRICS, normalize_observation
 
 
 def _month(value: Any) -> int:
@@ -56,8 +56,8 @@ def evaluate_fixed_trend(data: Mapping[str, Any]) -> dict[str, Any]:
     specs: dict[str, list[dict[str, Any]]] = {}
     for name in DIMENSIONS:
         items = dimensions[name]
-        if not isinstance(items, list) or not 1 <= len(items) <= 15:
-            raise ValueError("one to fifteen metrics are required per dimension")
+        if not isinstance(items, list) or not 1 <= len(items) <= MAX_DIMENSION_METRICS:
+            raise ValueError(f"one to {MAX_DIMENSION_METRICS} metrics are required per dimension")
         if any(not isinstance(item, Mapping) or set(item) != required for item in items):
             raise ValueError("invalid frozen metric parameters")
         if any(not isinstance(item["metric"], str) or not item["metric"].strip()

@@ -156,3 +156,19 @@ def test_reads_each_source_twice_for_multiple_months(tmp_path, monkeypatch):
     body.pop("workspace_id"); body.pop("project")
     assert len(evaluate_curated_trend(run, body)["months"]) == 2
     assert calls == ["summary.json", "metrics.jsonl", "summary.json", "metrics.jsonl"]
+
+
+def test_missing_release_timing_in_trend_preserves_unknown(tmp_path):
+    run = _make_v1_run(tmp_path, repo="example/a")
+    add_source(run)
+    body = request("workspace-" + "0" * 64)
+    body.pop("workspace_id"); body.pop("project")
+    body["dimensions"]["RM"][0]["metric"] = "days_since_latest_release"
+    body["allow_imputed"] = False
+    result = evaluate_curated_trend(run, body)
+    assert result["source"]["release_timing"] is None
+    assert result["metric_units"]["RM"]["days_since_latest_release"] == "days"
+    assert result["basis"]["dimensions"]["RM"][0]["count_metric"] is False
+    for month in result["months"]:
+        assert month["metrics"]["RM"][0]["normalization"]["original"] is None
+        assert month["score"] is None

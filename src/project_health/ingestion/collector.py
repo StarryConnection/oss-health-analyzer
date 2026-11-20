@@ -13,6 +13,7 @@ from typing import Any
 from urllib.parse import quote
 
 from .github_client import GitHubApiError, GitHubClient
+from .release_history import ReleaseHistoryCollector
 from .github_page_checkpoint import GitHubPageCheckpointV4, PageCheckpointError
 from .github_commit_page_rebuild import build_public_commit_request, rebuild_commit_pages
 from .platform_collector import (
@@ -157,7 +158,10 @@ class RepositoryCollector:
             repository_detail = self.client.get_json(
                 f"/repos/{quote(request.owner, safe='')}/{quote(request.repository_name, safe='')}"
             )
-            request_descriptor, descriptor_error = self._reuse_descriptor(request, repository_detail)
+            release_exhaust = not public_commit_pages
+            request_descriptor, descriptor_error = self._reuse_descriptor(
+                request, repository_detail, release_exhaust=release_exhaust,
+            )
             if public_commit_pages:
                 if request_descriptor is None or repository_detail.get("private") is not False:
                     raise GitHubApiError("commit page mode requires a verified public repository")
@@ -254,6 +258,8 @@ class RepositoryCollector:
                     if cancel_requested is not None and cancel_requested():
                         raise GitHubApiError("GitHub collection cancelled")
 
+                history = (ReleaseHistoryCollector("github", stats["snapshot_at"])
+                           if resource == "releases" and release_exhaust and request_descriptor is not None else None)
                 try:
                     if public_commit_pages and resource == "commits":
                         raw, evidence = self._public_commit_pages(request, repository_detail, storage.run_dir, resume_commit_run, cancel_requested)
@@ -263,7 +269,11 @@ class RepositoryCollector:
                         manifest["resource_provenance"]["resources"][resource] = evidence["provenance"]
                     else:
                         raw_records = self._records_for(resource, request, on_page)
-                        filtered_records = self._filter_records(resource, raw_records, request, stats)
+                        if history is not None:
+                            raw_records = _observe_releases(raw_records, history)
+                        filtered_records = self._filter_records(
+                            resource, raw_records, request, stats, release_exhaust=release_exhaust,
+                        )
                     stats["written"] = storage.write_jsonl(filename, filtered_records)
                 except Exception:
                     stats["written"] = stats.get("accepted", 0)
@@ -277,6 +287,13 @@ class RepositoryCollector:
                 manifest["resources"][resource] = _public_stats(stats)
                 if request_descriptor is not None and not page_resume_v2 and not (public_commit_pages and resource == "commits"):
                     file_evidence = _measure_written_resource(storage.run_dir / filename)
+                    if history is not None:
+                        history_block = history.finish(
+                            repo=request.repo, run_id=storage.run_dir.name, identity=None,
+                            pages=stats["requests"], releases_sha256=file_evidence["sha256"],
+                        )
+                        if history_block is not None:
+                            manifest["release_history"] = history_block
                     resource_proofs[resource] = build_resource_proof(
                         request_descriptor,
                         resource,
@@ -382,6 +399,7 @@ class RepositoryCollector:
         self,
         request: CollectionRequest,
         repository_detail: object,
+        *, release_exhaust: bool = True,
     ) -> tuple[dict[str, Any] | None, str | None]:
         if not isinstance(repository_detail, Mapping):
             raise GitHubApiError("GitHub repository metadata response is invalid")
@@ -421,6 +439,7 @@ class RepositoryCollector:
                 per_page=request.per_page,
                 max_pages=request.max_pages,
                 format_version=1,
+                **({"release_page_policy": "exhaust"} if release_exhaust else {}),
             )
         except ResourceReuseContractError as exc:
             return None, exc.reason_code
@@ -487,6 +506,8 @@ class RepositoryCollector:
         records: Iterator[dict[str, Any]],
         request: CollectionRequest,
         stats: dict[str, Any],
+        *,
+        release_exhaust: bool = False,
     ) -> Iterator[dict[str, Any]]:
         for record in records:
             stats["fetched"] += 1
@@ -509,7 +530,7 @@ class RepositoryCollector:
                         # Ascending pages: everything after the window end is newer.
                         if timestamp >= request.window_end:
                             return
-                    elif resource in {"pull_requests", "releases"}:
+                    elif resource == "pull_requests" or (resource == "releases" and not release_exhaust):
                         # Descending pages: once past the window start nothing
                         # older can fall inside the window.
                         if timestamp < request.window_start:
@@ -518,6 +539,12 @@ class RepositoryCollector:
 
             stats["accepted"] = stats.get("accepted", 0) + 1
             yield record
+
+
+def _observe_releases(records, history):
+    for record in records:
+        history.add(record)
+        yield record
 
 
 def _record_timestamp(resource: str, record: dict[str, Any]) -> str | None:

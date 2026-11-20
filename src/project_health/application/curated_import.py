@@ -1146,9 +1146,12 @@ def _validate_metrics_run(
     expected_repository_dir: str,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     summary = _parse_object(summary_bytes, "summary.json")
+    required = (_SUMMARY_SOURCE_FIELDS | {"repository_identity"}) if summary.get("schema_version") == 2 else (
+        _SUMMARY_SOURCE_FIELDS if "source" in summary else _SUMMARY_FIELDS
+    )
     _require_keys(
         summary,
-        (_SUMMARY_SOURCE_FIELDS | {"repository_identity"}) if summary.get("schema_version") == 2 else (_SUMMARY_SOURCE_FIELDS if "source" in summary else _SUMMARY_FIELDS),
+        required | {"release_timing"} if "release_timing" in summary else required,
     )
     _require_keys(summary["totals"], _SUMMARY_TOTAL_FIELDS)
     _require_keys(summary["snapshot"], _SUMMARY_SNAPSHOT_FIELDS)

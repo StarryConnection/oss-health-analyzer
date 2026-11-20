@@ -375,7 +375,9 @@ def _validate_summary(
 ) -> None:
     if summary.get("schema_version") == 2:
         from .platform_curated import validate_summary_v2
-        return validate_summary_v2(summary, expected_repo=expected_repo, expected_run_id=expected_run_id, expected_repository_dir=expected_repository_dir)
+        validate_summary_v2(summary, expected_repo=expected_repo, expected_run_id=expected_run_id, expected_repository_dir=expected_repository_dir)
+        _validate_release_timing(summary)
+        return
     if summary.get("schema_version") != 1:
         raise CuratedDataError(500, "summary.json has an unsupported schema")
     if "source" in summary:
@@ -433,6 +435,17 @@ def _validate_summary(
     else:
         _parse_timestamp(period_start, "summary period_start")
         _parse_timestamp(period_end, "summary period_end")
+    _validate_release_timing(summary)
+
+
+def _validate_release_timing(summary: Mapping[str, Any]) -> None:
+    if "release_timing" in summary:
+        from project_health.analytics.release_timing import validate_release_timing
+
+        try:
+            validate_release_timing(summary)
+        except (ValueError, KeyError, TypeError, OverflowError) as exc:
+            raise CuratedDataError(500, "summary.json release timing is invalid") from exc
 
 
 def _read_metrics(path: Path, summary: Mapping[str, Any]) -> list[dict[str, Any]]:

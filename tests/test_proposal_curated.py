@@ -183,3 +183,17 @@ def test_source_change_between_reads_rejected(tmp_path: Path, monkeypatch, chang
         build({"secret-project": run})
     assert str(run) not in str(error.value)
     assert "secret-project" not in str(error.value)
+
+
+@pytest.mark.parametrize("metric", ["days_since_latest_release", "latest_release_interval_days"])
+def test_release_timing_absent_is_unknown_for_legacy_run(tmp_path: Path, metric: str):
+    run = _make_v1_run(tmp_path)
+    add_source(run)
+    dimensions = selections()
+    dimensions["RM"]["metric"] = metric
+    result = build({"p": run}, dimensions=dimensions)
+    assert result["metric_selections"]["RM"]["unit"] == "days"
+    assert result["batch"]["dimensions"]["RM"]["count_metric"] is False
+    assert result["batch"]["dimensions"]["RM"]["observations"]["p"] is None
+    assert result["sources"]["p"]["release_timing"] is None
+    assert "release_timing" not in build({"p": run})["sources"]["p"]

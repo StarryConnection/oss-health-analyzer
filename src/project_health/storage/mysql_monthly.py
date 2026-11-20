@@ -81,7 +81,24 @@ def read_month(
         status = "empty" if layer == "processed" and coverage == "full" else "unknown"
     else:
         status = "success"
-    return {"status": status, "coverage": coverage, **info, **_payload(layer, content)}
+    result = {"status": status, "coverage": coverage, **info, **_payload(layer, content)}
+    if layer == "metrics" and content is not None:
+        from project_health.analytics.release_timing import validate_release_timing
+
+        summary_bytes = store.get_file(repository_key, source_run_id, "metrics/summary.json")
+        if summary_bytes is None:
+            raise MySQLStoreError("stored metric summary is unavailable")
+        try:
+            summary = json.loads(summary_bytes)
+            timing = validate_release_timing(summary)
+            if timing is not None:
+                result["release_timing"] = {
+                    **{key: summary["release_timing"][key] for key in ("basis", "observed_at", "history_sha256")},
+                    **timing[month],
+                }
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise MySQLStoreError("stored release timing is invalid") from exc
+    return result
 
 
 def read_group(

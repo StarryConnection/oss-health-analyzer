@@ -6,10 +6,63 @@ export const METRICS = Object.freeze([
   ["issue_closed_count", "关闭 Issue（个）"], ["pr_opened_count", "新建 PR（个）"],
   ["pr_closed_count", "关闭 PR（个）"], ["pr_merged_count", "合并 PR（个）"],
   ["pr_merge_rate", "PR 合并率（比例）"], ["active_contributor_count", "活跃贡献者（人）"],
-  ["release_count", "发布数（次）"], ["issue_closed_duration_sample_count", "Issue 时长样本数"],
+  ["release_count", "发布数（次）"], ["days_since_latest_release", "月末距最近发布（天）"],
+  ["latest_release_interval_days", "最近两次发布间隔（天）"], ["issue_closed_duration_sample_count", "Issue 时长样本数"],
   ["issue_closed_median_days", "Issue 关闭时长中位数（天）"],
   ["pr_merged_duration_sample_count", "PR 时长样本数"], ["pr_merged_median_days", "PR 合并时长中位数（天）"]
 ]);
+
+export const RELEASE_TIMING_HELP = "按 UTC 月末计算，只用采集时可见且记有实际发布时间的发布。无证据时保留未知；发布间隔至少需要两次发布。";
+const RELEASE_METRICS = ["days_since_latest_release", "latest_release_interval_days"];
+const RELEASE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{6})?Z$/;
+const utcTime = value => typeof value === "string" && RELEASE_TIME.test(value) && Number.isFinite(Date.parse(value));
+const exactUtc = value => value.includes(".") ? value : value.replace("Z", ".000000Z");
+
+export const isReleaseTimingMetric = metric => RELEASE_METRICS.includes(metric);
+
+export function usesReleaseTiming(dimensions) {
+  return DIMENSIONS.some(key => {
+    const entry = dimensions?.[key];
+    const values = Array.isArray(entry) ? entry : Array.isArray(entry?.metrics) ? entry.metrics : [entry];
+    return values.some(item => isReleaseTimingMetric(item?.metric));
+  });
+}
+
+export function releaseTimingBasisLabel(basis) {
+  return basis === "released_at" ? "GitLab 发布时刻（UTC）" : basis === "published_at" ? "平台发布时间（UTC）" : "未知";
+}
+
+export function releaseTimingReasonLabel(reason) {
+  return ({
+    month_after_capture: "采集时该月尚未结束",
+    no_observed_release: "月末前未看到已发布版本",
+    one_observed_release: "月末前只看到一次发布，间隔未知",
+  })[reason] || "";
+}
+
+export function validateReleaseTiming(evidence, periods, trend = false) {
+  if (evidence === null) return periods.map(() => null);
+  const invalid = () => { throw new Error("发布时间证据无效，请重新计算。"); };
+  if (!evidence || !["published_at", "released_at"].includes(evidence.basis)
+      || !utcTime(evidence.observed_at) || !/^[a-f0-9]{64}$/.test(evidence.history_sha256 || "")) invalid();
+  const rows = trend ? evidence.periods : [evidence];
+  if (!Array.isArray(rows) || rows.length !== periods.length) invalid();
+  rows.forEach((row, index) => {
+    const period = periods[index];
+    if (!row || row.period !== period || !/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) invalid();
+    const [year, month] = period.split("-").map(Number);
+    const end = `${String(month === 12 ? year + 1 : year).padStart(4, "0")}-${String(month % 12 + 1).padStart(2, "0")}-01T00:00:00.000000Z`;
+    const { latest_published_at: latest, previous_published_at: previous } = row;
+    const age = row.days_since_latest_release, gap = row.latest_release_interval_days;
+    const afterCapture = end > exactUtc(evidence.observed_at);
+    if ((latest !== null && (!utcTime(latest) || exactUtc(latest) >= end || afterCapture))
+        || (previous !== null && (!utcTime(previous) || latest === null || exactUtc(previous) > exactUtc(latest)))
+        || (latest === null ? age !== null : !Number.isFinite(age) || age <= 0)
+        || (previous === null ? gap !== null : !Number.isFinite(gap) || gap < 0)
+        || row.reason !== (afterCapture ? "month_after_capture" : latest === null ? "no_observed_release" : previous === null ? "one_observed_release" : null)) invalid();
+  });
+  return rows;
+}
 
 export function makePayload({ workspaceId, runs, selected, period, batchId, allowImputed, dimensions }) {
   if (!/^workspace-[a-f0-9]{64}$/.test(workspaceId || "")) throw new Error("工作区身份不可用，请刷新资料库。");
@@ -93,9 +146,14 @@ export function validateResponse(response, payload) {
   if (response?.experimental !== true || response.workspace_id !== payload.workspace_id || result?.period !== payload.period || result?.batch_id !== payload.batch_id || !result.projects || !result.sources || JSON.stringify(Object.keys(result.projects).sort()) !== JSON.stringify(expected) || JSON.stringify(Object.keys(result.sources).sort()) !== JSON.stringify(expected)) throw new Error("结果身份不匹配，请重新计算。");
   if (expected.some(id => !result.projects[id] || typeof result.projects[id] !== "object" || !result.projects[id].dimensions || DIMENSIONS.some(key => !result.projects[id].dimensions[key] || typeof result.projects[id].dimensions[key] !== "object") || !result.sources[id] || typeof result.sources[id] !== "object")) throw new Error("结果结构无效，请重新计算。");
   if (usesCommitMetrics(payload.dimensions) && new Set(expected.map(id => result.sources[id].commit_time_basis)).size !== 1) throw new Error("提交时间口径不一致，请重新计算。");
+  const releaseSelected = usesReleaseTiming(payload.dimensions);
+  const releaseBases = new Set();
   for (const id of expected) {
     if (usesActiveDays(payload.dimensions)) validateActiveDaysSource(result.sources[id]);
     if (usesCommitMetrics(payload.dimensions) && !commitTimeBasisLabel(result.sources[id].commit_time_basis)) throw new Error("提交时间口径缺失或无效，请重新计算。");
+    const evidence = releaseSelected ? result.sources[id].release_timing : null;
+    const releaseMonth = releaseSelected ? validateReleaseTiming(evidence, [payload.period])[0] : null;
+    if (evidence) releaseBases.add(evidence.basis);
     for (const key of DIMENSIONS) {
       const dimension = result.projects[id].dimensions[key];
       const entry = payload.dimensions[key];
@@ -105,7 +163,14 @@ export function validateResponse(response, payload) {
         const parameters = result.batch_parameters?.[key]?.metrics;
         if (!Array.isArray(selections) || !Array.isArray(parameters) || selections.length !== requested.length || parameters.length !== requested.length || dimension.metrics.length !== requested.length || dimension.metrics.some((item, index) => !item || item.metric !== requested[index].metric || item.reverse !== requested[index].reverse || !item.normalization || typeof item.normalization !== "object" || Array.isArray(item.normalization) || selections[index]?.metric !== item.metric || selections[index]?.reverse !== item.reverse || parameters[index]?.metric !== item.metric)) throw new Error("结果指标不匹配，请重新计算。");
       } else if (requested.length !== 1) throw new Error("结果缺少多指标明细，请重新计算。");
+      requested.forEach(({ metric }, index) => {
+        if (isReleaseTimingMetric(metric)
+            && (dimension.metrics?.[index]?.normalization ?? dimension.normalization)?.original !== (releaseMonth?.[metric] ?? null)) {
+          throw new Error("指标原值与发布时间证据不符，请重新计算。");
+        }
+      });
     }
   }
+  if (releaseBases.size > 1) throw new Error("发布时间口径不一致，请重新计算。");
   return result;
 }

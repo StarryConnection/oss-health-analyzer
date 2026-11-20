@@ -10,6 +10,7 @@ from typing import Any
 
 from .proposal_ahp import DIMENSIONS
 from .proposal_curated import _METRICS, _metric_value, _commit_time_basis
+from .release_timing import RELEASE_TIMING_METRICS, validate_release_timing
 from .coverage import build_coverage
 from project_health.application.curated_import import _read_source_file, _validate_metrics_run
 from project_health.ingestion.platform_collector import _ReuseSourceChanged, _safe_existing_path
@@ -52,6 +53,8 @@ def evaluate_curated_trend(run: Path, data: Mapping[str, Any]) -> dict[str, Any]
                                           expected_run_id=directory.name,
                                           expected_repository_dir=directory.parent.name)
     uses_days = any(item["metric"] == "active_development_days" for items in fixed.values() for item in items)
+    uses_release_timing = any(item["metric"] in RELEASE_TIMING_METRICS for items in fixed.values() for item in items)
+    release_timing = validate_release_timing(summary, rows) if uses_release_timing else None
     uses_commits = uses_days or any(item["metric"] in {"commit_count", "commit_frequency_per_day"} for items in fixed.values() for item in items)
     basis = _commit_time_basis(summary) if uses_commits else None
     coverage_data = build_coverage(summary, rows, start_period=data["start_period"], end_period=data["end_period"])
@@ -70,7 +73,7 @@ def evaluate_curated_trend(run: Path, data: Mapping[str, Any]) -> dict[str, Any]
         selected, status = by_period.get(period), coverage_by_period.get(period)
         if selected is None or status is None or status["status"] != "full" or not status["has_metrics"]:
             raise ValueError("selected month lacks full validated coverage")
-        values = {name: {item["metric"]: _metric_value(selected, item["metric"], active_days) for item in fixed[name]} for name in DIMENSIONS}
+        values = {name: {item["metric"]: _metric_value(selected, item["metric"], active_days, release_timing) for item in fixed[name]} for name in DIMENSIONS}
         months.append({"period": period, "values": values})
     _safe_existing_path(directory, directory=True)
     current_summary, current_summary_fingerprint = _read_source_file(directory / "summary.json")
@@ -99,6 +102,12 @@ def evaluate_curated_trend(run: Path, data: Mapping[str, Any]) -> dict[str, Any]
         result["source"]["activity_days_sha256"] = days_token[1] if days_token else None
         result["source"]["activity_days_provenance"] = "producer_recorded_unverified" if days_token else "unavailable"
         result["limitations"].append("Active development days are producer-recorded UTC commit dates; their digest does not authenticate origin or independently verify the count.")
+    if uses_release_timing:
+        result["source"]["release_timing"] = None if release_timing is None else {
+            **{key: summary["release_timing"][key] for key in ("basis", "observed_at", "history_sha256")},
+            "periods": [release_timing[month["period"]] for month in months],
+        }
+        result["limitations"].append("Release timing describes the releases visible when collected and does not recover releases that were hidden or deleted.")
     result["source"]["run_id"] = run.name
     result["source"]["period_coverage"] = coverage
     result["metric_units"] = {name: {item["metric"]: _METRICS[item["metric"]] for item in fixed[name]} for name in DIMENSIONS}

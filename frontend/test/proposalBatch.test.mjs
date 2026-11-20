@@ -2,11 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parse, compileScript, compileTemplate } from "@vue/compiler-sfc";
-import { DIMENSIONS, makePayload, validateResponse } from "../src/proposalBatch.js";
+import { DIMENSIONS, makePayload, validateResponse, validateReleaseTiming } from "../src/proposalBatch.js";
 const workspaceId = "workspace-" + "a".repeat(64);
 const run = { repo: "owner/repo", source_run_id: "run-1", schema_version: 1 };
 const dimensions = Object.fromEntries(DIMENSIONS.map(key => [key, { metric: "commit_count", direction: "lower", historyId: "synthetic", history: "0, 1.25" }]));
 const args = { workspaceId, runs: [run], selected: ["owner/repo::run-1"], period: "2025-01", batchId: "sample", allowImputed: "no", dimensions };
+test("release timing keeps an actual gap separate from absence of evidence", () => {
+  const evidence = { basis: "published_at", observed_at: "2026-02-02T00:00:00Z", history_sha256: "a".repeat(64),
+    period: "2026-01", latest_published_at: "2026-01-20T12:00:00Z", previous_published_at: "2025-12-25T00:00:00Z",
+    days_since_latest_release: 11.5, latest_release_interval_days: 26.5, reason: null };
+  assert.equal(validateReleaseTiming(evidence, ["2026-01"])[0].latest_release_interval_days, 26.5);
+  assert.deepEqual(validateReleaseTiming(null, ["2026-01"]), [null]);
+  assert.throws(() => validateReleaseTiming(undefined, ["2026-01"]), /发布时间证据/);
+  assert.throws(() => validateReleaseTiming({ ...evidence, latest_published_at: "2026-02-01T00:00:00Z" }, ["2026-01"]), /发布时间证据/);
+});
 test("builds explicit selection and history without implicit policy", () => {
   const payload = makePayload(args);
   assert.deepEqual(payload.projects, [{ project_id: "project-1", schema_version: 1, run_id: "run-1", owner: "owner", repo: "repo" }]);

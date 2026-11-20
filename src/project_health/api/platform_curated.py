@@ -46,7 +46,8 @@ def _number(value: object, *, count: bool = False, limit: float | None = None) -
 def validate_summary_v2(summary: Mapping[str, Any], *, expected_repo: str | None = None,
                         expected_run_id: str | None = None, expected_repository_dir: str | None = None) -> None:
     from project_health.application.curated_import import _SUMMARY_SOURCE_FIELDS, _SUMMARY_TOTAL_FIELDS, _SUMMARY_SNAPSHOT_FIELDS
-    _keys(summary, _SUMMARY_SOURCE_FIELDS | {"repository_identity"})
+    required = _SUMMARY_SOURCE_FIELDS | {"repository_identity"}
+    _keys(summary, required | {"release_timing"} if "release_timing" in summary else required)
     try:
         identity = validate_repository_identity(summary["repository_identity"])
         validate_source(summary["source"], repository_identity=summary.get("repository_identity"), repo=summary.get("repo"))

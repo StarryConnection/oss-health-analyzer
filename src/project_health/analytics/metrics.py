@@ -63,6 +63,8 @@ class SourceMetadata:
     source: dict[str, Any] | None = None
     schema_version: int = 1
     repository_identity: dict[str, str] | None = None
+    release_history: dict[str, Any] | None = None
+    release_history_processed_sha256: str | None = None
 
 
 @dataclass
@@ -358,13 +360,22 @@ def calculate_metrics(
 
     accumulator = _Accumulator(metadata)
     commit_digest = hashlib.sha256()
+    release_digest = hashlib.sha256() if metadata.release_history is not None else None
     for resource, filename in RESOURCE_FILES.items():
-        for record in _read_records(source_dir / filename, resource, metadata, commit_digest if resource == "commits" else None, fingerprints):
+        digest = commit_digest if resource == "commits" else release_digest if resource == "releases" else None
+        for record in _read_records(source_dir / filename, resource, metadata, digest, fingerprints):
             if metadata.schema_version == 1 or accumulator.resource_complete[resource]:
                 accumulator.add(resource, record)
 
     month_records = accumulator.month_records()
     summary = accumulator.summary(month_records)
+    if metadata.release_history is not None:
+        from .release_timing import build_release_timing, validate_release_timing
+
+        if release_digest.hexdigest() != metadata.release_history_processed_sha256:
+            raise MetricsError("normalized releases do not match the release history input")
+        summary["release_timing"] = build_release_timing(month_records, metadata.release_history)
+        validate_release_timing(summary, month_records)
     metrics_bytes = ("".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n" for row in month_records)).encode("utf-8")
     summary_bytes = (json.dumps(summary, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     from .active_development_days import derive_reasons
@@ -544,6 +555,25 @@ def _read_source_metadata(source_dir: Path, fingerprints: dict[Path, tuple] | No
     elif schema_version == 2:
         raise MetricsError("v2 source manifest window is missing")
 
+    release_history = release_history_processed_sha256 = None
+    if "release_history" in manifest or "release_history_processed_sha256" in manifest:
+        from project_health.ingestion.release_history import validate_release_history
+
+        try:
+            release_history = validate_release_history(
+                manifest["release_history"], repo=repo, run_id=source_run_id, repository_identity=repository_identity,
+            )
+            release_history_processed_sha256 = manifest["release_history_processed_sha256"]
+            evidence = source["resources"]["releases"]
+            if (not isinstance(release_history_processed_sha256, str)
+                    or not re.fullmatch(r"[a-f0-9]{64}", release_history_processed_sha256)
+                    or release_history["pages"] != evidence["collection"]["page_count"]
+                    or release_history["fetched"] != evidence["collection"]["fetched"]
+                    or evidence["collection"]["status"] != ("success" if schema_version == 1 else "complete")
+                    or source.get("resource_provenance", {}).get("resources", {}).get("releases", {}).get("source") != "collected"):
+                raise ValueError("released events or processed digest do not match")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise MetricsError("processed release history is invalid") from exc
     return SourceMetadata(
         repo=repo,
         source_run_id=source_run_id,
@@ -552,6 +582,8 @@ def _read_source_metadata(source_dir: Path, fingerprints: dict[Path, tuple] | No
         source=source,
         schema_version=schema_version,
         repository_identity=repository_identity,
+        release_history=release_history,
+        release_history_processed_sha256=release_history_processed_sha256,
     )
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import io
 import re
 from collections.abc import Iterator, Mapping
@@ -16,6 +17,9 @@ from project_health.analytics.resource_provenance import (
     validate_raw_resource_provenance_with_pages,
 )
 from project_health.platforms import validate_repository_identity
+from project_health.ingestion.release_history import validate_release_history
+from project_health.ingestion.platform_collector import _read_small_file, _safe_existing_child
+from project_health.ingestion.resource_reuse import build_resource_reuse_contract
 from project_health.commit_time import COMMITTED_TIME, validate_commit_time_basis
 
 
@@ -58,6 +62,8 @@ class SourceMetadata:
     resource_provenance: dict[str, Any] | None = None
     commit_time_basis: str | None = None
     verified_commits_bytes: bytes | None = None
+    release_history: dict[str, Any] | None = None
+    verified_releases_bytes: bytes | None = None
 
 
 def process_run(
@@ -160,14 +166,23 @@ def process_run(
             output_path = destination_dir / filename
 
             try:
+                verified_bytes = (
+                    metadata.verified_commits_bytes if resource == "commits" else
+                    metadata.verified_releases_bytes if resource == "releases" else None
+                )
+                release_digest = hashlib.sha256() if resource == "releases" and metadata.release_history is not None else None
                 current_stats["written"] = _write_jsonl_atomic(
                     output_path,
                     (
-                        _normalized_records(input_path, resource, metadata, current_stats, verified_bytes=metadata.verified_commits_bytes if resource == "commits" else None)
-                        if input_path.is_file() or (resource == "commits" and metadata.verified_commits_bytes is not None)
+                        _normalized_records(input_path, resource, metadata, current_stats, verified_bytes=verified_bytes)
+                        if verified_bytes is not None or input_path.is_file()
                         else iter(())
                     ),
+                    **({"digest": release_digest} if release_digest is not None else {}),
                 )
+                if release_digest is not None:
+                    manifest["release_history"] = metadata.release_history
+                    manifest["release_history_processed_sha256"] = release_digest.hexdigest()
             except Exception:
                 current_stats["status"] = "failed"
                 manifest["resources"][resource] = _public_stats(current_stats)
@@ -276,6 +291,39 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
     page_resumed = (resource_provenance or {}).get("resources", {}).get("commits", {}).get("source") == "page_resumed"
     if page_resumed != (type(verified_commits_bytes) is bytes):
         raise ProcessingError("page resume validation did not provide a valid snapshot")
+    release_history = None
+    verified_releases_bytes = None
+    if "release_history" in manifest:
+        try:
+            release_history = validate_release_history(manifest["release_history"], repo=repo, run_id=source_run_id, repository_identity=repository_identity)
+            stats = manifest["resources"]["releases"]
+            provenance = manifest["resource_provenance"]["resources"]["releases"]
+            contract = manifest["resource_reuse"]
+            checked = build_resource_reuse_contract(contract["request"], contract["resources"])
+            proof = checked["resources"]["releases"]
+            descriptor = checked["request"]
+            source_identity = descriptor["repository_identity"]
+            if (stats.get("status") != ("complete" if schema_version == 2 else "success")
+                    or (schema_version == 2 and stats.get("end_reached") is not True)
+                    or provenance.get("source") != "collected"
+                    or descriptor["platform"] != release_history["platform"]
+                    or descriptor["api_url"] != manifest["api_url"]
+                    or descriptor["since"] != manifest["since"] or descriptor["until"] != manifest["until"]
+                    or source_identity["path"].casefold() != repo.casefold()
+                    or (repository_identity is not None and source_identity != repository_identity)
+                    or (schema_version == 1 and descriptor.get("release_page_policy") != "exhaust")
+                    or release_history["pages"] != stats.get("pages", stats.get("requests"))
+                    or release_history["fetched"] != stats.get("fetched")
+                    or not release_history["observed_at"] == stats.get("snapshot_at") == proof["snapshot_at"]
+                    or _parse_timestamp(release_history["observed_at"]) > _parse_timestamp(collected_at_value)):
+                raise ValueError("release history collection mismatch")
+            verified_releases_bytes = _read_small_file(_safe_existing_child(source_dir, "releases.jsonl"), 256 * 1024 * 1024, None)
+            if (not hashlib.sha256(verified_releases_bytes).hexdigest() == release_history["releases_sha256"] == proof["sha256"]
+                    or len(verified_releases_bytes) != proof["byte_count"]
+                    or verified_releases_bytes.count(b"\n") != proof["record_count"]):
+                raise ValueError("release history resource mismatch")
+        except Exception as exc:
+            raise ProcessingError("source release history is invalid") from exc
     return SourceMetadata(
         repo=repo,
         source_run_id=source_run_id,
@@ -289,6 +337,8 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
         resource_provenance=resource_provenance,
         commit_time_basis=manifest.get("commit_time_basis") if schema_version == 2 else None,
         verified_commits_bytes=verified_commits_bytes,
+        release_history=release_history,
+        verified_releases_bytes=verified_releases_bytes,
     )
 
 
@@ -1282,13 +1332,17 @@ def _repository_slug(repo: str) -> str:
 def _write_jsonl_atomic(
     target: Path,
     records: Iterator[dict[str, Any]],
+    *,
+    digest: Any = None,
 ) -> int:
     partial = target.with_suffix(f"{target.suffix}.partial")
     count = 0
     with partial.open("w", encoding="utf-8", newline="\n") as handle:
         for record in records:
-            handle.write(json.dumps(record, ensure_ascii=False, separators=(",", ":")))
-            handle.write("\n")
+            line = json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
+            handle.write(line)
+            if digest is not None:
+                digest.update(line.encode("utf-8"))
             count += 1
     partial.replace(target)
     return count
