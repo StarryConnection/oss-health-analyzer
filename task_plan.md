@@ -795,4 +795,7 @@ Plan 35 窄屏初始基线页面右侧越界 `40.796875px`；应用窄屏 CSS �
 - [x] 本地命令可按固定历史仓库月复算基期、绑定摘要和计算后续趋势。合成命令、旧快照和 240 个历史项目月均已验证。[验收记录](docs/experiments/proposal_history_basis_2026-11-20.md)
 - [x] 资料库历史复算接入单项目和多项目趋势。合成浏览器已核对预览、修改输入、评分、重开和导出；单仓及多仓的快照成功跨工作区迁移已通过本地接口测试。[页面复验](docs/experiments/proposal_history_basis_2026-11-20.md#资料库页面复验)
 - [x] 新候选 `540f428` 通过合成资料的 Windows 原生窗口、重启后趋势重开、系统保存取消和实际 JSON、HTML 保存。两个进程正常退出并释放端口。[原生复验](docs/experiments/proposal_native_window_2026-11-20.md#当前候选的原生保存与重开)
-- [ ] 验证真实仓库覆盖、在线采集中断恢复、混合资源规模、固定基期和五维模型效果。原生跨工作区迁移另验。[总计划](docs/plans/proposal_remaining_alignment_2026-11-06.md)
+- [x] 原生单仓快照及两运行资料跨工作区迁移，校验摘要后重开。缺基期资料的实际候选拒绝导入。[迁移复验](docs/experiments/proposal_trend_transfer_2026-11-20.md)
+- [x] 修复可核验数字仓库 ID 的提交分页路径。真实匿名小样本跨进程续传，并走完五接口和下游。覆盖保持不完整，未知统计继续为空。[在线证据](docs/experiments/github_page_resume_tasks_2026-11-17.md)
+- [x] 20 仓各 24 月的 194,000 条混合合成记录通过本地三层和 480 个月指标核对。[规模复验](docs/experiments/proposal_local_scale_2026-11-20.md)
+- [ ] 完成并验证剩余资源的逐页恢复、真实混合规模、MySQL 同规模与增量读写、实证五维评分和历史基期。原生多项目迁移及原生在线恢复另验。[总计划](docs/plans/proposal_remaining_alignment_2026-11-06.md)

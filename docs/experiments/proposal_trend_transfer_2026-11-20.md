@@ -26,3 +26,11 @@
 在实际 Chromium 中，源工作区下载的 JSON 和磁盘快照字节一致。目标工作区先通过资料 ZIP 恢复，浏览器随后成功导入、重复导入、按编号打开并下载 HTML，原编号、创建时间、四个月的指标原值均一致。缺来源的第三个工作区提示先恢复资料，历史仍为空。主代理审阅宽屏和 390 像素截图，窄屏页面没有横向溢出。三个本地端口均已释放，浏览器与服务退出码均为 `0`。受检网络仅有预期的可选贡献者结构 404 和缺来源的导入 409，外部请求为零。[导入页面](../../build/acceptance/tt20/browser4/target-import-wide.png) · [窄屏重开](../../build/acceptance/tt20/browser4/target-reopened-mobile.png) · [缺资料提示](../../build/acceptance/tt20/browser4/missing-source-wide.png) · [交互结果](../../build/acceptance/tt20/browser4/results.json) · [退出记录](../../build/acceptance/tt20/browser4/exit.json)
 
 首轮两次实际下载点击失败，已补齐复用保存入口的前端引用。第三轮脚本读取响应体时失败，最终改为核对所下载及落盘文件和页面状态。浏览器联调采用单项目合成输入，多项目由控制 API 自动回归覆盖。原生 EXE 的实际保存对话框与真实用户资料待验。[早期失败记录](../../build/acceptance/tt20/browser2/browser-run.log) · [最终浏览器日志](../../build/acceptance/tt20/browser4/browser-log.json)
+
+## 2026-11-21 Windows 原生迁移复验
+
+`540f428` 候选使用两个新的隔离工作区。源快照的基期资料与评分资料分属两个合成仓库。先通过源窗口保存 JSON，再在资料库勾选两个运行并通过系统对话框保存 ZIP。使用原生目录选择和「切换并重新打开」进入空目标。原窗口退出，新进程打开目标空看板。[源快照](../../build/acceptance/align21/native/source-snapshot.jpg) · [源 ZIP](../../build/acceptance/align21/native/source-archive-preview.jpg) · [切换确认](../../build/acceptance/align21/native/workspace-switch.jpg) · [目标空态](../../build/acceptance/align21/native/target-empty.jpg)
+
+目标原生窗口打开 ZIP，预览为可新增 2 个运行，手动确认后成功恢复。再从同一窗口选择原生保存的快照 JSON，导入并重算通过。10 个成果文件在源、目标和准备基线之间逐字节一致。快照保留原编号、创建时间、基期摘要和逐月结果，更新了目标工作区绑定及快照摘要。关闭后用无工作区参数的同一 EXE 启动，应用记住目标工作区，按原编号重新打开并核对结果一致。[恢复](../../build/acceptance/align21/native/target-archive-restored.jpg) · [快照导入](../../build/acceptance/align21/native/target-snapshot-imported.jpg) · [重启后打开](../../build/acceptance/align21/native/target-reopened-by-id.jpg) · [文件与重算核对](../../build/acceptance/align21/native/verified-transfer.json)
+
+`0101452` 候选另在只有评分仓库的独立工作区实测缺历史基期资料。原生界面提示先恢复来源且历史保持为空，落盘快照为 0。文件对话框中的鼠标定位曾被识别为 WebView2 独立进程；通过对话框内的键盘导航核对选中的测试路径后成功操作。记录的进程均正常退出，三个端口均重新独占绑定。真实用户资料和原生多项目迁移仍未在本轮同样复验。[缺资料提示](../../build/acceptance/align21/native-missing/missing-history-rejected.jpg) · [退出核对](../../build/acceptance/align21/native-lifecycle.json) · [保护核对](../../build/acceptance/align21/protection-after.json)

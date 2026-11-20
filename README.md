@@ -8,7 +8,7 @@
 
 ## 当前状态
 
-2026-11-20 **Windows 候选包已更新**。`540f428` 包含资料库历史基期预览及单项目、多项目趋势。已用隔离合成资料复验同源浏览器页面和 Windows 原生快照重开、取消保存、保存 JSON 与 HTML。[新版 ProjectHealthStudio.exe](dist/windows-proposal-20261120-540f428/ProjectHealthStudio.exe) · [构建与复验记录](docs/experiments/proposal_desktop_candidate_2026-11-20.md)
+2026-11-21 **Windows 候选包已更新**。`0101452` 包含历史基期趋势和 GitHub 数字仓库 ID 的分页兼容修复。隔离复验覆盖双工作区的原生备份、迁移、重开，以及缺少基期资料时拒绝导入。[新版 ProjectHealthStudio.exe](dist/windows-proposal-20261121-0101452/ProjectHealthStudio.exe) · [构建与复验记录](docs/experiments/proposal_desktop_candidate_2026-11-20.md)
 
 2026-11-13 **修订版候选桌面包已构建，原生界面尚未验收**：[候选 EXE](dist/windows-proposal-candidate-20261113-2f60e0d/ProjectHealthStudio.exe) 来自干净源码 `2f60e0d`，包含五维探索评分、固定基期趋势、离线报告和日均提交次数。包的产品版本仍为 `0.10.1`，按构建身份而非版本号区分；SHA-256 为 `c9824f41fa732c268e6eda961981805a67ef202d71df9e27d49ce98edb11e888`。本次构建成功但原生窗口和保存尚未验收，详见[候选构建记录](docs/experiments/proposal_desktop_candidate_2026-11-13.md)。
 
@@ -18,7 +18,7 @@
 
 常规公开 GitHub 仓库任务可选采集 Issue 历史。完成核对的成果支持仓库月关闭量、UTC 月末积压，以及按创建月计算的 30 天关闭率和平均首次响应时间。[月关闭量和积压](docs/experiments/proposal_issue_maintenance_2026-11-20.md) · [首次响应与关闭率](docs/experiments/proposal_issue_cohorts_2026-11-20.md)
 
-缺项指标仍在补齐。真实仓库采集与续传、规模实测及五维模型的研究验证待完成。[剩余工作](docs/plans/proposal_remaining_alignment_2026-11-06.md)
+已用公开小仓库复验提交页续传到月度结果，并完成约 20 万条混合合成记录的本地三层复验。五类资源各自的续传、真实混合规模及五维模型的研究验证仍待完成。[剩余工作](docs/plans/proposal_remaining_alignment_2026-11-06.md)
 
 2026-10-24 **0.10.1数值修复包限定交付完成（D0–D4）**：[新EXE](dist/windows-numeric-0101-20261024-od101/ProjectHealthStudio.exe)来自clean `69da7a2`，SHA `4d384947…`，已纳入`4e18ce6`。Python1570通过/6权限skip/2既有warnings、前端515通过；D4独立证据复核OK with notes、无发现，独立浏览器及普通candidate补验、最终包原生保存/双取消/占用保护、A/B切换和空argv恢复已核验，5轮父/GUI均0/0、7端口释放，184项保护不变（另24项raw/processed按禁读排除）。401位PR包内API正常但前端失败关闭，明确不支持任意大整数GUI；未证明真实模型更准。范围、原失败与当前复核状态见[本轮报告](docs/experiments/optimization_delivery_2026-10-24.md)。
 

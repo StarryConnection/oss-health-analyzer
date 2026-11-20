@@ -2,6 +2,12 @@
 
 ## 当前候选
 
+2026-11-21 从干净源码 `0101452d939974d953136b9e6693101693d9cdf3` 构建，加入与已核对仓库 ID 绑定的 GitHub 提交分页修复。产品版本 `0.10.1`，构建 ID `plan61-20261120T172432Z-dcf4b48e`，文件 19,136,717 字节，SHA-256 为 `9a15523273caef4339a860a0a173a620f9d8161a21561db982e801aca4b2d933`。内嵌分页、采集和来源校验模块已核对。内嵌前端资源与 `540f428` 实际浏览器复验的资源逐字节一致。构建器仍给出 `pycparser.lextab`、`pycparser.yacctab` 的缺失导入提示。[新版 EXE](../../dist/windows-proposal-20261121-0101452/ProjectHealthStudio.exe) · [构建身份](../../dist/windows-proposal-20261121-0101452/ProjectHealthStudio.build-info.json) · [包内资源核对](../../build/acceptance/align21/artifact-verification-010.json)
+
+新版 EXE 在只有评分资料的隔离工作区成功启动，缺少基期来源时拒绝快照导入。实际保存、迁移与重开正向流程由 `540f428` 实机验证。真实 GitHub 复验使用源码运行的应用任务入口。[原生迁移](proposal_trend_transfer_2026-11-20.md#2026-11-21-windows-原生迁移复验) · [真实采集回执](github_page_resume_tasks_2026-11-17.md#2026-11-21-真实小仓库的下游复验)
+
+## 540f428 候选
+
 源码 `540f4287922ea90e2397c314aa529964275df8b0` 的独立干净工作树构建通过。产品版本 `0.10.1`，构建编号 `plan61-20261120T124610Z-2ddd295d`，文件 19,135,671 字节，SHA-256 为 `bb84d13c5e6e5d3e7bfcdab2894ed4cb318336fd639829eb8a1f7ae2db7796c4`。前端和 PyInstaller 各退出 `0`。已核对交付副本、包内前端字节、历史基期模块及快照模块。构建记录仍有 `pycparser.lextab` 和 `pycparser.yacctab` 的缺失导入提示。[ProjectHealthStudio.exe](../../dist/windows-proposal-20261120-540f428/ProjectHealthStudio.exe) · [构建身份](../../dist/windows-proposal-20261120-540f428/ProjectHealthStudio.build-info.json) · [包内核对](../../build/acceptance/hui20/artifact-verification.json) · [构建日志](../../build/acceptance/hui20/desktop-build.log)
 
 实际浏览器加载了与包内逐字节一致的前端，历经预览、修改输入后清除、单仓和双仓评分、快照重开、HTML 导出及缺来源拒绝。宽屏与 390 像素的画面已核对。浏览器和本地服务均退出 `0`，两端口已释放。[预览截图](../../build/acceptance/hui20/browser/pack1/preview-wide.png) · [窄屏重开](../../build/acceptance/hui20/browser/pack1/reopened-mobile.png) · [浏览器日志](../../build/acceptance/hui20/browser/pack1/browser-log.json) · [退出证据](../../build/acceptance/hui20/browser/pack1/exit.json)
