@@ -65,6 +65,7 @@ class SourceMetadata:
     repository_identity: dict[str, str] | None = None
     release_history: dict[str, Any] | None = None
     release_history_processed_sha256: str | None = None
+    issue_history: dict[str, Any] | None = None
 
 
 @dataclass
@@ -180,11 +181,24 @@ class _Accumulator:
             if not requested_months:
                 return []
             first_month, last_month = requested_months[0], requested_months[-1]
-        elif not self.period_timestamps:
-            return []
         else:
-            first_month = _month_start(min(self.period_timestamps))
-            last_month = _month_start(max(self.period_timestamps))
+            starts = [_month_start(min(self.period_timestamps))] if self.period_timestamps else []
+            ends = [_month_start(max(self.period_timestamps))] if self.period_timestamps else []
+            history = self.metadata.issue_history
+            if history is not None and history["status"] == "complete":
+                from .issue_maintenance import closed_month_window
+
+                start, end = self.metadata.window_start, self.metadata.window_end
+                assert start is not None and end is not None
+                observed = _parse_timestamp(history["observed_at"], "issue history observed_at")
+                bounds = closed_month_window(start, end, observed)
+                if bounds is not None:
+                    first, end = bounds
+                    starts.append(first)
+                    ends.append(_month_start(end - timedelta(microseconds=1)))
+            if not starts:
+                return []
+            first_month, last_month = min(starts), max(ends)
         records: list[dict[str, Any]] = []
         current = first_month
         while current <= last_month:
@@ -238,20 +252,8 @@ class _Accumulator:
         return records
 
     def summary(self, month_records: list[dict[str, Any]]) -> dict[str, Any]:
-        if self.metadata.schema_version == 2:
-            assert self.metadata.window_start is not None and self.metadata.window_end is not None
-            first_month = _month_start(self.metadata.window_start)
-            last_month = _month_start(self.metadata.window_end - timedelta(microseconds=1))
-            period_start = _format_timestamp(first_month) if month_records else None
-            period_end = _format_timestamp(_next_month(last_month)) if month_records else None
-        elif self.period_timestamps:
-            first_month = _month_start(min(self.period_timestamps))
-            last_month = _next_month(_month_start(max(self.period_timestamps)))
-            period_start = _format_timestamp(first_month)
-            period_end = _format_timestamp(last_month)
-        else:
-            period_start = None
-            period_end = None
+        period_start = month_records[0]["period_start"] if month_records else None
+        period_end = month_records[-1]["period_end"] if month_records else None
 
         count_fields = (
             "commit_count",
@@ -376,6 +378,11 @@ def calculate_metrics(
             raise MetricsError("normalized releases do not match the release history input")
         summary["release_timing"] = build_release_timing(month_records, metadata.release_history)
         validate_release_timing(summary, month_records)
+    if metadata.issue_history is not None:
+        from .issue_maintenance import build_issue_maintenance, validate_issue_maintenance
+        assert metadata.window_start is not None and metadata.window_end is not None
+        summary["issue_maintenance"] = build_issue_maintenance(month_records, metadata.issue_history, window_start=metadata.window_start, window_end=metadata.window_end)
+        validate_issue_maintenance(summary, month_records)
     metrics_bytes = ("".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n" for row in month_records)).encode("utf-8")
     summary_bytes = (json.dumps(summary, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     from .active_development_days import derive_reasons
@@ -574,6 +581,22 @@ def _read_source_metadata(source_dir: Path, fingerprints: dict[Path, tuple] | No
                 raise ValueError("released events or processed digest do not match")
         except (KeyError, TypeError, ValueError) as exc:
             raise MetricsError("processed release history is invalid") from exc
+    issue_history = None
+    if "issue_history" in manifest or "issue_history_repository_id" in manifest:
+        from project_health.ingestion.issue_history import validate_issue_history
+        try:
+            if source is None or window_start is None or window_end is None:
+                raise ValueError("missing issue source window")
+            anchor = manifest["issue_history_repository_id"]
+            issue_history = validate_issue_history(manifest["issue_history"], repo=repo, run_id=source_run_id, repository_id=anchor)
+            if issue_history["repository_id"] != anchor:
+                raise ValueError("issue repository anchor mismatch")
+            if _parse_timestamp(issue_history["observed_at"], "observed_at") > _parse_timestamp(manifest["processed_at"], "processed_at"):
+                raise ValueError("issue capture after processing")
+            if issue_history["status"] == "complete" and (schema_version != 1 or source["resources"]["issues"]["collection"]["status"] != "success"):
+                raise ValueError("unsupported issue source")
+        except (KeyError, TypeError, ValueError, MetricsError) as exc:
+            raise MetricsError("processed issue history is invalid") from exc
     return SourceMetadata(
         repo=repo,
         source_run_id=source_run_id,
@@ -584,6 +607,7 @@ def _read_source_metadata(source_dir: Path, fingerprints: dict[Path, tuple] | No
         repository_identity=repository_identity,
         release_history=release_history,
         release_history_processed_sha256=release_history_processed_sha256,
+        issue_history=issue_history,
     )
 
 

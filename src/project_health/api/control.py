@@ -75,6 +75,7 @@ class AnalysisRequestBody(BaseModel):
     platform: Literal["github", "gitee", "gitlab"] = "github"
     instance_id: Annotated[StrictStr, Field(min_length=1, max_length=64)] | None = None
     page_resume_v2: StrictBool = False
+    issue_history: StrictBool = False
 
     def to_plan(self, instance_url: str | None = None) -> AnalysisPlan:
         return preflight_analysis(
@@ -84,7 +85,7 @@ class AnalysisRequestBody(BaseModel):
             per_page=self.per_page,
             max_pages=self.max_pages,
             platform=self.platform, instance_id=self.instance_id, instance_url=instance_url,
-            page_resume_v2=self.page_resume_v2,
+            page_resume_v2=self.page_resume_v2, issue_history=self.issue_history,
         )
 
 

@@ -122,7 +122,14 @@
 
       <div v-if="selectedPlatform === 'github'" class="analysis-credential-box">
         <label>
-          <input v-model="draft.pageResumeV2" type="checkbox" :disabled="busy" @change="invalidatePreflight" />
+          <input v-model="draft.issueHistory" type="checkbox" :disabled="busy || draft.pageResumeV2" @change="invalidatePreflight" />
+          采集 Issue 历史（公开 GitHub 仓库）
+        </label>
+        <p>另外分页采集 Issue 和状态事件，受设置的每类资源页数及系统上限限制；未完整覆盖时相关指标可能未知。</p>
+      </div>
+      <div v-if="selectedPlatform === 'github'" class="analysis-credential-box">
+        <label>
+          <input v-model="draft.pageResumeV2" type="checkbox" :disabled="busy || draft.issueHistory" @change="invalidatePreflight" />
           启用匿名公开仓库页续传模式（可选）
         </label>
         <p>此模式不使用访问令牌，只支持 GitHub 公开仓库；采集不保证完整覆盖，结果指标可能未知。中断后可在任务中心选择续传。</p>
@@ -441,7 +448,7 @@
             <span>采集模式</span>
             <strong>{{ confirmedPayload?.page_resume_v2 === true ? "匿名公开仓库页续传" : "常规采集" }}</strong>
             <small v-if="confirmedPayload?.page_resume_v2 === true">不使用令牌；仅公开仓库，覆盖不完整，指标可能未知</small>
-            <small v-else>使用当前实例的会话凭据</small>
+            <small v-else>使用当前实例的会话凭据{{ confirmedPayload?.issue_history === true ? "；另外分页采集 Issue 和状态事件，受设置的每类资源页数及系统上限限制" : "" }}</small>
           </article>
           <article>
             <span>运行方式</span>
@@ -510,7 +517,8 @@ const draft = reactive({
   until: initialRange.until,
   perPage: "100",
   maxPages: "100",
-  pageResumeV2: false
+  pageResumeV2: false,
+  issueHistory: false
 });
 const controlAvailable = hasControlSession();
 const platformCatalog = ref([
@@ -604,7 +612,7 @@ watch(currentStep, () => {
 });
 
 watch(selectedPlatform, (platform) => {
-  if (platform !== "github") draft.pageResumeV2 = false;
+  if (platform !== "github") { draft.pageResumeV2 = false; draft.issueHistory = false; }
   const defaultId = platformCatalog.value.find((item) => item.platform === platform)?.default_instance_id;
   const candidates = instanceCatalog.value.filter((item) => item.platform === platform);
   if (!candidates.some((item) => item.instance_id === selectedInstanceId.value)) {
@@ -909,6 +917,7 @@ function resetWizard() {
   draft.perPage = "100";
   draft.maxPages = "100";
   draft.pageResumeV2 = false;
+  draft.issueHistory = false;
   activePreset.value = 12;
   replaceErrors({});
   preflightError.value = "";

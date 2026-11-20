@@ -83,6 +83,7 @@ def read_month(
         status = "success"
     result = {"status": status, "coverage": coverage, **info, **_payload(layer, content)}
     if layer == "metrics" and content is not None:
+        from project_health.analytics.issue_maintenance import issue_maintenance_source, validate_issue_maintenance
         from project_health.analytics.release_timing import validate_release_timing
 
         summary_bytes = store.get_file(repository_key, source_run_id, "metrics/summary.json")
@@ -96,8 +97,14 @@ def read_month(
                     **{key: summary["release_timing"][key] for key in ("basis", "observed_at", "history_sha256")},
                     **timing[month],
                 }
+            issue_months = validate_issue_maintenance(summary)
+            if issue_months is not None:
+                rows = result["records"]
+                if len(rows) != 1 or rows[0].get("period") != month:
+                    raise ValueError("issue maintenance does not match the partition")
+                result["issue_maintenance"] = issue_maintenance_source(summary, issue_months, [month])
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
-            raise MySQLStoreError("stored release timing is invalid") from exc
+            raise MySQLStoreError("stored monthly evidence is invalid") from exc
     return result
 
 

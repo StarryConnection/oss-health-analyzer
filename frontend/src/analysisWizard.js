@@ -153,6 +153,10 @@ export function validateAnalysisDraft(draft, { instance = null } = {}) {
     errors.repositories = error.message;
   }
 
+  if (draft.issueHistory === true && (platform !== "github" || draft.pageResumeV2 === true)) {
+    errors.repositories = "Issue 历史仅支持 GitHub 常规采集，不能与页续传同时启用。";
+  }
+
   const since = String(draft.since || "");
   const until = String(draft.until || "");
   if (!isIsoDate(since)) {
@@ -185,7 +189,8 @@ export function validateAnalysisDraft(draft, { instance = null } = {}) {
       until,
       per_page: perPage,
       max_pages: maxPages,
-      ...(platform === "github" && draft.pageResumeV2 === true ? { page_resume_v2: true } : {})
+      ...(platform === "github" && draft.pageResumeV2 === true ? { page_resume_v2: true } : {}),
+      ...(platform === "github" && draft.issueHistory === true && draft.pageResumeV2 !== true ? { issue_history: true } : {})
     }
   };
 }

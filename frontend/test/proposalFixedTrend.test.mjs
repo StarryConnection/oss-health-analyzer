@@ -321,7 +321,7 @@ test("multi-project offline report retains all evidence and escapes each project
   assert.equal(report.filename, "fixed-history-trend-comparison.html");
   assert.match(report.content, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
   assert.match(report.content, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
-  assert.match(report.content, /平台 GitHub（旧成果）/);
+  assert.match(report.content, /平台 GitHub/);
   assert.match(report.content, /平台 gitlab · https:\/\/example\.test\/&lt;script&gt;/);
   assert.doesNotMatch(report.content, /<img|<script/i);
   assert.match(report.content, /quality_changed/);

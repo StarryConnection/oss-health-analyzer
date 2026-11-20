@@ -436,6 +436,13 @@ def _validate_summary(
         _parse_timestamp(period_start, "summary period_start")
         _parse_timestamp(period_end, "summary period_end")
     _validate_release_timing(summary)
+    if "issue_maintenance" in summary:
+        from project_health.analytics.issue_maintenance import validate_issue_maintenance
+
+        try:
+            validate_issue_maintenance(summary)
+        except (ValueError, KeyError, TypeError, OverflowError) as exc:
+            raise CuratedDataError(500, "summary.json issue maintenance is invalid") from exc
 
 
 def _validate_release_timing(summary: Mapping[str, Any]) -> None:

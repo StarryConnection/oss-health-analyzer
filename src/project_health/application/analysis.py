@@ -46,6 +46,7 @@ class AnalysisPlan:
     instance_url: str = "https://github.com"
     reuse_source_job_id: str | None = None
     page_resume_v2: bool = False
+    issue_history: bool = False
     resume_source_job_id: str | None = None
 
     def to_batch_config(self) -> BatchConfig:
@@ -78,6 +79,8 @@ class AnalysisPlan:
             payload.update(platform=self.platform, instance_id=self.instance_id, instance_url=self.instance_url)
         if self.reuse_source_job_id is not None:
             payload["reuse_source_job_id"] = self.reuse_source_job_id
+        if self.issue_history:
+            payload["issue_history"] = True
         if self.page_resume_v2:
             payload["page_resume_v2"] = True
         if self.resume_source_job_id is not None:
@@ -215,12 +218,17 @@ def preflight_analysis(
     instance_url: str | None = None,
     reuse_source_job_id: str | None = None,
     page_resume_v2: bool = False,
+    issue_history: bool = False,
     resume_source_job_id: str | None = None,
 ) -> AnalysisPlan:
     """Validate inputs without credentials, network access, or filesystem writes."""
 
     values = [repositories] if isinstance(repositories, str) else list(repositories)
     try:
+        if type(issue_history) is not bool:
+            raise AnalysisRequestError("issue history mode must be a boolean")
+        if issue_history and (platform != "github" or page_resume_v2):
+            raise AnalysisRequestError("issue history only supports regular GitHub collection")
         if type(page_resume_v2) is not bool:
             raise AnalysisRequestError("page resume mode must be a boolean")
         if page_resume_v2 and platform != "github":
@@ -273,7 +281,7 @@ def preflight_analysis(
         max_pages=config.max_pages,
         platform=platform, instance_id=selected_id, instance_url=selected_url,
         reuse_source_job_id=reuse_source_job_id,
-        page_resume_v2=page_resume_v2, resume_source_job_id=resume_source_job_id,
+        page_resume_v2=page_resume_v2, issue_history=issue_history, resume_source_job_id=resume_source_job_id,
     )
 
 
@@ -304,6 +312,8 @@ def run_analysis(
                                               run_registered=run_registered)
     elif plan.platform == "github":
         kwargs = {"token": token} if token is not None else {}
+        if plan.issue_history:
+            kwargs["issue_history"] = True
         if reuse_source_runs:
             kwargs["reuse_source_runs"] = reuse_source_runs
         if cancel_check is not None:

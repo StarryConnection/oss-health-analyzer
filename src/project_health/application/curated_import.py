@@ -1149,10 +1149,10 @@ def _validate_metrics_run(
     required = (_SUMMARY_SOURCE_FIELDS | {"repository_identity"}) if summary.get("schema_version") == 2 else (
         _SUMMARY_SOURCE_FIELDS if "source" in summary else _SUMMARY_FIELDS
     )
-    _require_keys(
-        summary,
-        required | {"release_timing"} if "release_timing" in summary else required,
-    )
+    optional = {"release_timing"}
+    if summary.get("schema_version") == 1:
+        optional.add("issue_maintenance")
+    _require_keys(summary, required | (summary.keys() & optional))
     _require_keys(summary["totals"], _SUMMARY_TOTAL_FIELDS)
     _require_keys(summary["snapshot"], _SUMMARY_SNAPSHOT_FIELDS)
     curated._validate_summary(
@@ -1194,6 +1194,10 @@ def _validate_metrics_run(
         for previous, current in zip(rows, rows[1:]):
             if previous["period_end"] != current["period_start"]:
                 raise ValueError("metrics periods mismatch")
+    if "issue_maintenance" in summary:
+        from project_health.analytics.issue_maintenance import validate_issue_maintenance
+
+        validate_issue_maintenance(summary, rows)
     return summary, rows
 
 

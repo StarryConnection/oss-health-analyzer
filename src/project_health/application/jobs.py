@@ -399,7 +399,7 @@ class JobStore:
                     max_pages=original.plan.max_pages,
                     platform=original.plan.platform, instance_id=original.plan.instance_id, instance_url=original.plan.instance_url,
                     reuse_source_job_id=original.job_id if reuse_complete_resources else None,
-                    page_resume_v2=original.plan.page_resume_v2,
+                    page_resume_v2=original.plan.page_resume_v2, issue_history=original.plan.issue_history,
                     resume_source_job_id=original.job_id if resume_commit_pages else None,
                 )
                 record = self._new_record(plan, retry_of=original.job_id)
@@ -1074,7 +1074,7 @@ def _record_from_payload(payload: Any) -> JobRecord:
         "max_pages",
     }
     platform_fields = {"platform", "instance_id", "instance_url"}
-    optional_fields = {"reuse_source_job_id", "page_resume_v2", "resume_source_job_id"}
+    optional_fields = {"reuse_source_job_id", "page_resume_v2", "issue_history", "resume_source_job_id"}
     if (not isinstance(request, Mapping) or not request_fields.issubset(request)
             or set(request) - request_fields - platform_fields - optional_fields
             or (set(request) & platform_fields and not platform_fields.issubset(request))):
@@ -1088,7 +1088,7 @@ def _record_from_payload(payload: Any) -> JobRecord:
             max_pages=request.get("max_pages"),
             platform=request.get("platform", "github"), instance_id=request.get("instance_id"), instance_url=request.get("instance_url"),
             reuse_source_job_id=request.get("reuse_source_job_id"),
-            page_resume_v2=request.get("page_resume_v2", False),
+            page_resume_v2=request.get("page_resume_v2", False), issue_history=request.get("issue_history", False),
             resume_source_job_id=request.get("resume_source_job_id"),
         )
     except (TypeError, ValueError) as exc:
@@ -1105,6 +1105,8 @@ def _record_from_payload(payload: Any) -> JobRecord:
         raise JobStoreError("page resume source does not match retry identity")
     if "page_resume_v2" in request and request["page_resume_v2"] is not True:
         raise JobStoreError("job page resume mode is invalid")
+    if "issue_history" in request and request["issue_history"] is not True:
+        raise JobStoreError("job issue history mode is invalid")
     collection_batch_id = payload.get("collection_batch_id")
     if "collection_batch_id" in payload and (
         not plan.page_resume_v2 or not isinstance(collection_batch_id, str)

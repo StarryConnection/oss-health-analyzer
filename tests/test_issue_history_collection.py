@@ -1,0 +1,78 @@
+import copy
+from project_health.ingestion.issue_history import capture_issue_history, validate_issue_history, _digest
+
+
+class Client:
+    def __init__(self, issues, events):
+        self.rows = [issues, events]
+        self.calls = []
+
+    def stream_pages(self, path, *, params, max_pages, pagination_alias):
+        self.calls.append((path, params, max_pages))
+        yield {'records': self.rows[len(self.calls)-1], 'next_url': None}
+
+
+def collect(issues, events, **kwargs):
+    client = Client(issues, events)
+    value = capture_issue_history(client, repo='owner/repo', run_id='run',
+        repository_detail={'id': 10, 'full_name': 'owner/repo'}, supported=True, **kwargs)
+    return value, client
+
+
+def issue(state='closed', closed_at='2020-01-03T00:00:00Z'):
+    return {'id': 1, 'number': 1, 'created_at': '2020-01-01T00:00:00Z',
+            'updated_at': '2020-01-03T00:00:00Z', 'state': state, 'closed_at': closed_at,
+            'body': 'secret'}
+
+
+def event(eid=3, kind='closed', at='2020-01-03T00:00:00Z'):
+    return {'id': eid, 'event': kind, 'created_at': at, 'issue': {'id': 1}, 'actor': {'login': 'secret'}}
+
+
+def test_capture_and_independent_validation():
+    result, client = collect([issue()], [event()])
+    assert result['status'] == 'complete'
+    assert len(client.calls) == 2
+    assert client.calls[0][1]['state'] == 'all'
+    assert 'secret' not in str(result)
+    assert validate_issue_history(result, repo='owner/repo', run_id='run', repository_id='10') == result
+    altered = copy.deepcopy(result)
+    altered['events'][0]['type'] = 'reopened'
+    altered['content_sha256'] = _digest({k: v for k, v in altered.items() if k != 'content_sha256'})
+    try:
+        validate_issue_history(altered, repo='owner/repo', run_id='run')
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('invalid lifecycle accepted')
+
+
+def test_unverifiable_and_limit():
+    result, _ = collect([issue()], [])
+    assert result['reason'] == 'history_unverifiable'
+    result, _ = collect([issue()], [event(), event(4, 'reopened')])
+    assert result['reason'] == 'history_unverifiable'
+    result, client = collect([], [], capture_limit=True)
+    assert result['reason'] == 'capture_limit' and not client.calls
+
+
+def test_numeric_pagination_alias_is_bound_to_repository():
+    import pytest
+    from project_health.ingestion.github_client import GitHubClient, GitHubApiError
+
+    for numeric_id, succeeds in [('10', True), ('11', False)]:
+        client = GitHubClient(max_retries=0)
+        urls = []
+        def request(url, *, opener=None):
+            urls.append(url)
+            if len(urls) == 1:
+                return [], {'Link': f'<https://api.github.com/repositories/{numeric_id}/issues?state=all&per_page=100&page=2>; rel="next"'}
+            return [], {}
+        client._request_json = request
+        pages = client.stream_pages('/repos/owner/repo/issues', params={'state': 'all', 'per_page': 100},
+                                    pagination_alias='/repositories/10/issues')
+        if succeeds:
+            assert len(list(pages)) == 2
+        else:
+            with pytest.raises(GitHubApiError):
+                list(pages)

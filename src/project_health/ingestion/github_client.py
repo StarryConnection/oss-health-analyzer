@@ -11,7 +11,7 @@ from email.utils import parsedate_to_datetime
 from http.client import IncompleteRead
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urljoin, urlencode, urlsplit
+from urllib.parse import urljoin, urlencode, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from project_health import __version__
@@ -174,6 +174,7 @@ class GitHubClient:
         params: Mapping[str, str | int],
         max_pages: int = 100,
         resume_url: str | None = None,
+        pagination_alias: str | None = None,
     ) -> Iterator[dict[str, Any]]:
         """Yield validated complete HTTP pages, including request and next URLs.
 
@@ -190,12 +191,22 @@ class GitHubClient:
         if type(max_pages) is not int or max_pages <= 0:
             raise ValueError("max_pages must be greater than 0")
         initial = self._build_url(path, params)
+        alias_initial = None
+        if pagination_alias is not None:
+            suffix = '/issues/events' if path.endswith('/issues/events') else '/issues' if path.endswith('/issues') else None
+            if (suffix is None or not re.fullmatch(r'/repos/[^/]+/[^/]+' + re.escape(suffix), path)
+                    or not re.fullmatch(r'/repositories/[1-9][0-9]*' + re.escape(suffix), pagination_alias)):
+                raise ValueError('invalid pagination alias')
+            parts = urlsplit(initial)
+            alias_initial = urlunsplit((parts.scheme, parts.netloc, pagination_alias, parts.query, ''))
+        def url_ok(candidate):
+            return _url_ok(candidate, initial) or (alias_initial is not None and _url_ok(candidate, alias_initial))
         initial_query = _query(initial)
         if (not _url_ok(initial, initial) or initial_query is None
                 or int(initial_query.get("page", "1")) != 1):
             raise ValueError("invalid initial page request")
         url = initial if resume_url is None else resume_url
-        if not _url_ok(url, initial):
+        if not url_ok(url):
             raise ValueError("invalid resume page URL")
         query = _query(url)
         if query is None:
@@ -238,7 +249,7 @@ class GitHubClient:
                     if not relations or any(relation not in {"first", "prev", "next", "last"} for relation in relations):
                         raise GitHubApiError("unrecognized pagination relation", url=url)
                     link_url = urljoin(url, match.group(1))
-                    if not _url_ok(link_url, initial):
+                    if not url_ok(link_url):
                         raise GitHubApiError("invalid pagination link", url=url)
                     for relation in ("first", "prev"):
                         if relation in relations:
@@ -269,7 +280,7 @@ class GitHubClient:
                 raise GitHubApiError("inconsistent pagination last page", url=url)
             if next_url is not None:
                 next_query = _query(next_url)
-                if (not _url_ok(next_url, initial) or next_query is None
+                if (not url_ok(next_url) or next_query is None
                         or int(next_query.get("page", "1")) != page_number + 1
                         or (last_page is not None and int(next_query.get("page", "1")) > last_page)):
                     raise GitHubApiError("invalid pagination next page", url=url)

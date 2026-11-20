@@ -362,6 +362,24 @@ def _read_partition(projection: Path, index: dict[str, Any], relative: Path) -> 
 
 def read_month(projection: Path, month: str, resource: str) -> list[dict[str, Any]]:
     """Read one UTC month; an absent partition means no projected rows."""
+    return _read_month(projection, month, resource)[0]
+
+
+def read_month_payload(projection: Path, month: str, resource: str) -> dict[str, Any]:
+    """Return the month rows and optional evidence for the selected month."""
+    from project_health.analytics.issue_maintenance import issue_maintenance_source, validate_issue_maintenance
+
+    rows, index = _read_month(projection, month, resource)
+    result = {"status": "success", "records": rows}
+    if index["kind"] == "metrics" and rows and "issue_maintenance" in index["source_metadata"]:
+        summary = index["source_metadata"]
+        if len(rows) != 1 or rows[0].get("period") != month:
+            raise PartitionError("issue maintenance does not match the partition")
+        result["issue_maintenance"] = issue_maintenance_source(summary, validate_issue_maintenance(summary), [month])
+    return result
+
+
+def _read_month(projection: Path, month: str, resource: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     if not isinstance(month, str) or not _MONTH.fullmatch(month) or month.startswith("0000"):
         raise PartitionError("month must be YYYY-MM")
     index = _read_index(Path(projection))
@@ -372,7 +390,7 @@ def read_month(projection: Path, month: str, resource: str) -> list[dict[str, An
         filename = RESOURCE_FILES[resource]
     else:
         raise PartitionError("invalid monthly resource")
-    return _read_partition(Path(projection), index, Path("months") / month / filename)
+    return _read_partition(Path(projection), index, Path("months") / month / filename), index
 
 
 def read_contributor_snapshot(projection: Path) -> list[dict[str, Any]]:

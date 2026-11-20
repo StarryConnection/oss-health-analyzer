@@ -270,3 +270,12 @@ test("anonymous page resume is opt-in and limited to GitHub", () => {
   assert.equal("page_resume_v2" in validateAnalysisDraft({ ...draft, platform: "gitee", pageResumeV2: true }).payload, false);
   assert.equal("page_resume_v2" in validateAnalysisDraft({ ...draft, pageResumeV2: "true" }).payload, false);
 });
+
+
+test("issue history is an explicit GitHub option incompatible with page resume", () => {
+  const draft = { repositoriesText: "owner/repo", since: "2026-01-01", until: "2026-01-31", perPage: "100", maxPages: "20" };
+  assert.equal(validateAnalysisDraft(draft).payload.issue_history, undefined);
+  assert.equal(validateAnalysisDraft({ ...draft, issueHistory: true }).payload.issue_history, true);
+  assert.equal(validateAnalysisDraft({ ...draft, issueHistory: true, pageResumeV2: true }).valid, false);
+  assert.equal(validateAnalysisDraft({ ...draft, platform: "gitee", issueHistory: true }).valid, false);
+});

@@ -3,13 +3,16 @@ from __future__ import annotations
 
 import hashlib
 import os
+from datetime import datetime
 from pathlib import Path
 
 from project_health.analytics.active_development_days import validate_active_days
 from project_health.analytics.coverage import build_coverage
+from project_health.analytics.issue_maintenance import build_issue_maintenance, validate_issue_maintenance
 from project_health.analytics.release_timing import build_release_timing, validate_release_timing
 from project_health.ingestion.release_history import validate_release_history
 from project_health.platforms import validate_repository_identity
+from project_health.processing.normalizer import ProcessingError, validate_raw_issue_history
 from project_health.storage.monthly_partitions import (
     PartitionError, _check_path, _read_index, _read_partition, create_monthly_projection,
 )
@@ -121,6 +124,23 @@ def prepare_bundle(raw_run: Path, processed_run: Path, curated_run: Path, stagin
                 or processed_meta.get("release_history_processed_sha256") != processed_index["source_sha256"]["releases.jsonl"]
                 or build_release_timing(rows, history) != summary["release_timing"]):
             raise PartitionError("release timing differs from the stored source")
+    processed_meta = indexes["processed"]["source_metadata"]
+    if "issue_history" in manifest or "issue_history" in processed_meta or "issue_maintenance" in summary:
+        try:
+            window = manifest["window"]
+            start = datetime.fromisoformat(window["start"].replace("Z", "+00:00"))
+            end = datetime.fromisoformat(window["end_exclusive"].replace("Z", "+00:00"))
+            history, remote_id = validate_raw_issue_history(
+                manifest, repo=repo, source_run_id=run_id, window_start=start, window_end=end,
+                collected_at=manifest.get("completed_at") or manifest.get("started_at"), schema_version=version,
+            )
+            if (history is None or processed_meta.get("issue_history") != history
+                    or processed_meta.get("issue_history_repository_id") != remote_id
+                    or validate_issue_maintenance(summary, rows) is None
+                    or build_issue_maintenance(rows, history, window_start=start, window_end=end) != summary["issue_maintenance"]):
+                raise ValueError("inconsistent issue evidence")
+        except (KeyError, TypeError, ValueError, OverflowError, ProcessingError) as exc:
+            raise PartitionError("issue maintenance differs from the stored source") from exc
     for name, data in (("summary.json", summary_bytes), ("metrics.jsonl", metrics_bytes)):
         (staging / "metrics" / name).write_bytes(data)
         expected_hashes[f"metrics/{name}"] = _sha(data)

@@ -307,3 +307,39 @@ def test_existing_local_batch_rejects_unsafe_identity(
             batch_id,
             paths=AnalysisPaths(raw_root=tmp_path / "raw"),
         )
+
+
+def test_issue_history_requires_explicit_supported_mode() -> None:
+    base = ("owner/repo", "2026-01-01", "2026-01-31")
+    assert "issue_history" not in preflight_analysis(*base).to_dict()
+    assert preflight_analysis(*base, issue_history=True).to_dict()["issue_history"] is True
+    for options in ({"issue_history": "true"}, {"issue_history": True, "platform": "gitee"},
+                    {"issue_history": True, "page_resume_v2": True}):
+        with pytest.raises(AnalysisRequestError):
+            preflight_analysis(*base, **options)
+
+
+def test_batch_passes_issue_history_only_when_requested(monkeypatch, tmp_path: Path) -> None:
+    calls = []
+    class Collector:
+        def __init__(self, client):
+            pass
+        def collect(self, request, **kwargs):
+            calls.append(kwargs)
+            return request.output_dir / "run"
+    monkeypatch.setattr(batch_module, "GitHubClient", FakeClient)
+    monkeypatch.setattr(batch_module, "RepositoryCollector", Collector)
+    config = preflight_analysis("owner/repo", "2026-01-01", "2026-01-31").to_batch_config()
+    batch_module.run_batch_config(config, tmp_path / "default", token="test")
+    batch_module.run_batch_config(config, tmp_path / "enabled", token="test", issue_history=True)
+    assert calls == [{}, {"issue_history": True}]
+
+
+def test_issue_history_api_and_cli_dry_run(capsys) -> None:
+    from project_health.api.control import AnalysisRequestBody
+    from project_health.cli import main
+    payload = {"repositories": ["owner/repo"], "since": "2026-01-01", "until": "2026-01-31"}
+    assert AnalysisRequestBody(**payload).to_plan().issue_history is False
+    assert AnalysisRequestBody(**payload, issue_history=True).to_plan().issue_history is True
+    assert main(["analyze", "--repo", "owner/repo", "--since", "2026-01-01", "--until", "2026-01-31", "--issue-history", "--dry-run", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["plan"]["issue_history"] is True

@@ -14,6 +14,8 @@
 
 比较页面提供单月五维探索评分及固定历史基期趋势，可选月末距最近发布和最近两次发布间隔。各维内等权，默认允许补零计分并标记，可切换。[发布指标](docs/experiments/proposal_release_timing_2026-11-20.md) · [固定历史基期趋势](docs/proposal_curated_trend.md) · [成果评分](docs/proposal_curated_scoring.md) · [权重敏感性](docs/proposal_sensitivity.md)
 
+常规公开 GitHub 仓库任务可选采集 Issue 历史。完成核对的成果可用于仓库月关闭量和 UTC 月末积压量。更早创建、当月关闭的 Issue 也可纳入。首次响应和关闭率待实施。[Issue 指标与验收](docs/experiments/proposal_issue_maintenance_2026-11-20.md)
+
 缺项指标仍在补齐。真实样本研究验证和新原生 EXE 验收待完成，现有 0.10.1 发布包早于这些源码更新。[剩余工作](docs/plans/proposal_remaining_alignment_2026-11-06.md)
 
 2026-10-24 **0.10.1数值修复包限定交付完成（D0–D4）**：[新EXE](dist/windows-numeric-0101-20261024-od101/ProjectHealthStudio.exe)来自clean `69da7a2`，SHA `4d384947…`，已纳入`4e18ce6`。Python1570通过/6权限skip/2既有warnings、前端515通过；D4独立证据复核OK with notes、无发现，独立浏览器及普通candidate补验、最终包原生保存/双取消/占用保护、A/B切换和空argv恢复已核验，5轮父/GUI均0/0、7端口释放，184项保护不变（另24项raw/processed按禁读排除）。401位PR包内API正常但前端失败关闭，明确不支持任意大整数GUI；未证明真实模型更准。范围、原失败与当前复核状态见[本轮报告](docs/experiments/optimization_delivery_2026-10-24.md)。

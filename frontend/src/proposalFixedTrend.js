@@ -1,4 +1,9 @@
-import { DIMENSIONS, METRICS, commitTimeBasisLabel, usesCommitMetrics, usesActiveDays, validateActiveDaysSource, activeDaysProvenanceLabel, isReleaseTimingMetric, usesReleaseTiming, validateReleaseTiming, releaseTimingBasisLabel, releaseTimingReasonLabel } from "./proposalBatch.js";
+import {
+  DIMENSIONS, METRICS, commitTimeBasisLabel, usesCommitMetrics, usesActiveDays, validateActiveDaysSource,
+  activeDaysProvenanceLabel, isReleaseTimingMetric, usesReleaseTiming, validateReleaseTiming,
+  releaseTimingBasisLabel, releaseTimingReasonLabel, describeIssueMonth, isIssueMaintenanceMetric,
+  usesIssueMaintenance, validateIssueMaintenance, ISSUE_HISTORY_UNKNOWN,
+} from "./proposalBatch.js";
 import { runFromAnalysisItem, runIdentity } from "./workspace.js";
 
 const MONTH = /^(?!0000)[0-9]{4}-(0[1-9]|1[0-2])$/;
@@ -210,6 +215,9 @@ export function validateTrendResponse(response, payload) {
   const releaseMonths = usesReleaseTiming(payload.dimensions)
     ? validateReleaseTiming(source.release_timing, result.months.map(row => row?.period), true)
     : null;
+  const issueMonths = usesIssueMaintenance(payload.dimensions)
+    ? validateIssueMaintenance(source.issue_maintenance, result.months.map(row => row?.period))
+    : null;
   for (const key of ["commits", "issues", "pull_requests", "contributors", "releases"]) {
     const entry = source.resource_coverage[key];
     if (!entry || !["full", "partial", "unknown", "missing"].includes(entry.status) || !Array.isArray(entry.reasons)) reject();
@@ -224,6 +232,10 @@ export function validateTrendResponse(response, payload) {
       isReleaseTimingMetric(metric) && normalization.original !== (releaseMonths[index]?.[metric] ?? null)))) {
       throw new Error("指标原值与发布时间证据不符，请重新计算。");
     }
+    if (issueMonths && DIMENSIONS.some(key => row.metrics[key].some(({ metric, normalization }) =>
+      isIssueMaintenanceMetric(metric) && normalization.original !== (issueMonths[index]?.[metric] ?? null)))) {
+      throw new Error("指标原值与 Issue 历史证据不符，请重新计算。");
+    }
     previous++;
   }
   if (previous !== monthIndex(payload.end_period)) throw new Error("趋势月份不完整。");
@@ -236,7 +248,7 @@ export function createFixedTrendHtml(result) {
   if (!result || !Array.isArray(result.months) || !result.source || !result.basis || !result.thresholds) throw new Error("没有可导出的趋势结果。");
   const escape = value => String(value ?? "不可用").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
   const identity = result.source.repository_identity;
-  const platformLabel = identity ? `${identity.platform} · ${identity.instance_url}` : "GitHub（旧成果）";
+  const platformLabel = identity ? `${identity.platform} · ${identity.instance_url}` : "GitHub";
   const detail = value => escape(JSON.stringify(value, null, 2));
   const trendLabel = value => ({ unknown: "未知", up: "上升", stable: "稳定", slow_decline: "缓慢下降", fast_decline: "快速下降" })[value] || "未知";
   const qualityLabel = value => ({ observed: "原始值", missing_filled_zero: "缺失补零", negative_filled_zero: "负值补零" })[value] || "未知";
@@ -251,6 +263,13 @@ export function createFixedTrendHtml(result) {
       ? `<p>${escape(releaseTimingBasisLabel(timing.basis))}；观察截至 ${escape(timing.observed_at)}，只反映采集时可见记录。摘要不认证来源。</p><ul>${rows}</ul>`
       : "<p>这次运行没有可用的发布时间证据，原值为未知。</p>";
     content = html.replace("</body>", `<section><h2>发布时间证据（UTC）</h2>${summary}</section></body>`);
+  }
+  if (usesIssueMaintenance(result.basis.dimensions)) {
+    const history = result.source.issue_maintenance;
+    const summary = history
+      ? `<p>公开 GitHub 仓库可见的 Issue 历史。观察截至 ${escape(history.observed_at)}。</p><ul>${history.periods.map(row => `<li>${escape(describeIssueMonth(row))}</li>`).join("")}</ul>`
+      : `<p>${ISSUE_HISTORY_UNKNOWN}</p>`;
+    content = content.replace("</body>", `<section><h2>Issue 历史证据（UTC）</h2>${summary}</section></body>`);
   }
   return { format: "html", filename: "fixed-history-trend.html", mimeType: "text/html;charset=utf-8", content };
 }

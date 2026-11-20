@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parse, compileScript, compileTemplate } from "@vue/compiler-sfc";
-import { DIMENSIONS, makePayload, validateResponse, validateReleaseTiming } from "../src/proposalBatch.js";
+import { DIMENSIONS, makePayload, validateResponse, validateReleaseTiming, validateIssueMaintenance } from "../src/proposalBatch.js";
 const workspaceId = "workspace-" + "a".repeat(64);
 const run = { repo: "owner/repo", source_run_id: "run-1", schema_version: 1 };
 const dimensions = Object.fromEntries(DIMENSIONS.map(key => [key, { metric: "commit_count", direction: "lower", historyId: "synthetic", history: "0, 1.25" }]));
@@ -15,6 +15,19 @@ test("release timing keeps an actual gap separate from absence of evidence", () 
   assert.deepEqual(validateReleaseTiming(null, ["2026-01"]), [null]);
   assert.throws(() => validateReleaseTiming(undefined, ["2026-01"]), /发布时间证据/);
   assert.throws(() => validateReleaseTiming({ ...evidence, latest_published_at: "2026-02-01T00:00:00Z" }, ["2026-01"]), /发布时间证据/);
+});
+test("Issue history distinguishes observed zero, incomplete history and an absent record", () => {
+  const period = "2025-01";
+  const row = { period, issue_repository_closed_count: 0, issue_backlog_at_month_end: 0, reason: null };
+  const evidence = { basis: "github_visible_issue_lifecycle_v1", repository_id: "42", observed_at: "2025-02-01T00:00:00Z",
+    history_sha256: "b".repeat(64), status: "complete", reason: null, periods: [row] };
+  assert.deepEqual(validateIssueMaintenance(evidence, [period]), [row]);
+  const unknown = { period, issue_repository_closed_count: null, issue_backlog_at_month_end: null, reason: "capture_limit" };
+  const incomplete = { ...evidence, status: "unavailable", reason: "capture_limit", periods: [unknown] };
+  assert.deepEqual(validateIssueMaintenance(incomplete, [period]), [unknown]);
+  assert.deepEqual(validateIssueMaintenance(null, [period]), [null]);
+  assert.throws(() => validateIssueMaintenance({ ...incomplete, periods: [row] }, [period]), /Issue 历史证据/);
+  assert.throws(() => validateIssueMaintenance(evidence, ["2025-02"]), /Issue 历史证据/);
 });
 test("builds explicit selection and history without implicit policy", () => {
   const payload = makePayload(args);

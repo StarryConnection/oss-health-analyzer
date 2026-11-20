@@ -823,3 +823,14 @@ def test_analysis_cancellation_stops_between_collection_and_pipeline(
         )
 
     assert stages == ["collection"]
+
+
+def test_issue_history_persists_and_retries(tmp_path: Path) -> None:
+    store = JobStore(tmp_path / "jobs", id_factory=ids("job-original", "job-retry"))
+    plan = preflight_analysis("one/repo", "2026-01-01", "2026-02-28", issue_history=True)
+    original = store.create(plan)
+    assert store.get(original.job_id).plan.issue_history is True
+    store.claim_next()
+    store.complete(original.job_id, make_result([("one/repo", "failed")]))
+    retry = store.retry(original.job_id)
+    assert store.get(retry.job_id).plan.to_dict()["issue_history"] is True

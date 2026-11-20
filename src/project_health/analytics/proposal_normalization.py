@@ -14,7 +14,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-MAX_DIMENSION_METRICS = 17
+MAX_DIMENSION_METRICS = 19
 
 
 def _finite(value: Any, name: str) -> float:

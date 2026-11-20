@@ -18,6 +18,7 @@ from project_health.analytics.coverage import build_coverage
 from project_health.analytics.proposal_ahp import DIMENSIONS
 from project_health.application.curated_import import _read_source_file, _validate_metrics_run
 from project_health.ingestion.platform_collector import _safe_existing_path
+from .issue_maintenance import ISSUE_MAINTENANCE_METRICS, issue_maintenance_source, validate_issue_maintenance
 from .release_timing import RELEASE_TIMING_METRICS, validate_release_timing
 
 # These units follow the existing curated metric export contract.
@@ -28,6 +29,7 @@ _METRICS = {
     "issue_closed_duration_sample_count": "count", "issue_closed_median_days": "days",
     "pr_merged_duration_sample_count": "count", "pr_merged_median_days": "days",
     "days_since_latest_release": "days", "latest_release_interval_days": "days",
+    "issue_repository_closed_count": "count", "issue_backlog_at_month_end": "count",
 }
 
 
@@ -58,11 +60,14 @@ def _commit_time_basis(summary: Mapping[str, Any]) -> str:
     return basis
 
 def _metric_value(row: Mapping[str, Any], metric: str, active_days: Mapping[str, int | None] | None = None,
-                  release_timing: Mapping[str, Mapping[str, Any]] | None = None) -> int | float | None:
+                  release_timing: Mapping[str, Mapping[str, Any]] | None = None,
+                  issue_maintenance: Mapping[str, Mapping[str, Any]] | None = None) -> int | float | None:
     if metric == "active_development_days":
         return None if active_days is None else active_days.get(row["period"])
     if metric in RELEASE_TIMING_METRICS:
         return None if release_timing is None else release_timing[row["period"]][metric]
+    if metric in ISSUE_MAINTENANCE_METRICS:
+        return None if issue_maintenance is None else issue_maintenance[row["period"]][metric]
     if metric != "commit_frequency_per_day":
         return row[metric]
     count = row["commit_count"]
@@ -123,9 +128,11 @@ def build_proposal_batch(
             chosen.append({"metric": metric, "unit": _METRICS[metric], "reverse": item["reverse"]})
         specs[name] = {"metrics": [dict(entry, metric=choice["metric"], unit=choice["unit"]) for entry, choice in zip(built, chosen)]} if multi else built[0]
         selections[name] = {"metrics": chosen} if multi else chosen[0]
-    uses_days = any(any(choice["metric"] == "active_development_days" for choice in (selection["metrics"] if "metrics" in selection else [selection])) for selection in selections.values())
-    uses_release_timing = any(any(choice["metric"] in RELEASE_TIMING_METRICS for choice in (selection["metrics"] if "metrics" in selection else [selection])) for selection in selections.values())
-    uses_commits = uses_days or any(any(choice["metric"] in {"commit_count", "commit_frequency_per_day"} for choice in (selection["metrics"] if "metrics" in selection else [selection])) for selection in selections.values())
+    chosen_metrics = {choice["metric"] for selection in selections.values() for choice in selection.get("metrics", [selection])}
+    uses_days = "active_development_days" in chosen_metrics
+    uses_release_timing = bool(chosen_metrics & RELEASE_TIMING_METRICS)
+    uses_issue_maintenance = bool(chosen_metrics & ISSUE_MAINTENANCE_METRICS)
+    uses_commits = uses_days or bool(chosen_metrics & {"commit_count", "commit_frequency_per_day"})
     common_commit_basis = None
     common_release_basis = None
     sources = {}
@@ -144,6 +151,7 @@ def build_proposal_batch(
                                                   expected_repository_dir=directory.parent.name)
             coverage = build_coverage(summary, rows, start_period=period, end_period=period)
             release_timing = validate_release_timing(summary, rows) if uses_release_timing else None
+            issue_maintenance = validate_issue_maintenance(summary, rows) if uses_issue_maintenance else None
             if uses_days:
                 from .active_days_source import read_active_days
                 active_days, days_token = read_active_days(directory, summary_bytes, metrics_bytes, summary, rows)
@@ -176,13 +184,14 @@ def build_proposal_batch(
             if common_release_basis is not None and release_basis != common_release_basis:
                 raise ProposalCuratedError("release time basis mismatch")
             common_release_basis = release_basis
+        inputs = (active_days, release_timing, issue_maintenance)
         for name in DIMENSIONS:
             entries = specs[name].get("metrics")
             if entries is None:
-                specs[name]["observations"][project] = _metric_value(selected[0], selections[name]["metric"], active_days, release_timing)
+                specs[name]["observations"][project] = _metric_value(selected[0], selections[name]["metric"], *inputs)
             else:
                 for entry in entries:
-                    entry["observations"][project] = _metric_value(selected[0], entry["metric"], active_days, release_timing)
+                    entry["observations"][project] = _metric_value(selected[0], entry["metric"], *inputs)
         snapshots.append((directory, summary_fingerprint, hashlib.sha256(summary_bytes).digest(),
                           metrics_fingerprint, hashlib.sha256(metrics_bytes).digest(), days_token))
         sources[project] = {
@@ -202,6 +211,8 @@ def build_proposal_batch(
                 **{key: summary["release_timing"][key] for key in ("basis", "observed_at", "history_sha256")},
                 **release_timing[period],
             }
+        if uses_issue_maintenance:
+            sources[project]["issue_maintenance"] = issue_maintenance_source(summary, issue_maintenance, [period])
     # Re-read all inputs after building the batch, including the earliest run.
     # This detects ordinary changes, not adversarial change-and-restore races or
     # an atomic snapshot across independent files/projects.
@@ -229,10 +240,12 @@ def build_proposal_batch(
                             "Full source coverage does not establish metric suitability or score accuracy.",
                             "Historical renames across legacy and platform identities cannot be verified from path alone.",
                             "Rechecks do not guarantee an atomic multi-file or multi-project snapshot."]}
-    if any(any(choice["metric"] == "commit_frequency_per_day" for choice in (selection["metrics"] if "metrics" in selection else [selection])) for selection in selections.values()):
+    if "commit_frequency_per_day" in chosen_metrics:
         result["limitations"].append("commit_frequency_per_day is derived from the same monthly commit_count divided by UTC calendar days, not an independent observation.")
     if uses_days:
         result["limitations"].append("Active development days are producer-recorded UTC commit dates; their digest does not authenticate origin or independently verify the count.")
     if uses_release_timing:
         result["limitations"].append("Release timing describes the releases visible when collected and does not recover releases that were hidden or deleted.")
+    if uses_issue_maintenance:
+        result["limitations"].append("Issue maintenance metrics use reconciled GitHub lifecycle events visible when collected.")
     return result

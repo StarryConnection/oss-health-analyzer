@@ -44,9 +44,18 @@
 
 两项的时间证据来自成果的 `summary.json`，适用于已有指标行对应的月份。天数可含小数，按连续值标准化。观测范围和证据来源见[发布指标验收记录](proposal_release_timing_2026-11-20.md)。
 
+### 五维评分的可选 Issue 历史指标
+
+| 字段 | UTC 自然月口径 |
+| --- | --- |
+| `issue_repository_closed_count` | 采集时可见的 Issue 中，当月至少有一次关闭事件的不同 Issue 数。含请求窗口前创建的 Issue。同月重开后再次关闭只计一次。 |
+| `issue_backlog_at_month_end` | 下月月初之前仍打开的可见 Issue 数。根据创建、关闭和重开记录重建月末状态。 |
+
+只有请求覆盖且采集时已结束的完整自然月可形成原始数值。有完整证据的空月可计 `0`，缺少历史、采集未完成或状态冲突的结果为 `null`。关闭或重开恰好在下月 UTC 零点的事件计入下月。成果的 `summary.json` 保存 UTC 观察时点、逐月值和原因。开启方式与数据边界见[Issue 指标验收](proposal_issue_maintenance_2026-11-20.md)。
+
 ### 当前不支持的指标
 
-当前数据与 API 不提供 Stars/Forks、历史月末 Issue 积压、Issue 关闭率、Issue 首次响应时间或 Contributor 月度增减。采集资源没有 Stars/Forks 历史事件；Issue 数据没有按月状态变更或响应评论时间线；Contributor 仅为采集时快照，不能还原历史人数变化。不得用当前值、评论总数或创建/关闭数的混合比率代替这些历史指标。若未来扩展，需定义新字段版本和可复现的数据来源。
+当前数据与 API 尚未提供 Stars/Forks 历史、Issue 关闭率和首次响应时间，Contributor 历史增减也待补齐。首次响应需要独立的评论时间、参与者与观察期限。关闭率需要同一队列的分子分母及观察期限。贡献者快照仅说明采集时的数量。[Issue 下一阶段计划](../plans/proposal_issue_maintenance_2026-11-20.md)
 
 ## 创建队列与历史事件
 

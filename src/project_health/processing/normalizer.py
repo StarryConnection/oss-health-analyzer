@@ -8,7 +8,7 @@ import io
 import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -64,6 +64,8 @@ class SourceMetadata:
     verified_commits_bytes: bytes | None = None
     release_history: dict[str, Any] | None = None
     verified_releases_bytes: bytes | None = None
+    issue_history: dict[str, Any] | None = None
+    issue_history_repository_id: str | None = None
 
 
 def process_run(
@@ -151,6 +153,9 @@ def process_run(
         manifest["source_collection"] = metadata.collection_evidence
     if metadata.resource_provenance is not None:
         manifest["resource_provenance"] = metadata.resource_provenance
+    if metadata.issue_history is not None:
+        manifest["issue_history"] = metadata.issue_history
+        manifest["issue_history_repository_id"] = metadata.issue_history_repository_id
     if metadata.commit_time_basis is not None:
         manifest["commit_time_basis"] = metadata.commit_time_basis
     _write_manifest(destination_dir, manifest)
@@ -207,6 +212,48 @@ def process_run(
         }
         _write_manifest(destination_dir, manifest)
         raise
+
+
+def validate_raw_issue_history(manifest: Mapping[str, Any], *, repo: str, source_run_id: str, window_start: datetime, window_end: datetime, collected_at: str, schema_version: int) -> tuple[dict[str, Any] | None, str | None]:
+    """Bind optional lifecycle evidence to the original collection metadata."""
+    issue_history = None
+    issue_history_repository_id = None
+    if "issue_history" in manifest:
+        from project_health.ingestion.issue_history import validate_issue_history
+        try:
+            if schema_version != 1:
+                raise ValueError("unsupported issue history schema")
+            contract = manifest.get("resource_reuse")
+            descriptor = None
+            if contract is not None:
+                descriptor = build_resource_reuse_contract(contract["request"], contract["resources"])["request"]
+                identity = descriptor["repository_identity"]
+                if (identity["path"].casefold() != repo.casefold()
+                        or descriptor["api_url"] != manifest["api_url"]
+                        or descriptor["since"] != manifest["since"] or descriptor["until"] != manifest["until"]
+                        or window_start != datetime.fromisoformat(descriptor["since"]).replace(tzinfo=timezone.utc)
+                        or window_end != datetime.fromisoformat(descriptor["until"]).replace(tzinfo=timezone.utc) + timedelta(days=1)):
+                    raise ValueError("issue history source descriptor mismatch")
+                issue_history_repository_id = identity["remote_id"] if descriptor["platform"] == "github" else None
+            issue_history = validate_issue_history(manifest["issue_history"], repo=repo, run_id=source_run_id, repository_id=issue_history_repository_id)
+            if issue_history["repository_id"] != issue_history_repository_id:
+                raise ValueError("issue history source identity mismatch")
+            if descriptor is None and (issue_history["status"] != "unavailable" or issue_history["reason"] != "unsupported_repository"):
+                raise ValueError("issue history descriptor missing")
+            observed = _parse_timestamp(issue_history["observed_at"])
+            if not _parse_timestamp(manifest["started_at"]) <= observed <= _parse_timestamp(manifest["completed_at"]) or _parse_timestamp(collected_at) != _parse_timestamp(manifest["completed_at"]):
+                raise ValueError("issue observation outside collection")
+            if issue_history["status"] == "complete":
+                if (descriptor is None or descriptor["platform"] != "github"
+                        or descriptor["repository_identity"]["visibility"] != "public"
+                        or manifest["resources"]["issues"]["status"] != "success"
+                        or any(pages > descriptor["max_pages"] for pages in issue_history["pages"].values())
+                        or any(len(issue_history[key]) > issue_history["pages"][key] * descriptor["per_page"]
+                               for key in ("issues", "events"))):
+                    raise ValueError("unsupported issue history source")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ProcessingError("source issue history is invalid") from exc
+    return issue_history, issue_history_repository_id
 
 
 def _read_source_metadata(source_dir: Path) -> SourceMetadata:
@@ -324,6 +371,10 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
                 raise ValueError("release history resource mismatch")
         except Exception as exc:
             raise ProcessingError("source release history is invalid") from exc
+    issue_history, issue_history_repository_id = validate_raw_issue_history(
+        manifest, repo=repo, source_run_id=source_run_id, window_start=window_start,
+        window_end=window_end, collected_at=collected_at, schema_version=schema_version,
+    )
     return SourceMetadata(
         repo=repo,
         source_run_id=source_run_id,
@@ -339,6 +390,8 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
         verified_commits_bytes=verified_commits_bytes,
         release_history=release_history,
         verified_releases_bytes=verified_releases_bytes,
+        issue_history=issue_history,
+        issue_history_repository_id=issue_history_repository_id,
     )
 
 

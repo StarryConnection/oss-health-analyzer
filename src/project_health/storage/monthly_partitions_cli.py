@@ -11,7 +11,7 @@ from project_health.storage.monthly_partitions import (
     PartitionError,
     create_monthly_projection,
     read_contributor_snapshot,
-    read_month,
+    read_month_payload,
 )
 from project_health.storage.raw_monthly_partitions import (
     create_raw_monthly_projection,
@@ -52,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
                     else create_monthly_projection(args.source, args.destination, kind=args.kind))
             result = {"status": "success", "projection": str(path)}
         elif args.command == "read-month":
-            result = {"status": "success", "records": read_month(args.projection, args.month, args.resource)}
+            result = read_month_payload(args.projection, args.month, args.resource)
         elif args.command == "read-snapshot":
             result = {"status": "success", "records": read_contributor_snapshot(args.projection)}
         elif args.command == "read-raw":
