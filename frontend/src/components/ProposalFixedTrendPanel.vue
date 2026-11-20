@@ -256,7 +256,7 @@ async function downloadSnapshot() {
   controller = abort; transferBusy.value = true; snapshotMessage.value = "";
   try {
     const blob = await downloadFixedTrendSnapshot(workspace, id, { signal: abort.signal });
-    const bridge = window.pywebview?.api;
+    const bridge = window.pywebview ? window.pywebview.api || {} : undefined;
     const content = bridge ? await blob.text() : blob;
     if (ticket !== generation || abort.signal.aborted) return;
     const result = await saveDashboardExport({
