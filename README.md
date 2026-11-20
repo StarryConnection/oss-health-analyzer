@@ -8,6 +8,8 @@
 
 ## 当前状态
 
+2026-11-20 **新的 Windows 候选包已构建**，包含平均提交间隔、贡献者变化和趋势快照跨工作区恢复。包内页面已通过浏览器复验，实际原生窗口和系统保存对话框待验。[新版 ProjectHealthStudio.exe](dist/windows-proposal-20261120-a533689/ProjectHealthStudio.exe) · [构建与复验记录](docs/experiments/proposal_desktop_candidate_2026-11-20.md)
+
 2026-11-13 **修订版候选桌面包已构建，原生界面尚未验收**：[候选 EXE](dist/windows-proposal-candidate-20261113-2f60e0d/ProjectHealthStudio.exe) 来自干净源码 `2f60e0d`，包含五维探索评分、固定基期趋势、离线报告和日均提交次数。包的产品版本仍为 `0.10.1`，按构建身份而非版本号区分；SHA-256 为 `c9824f41fa732c268e6eda961981805a67ef202d71df9e27d49ce98edb11e888`。本次构建成功但原生窗口和保存尚未验收，详见[候选构建记录](docs/experiments/proposal_desktop_candidate_2026-11-13.md)。
 
 2026-11-20 **修订版开题对齐进行中**。源码工作台支持新任务三层月度文件、可选 MySQL 存储及显式匿名 GitHub 页续传。[本地三层文件](docs/experiments/proposal_auto_monthly_projection_2026-11-19.md) · [MySQL 三层存储](docs/mysql_monthly_storage.md)

@@ -790,3 +790,6 @@ Plan 35 窄屏初始基线页面右侧越界 `40.796875px`；应用窄屏 CSS �
 - [x] Issue 平均首次响应与 30 天关闭率完成合成采集、评分、趋势、浏览器及两种月度存储验证。30 天为探索口径，实际样本代表性待验。[验收记录](docs/experiments/proposal_issue_cohorts_2026-11-20.md)
 - [x] 补平均提交间隔与贡献者变化，实现评分、固定基期趋势和按月证据读回，完成合成链路、实际浏览器及临时 MySQL 核验。[验收记录](docs/experiments/proposal_commit_activity_2026-11-20.md)
 - [x] 趋势快照跨工作区恢复接入已保存结果页面，单项目浏览器和单/多项目 API 已用合成资料复验。真实资料和原生保存待验。[迁移说明与验收](docs/experiments/proposal_trend_transfer_2026-11-20.md)
+- [x] 本地 20 个合成项目各 24 个月的流程与读回通过两次复验，实际处理 10,560 条标准化提交。真实规模和在线性能待验。[规模记录](docs/experiments/proposal_local_scale_2026-11-20.md)
+- [x] 从新干净源码构建 Windows 候选 EXE，核对包内资源并用同字节前端完成三工作区浏览器复验。[构建记录](docs/experiments/proposal_desktop_candidate_2026-11-20.md)
+- [ ] 对真实仓库覆盖和规模、固定基期及五维模型效果、原生窗口与保存重开进行专项验收。依据本轮证据继续核对修订版要求。[总计划](docs/plans/proposal_remaining_alignment_2026-11-06.md)
