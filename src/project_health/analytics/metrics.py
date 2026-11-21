@@ -66,6 +66,7 @@ class SourceMetadata:
     release_history: dict[str, Any] | None = None
     release_history_processed_sha256: str | None = None
     issue_history: dict[str, Any] | None = None
+    pr_merge_history: dict[str, Any] | None = None
 
 
 @dataclass
@@ -196,6 +197,12 @@ class _Accumulator:
                     first, end = bounds
                     starts.append(first)
                     ends.append(_month_start(end - timedelta(microseconds=1)))
+            if self.metadata.pr_merge_history is not None:
+                searched_months = [_parse_timestamp(entry["period"] + "-01T00:00:00Z", "PR merge period")
+                                   for entry in self.metadata.pr_merge_history["periods"] if entry["status"] == "observed"]
+                if searched_months:
+                    starts.append(searched_months[0])
+                    ends.append(searched_months[-1])
             if not starts:
                 return []
             first_month, last_month = min(starts), max(ends)
@@ -390,6 +397,11 @@ def calculate_metrics(
         assert metadata.window_start is not None and metadata.window_end is not None
         summary["issue_maintenance"] = build_issue_maintenance(month_records, metadata.issue_history, window_start=metadata.window_start, window_end=metadata.window_end)
         validate_issue_maintenance(summary, month_records)
+    if metadata.pr_merge_history is not None:
+        from .pr_merge_history import build_pr_merge_summary, validate_pr_merge_summary
+
+        summary["pr_merge_history"] = build_pr_merge_summary(metadata.pr_merge_history)
+        validate_pr_merge_summary(summary, month_records)
     if commit_activity is not None:
         summary["commit_activity"] = commit_activity.build(summary, month_records, commit_digest.hexdigest())
     metrics_bytes = ("".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n" for row in month_records)).encode("utf-8")
@@ -611,6 +623,22 @@ def _read_source_metadata(source_dir: Path, fingerprints: dict[Path, tuple] | No
                 raise ValueError("unsupported issue source")
         except (KeyError, TypeError, ValueError, MetricsError) as exc:
             raise MetricsError("processed issue history is invalid") from exc
+    pr_merge_history = None
+    if "pr_merge_history" in manifest or "pr_merge_history_repository_id" in manifest:
+        from project_health.ingestion.github_pr_merge_history import validate_pr_merge_history
+
+        try:
+            if (schema_version != 1 or source is None or window_start is None or window_end is None
+                    or source["resources"]["pull_requests"]["collection"]["status"] != "success"):
+                raise ValueError("unsupported PR merge history source")
+            repository_id = manifest["pr_merge_history_repository_id"]
+            pr_merge_history = validate_pr_merge_history(manifest["pr_merge_history"], repo=repo, run_id=source_run_id,
+                repository_id=repository_id, window_start=window_start, window_end=window_end)
+            if (pr_merge_history["repository_id"] != repository_id
+                    or _parse_timestamp(pr_merge_history["observed_at"], "observed_at") > _parse_timestamp(manifest["processed_at"], "processed_at")):
+                raise ValueError("PR merge history observation or repository mismatch")
+        except (KeyError, TypeError, ValueError, OverflowError, MetricsError) as exc:
+            raise MetricsError("processed PR merge history is invalid") from exc
     return SourceMetadata(
         repo=repo,
         source_run_id=source_run_id,
@@ -622,6 +650,7 @@ def _read_source_metadata(source_dir: Path, fingerprints: dict[Path, tuple] | No
         release_history=release_history,
         release_history_processed_sha256=release_history_processed_sha256,
         issue_history=issue_history,
+        pr_merge_history=pr_merge_history,
     )
 
 

@@ -1151,7 +1151,7 @@ def _validate_metrics_run(
     )
     optional = {"release_timing", "commit_activity"}
     if summary.get("schema_version") == 1:
-        optional.add("issue_maintenance")
+        optional.update({"issue_maintenance", "pr_merge_history"})
     _require_keys(summary, required | (summary.keys() & optional))
     _require_keys(summary["totals"], _SUMMARY_TOTAL_FIELDS)
     _require_keys(summary["snapshot"], _SUMMARY_SNAPSHOT_FIELDS)
@@ -1198,6 +1198,10 @@ def _validate_metrics_run(
         from project_health.analytics.issue_maintenance import validate_issue_maintenance
 
         validate_issue_maintenance(summary, rows)
+    if "pr_merge_history" in summary:
+        from project_health.analytics.pr_merge_history import validate_pr_merge_summary
+
+        validate_pr_merge_summary(summary, rows)
     if "commit_activity" in summary:
         from project_health.analytics.commit_activity import validate_commit_activity
 

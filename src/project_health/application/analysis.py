@@ -47,6 +47,7 @@ class AnalysisPlan:
     reuse_source_job_id: str | None = None
     page_resume_v2: bool = False
     issue_history: bool = False
+    pr_merge_history: bool = False
     resume_source_job_id: str | None = None
 
     def to_batch_config(self) -> BatchConfig:
@@ -81,6 +82,8 @@ class AnalysisPlan:
             payload["reuse_source_job_id"] = self.reuse_source_job_id
         if self.issue_history:
             payload["issue_history"] = True
+        if self.pr_merge_history:
+            payload["pr_merge_history"] = True
         if self.page_resume_v2:
             payload["page_resume_v2"] = True
         if self.resume_source_job_id is not None:
@@ -219,12 +222,17 @@ def preflight_analysis(
     reuse_source_job_id: str | None = None,
     page_resume_v2: bool = False,
     issue_history: bool = False,
+    pr_merge_history: bool = False,
     resume_source_job_id: str | None = None,
 ) -> AnalysisPlan:
     """Validate inputs without credentials, network access, or filesystem writes."""
 
     values = [repositories] if isinstance(repositories, str) else list(repositories)
     try:
+        if type(pr_merge_history) is not bool:
+            raise AnalysisRequestError("PR merge history mode must be a boolean")
+        if pr_merge_history and (platform != "github" or page_resume_v2):
+            raise AnalysisRequestError("PR merge history only supports regular GitHub collection")
         if type(issue_history) is not bool:
             raise AnalysisRequestError("issue history mode must be a boolean")
         if issue_history and (platform != "github" or page_resume_v2):
@@ -281,7 +289,7 @@ def preflight_analysis(
         max_pages=config.max_pages,
         platform=platform, instance_id=selected_id, instance_url=selected_url,
         reuse_source_job_id=reuse_source_job_id,
-        page_resume_v2=page_resume_v2, issue_history=issue_history, resume_source_job_id=resume_source_job_id,
+        page_resume_v2=page_resume_v2, issue_history=issue_history, pr_merge_history=pr_merge_history, resume_source_job_id=resume_source_job_id,
     )
 
 
@@ -314,6 +322,8 @@ def run_analysis(
         kwargs = {"token": token} if token is not None else {}
         if plan.issue_history:
             kwargs["issue_history"] = True
+        if plan.pr_merge_history:
+            kwargs["pr_merge_history"] = True
         if reuse_source_runs:
             kwargs["reuse_source_runs"] = reuse_source_runs
         if cancel_check is not None:

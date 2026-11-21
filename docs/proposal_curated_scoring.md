@@ -28,6 +28,8 @@ python -m project_health proposal-score --config 'D:\自行准备的目录\propo
 
 `issue_cohort_close_rate` 和 `issue_first_response_mean_days` 按 UTC 创建月计算，使用 30 天观察期。关闭率可按正向指标使用，平均首次响应时间可按逆向指标使用。历史值分别使用比例和天数，保持相同观察期与样本定义。无回复或缺评论证据时首响原值可能未知，页面显示样本数及原因。[Issue 队列计分说明](experiments/proposal_issue_cohorts_2026-11-20.md)
 
+`pr_repository_merged_count` 和 `pr_repository_merge_mean_days` 使用当月可见合并 PR，包括当月以前创建的记录。前者按计数指标标准化，后者采用从创建到合并的平均天数。公开 GitHub 任务可在分析向导显式补采，或使用 `--pr-merge-history`。补采范围限 24 个运行月，单月搜索至多 1,000 条，并受分页和接口额度限制。结果附观察时点及逐月状态。已核对空月的计数为 `0`，时长无样本时为 `null`。未补采或不能核对时保留未知，补零及标记沿用本批次设置。[采集与读回复验](experiments/proposal_real_cohort_pilot_2026-11-21.md#按-utc-合并月复验公开-pr)
+
 本入口按同月、同一批次计算。若所选项目不足五个，每个指标还必须显式传入 `historical_values` 和 `historical_baseline_id`；历史值必须已按该指标同一量纲执行必要的截断和变换。当前代码记录基期标识、样本数量和摘要，**不独立证明**历史样本来自何处、是否早于当前月份或适合该指标。
 
 输入成果须通过现有格式、身份和指定月份的完整覆盖校验；未知、部分覆盖、缺失月份或身份冲突会拒绝。对于部分历史成果，跨版本同路径但不能证明是不是同一仓库时会保守拒绝。读取前后复核文件，但不同文件及不同项目之间不构成原子快照；应只对处于静止状态的成果使用。

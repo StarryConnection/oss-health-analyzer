@@ -153,6 +153,9 @@ export function validateAnalysisDraft(draft, { instance = null } = {}) {
     errors.repositories = error.message;
   }
 
+  if (draft.prMergeHistory === true && (platform !== "github" || draft.pageResumeV2 === true)) {
+    errors.repositories = "PR 合并历史仅支持 GitHub 常规采集，不能与页续传同时启用。";
+  }
   if (draft.issueHistory === true && (platform !== "github" || draft.pageResumeV2 === true)) {
     errors.repositories = "Issue 历史仅支持 GitHub 常规采集，不能与页续传同时启用。";
   }
@@ -190,7 +193,8 @@ export function validateAnalysisDraft(draft, { instance = null } = {}) {
       per_page: perPage,
       max_pages: maxPages,
       ...(platform === "github" && draft.pageResumeV2 === true ? { page_resume_v2: true } : {}),
-      ...(platform === "github" && draft.issueHistory === true && draft.pageResumeV2 !== true ? { issue_history: true } : {})
+      ...(platform === "github" && draft.issueHistory === true && draft.pageResumeV2 !== true ? { issue_history: true } : {}),
+      ...(platform === "github" && draft.prMergeHistory === true && draft.pageResumeV2 !== true ? { pr_merge_history: true } : {})
     }
   };
 }

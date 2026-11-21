@@ -369,6 +369,7 @@ def read_month_payload(projection: Path, month: str, resource: str) -> dict[str,
     """Return the month rows and optional evidence for the selected month."""
     from project_health.analytics.commit_activity import commit_activity_source, validate_commit_activity
     from project_health.analytics.issue_maintenance import issue_maintenance_source, validate_issue_maintenance
+    from project_health.analytics.pr_merge_history import pr_merge_source, validate_pr_merge_summary
 
     rows, index = _read_month(projection, month, resource)
     result = {"status": "success", "records": rows}
@@ -387,6 +388,14 @@ def read_month_payload(projection: Path, month: str, resource: str) -> dict[str,
             result["commit_activity"] = commit_activity_source(summary, activity, [month])
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
             raise PartitionError("invalid monthly commit activity") from exc
+    if index["kind"] == "metrics" and rows and "pr_merge_history" in index["source_metadata"]:
+        summary = index["source_metadata"]
+        try:
+            if len(rows) != 1 or rows[0].get("period") != month:
+                raise ValueError("PR merge history does not match the partition")
+            result["pr_merge_history"] = pr_merge_source(summary, validate_pr_merge_summary(summary), [month])
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise PartitionError("invalid monthly PR merge history") from exc
     return result
 
 

@@ -5,6 +5,7 @@ import {
   releaseTimingBasisLabel, releaseTimingReasonLabel, describeIssueMonth, isIssueMaintenanceMetric,
   usesIssueMaintenance, validateIssueMaintenance, ISSUE_HISTORY_UNKNOWN,
   describeIssueCohort, isIssueCohortMetric, usesIssueCohort, ISSUE_COHORT_HELP, ISSUE_COHORT_UNKNOWN,
+  describePrMergeMonth, isPrMergeMetric, usesPrMergeHistory, validatePrMergeHistory, PR_MERGE_UNKNOWN,
 } from "./proposalBatch.js";
 import { runFromAnalysisItem, runIdentity } from "./workspace.js";
 
@@ -177,6 +178,7 @@ const close = (left, right) => Math.abs(left - right) <= 1e-9 * Math.max(1, Math
 const qualities = ["observed", "missing_filled_zero", "negative_filled_zero"];
 const nonCount = new Set([
   "commit_mean_interval_days", "commit_author_retention_rate", "commit_frequency_per_day", "pr_merge_rate", "issue_closed_median_days", "pr_merged_median_days",
+  "pr_repository_merge_mean_days",
   ...METRICS.map(([metric]) => metric).filter(metric => isReleaseTimingMetric(metric) || isIssueCohortMetric(metric)),
 ]);
 const sameList = (actual, expected) => Array.isArray(actual) && actual.length === expected.length && actual.every((value, index) => value === expected[index]);
@@ -318,6 +320,9 @@ export function validateTrendResponse(response, payload) {
   const issueMonths = usesIssueMaintenance(payload.dimensions)
     ? validateIssueMaintenance(source.issue_maintenance, result.months.map(row => row?.period))
     : null;
+  const prMonths = usesPrMergeHistory(payload.dimensions)
+    ? validatePrMergeHistory(source.pr_merge_history, result.months.map(row => row?.period))
+    : null;
   for (const key of ["commits", "issues", "pull_requests", "contributors", "releases"]) {
     const entry = source.resource_coverage[key];
     if (!entry || !["full", "partial", "unknown", "missing"].includes(entry.status) || !Array.isArray(entry.reasons)) reject();
@@ -336,6 +341,10 @@ export function validateTrendResponse(response, payload) {
     if (issueMonths && DIMENSIONS.some(key => row.metrics[key].some(({ metric, normalization }) =>
       isIssueMaintenanceMetric(metric) && normalization.original !== (issueMonths[index]?.[metric] ?? null)))) {
       throw new Error("指标原值与 Issue 历史证据不符，请重新计算。");
+    }
+    if (prMonths && DIMENSIONS.some(key => row.metrics[key].some(({ metric, normalization }) =>
+      isPrMergeMetric(metric) && normalization.original !== (prMonths[index]?.[metric] ?? null)))) {
+      throw new Error("指标原值与 PR 合并月证据不符，请重新计算。");
     }
     previous++;
   }
@@ -390,6 +399,13 @@ export function createFixedTrendHtml(result) {
     const activity = result.source.commit_activity;
     const summary = activity ? `<p>提交时间口径 ${escape(commitTimeBasisLabel(activity.commit_time_basis))}；处理后提交摘要 ${escape(activity.processed_commits_sha256)}。</p><ul>${activity.periods.map(row => `<li>${escape(describeCommitActivity(row))}</li>`).join("")}</ul>` : "<p>这次运行没有提交活动证据，原值为未知。</p>";
     content = content.replace("</body>", `<section><h2>提交活动证据（UTC）</h2>${summary}</section></body>`);
+  }
+  if (usesPrMergeHistory(result.basis.dimensions)) {
+    const history = result.source.pr_merge_history;
+    const summary = history
+      ? `<p>统计范围为公开搜索索引。观察时点 ${escape(history.observed_at)}。</p><ul>${history.periods.map(row => `<li>${escape(describePrMergeMonth(row))}</li>`).join("")}</ul>`
+      : `<p>${PR_MERGE_UNKNOWN}</p>`;
+    content = content.replace("</body>", `<section><h2>PR 合并月证据（UTC）</h2>${summary}</section></body>`);
   }
   return { format: "html", filename: "fixed-history-trend.html", mimeType: "text/html;charset=utf-8", content };
 }

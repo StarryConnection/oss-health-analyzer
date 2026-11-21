@@ -14,7 +14,7 @@ from project_health.analytics.metrics import _build_source_metadata
 from project_health.analytics.release_timing import build_release_timing, validate_release_timing
 from project_health.ingestion.release_history import validate_release_history
 from project_health.platforms import validate_repository_identity
-from project_health.processing.normalizer import ProcessingError, validate_raw_issue_history
+from project_health.processing.normalizer import ProcessingError, validate_raw_issue_history, validate_raw_pr_merge_history
 from project_health.storage.monthly_partitions import (
     PartitionError, _check_path, _read_index, _read_partition, create_monthly_projection,
 )
@@ -153,6 +153,25 @@ def prepare_bundle(raw_run: Path, processed_run: Path, curated_run: Path, stagin
                 raise ValueError("inconsistent issue evidence")
         except (KeyError, TypeError, ValueError, OverflowError, ProcessingError) as exc:
             raise PartitionError("issue maintenance differs from the stored source") from exc
+    if ("pr_merge_history" in manifest or "pr_merge_history" in processed_meta
+            or "pr_merge_history_repository_id" in processed_meta or "pr_merge_history" in summary):
+        from project_health.analytics.pr_merge_history import build_pr_merge_summary, validate_pr_merge_summary
+
+        try:
+            window = manifest["window"]
+            start = datetime.fromisoformat(window["start"].replace("Z", "+00:00"))
+            end = datetime.fromisoformat(window["end_exclusive"].replace("Z", "+00:00"))
+            history = validate_raw_pr_merge_history(
+                manifest, repo=repo, source_run_id=run_id, window_start=start, window_end=end,
+                collected_at=manifest.get("completed_at") or manifest.get("started_at"), schema_version=version,
+            )
+            if (history is None or processed_meta.get("pr_merge_history") != history
+                    or processed_meta.get("pr_merge_history_repository_id") != history["repository_id"]
+                    or validate_pr_merge_summary(summary, rows) is None
+                    or build_pr_merge_summary(history) != summary["pr_merge_history"]):
+                raise ValueError("inconsistent PR merge history")
+        except (KeyError, TypeError, ValueError, OverflowError, ProcessingError) as exc:
+            raise PartitionError("PR merge history differs from the stored source") from exc
     for name, data in (("summary.json", summary_bytes), ("metrics.jsonl", metrics_bytes)):
         (staging / "metrics" / name).write_bytes(data)
         expected_hashes[f"metrics/{name}"] = _sha(data)

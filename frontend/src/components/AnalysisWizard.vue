@@ -129,7 +129,14 @@
       </div>
       <div v-if="selectedPlatform === 'github'" class="analysis-credential-box">
         <label>
-          <input v-model="draft.pageResumeV2" type="checkbox" :disabled="busy || draft.issueHistory" @change="invalidatePreflight" />
+          <input v-model="draft.prMergeHistory" type="checkbox" :disabled="busy || draft.pageResumeV2" @change="invalidatePreflight" />
+          按合并月补采公开 PR
+        </label>
+        <p>仅覆盖公开可见的 PR，采集受分页及系统上限限制。</p>
+      </div>
+      <div v-if="selectedPlatform === 'github'" class="analysis-credential-box">
+        <label>
+          <input v-model="draft.pageResumeV2" type="checkbox" :disabled="busy || draft.issueHistory || draft.prMergeHistory" @change="invalidatePreflight" />
           启用匿名公开仓库页续传模式（可选）
         </label>
         <p>此模式不使用访问令牌，只支持 GitHub 公开仓库；会保存提交、Issue、PR、贡献者和发布的采集页面。采集不保证完整覆盖，结果指标可能未知。中断后可在任务中心选择续传。</p>
@@ -448,7 +455,7 @@
             <span>采集模式</span>
             <strong>{{ confirmedPayload?.page_resume_v2 === true ? "匿名公开仓库页续传" : "常规采集" }}</strong>
             <small v-if="confirmedPayload?.page_resume_v2 === true">不使用令牌；仅公开仓库，覆盖不完整，指标可能未知</small>
-            <small v-else>使用当前实例的会话凭据{{ confirmedPayload?.issue_history === true ? "。另外分页采集 Issue、状态事件和评论，受每类资源的设置及系统上限限制" : "" }}</small>
+            <small v-else>使用当前实例的会话凭据{{ confirmedPayload?.issue_history === true ? "。另外分页采集 Issue、状态事件和评论，受每类资源的设置及系统上限限制" : "" }}{{ confirmedPayload?.pr_merge_history === true ? "。按合并月补采公开可见 PR" : "" }}</small>
           </article>
           <article>
             <span>运行方式</span>
@@ -518,7 +525,8 @@ const draft = reactive({
   perPage: "100",
   maxPages: "100",
   pageResumeV2: false,
-  issueHistory: false
+  issueHistory: false,
+  prMergeHistory: false
 });
 const controlAvailable = hasControlSession();
 const platformCatalog = ref([
@@ -612,7 +620,7 @@ watch(currentStep, () => {
 });
 
 watch(selectedPlatform, (platform) => {
-  if (platform !== "github") { draft.pageResumeV2 = false; draft.issueHistory = false; }
+  if (platform !== "github") { draft.pageResumeV2 = false; draft.issueHistory = false; draft.prMergeHistory = false; }
   const defaultId = platformCatalog.value.find((item) => item.platform === platform)?.default_instance_id;
   const candidates = instanceCatalog.value.filter((item) => item.platform === platform);
   if (!candidates.some((item) => item.instance_id === selectedInstanceId.value)) {
@@ -918,6 +926,7 @@ function resetWizard() {
   draft.maxPages = "100";
   draft.pageResumeV2 = false;
   draft.issueHistory = false;
+  draft.prMergeHistory = false;
   activePreset.value = 12;
   replaceErrors({});
   preflightError.value = "";

@@ -131,6 +131,7 @@ def run_batch_config(
     reuse_source_runs: Mapping[str, Path] | None = None,
     cancel_check: Callable[[], bool] | None = None,
     issue_history: bool = False,
+    pr_merge_history: bool = False,
 ) -> Path:
     """Run one already validated batch configuration."""
 
@@ -170,6 +171,7 @@ def run_batch_config(
         try:
             run_dir = collector.collect(config.request_for(repo, output_root),
                                         **({"issue_history": True} if issue_history else {}),
+                                        **({"pr_merge_history": True} if pr_merge_history else {}),
                                         **({"cancel_requested": cancel_check} if cancel_check is not None else {}),
                                         **({"reuse_source_run": reuse_source_runs[repo]}
                                            if reuse_source_runs and repo in reuse_source_runs else {}))

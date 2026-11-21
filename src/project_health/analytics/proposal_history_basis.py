@@ -61,9 +61,9 @@ def _source_entry(snapshot: CuratedObservations, cutoff: datetime) -> dict:
     entry = {field: source[field] for field in fields if field in source}
     entry["generated_at"] = snapshot.generated_at
     observed_times = [snapshot.generated_at]
-    for key in ("release_timing", "issue_maintenance", "commit_activity"):
+    for key in ("release_timing", "issue_maintenance", "commit_activity", "pr_merge_history"):
         if key in source and source[key] is not None:
-            entry[key] = {name: value for name, value in source[key].items() if name != "periods"}
+            entry[key] = {name: value for name, value in source[key].items() if name != "periods" or key == "pr_merge_history"}
             if "observed_at" in entry[key]:
                 observed_times.append(entry[key]["observed_at"])
     entry["recorded_by_cutoff"] = all(datetime.fromisoformat(value.strip().replace("Z", "+00:00")) <= cutoff

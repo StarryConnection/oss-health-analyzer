@@ -445,6 +445,13 @@ def _validate_summary(
             validate_issue_maintenance(summary)
         except (ValueError, KeyError, TypeError, OverflowError) as exc:
             raise CuratedDataError(500, "summary.json issue maintenance is invalid") from exc
+    if "pr_merge_history" in summary:
+        from project_health.analytics.pr_merge_history import validate_pr_merge_summary
+
+        try:
+            validate_pr_merge_summary(summary)
+        except (ValueError, KeyError, TypeError, OverflowError) as exc:
+            raise CuratedDataError(500, "summary.json PR merge history is invalid") from exc
 
 
 def _validate_commit_activity(summary: Mapping[str, Any]) -> None:

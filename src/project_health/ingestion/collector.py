@@ -131,9 +131,12 @@ class RepositoryCollector:
         page_resume_v2: bool = False,
         run_created: Callable[[Path], None] | None = None,
         issue_history: bool = False,
+        pr_merge_history: bool = False,
     ) -> Path:
         if type(issue_history) is not bool or (issue_history and public_commit_pages):
             raise ValueError("Issue history requires explicit ordinary GitHub collection")
+        if type(pr_merge_history) is not bool or (pr_merge_history and public_commit_pages):
+            raise ValueError("PR merge history requires explicit ordinary GitHub collection")
         if page_resume_v2 and not public_commit_pages:
             raise ValueError("v2 requires explicit public page mode")
         if resume_commit_run is not None and not public_commit_pages:
@@ -345,6 +348,19 @@ class RepositoryCollector:
                     capture_limit=((request.until.year - request.since.year) * 12
                                    + request.until.month - request.since.month + 1 > MAX_ISSUE_HISTORY_MONTHS),
                 )
+            if pr_merge_history and request_descriptor is not None:
+                from .github_pr_merge_history import capture_pr_merge_history
+
+                if cancel_requested is not None and cancel_requested():
+                    raise GitHubApiError("GitHub collection cancelled")
+                merges = capture_pr_merge_history(
+                    self.client, repo=request.repo, run_id=storage.run_dir.name,
+                    repository_detail=repository_detail,
+                    window_start=request.window_start, window_end=request.window_end,
+                    max_pages=request.max_pages, cancel_requested=cancel_requested,
+                )
+                if merges is not None:
+                    manifest["pr_merge_history"] = merges
             manifest["completed_at"] = _format_timestamp(datetime.now(timezone.utc))
             if page_resume_v2:
                 manifest["status"] = "partial_failure"

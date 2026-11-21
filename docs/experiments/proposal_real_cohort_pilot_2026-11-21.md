@@ -89,6 +89,21 @@
 
 五维批次、固定基期趋势及其页面报告的 PR 关闭、合并、合并率和合并时长字段已注明创建窗口。首次措辞将口径写进单位括号，前端回归发现单位解析变化，移到字段名称后复跑 569 项全部通过。实际 Edge 两个入口的选项均核对，在同月计算五仓后，原综合分逐项一致，宽屏与 390 像素均可阅读。服务端口释放，15 份原数据文件保持原字节。新版字段文字的 Windows 打包和原生交互待验。[前端回归](../../build/acceptance/mi22/pr-ui/test2.log) · [Edge 回执](../../build/acceptance/mi22/pr-ui/validation.json) · [窄屏识别](../../build/acceptance/mi22/pr-ui/02-pr-metric-narrow.png)
 
+## 按 UTC 合并月复验公开 PR
+
+2026-11-22，普通分析采集入口在独立工作区运行。对 `sharkdp/hyperfine` 先核对公开仓库身份，再查询 2026-10 的 UTC 合并自然月。共发出一次仓库元数据和两次搜索请求。旧运行的五类资源按字节复用。两个搜索响应均报告 77 条且 `incomplete_results=false`，紧凑记录一致。两个响应的 `Date` 相同，可能来自同一索引快照。记录说明采集时可见范围，实际遗漏和搜索更新延迟仍未知。[GitHub 合并日查询](https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests#search-by-when-a-pull-request-was-merged) · [公开采集回执](../../build/acceptance/pm22/real/result.json)
+
+77 条中有 17 条在当月之前创建，包含此前窗口差集的全部 15 条。计数为 77，创建至合并的平均耗时为 60.194887 天。创建窗口原指标读回 60 条。旧运行的原清单和五类资源摘要均一致。实际处理、汇总、三层月投影、固定基期复算都保留新证据。已核对的零合并月以 `0` 计数，无法核对的月份和零样本耗时保留 `null`。补采最多 24 个运行月，超过当月索引条数上限、缺页或索引变化时不能确认该月。[搜索分页上限](https://docs.github.com/en/rest/search/search#search-issues-and-pull-requests) · [固定基期结果](../../build/acceptance/pm22/real/trend.json)
+
+| 验收 | 结果 |
+| --- | --- |
+| 定向自动回归 | Python 40 项通过，1 项因符号链接权限跳过。前端 571 项通过，生产页面构建通过。[Python](../../build/acceptance/pm22/core/results.log) · [前端](../../build/acceptance/pm22/ui/test.log) |
+| MySQL 月读 | 临时 MySQL 8.4.11 三层按月导入。读回两个合并月指标、旧指标和证据摘要。重复导入返回 `unchanged`，17 个源文件摘要一致，容器已停止，端口已释放。[实库回执](../../build/acceptance/pm22/db/result.json) |
+| ZIP 资料迁移 | 创建、预览、导入和重读通过，五个成果文件在来源、归档及目标工作区的摘要一致。前两次受临时目录访问限制，第三次用原服务完成。[迁移回执](../../build/acceptance/pm22/zip/result-3.json) |
+| Edge | 输入真实月成果计算并保存五维批次。旧运行显示未知。宽、窄屏保留来源状态。固定基期计算、来源展开及下载的 HTML 与真实原值一致。两次测试脚本定位失效均保留日志。最终浏览器退出 `0`，服务端口释放，核对十个输入文件摘要。[回执](../../build/acceptance/pm22/ui3/result.json) · [趋势截图](../../build/acceptance/pm22/ui3/04-pr-trend.png) · [实际下载](../../build/acceptance/pm22/ui3/fixed-trend.html) |
+
+真实面向当前单仓单月。逐月选择运行、其他仓库及月份的真实覆盖、Windows 实机和独立人工评价仍有各自验收项。
+
 ## 同仓同月独立盲评准备
 
 为五个工具仓库 2026-01 至 2026-10 制作 50 张候选盲评卡，每张含目标月与前三个月公开活动。评审包已逐文件核对，未包含软件分数、权重、等级或主持者配对资料。另存路径、来源摘要与配对清单。候选样本全部待填写，真人有效评价为 0。材料依据事后采集快照，旧正式研究的验证样本名单与门槛继续独立使用。[盲评材料 ZIP](../../build/acceptance/mi22/paired-review/独立盲评材料.zip) · [配对清单](../../build/acceptance/mi22/paired-review/host/pairing-manifest.json) · [核验回执](../../build/acceptance/mi22/paired-review/host/verification-receipt.json)

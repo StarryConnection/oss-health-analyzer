@@ -39,6 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="maximum pages per resource (default: 100)",
     )
     parser.add_argument("--public-commit-pages", action="store_true", help="enable experimental anonymous public commits page checkpoints")
+    parser.add_argument("--pr-merge-history", action="store_true", help="collect public PRs by merge month (additional requests)")
     parser.add_argument("--issue-history", action="store_true", help="collect issue history for public GitHub repositories (additional page requests)")
     parser.add_argument("--page-resume-v2", action="store_true", help="verify and resume pages for all five public GitHub resources")
     parser.add_argument("--resume-commit-run", type=Path, help="explicit prior v4 checkpoint run")
@@ -61,6 +62,8 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         parser.error(str(exc))
 
+    if args.pr_merge_history and args.public_commit_pages:
+        parser.error("--pr-merge-history cannot be combined with --public-commit-pages")
     if args.issue_history and args.public_commit_pages:
         parser.error("--issue-history cannot be combined with --public-commit-pages")
     if args.page_resume_v2 and not args.public_commit_pages:
@@ -85,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         collector = RepositoryCollector(client)
         run_dir = (collector.collect(request, public_commit_pages=True, resume_commit_run=args.resume_commit_run, page_resume_v2=args.page_resume_v2)
-                   if args.public_commit_pages else collector.collect(request, **({"issue_history": True} if args.issue_history else {})))
+                   if args.public_commit_pages else collector.collect(request, **({"issue_history": True} if args.issue_history else {}), **({"pr_merge_history": True} if args.pr_merge_history else {})))
     except (GitHubApiError, OSError, ValueError) as exc:
         message = sanitize_error_message(
             str(exc),

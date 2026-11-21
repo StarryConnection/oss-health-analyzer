@@ -107,6 +107,7 @@ def build_parser() -> argparse.ArgumentParser:
     analyze.add_argument("--max-pages", type=int, default=100, help="maximum pages per resource")
     analyze.add_argument("--platform", choices=("github", "gitee", "gitlab"), default="github")
     analyze.add_argument("--instance-id", help="registered platform instance ID")
+    analyze.add_argument("--pr-merge-history", action="store_true", help="collect public PRs by merge month")
     analyze.add_argument("--issue-history", action="store_true", help="collect issue history for public GitHub repositories (additional page requests)")
     analyze.add_argument(
         "--dry-run",
@@ -126,6 +127,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="analyze repositories from an existing batch configuration",
     )
     batch.add_argument("--config", required=True, type=Path, help="batch JSON configuration")
+    batch.add_argument("--pr-merge-history", action="store_true", help="collect public PRs by merge month")
     batch.add_argument("--issue-history", action="store_true", help="collect issue history for public GitHub repositories")
     batch.add_argument(
         "--dry-run",
@@ -320,7 +322,7 @@ def _doctor_command(args: argparse.Namespace) -> int:
 
 def _analyze_command(args: argparse.Namespace) -> int:
     if args.batch_id is not None:
-        if args.since or args.until or args.dry_run or args.enqueue or args.platform != "github" or args.instance_id or args.issue_history:
+        if args.since or args.until or args.dry_run or args.enqueue or args.platform != "github" or args.instance_id or args.issue_history or args.pr_merge_history:
             return _input_error(
                 "--batch-id cannot be combined with --since, --until, --dry-run, or --enqueue"
             )
@@ -343,7 +345,7 @@ def _analyze_command(args: argparse.Namespace) -> int:
             args.until,
             per_page=args.per_page,
             max_pages=args.max_pages,
-            platform=args.platform, instance_id=instance["instance_id"], instance_url=instance["base_url"], issue_history=args.issue_history,
+            platform=args.platform, instance_id=instance["instance_id"], instance_url=instance["base_url"], issue_history=args.issue_history, pr_merge_history=args.pr_merge_history,
         )
     except (AnalysisRequestError, ValueError) as exc:
         return _input_error(str(exc))
@@ -370,10 +372,10 @@ def _analyze_command(args: argparse.Namespace) -> int:
 def _batch_command(args: argparse.Namespace) -> int:
     try:
         plan = _load_batch_plan(args.config)
-        if args.issue_history:
+        if args.issue_history or args.pr_merge_history:
             plan = preflight_analysis(list(plan.repositories), plan.since.isoformat(), plan.until.isoformat(),
                                       per_page=plan.per_page, max_pages=plan.max_pages, platform=plan.platform,
-                                      instance_id=plan.instance_id, instance_url=plan.instance_url, issue_history=True)
+                                      instance_id=plan.instance_id, instance_url=plan.instance_url, issue_history=args.issue_history, pr_merge_history=args.pr_merge_history)
     except AnalysisRequestError as exc:
         return _input_error(str(exc))
     except (BatchConfigError, ValueError) as exc:

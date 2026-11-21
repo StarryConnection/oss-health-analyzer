@@ -95,6 +95,7 @@ def read_month(
     if layer == "metrics" and content is not None:
         from project_health.analytics.commit_activity import commit_activity_source, validate_commit_activity
         from project_health.analytics.issue_maintenance import issue_maintenance_source, validate_issue_maintenance
+        from project_health.analytics.pr_merge_history import pr_merge_source, validate_pr_merge_summary
         from project_health.analytics.release_timing import validate_release_timing
 
         summary_bytes = store.get_file(repository_key, source_run_id, "metrics/summary.json")
@@ -114,6 +115,12 @@ def read_month(
                 if len(rows) != 1 or rows[0].get("period") != month:
                     raise ValueError("issue maintenance does not match the partition")
                 result["issue_maintenance"] = issue_maintenance_source(summary, issue_months, [month])
+            pr_months = validate_pr_merge_summary(summary)
+            if pr_months is not None:
+                rows = result["records"]
+                if len(rows) != 1 or rows[0].get("period") != month:
+                    raise ValueError("PR merge history does not match the partition")
+                result["pr_merge_history"] = pr_merge_source(summary, pr_months, [month])
             activity = validate_commit_activity(summary)
             if activity is not None:
                 rows = result["records"]

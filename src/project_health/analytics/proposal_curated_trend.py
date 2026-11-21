@@ -13,6 +13,7 @@ from .proposal_ahp import DIMENSIONS
 from .proposal_curated import COMMIT_METRICS, _METRICS, _metric_value, _commit_time_basis
 from .commit_activity import COMMIT_ACTIVITY_METRICS, commit_activity_source, validate_commit_activity
 from .issue_maintenance import ISSUE_MAINTENANCE_METRICS, issue_maintenance_source, validate_issue_maintenance
+from .pr_merge_history import PR_MERGE_METRICS, pr_merge_source, validate_pr_merge_summary
 from .release_timing import RELEASE_TIMING_METRICS, validate_release_timing
 from .coverage import build_coverage
 from project_health.application.curated_import import _read_source_file, _validate_metrics_run
@@ -56,9 +57,11 @@ def read_curated_observations(
     uses_release_timing = bool(chosen_metrics & RELEASE_TIMING_METRICS)
     uses_issue_maintenance = bool(chosen_metrics & ISSUE_MAINTENANCE_METRICS)
     uses_commit_activity = bool(chosen_metrics & COMMIT_ACTIVITY_METRICS)
+    uses_pr_merge = bool(chosen_metrics & PR_MERGE_METRICS)
     release_timing = validate_release_timing(summary, rows) if uses_release_timing else None
     issue_maintenance = validate_issue_maintenance(summary, rows) if uses_issue_maintenance else None
     commit_activity = validate_commit_activity(summary, rows) if uses_commit_activity else None
+    pr_merge = validate_pr_merge_summary(summary, rows) if uses_pr_merge else None
     uses_commits = bool(chosen_metrics & COMMIT_METRICS)
     basis = _commit_time_basis(summary) if uses_commits else None
     coverage_data = build_coverage(summary, rows, start_period=min(periods), end_period=max(periods))
@@ -75,7 +78,7 @@ def read_curated_observations(
         if selected is None or status is None or status["status"] != "full" or not status["has_metrics"]:
             raise ValueError("selected month lacks full validated coverage")
         observations[period] = {
-            metric: _metric_value(selected, metric, active_days, release_timing, issue_maintenance, commit_activity)
+            metric: _metric_value(selected, metric, active_days, release_timing, issue_maintenance, commit_activity, pr_merge)
             for metric in chosen_metrics
         }
     summary_hash = hashlib.sha256(summary_bytes).hexdigest()
@@ -111,6 +114,8 @@ def read_curated_observations(
         source["issue_maintenance"] = issue_maintenance_source(summary, issue_maintenance, iter(periods))
     if uses_commit_activity:
         source["commit_activity"] = commit_activity_source(summary, commit_activity, iter(periods))
+    if uses_pr_merge:
+        source["pr_merge_history"] = pr_merge_source(summary, pr_merge, iter(periods))
     source["run_id"] = run.name
     source["period_coverage"] = [coverage_by_period[period] for period in periods]
     return CuratedObservations(observations, source, summary["generated_at"], recheck)
@@ -160,6 +165,7 @@ def evaluate_curated_trend(run: Path, data: Mapping[str, Any]) -> dict[str, Any]
     uses_release_timing = bool(chosen_metrics & RELEASE_TIMING_METRICS)
     uses_issue_maintenance = bool(chosen_metrics & ISSUE_MAINTENANCE_METRICS)
     uses_commit_activity = bool(chosen_metrics & COMMIT_ACTIVITY_METRICS)
+    uses_pr_merge = bool(chosen_metrics & PR_MERGE_METRICS)
     payload = {key: data[key] for key in ("baseline_id", "baseline_end", "baseline_source", "allow_imputed", "stable_threshold", "fast_decline_threshold")}
     payload.update(dimensions=fixed, months=months)
     result = evaluate_fixed_trend(payload)
@@ -175,6 +181,8 @@ def evaluate_curated_trend(run: Path, data: Mapping[str, Any]) -> dict[str, Any]
         result["limitations"].append("Issue maintenance metrics use reconciled GitHub lifecycle events visible when collected.")
     if uses_commit_activity:
         result["limitations"].append("Commit intervals begin with the first commit observed within the run. Author retention compares the adjacent months' identifiable non-bot commit authors.")
+    if uses_pr_merge:
+        result["limitations"].append("PR merge metrics describe public GitHub search results observed at capture time.")
     result["metric_units"] = {name: {item["metric"]: _METRICS[item["metric"]] for item in fixed[name]} for name in DIMENSIONS}
     if "commit_frequency_per_day" in chosen_metrics:
         result["limitations"].append("commit_frequency_per_day is derived from the same monthly commit_count divided by UTC calendar days, not an independent observation.")

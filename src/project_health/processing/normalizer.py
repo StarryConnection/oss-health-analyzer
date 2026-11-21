@@ -68,6 +68,7 @@ class SourceMetadata:
     verified_releases_bytes: bytes | None = None
     issue_history: dict[str, Any] | None = None
     issue_history_repository_id: str | None = None
+    pr_merge_history: dict[str, Any] | None = None
 
 
 def process_run(
@@ -159,6 +160,9 @@ def process_run(
     if metadata.issue_history is not None:
         manifest["issue_history"] = metadata.issue_history
         manifest["issue_history_repository_id"] = metadata.issue_history_repository_id
+    if metadata.pr_merge_history is not None:
+        manifest["pr_merge_history"] = metadata.pr_merge_history
+        manifest["pr_merge_history_repository_id"] = metadata.pr_merge_history["repository_id"]
     if metadata.commit_time_basis is not None:
         manifest["commit_time_basis"] = metadata.commit_time_basis
     _write_manifest(destination_dir, manifest)
@@ -259,6 +263,39 @@ def validate_raw_issue_history(manifest: Mapping[str, Any], *, repo: str, source
         except (KeyError, TypeError, ValueError) as exc:
             raise ProcessingError("source issue history is invalid") from exc
     return issue_history, issue_history_repository_id
+
+
+def validate_raw_pr_merge_history(
+    manifest: Mapping[str, Any], *, repo: str, source_run_id: str,
+    window_start: datetime, window_end: datetime, collected_at: str, schema_version: int,
+) -> dict[str, Any] | None:
+    if "pr_merge_history" not in manifest:
+        return None
+    from project_health.ingestion.github_pr_merge_history import validate_pr_merge_history
+
+    try:
+        if schema_version != 1 or manifest["status"] != "success" or manifest["api_url"] != "https://api.github.com":
+            raise ValueError("unsupported PR merge history source")
+        contract = manifest["resource_reuse"]
+        source = build_resource_reuse_contract(contract["request"], contract["resources"])
+        request = source["request"]
+        identity = request["repository_identity"]
+        if (request["platform"] != "github" or identity["visibility"] != "public"
+                or identity["path"].casefold() != repo.casefold() or request["api_url"] != manifest["api_url"]
+                or request["since"] != manifest["since"] or request["until"] != manifest["until"]
+                or window_start != datetime.fromisoformat(request["since"]).replace(tzinfo=timezone.utc)
+                or window_end != datetime.fromisoformat(request["until"]).replace(tzinfo=timezone.utc) + timedelta(days=1)
+                or "pull_requests" not in source["resources"] or manifest["resources"]["pull_requests"]["status"] != "success"):
+            raise ValueError("PR merge history source descriptor mismatch")
+        history = validate_pr_merge_history(manifest["pr_merge_history"], repo=repo, run_id=source_run_id,
+            repository_id=identity["remote_id"], window_start=window_start, window_end=window_end)
+        observed = _parse_timestamp(history["observed_at"])
+        completed = _parse_timestamp(manifest["completed_at"])
+        if not _parse_timestamp(manifest["started_at"]) <= observed <= completed or _parse_timestamp(collected_at) != completed:
+            raise ValueError("PR observation outside collection")
+        return history
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise ProcessingError("source PR merge history is invalid") from exc
 
 
 def _read_source_metadata(source_dir: Path) -> SourceMetadata:
@@ -388,6 +425,10 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
         manifest, repo=repo, source_run_id=source_run_id, window_start=window_start,
         window_end=window_end, collected_at=collected_at, schema_version=schema_version,
     )
+    pr_merge_history = validate_raw_pr_merge_history(
+        manifest, repo=repo, source_run_id=source_run_id, window_start=window_start,
+        window_end=window_end, collected_at=collected_at, schema_version=schema_version,
+    )
     return SourceMetadata(
         repo=repo,
         source_run_id=source_run_id,
@@ -406,6 +447,7 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
         verified_releases_bytes=verified_releases_bytes,
         issue_history=issue_history,
         issue_history_repository_id=issue_history_repository_id,
+        pr_merge_history=pr_merge_history,
     )
 
 

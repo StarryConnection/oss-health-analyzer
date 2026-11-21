@@ -12,7 +12,9 @@ export const METRICS = Object.freeze([
   ["latest_release_interval_days", "最近两次发布间隔（天）"], ["issue_closed_duration_sample_count", "Issue 时长样本数"],
   ["issue_closed_median_days", "Issue 关闭时长中位数（天）"],
   ["pr_merged_duration_sample_count", "窗口内创建的 PR 合并时长样本数"],
-  ["pr_merged_median_days", "窗口内创建的 PR 合并时长中位数（天）"]
+  ["pr_merged_median_days", "窗口内创建的 PR 合并时长中位数（天）"],
+  ["pr_repository_merged_count", "当月可见合并 PR（个）"],
+  ["pr_repository_merge_mean_days", "按合并月的 PR 平均耗时（天）"]
 ]);
 
 export const RELEASE_TIMING_HELP = "按 UTC 月末计算，只用采集时可见且记有实际发布时间的发布。无证据时保留未知；发布间隔至少需要两次发布。";
@@ -40,6 +42,46 @@ const COMMENT_FAILURE_MESSAGES = {
 const RELEASE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{6})?Z$/;
 const utcTime = value => typeof value === "string" && RELEASE_TIME.test(value) && Number.isFinite(Date.parse(value));
 const exactUtc = value => value.includes(".") ? value : value.replace("Z", ".000000Z");
+
+const PR_MERGE_METRICS = ["pr_repository_merged_count", "pr_repository_merge_mean_days"];
+const PR_MERGE_REASONS = {
+  window_partial: "采集窗未覆盖整月",
+  month_after_capture: "采集时月份尚未结束",
+  capture_failed: "合并记录补采未完成",
+  search_incomplete: "搜索索引记录未能完整核对",
+  capture_limit: "搜索记录超出采集上限",
+  index_changed: "两次读回的合并记录不一致",
+};
+export const PR_MERGE_HELP = "按 UTC 合并月统计公开 GitHub 可见记录，包含当月前创建的 PR。时长从创建计算到合并。";
+export const PR_MERGE_UNKNOWN = "该运行缺少合并月证据，相关原值为未知。";
+export const isPrMergeMetric = metric => PR_MERGE_METRICS.includes(metric);
+export const usesPrMergeHistory = dimensions => dimensionsUseMetric(dimensions, isPrMergeMetric);
+
+export function describePrMergeMonth(row) {
+  if (row.status !== "observed") return `${row.period} · 未知，${PR_MERGE_REASONS[row.reason]}`;
+  const mean = row.pr_repository_merge_mean_days;
+  const duration = mean === null ? "没有耗时样本" : `平均耗时 ${Number(mean.toFixed(3))} 天`;
+  return `${row.period} · 可见合并 ${row.pr_repository_merged_count} 个，${duration}`;
+}
+
+export function validatePrMergeHistory(evidence, periods) {
+  if (evidence === null) return periods.map(() => null);
+  const invalid = () => { throw new Error("PR 合并月证据无效，请重新计算。"); };
+  if (!evidence || evidence.basis !== "github_public_pr_merge_search_utc_v1"
+      || typeof evidence.repository_id !== "string" || !/^[1-9][0-9]*$/.test(evidence.repository_id)
+      || !utcTime(evidence.observed_at) || typeof evidence.history_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(evidence.history_sha256)
+      || !Array.isArray(evidence.periods) || evidence.periods.length !== periods.length) invalid();
+  for (const [index, row] of evidence.periods.entries()) {
+    if (!row || row.period !== periods[index]) invalid();
+    const { pr_repository_merged_count: merged, pr_repository_merge_mean_days: mean, duration_total_seconds: total } = row;
+    if (row.status === "observed") {
+      if (!count(merged) || merged > 1000 || row.reason !== null || !Number.isFinite(total) || total < 0
+          || (merged ? mean !== total / merged / 86400 : total !== 0 || mean !== null)) invalid();
+    } else if (row.status !== "unavailable" || !Object.hasOwn(PR_MERGE_REASONS, row.reason)
+        || [merged, mean, total].some(value => value !== null)) invalid();
+  }
+  return evidence.periods;
+}
 
 export const COMMIT_ACTIVITY_HELP = "按 UTC 月统计相邻提交间隔和贡献者变化；证据不足时保留未知，不同提交时间口径不可比较。";
 export const isCommitActivityMetric = metric => ["commit_mean_interval_days", "commit_author_retention_rate"].includes(metric);
@@ -302,6 +344,7 @@ export function validateResponse(response, payload) {
   if (usesCommitMetrics(payload.dimensions) && new Set(expected.map(id => result.sources[id].commit_time_basis)).size !== 1) throw new Error("提交时间口径不一致，请重新计算。");
   const releaseSelected = usesReleaseTiming(payload.dimensions);
   const issueSelected = usesIssueMaintenance(payload.dimensions);
+  const prSelected = usesPrMergeHistory(payload.dimensions);
   const releaseBases = new Set();
   for (const id of expected) {
     if (usesActiveDays(payload.dimensions)) validateActiveDaysSource(result.sources[id]);
@@ -310,6 +353,7 @@ export function validateResponse(response, payload) {
     const releaseMonth = releaseSelected ? validateReleaseTiming(evidence, [payload.period])[0] : null;
     const commitMonth = usesCommitActivity(payload.dimensions) ? validateCommitActivity(result.sources[id].commit_activity, [payload.period], result.sources[id].commit_time_basis)[0] : null;
     const issueMonth = issueSelected ? validateIssueMaintenance(result.sources[id].issue_maintenance, [payload.period])[0] : null;
+    const prMonth = prSelected ? validatePrMergeHistory(result.sources[id].pr_merge_history, [payload.period])[0] : null;
     if (evidence) releaseBases.add(evidence.basis);
     for (const key of DIMENSIONS) {
       const dimension = result.projects[id].dimensions[key];
@@ -330,6 +374,7 @@ export function validateResponse(response, payload) {
         if (isIssueMaintenanceMetric(metric) && original !== (issueMonth?.[metric] ?? null)) {
           throw new Error("指标原值与 Issue 历史证据不符，请重新计算。");
         }
+        if (isPrMergeMetric(metric) && original !== (prMonth?.[metric] ?? null)) throw new Error("指标原值与 PR 合并月证据不符，请重新计算。");
       });
     }
   }

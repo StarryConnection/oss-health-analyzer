@@ -20,6 +20,7 @@ from project_health.application.curated_import import _read_source_file, _valida
 from project_health.ingestion.platform_collector import _safe_existing_path
 from .commit_activity import COMMIT_ACTIVITY_METRICS, commit_activity_source, validate_commit_activity
 from .issue_maintenance import ISSUE_MAINTENANCE_METRICS, issue_maintenance_source, validate_issue_maintenance
+from .pr_merge_history import PR_MERGE_METRICS, pr_merge_source, validate_pr_merge_summary
 from .release_timing import RELEASE_TIMING_METRICS, validate_release_timing
 
 # These units follow the existing curated metric export contract.
@@ -32,6 +33,7 @@ _METRICS = {
     "days_since_latest_release": "days", "latest_release_interval_days": "days",
     "issue_repository_closed_count": "count", "issue_backlog_at_month_end": "count",
     "issue_cohort_close_rate": "ratio", "issue_first_response_mean_days": "days",
+    "pr_repository_merged_count": "count", "pr_repository_merge_mean_days": "days",
     "commit_mean_interval_days": "days", "commit_author_retention_rate": "ratio",
 }
 
@@ -67,9 +69,12 @@ def _commit_time_basis(summary: Mapping[str, Any]) -> str:
 def _metric_value(row: Mapping[str, Any], metric: str, active_days: Mapping[str, int | None] | None = None,
                   release_timing: Mapping[str, Mapping[str, Any]] | None = None,
                   issue_maintenance: Mapping[str, Mapping[str, Any]] | None = None,
-                  commit_activity: Mapping[str, Mapping[str, Any]] | None = None) -> int | float | None:
+                  commit_activity: Mapping[str, Mapping[str, Any]] | None = None,
+                  pr_merge: Mapping[str, Mapping[str, Any]] | None = None) -> int | float | None:
     if metric == "active_development_days":
         return None if active_days is None else active_days.get(row["period"])
+    if metric in PR_MERGE_METRICS:
+        return None if pr_merge is None else pr_merge[row["period"]][metric]
     if metric in RELEASE_TIMING_METRICS:
         return None if release_timing is None else release_timing[row["period"]][metric]
     if metric in ISSUE_MAINTENANCE_METRICS:
@@ -146,6 +151,7 @@ def build_proposal_batch(
     uses_release_timing = bool(chosen_metrics & RELEASE_TIMING_METRICS)
     uses_issue_maintenance = bool(chosen_metrics & ISSUE_MAINTENANCE_METRICS)
     uses_commit_activity = bool(chosen_metrics & COMMIT_ACTIVITY_METRICS)
+    uses_pr_merge = bool(chosen_metrics & PR_MERGE_METRICS)
     uses_commits = bool(chosen_metrics & COMMIT_METRICS)
     common_commit_basis = None
     common_release_basis = None
@@ -167,6 +173,7 @@ def build_proposal_batch(
             release_timing = validate_release_timing(summary, rows) if uses_release_timing else None
             issue_maintenance = validate_issue_maintenance(summary, rows) if uses_issue_maintenance else None
             commit_activity = validate_commit_activity(summary, rows) if uses_commit_activity else None
+            pr_merge = validate_pr_merge_summary(summary, rows) if uses_pr_merge else None
             if uses_days:
                 from .active_days_source import read_active_days
                 active_days, days_token = read_active_days(directory, summary_bytes, metrics_bytes, summary, rows)
@@ -199,7 +206,7 @@ def build_proposal_batch(
             if common_release_basis is not None and release_basis != common_release_basis:
                 raise ProposalCuratedError("release time basis mismatch")
             common_release_basis = release_basis
-        inputs = (active_days, release_timing, issue_maintenance, commit_activity)
+        inputs = (active_days, release_timing, issue_maintenance, commit_activity, pr_merge)
         for name in DIMENSIONS:
             entries = specs[name].get("metrics")
             if entries is None:
@@ -230,6 +237,8 @@ def build_proposal_batch(
             sources[project]["issue_maintenance"] = issue_maintenance_source(summary, issue_maintenance, [period])
         if uses_commit_activity:
             sources[project]["commit_activity"] = commit_activity_source(summary, commit_activity, [period])
+        if uses_pr_merge:
+            sources[project]["pr_merge_history"] = pr_merge_source(summary, pr_merge, [period])
     # Re-read all inputs after building the batch, including the earliest run.
     # This detects ordinary changes, not adversarial change-and-restore races or
     # an atomic snapshot across independent files/projects.
@@ -267,4 +276,6 @@ def build_proposal_batch(
         result["limitations"].append("Issue maintenance metrics use reconciled GitHub lifecycle events visible when collected.")
     if uses_commit_activity:
         result["limitations"].append("Commit intervals begin with the first commit observed within the run. Author retention compares the adjacent months' identifiable non-bot commit authors.")
+    if uses_pr_merge:
+        result["limitations"].append("PR merge metrics describe public GitHub search results observed at capture time.")
     return result
