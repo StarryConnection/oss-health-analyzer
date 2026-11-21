@@ -2,6 +2,16 @@
 
 ## 当前候选
 
+### d30026d 候选
+
+以干净源码 `d30026d3a79b628b589433b9ba2e3a0ba3cae684` 独立构建。产品版本 `0.10.1`，构建编号 `plan61-20261120T180030Z-5f79b794`，文件 19,143,759 字节，SHA-256 为 `e5ac43ce2c5a26e2d5c923a5d0d637f4ff7e79a1cd8ccc401f99b69d1bc7643e`。前端与 PyInstaller 均退出 0，六个模块入口和三个包内前端资源与产物核对。构建器列出体积提示，以及 `pycparser.lextab`、`pycparser.yacctab`、`tzdata` 缺失导入提示。[新版 EXE](../../dist/windows-proposal-20261121-d30026d/ProjectHealthStudio.exe) · [构建身份](../../dist/windows-proposal-20261121-d30026d/ProjectHealthStudio.build-info.json) · [包内核对](../../build/acceptance/rp21/artifact-verification.json)
+
+在独立工作区导入真实 `sharkdp/hexyl` 的 Release 页中断任务副本。实际原生窗口打开任务中心，勾选续传并重试，得到 22 个月的部分覆盖结果。原 23 页的字节摘要全部匹配，Release 新增的第 2 页对应原有前向地址。看板正常显示，任务的标准化、指标、三个已有模型和三层文件均生成。读取源任务、检查点和成果的核对回执已保存。[勾选续传](../../build/acceptance/rp21/native/03-resume-selected.png) · [任务结果](../../build/acceptance/rp21/native/04-task-result.png) · [实际看板](../../build/acceptance/rp21/native/05-dashboard.png) · [页回执](../../build/acceptance/rp21/native/page-result.json)
+
+原生主界面和启动进程均退出 0，端口 62760 可独占绑定，隔离副本的 34 份输入文件摘要相同。旧 Windows 候选包摘要匹配历史记录。该包实机验收的在线恢复场景为 Release 第 2 页，观察范围包括 22 个部分覆盖的月份。[退出记录](../../build/acceptance/rp21/native/lifecycle.json) · [源文件及端口复核](../../build/acceptance/rp21/native/exit.json)
+
+## 0101452 候选
+
 2026-11-21 从干净源码 `0101452d939974d953136b9e6693101693d9cdf3` 构建，加入与已核对仓库 ID 绑定的 GitHub 提交分页修复。产品版本 `0.10.1`，构建 ID `plan61-20261120T172432Z-dcf4b48e`，文件 19,136,717 字节，SHA-256 为 `9a15523273caef4339a860a0a173a620f9d8161a21561db982e801aca4b2d933`。内嵌分页、采集和来源校验模块已核对。内嵌前端资源与 `540f428` 实际浏览器复验的资源逐字节一致。构建器仍给出 `pycparser.lextab`、`pycparser.yacctab` 的缺失导入提示。[新版 EXE](../../dist/windows-proposal-20261121-0101452/ProjectHealthStudio.exe) · [构建身份](../../dist/windows-proposal-20261121-0101452/ProjectHealthStudio.build-info.json) · [包内资源核对](../../build/acceptance/align21/artifact-verification-010.json)
 
 新版 EXE 在只有评分资料的隔离工作区成功启动，缺少基期来源时拒绝快照导入。实际保存、迁移与重开正向流程由 `540f428` 实机验证。真实 GitHub 复验使用源码运行的应用任务入口。[原生迁移](proposal_trend_transfer_2026-11-20.md#2026-11-21-windows-原生迁移复验) · [真实采集回执](github_page_resume_tasks_2026-11-17.md#2026-11-21-真实小仓库的下游复验)

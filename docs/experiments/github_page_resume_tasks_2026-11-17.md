@@ -54,3 +54,7 @@
 最终任务显示部分失败。标准化、月度指标、三个已有模型和三层文件分别生成成功。五类资源为 `incomplete`，22 个月的提交、Issue、PR、活跃贡献者和发布计数仍为 `null`。该样本验证跨进程恢复和结果链路。远端跨页漂移、完整覆盖及实证模型表现继续待验。[最终运行的核对回执](../../build/acceptance/rp21/online/hexyl-chain1/verify.log)
 
 同轮以本机实际应用服务和合成 GitHub 请求验证浏览器任务向导。首个任务的 Issue 第 2 页返回受控失败。在任务中心选中“从已保存的采集页面续传”后，重试直接请求 Issue 第 2 页，随后访问其余未开始资源。结果页显示部分覆盖，相关指标为未知。1440 px 和 390 px 检查通过，主代理复核桌面截图。结果页有两项未生成的可选贡献结构请求返回 404，页面对应显示扩展未生成。隔离服务退出 0，端口 54726 已释放。[任务中心](../../build/acceptance/rp21/studio/04-desktop-retry.png) · [结果页面](../../build/acceptance/rp21/studio/06-result.png) · [浏览器交互记录](../../build/acceptance/rp21/studio/flow.log) · [关闭记录](../../build/acceptance/rp21/studio/shutdown.log)
+
+最终源码回归 2,111 项通过、12 项因 Windows 符号链接权限或 POSIX 权限条件跳过，两个依赖弃用警告，退出 0。前端 568 项通过。初次在受限环境的定向运行出现临时目录权限、长路径和接口测试等待，改用获准的短路径隔离目录后全量验证通过。[后端回归](../../build/acceptance/rp21/q/full.log) · [前端回归](../../build/acceptance/rp21/studio/frontend-tests.log)
+
+新 EXE 从隔离副本中的真实中断任务续传 Release 第 2 页。窗口勾选并重试后，原来 23 页字节摘要一致，新增一页沿用原来持久化的数字仓库 ID 地址。任务中心显示三层已生成，实际打开 22 个月的部分覆盖看板。此轮原生复验覆盖 Release 的真实接续场景，其余四类有源码任务进程的真实恢复证据。[桌面证据](proposal_desktop_candidate_2026-11-20.md#d30026d-候选)

@@ -1010,6 +1010,8 @@ A5首独立审查ed8a42af发现P1原票摘要未强制比对、P2实际会话/�
 
 从 `0fc369b` 推进现有开题对齐计划。真实匿名 GitHub 任务经五次受控退出分别恢复提交、Issue、PR、贡献者和 Release，生成 22 个月的部分覆盖结果和三层文件。浏览器已用合成 Issue 请求复验任务向导和恢复入口。当前对齐任务及后续条件见[总计划](docs/plans/proposal_remaining_alignment_2026-11-06.md)及[续传记录](docs/experiments/github_page_resume_tasks_2026-11-17.md#2026-11-21-五类资源连续恢复复验)。
 
+`d30026d` 通过 2,111 项后端及 568 项前端回归，12 项按环境条件跳过。独立新 EXE 从真实任务副本恢复 Release 第 2 页，源 23 页字节摘要匹配，实际看板显示 22 个月部分覆盖。进程和端口完成清理。真实 MySQL 验证 20 仓同规模合成三层导入、100 份原始文件读回和新增月。[原生证据](docs/experiments/proposal_desktop_candidate_2026-11-20.md#d30026d-候选) · [数据库证据](docs/experiments/proposal_mysql_monthly_storage_2026-11-19.md#2026-11-21-同规模合成样本验收)
+
 ## 2026-11-20 · 本地规模复验与 Windows 候选包
 
 两次本地复验均完成 20 个合成项目各 24 个月、共 10,560 条提交的分层处理和趋势读回。当前 EXE 从 `8e980f9` 的干净源码构建，交付副本和包内资产通过字节核对。包内前端的三工作区迁移和模拟桌面保存未就绪已通过实际浏览器复验。真实规模、在线采集、模型有效性和原生窗口待验。[本地规模](docs/experiments/proposal_local_scale_2026-11-20.md) · [桌面候选包](docs/experiments/proposal_desktop_candidate_2026-11-20.md)

@@ -799,4 +799,6 @@ Plan 35 窄屏初始基线页面右侧越界 `40.796875px`；应用窄屏 CSS �
 - [x] 修复可核验数字仓库 ID 的提交分页路径。真实匿名小样本跨进程续传，并走完五接口和下游。覆盖保持不完整，未知统计继续为空。[在线证据](docs/experiments/github_page_resume_tasks_2026-11-17.md)
 - [x] 20 仓各 24 月的 194,000 条混合合成记录通过本地三层和 480 个月指标核对。[规模复验](docs/experiments/proposal_local_scale_2026-11-20.md)
 - [x] 五类资源在同一匿名任务先后受控退出并从第 2 页恢复。真实试验覆盖 22 个月的部分覆盖结果与三层写入，浏览器任务中心通过合成 Issue 中断与显式重试。[验收记录](docs/experiments/github_page_resume_tasks_2026-11-17.md#2026-11-21-五类资源连续恢复复验)
-- [ ] 真实混合规模、MySQL 同规模与增量读写、实证五维评分和历史基期。原生多项目迁移及原生在线恢复另验。[总计划](docs/plans/proposal_remaining_alignment_2026-11-06.md)
+- [x] `d30026d` 原生任务中心从真实中断副本接续 Release 第 2 页并打开看板。新包、实际页证据和父子进程退出均已核对。[Windows 记录](docs/experiments/proposal_desktop_candidate_2026-11-20.md#d30026d-候选)
+- [x] 真实 MySQL 在 194,000 条混合合成记录的规模完成三层导入、原文件重建、抽月读取、重复导入和一次新增月。[MySQL 记录](docs/experiments/proposal_mysql_monthly_storage_2026-11-19.md#2026-11-21-同规模合成样本验收)
+- [ ] 真实混合规模、MySQL 全月份和代表性增量读写、实证五维评分和历史基期。原生多项目迁移及其余原生在线中断场景继续验收。[总计划](docs/plans/proposal_remaining_alignment_2026-11-06.md)
