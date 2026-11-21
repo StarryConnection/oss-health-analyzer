@@ -505,3 +505,37 @@ test("historical trend exports retain calibration and release evidence together"
   assert.equal([...comparison.matchAll(/历史样本与复算证据/g)].length, 2);
   assert.equal([...comparison.matchAll(/发布时间证据（UTC）/g)].length, 2);
 });
+
+
+test("HTML export rechecks saved sources and rejects stale requests", async () => {
+  const source = readFileSync(new URL("../src/components/ProposalFixedTrendPanel.vue", import.meta.url), "utf8");
+  const saveBody = source.slice(source.indexOf("async function saveTrend()"), source.indexOf("async function calculate()"));
+  const sameBody = source.slice(source.indexOf("function sameRequest("), source.indexOf("async function saveSnapshot("));
+  const makeHarness = new Function("getFixedTrendSnapshot", `
+    let generation = 0, disposed = false, saveController = null, saved = 0;
+    const workspace = "workspace-" + "a".repeat(64), props = { workspaceId: workspace };
+    const result = [{ score: 1 }], request = { workspace_id: workspace };
+    const original = { snapshot_id: "a".repeat(32), request, response: { result }, created_at: "now", verification: "verified" };
+    const snapshot = { value: original }, currentPayload = null, results = { value: result }, workspaceValid = { value: true }, saving = { value: false }, saveMessage = { value: "" };
+    function validatedSnapshot(value) { return value.response.result; }
+    function createFixedTrendHtml(value) { return value; }
+    function createCompareFixedTrendHtml(value) { return value; }
+    async function saveDiagnosticHtmlArtifact() { saved++; return { status: "cancelled" }; }
+    ${sameBody}
+    ${saveBody}
+    return { saveTrend, original, saveMessage, get saved() { return saved; }, change() { generation++; } };
+  `);
+  let harness;
+  harness = makeHarness(async () => ({ ...harness.original, verification: "source_changed_or_unavailable" }));
+  await harness.saveTrend();
+  assert.equal(harness.saved, 0);
+  assert.match(harness.saveMessage.value, /变化或无法核对/);
+  let finish;
+  harness = makeHarness(() => new Promise(resolve => { finish = resolve; }));
+  const pending = harness.saveTrend(); harness.change(); finish(harness.original); await pending;
+  assert.equal(harness.saved, 0);
+  harness = makeHarness(async () => harness.original);
+  await harness.saveTrend();
+  assert.equal(harness.saved, 1);
+  assert.equal(harness.saveMessage.value, "已取消保存。");
+});

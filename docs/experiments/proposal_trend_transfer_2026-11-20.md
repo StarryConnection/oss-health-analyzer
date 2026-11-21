@@ -34,3 +34,13 @@
 目标原生窗口打开 ZIP，预览为可新增 2 个运行，手动确认后成功恢复。再从同一窗口选择原生保存的快照 JSON，导入并重算通过。10 个成果文件在源、目标和准备基线之间逐字节一致。快照保留原编号、创建时间、基期摘要和逐月结果，更新了目标工作区绑定及快照摘要。关闭后用无工作区参数的同一 EXE 启动，应用记住目标工作区，按原编号重新打开并核对结果一致。[恢复](../../build/acceptance/align21/native/target-archive-restored.jpg) · [快照导入](../../build/acceptance/align21/native/target-snapshot-imported.jpg) · [重启后打开](../../build/acceptance/align21/native/target-reopened-by-id.jpg) · [文件与重算核对](../../build/acceptance/align21/native/verified-transfer.json)
 
 `0101452` 候选另在只有评分仓库的独立工作区实测缺历史基期资料。原生界面提示先恢复来源且历史保持为空，落盘快照为 0。文件对话框中的鼠标定位曾被识别为 WebView2 独立进程；通过对话框内的键盘导航核对选中的测试路径后成功操作。记录的进程均正常退出，三个端口均重新独占绑定。真实用户资料和原生多项目迁移仍未在本轮同样复验。[缺资料提示](../../build/acceptance/align21/native-missing/missing-history-rejected.jpg) · [退出核对](../../build/acceptance/align21/native-lifecycle.json) · [保护核对](../../build/acceptance/align21/protection-after.json)
+
+## 2026-11-21 多项目原生迁移
+
+用 `d30026d` Windows 候选在隔离工作区打开已计算的双项目快照。两个历史基期来源和两个评分结果分属四个合成运行。源窗口通过系统对话框导出同一编号的快照 JSON 和含 20 份成果文件的 ZIP。选择空目录后点击「切换并重新打开」，目标看板显示无运行。目标资料库刚打开时恢复暂不可选，刷新工作区状态后正常。目标窗口选中 ZIP 后预览可新增 4，无冲突，手动确认后四个运行均写入。[源图表](../../build/acceptance/al22/multi02/07-source-save-location.png) · [切换界面](../../build/acceptance/al22/multi02/16-switch.png) · [恢复回执](../../build/acceptance/al22/multi02/22-restored.txt)
+
+通过实际选择器导入快照后，两个项目各显示两个月相反方向的趋势。原编号、创建时间、基期摘要和逐月结果均保持一致，工作区标识和快照摘要绑定到目标。导出 HTML 包含两项目和原基期摘要。关闭再以无工作区参数重启，软件记住目标工作区，支持按原编号重开。源和目标的 20 份成果逐字节一致。源、切换后的目标和重启后的父子进程均退出 0，端口 57184 与 58927 可重新独占绑定。[目标双项目趋势](../../build/acceptance/al22/multi02/25-target-trend.png) · [按编号打开](../../build/acceptance/al22/multi02/28-open-original-id.txt) · [原生 HTML](../../build/acceptance/al22/multi02/multi-trend.html) · [验证摘要](../../build/acceptance/al22/multi02/verified.json)
+
+旧构建在快照已经打开后改变隔离目标的历史基期摘要，服务端重新计算拒绝该基期，但点击 HTML 导出仍弹出系统对话框。验收取消保存，确认原 HTML 摘要相同，并恢复原测试文件字节。深色模式同时可见原图例对比度不足。[服务端拒绝证据](../../build/acceptance/al22/multi02/changed-source.json) · [旧版导出复现](../../build/acceptance/al22/multi02/31-old-stale-save-reproduced.png)
+
+导出前会再次读取保存快照，禁止缓存该请求，并对未保存结果重新执行原计算请求。请求、当前工作区及逐月结果一致后才生成 HTML。首次浏览器脚本绕过导航后没有加载历史列表，随后修正入口和控件定位。最终 Edge 实际通过五个渲染场景，包括有效快照保存、改动基期拒绝、恢复源后再次保存、未保存计算成果的源变化拒绝及恢复后的保存。图表深浅主题跟随系统切换，轴与图例清楚可读。前端 569 项通过，构建成功。可选贡献结构缺失产生一次可解释的 404，所有其它页面检查通过，临时服务退出并释放端口。[浏览器回执](../../build/acceptance/al22/trend-browser04/results.json) · [深色](../../build/acceptance/al22/trend-browser04/01-chart-dark.png) · [浅色](../../build/acceptance/al22/trend-browser04/02-chart-light.png) · [退出核对](../../build/acceptance/al22/trend-browser04/exit.json)

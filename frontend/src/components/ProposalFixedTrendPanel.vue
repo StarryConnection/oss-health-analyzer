@@ -146,7 +146,7 @@ import { saveDiagnosticHtmlArtifact } from "../diagnosticReportAction.js";
 import { saveDashboardExport } from "../export.js";
 import { buildTrendSeries, createFixedTrendHtml, createCompareFixedTrendHtml, compareTrendLabel, describeObservedChanges, makeTrendPayload, validateTrendResponse, makeCompareTrendPayload, validateCompareTrendResponse, makeHistoryBasisPayload, validateHistoryBasis } from "../proposalFixedTrend.js";
 
-const props = defineProps({ workspaceId: { type: String, default: "" }, runs: { type: Array, default: () => [] }, calculateTrend: { type: Function, required: true }, calculateCompare: { type: Function, required: true } });
+const props = defineProps({ theme: { type: String, default: "light" }, workspaceId: { type: String, default: "" }, runs: { type: Array, default: () => [] }, calculateTrend: { type: Function, required: true }, calculateCompare: { type: Function, required: true } });
 const dimensionList = [{ key: "DA", label: "开发活跃度" }, { key: "IM", label: "Issue 维护效率" }, { key: "PR", label: "Pull Request 协作" }, { key: "CA", label: "社区活跃度" }, { key: "RM", label: "版本维护" }];
 let id = 0;
 function newMetric() { return { id: ++id, metric: "", direction: "", lower: "", upper: "", min: "", max: "" }; }
@@ -173,25 +173,53 @@ const snapshot = ref(null), snapshotBusy = ref(false), snapshotMessage = ref("")
 const transferFile = ref(null), transferInput = ref(null), transferBusy = ref(false), transferMessage = ref("");
 const workspaceValid = computed(() => /^workspace-[a-f0-9]{64}$/.test(props.workspaceId || ""));
 let currentPayload = null, historyGeneration = 0, historyController = null;
-let generation = 0, controller = null, chart = null, disposed = false;
-function invalidate() { transferBusy.value = false; generation++; controller?.abort(); controller = null; loading.value = false; results.value = []; currentPayload = null; snapshot.value = null; snapshotBusy.value = false; snapshotMessage.value = ""; error.value = ""; status.value = ""; saveMessage.value = ""; if (chart) { chart.dispose(); chart = null; } }
+let generation = 0, controller = null, saveController = null, chart = null, disposed = false;
+function invalidate() { saveController?.abort(); saveController = null; saving.value = false; transferBusy.value = false; generation++; controller?.abort(); controller = null; loading.value = false; results.value = []; currentPayload = null; snapshot.value = null; snapshotBusy.value = false; snapshotMessage.value = ""; error.value = ""; status.value = ""; saveMessage.value = ""; if (chart) { chart.dispose(); chart = null; } }
 watch([form, () => props.workspaceId, () => props.runs], invalidate, { deep: true, flush: "sync" });
 watch(() => props.workspaceId, () => { transferFile.value = null; transferBusy.value = false; transferMessage.value = ""; if (transferInput.value) transferInput.value.value = ""; historyGeneration++; historyController?.abort(); history.value = []; historyMessage.value = ""; historyLoading.value = false; if (workspaceValid.value) void loadHistory(); }, { immediate: true, flush: "sync" });
 onBeforeUnmount(() => { invalidatePreview(); disposed = true; historyGeneration++; historyController?.abort(); invalidate(); window.removeEventListener("resize", resizeChart); });
 window.addEventListener("resize", resizeChart);
 function resizeChart() { chart?.resize(); }
+function applyChartTheme() {
+  if (!chart) return;
+  const style = getComputedStyle(document.documentElement);
+  const ink = style.getPropertyValue("--ink").trim() || (props.theme === "dark" ? "#e8f1fb" : "#172945");
+  const muted = style.getPropertyValue("--muted").trim() || (props.theme === "dark" ? "#a7b9cd" : "#62758d");
+  const line = style.getPropertyValue("--line").trim() || (props.theme === "dark" ? "#2a3e57" : "#dce7f2");
+  chart.setOption({ legend: { textStyle: { color: ink }, pageTextStyle: { color: ink }, pageIconColor: ink, pageIconInactiveColor: muted }, xAxis: { axisLabel: { color: muted }, axisLine: { lineStyle: { color: line } } }, yAxis: { nameTextStyle: { color: ink }, axisLabel: { color: muted }, splitLine: { lineStyle: { color: line } } } });
+}
+watch(() => props.theme, async () => { await nextTick(); if (!disposed) applyChartTheme(); });
 function addMetric(key) { if (form.dimensions[key].length < METRICS.length) form.dimensions[key].push(newMetric()); }
 function removeMetric(key, index) { if (form.dimensions[key].length > 1) form.dimensions[key].splice(index, 1); }
 function cancel() { invalidate(); status.value = "已取消。"; }
 async function saveTrend() {
-  if (!results.value.length || saving.value || snapshot.value?.verification === "source_changed_or_unavailable") return;
-  const ticket = generation;
-  saving.value = true;
+  if (!results.value.length || !workspaceValid.value || saving.value || snapshot.value?.verification === "source_changed_or_unavailable") return;
+  const ticket = generation, workspace = props.workspaceId, originalSnapshot = snapshot.value;
+  const payload = originalSnapshot ? originalSnapshot.request : currentPayload;
+  const originalResults = results.value, abort = new AbortController();
+  if (!payload || payload.workspace_id !== workspace) return;
+  saveController = abort; saving.value = true; saveMessage.value = "";
+  const current = () => !disposed && ticket === generation && workspace === props.workspaceId && !abort.signal.aborted && snapshot.value === originalSnapshot && currentPayload === (originalSnapshot ? null : payload) && results.value === originalResults;
+  let savingArtifact = false;
   try {
-    const outcome = await saveDiagnosticHtmlArtifact((results.value.length === 1 ? createFixedTrendHtml(results.value[0]) : createCompareFixedTrendHtml(results.value)));
-    if (ticket === generation) saveMessage.value = outcome.message || ({ saved: "已保存。", downloaded: "已交给浏览器下载，请检查下载结果。", cancelled: "已取消保存。" }[outcome.status] || "保存失败。");
-  } catch { if (ticket === generation) saveMessage.value = "保存失败，请重试。"; }
-  finally { saving.value = false; }
+    let checked;
+    if (originalSnapshot) {
+      const value = await getFixedTrendSnapshot(workspace, originalSnapshot.snapshot_id, { signal: abort.signal });
+      if (!current()) return;
+      checked = validatedSnapshot(value, workspace, originalSnapshot.snapshot_id);
+      if (value.verification !== "verified" || value.created_at !== originalSnapshot.created_at || !sameRequest(value.request, payload) || !sameRequest(payload, value.request) || !sameRequest(value.response, originalSnapshot.response) || !sameRequest(originalSnapshot.response, value.response)) throw new Error();
+    } else {
+      const response = await (payload.projects ? props.calculateCompare : props.calculateTrend)(payload, { signal: abort.signal });
+      if (!current()) return;
+      checked = payload.projects ? validateCompareTrendResponse(response, payload) : [validateTrendResponse(response, payload)];
+    }
+    if (!sameRequest(checked, originalResults) || !sameRequest(originalResults, checked)) throw new Error();
+    if (!current()) return;
+    savingArtifact = true;
+    const outcome = await saveDiagnosticHtmlArtifact((checked.length === 1 ? createFixedTrendHtml(checked[0]) : createCompareFixedTrendHtml(checked)));
+    if (current()) saveMessage.value = outcome.message || ({ saved: "已保存。", downloaded: "已交给浏览器下载，请检查下载结果。", cancelled: "已取消保存。" }[outcome.status] || "保存失败。");
+  } catch { if (current()) saveMessage.value = savingArtifact ? "保存失败，请重试。" : "来源资料已变化或无法核对，请重新计算或打开历史结果后重试。"; }
+  finally { if (saveController === abort) { saveController = null; saving.value = false; } }
 }
 async function calculate() {
   invalidate();
@@ -224,6 +252,7 @@ async function drawChart(ticket) {
     chart = echarts.init(chartRoot.value);
     const colors = ["#4169b1", "#d05b45", "#21865b", "#a35ba2", "#b38217", "#367e90", "#9c5545", "#6860ac", "#7d8e35", "#b94e7c", "#4f83c2", "#d87b29", "#4b9879", "#8f61c5", "#ad9d32", "#439ca6", "#b57667", "#7876bc", "#879d55", "#c5759d"];
     chart.setOption({ tooltip: { trigger: "axis" }, legend: { type: "scroll", bottom: 0 }, grid: { left: 45, right: 20, bottom: 85, top: 35 }, xAxis: { type: "category", data: results.value[0].months.map(row => row.period), axisLabel: { rotate: 35 } }, yAxis: { type: "value", min: 0, max: 100, name: "分" }, series: results.value.flatMap((item, index) => buildTrendSeries(item.months).map(data => ({ name: projectLabel(index), type: "line", connectNulls: false, showSymbol: true, itemStyle: { color: colors[index] }, lineStyle: { color: colors[index] }, data }))) });
+    applyChartTheme();
 }
 async function loadHistory() {
   if (!workspaceValid.value) return;

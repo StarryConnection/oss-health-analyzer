@@ -312,7 +312,7 @@ export function listFixedTrendSnapshots(workspaceId, { signal } = {}) {
 }
 
 export function getFixedTrendSnapshot(workspaceId, snapshotId, { signal } = {}) {
-  return requestControlJson(`/proposal/fixed-trend/snapshots/${encodeURIComponent(snapshotId)}?${new URLSearchParams({ workspace_id: workspaceId })}`, { signal, timeoutMs: CURATED_OPERATION_TIMEOUT_MS });
+  return requestControlJson(`/proposal/fixed-trend/snapshots/${encodeURIComponent(snapshotId)}?${new URLSearchParams({ workspace_id: workspaceId })}`, { signal, cache: "no-store", timeoutMs: CURATED_OPERATION_TIMEOUT_MS });
 }
 
 export function downloadFixedTrendSnapshot(workspaceId, snapshotId, { signal } = {}) {

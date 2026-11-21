@@ -699,7 +699,7 @@
       </KeepAlive>
       <ProposalBatchPanel v-if="activeView === 'comparison'" :runs="runs"
         :workspace-id="viewPreferenceWorkspaceId || ''" :calculate-batch="calculateProposalBatch" />
-      <ProposalFixedTrendPanel v-if="activeView === 'comparison'" :runs="runs"
+      <ProposalFixedTrendPanel v-if="activeView === 'comparison'" :runs="runs" :theme="activeTheme"
         :workspace-id="viewPreferenceWorkspaceId || ''" :calculate-trend="calculateProposalFixedTrend" :calculate-compare="calculateProposalFixedTrendCompare" />
       <section v-if="pendingComparisonExport" class="panel comparison-export-actions" aria-label="保存冻结的比较快照">
         <div><strong>当前比较快照已冻结</strong><p>后续选择或月份变更不会修改本次待保存的内容。选择 {{ pendingComparisonExport.comparison.selectedCount }} 项，成功 {{ pendingComparisonExport.comparison.successfulCount }} 项。</p></div>
