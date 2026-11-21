@@ -2,7 +2,13 @@
 
 ## 当前候选
 
-### d30026d 候选
+### 2b9a401 候选
+
+从干净源码 `2b9a4017128e380de298f419c66bc79ceeb36f67` 独立构建，产品版本 `0.10.1`，构建编号 `plan61-20261121T062053Z-0061f269`。EXE 为 19,144,857 字节，SHA-256 为 `92b4742917935c72c160f1188771f203ccf3d7b4c9c08d3839461f9956531b5c`。前端和 PyInstaller 均退出 0，核对三个包内前端文件和历史基期、趋势快照、页续传模块。构建日志含既有前端体积和 `pycparser.lextab`、`pycparser.yacctab`、`tzdata` 缺失导入提示。[当前 EXE](../../dist/windows-proposal-20261121-2b9a401/ProjectHealthStudio.exe) · [构建身份](../../dist/windows-proposal-20261121-2b9a401/ProjectHealthStudio.build-info.json) · [包内核对](../../build/acceptance/al22/artifact-verification.json) · [构建日志](../../build/acceptance/al22/desktop-build.log)
+
+使用与包内字节一致的前端在实际 Edge 重跑五个来源复核场景。合成资料的 Windows 实机通过来源变化后拒绝、精确恢复后保存。两个真实公开仓库的成果另走实机 ZIP 保存、工作区切换、恢复、快照导入、HTML 保存及重启按编号复算。在线 Release 续传的实机证据对应下节的 `d30026d`。[包内页面浏览器复验](../../build/acceptance/al22/trend-browser-packaged/results.json) · [原生导出保护](proposal_trend_transfer_2026-11-20.md#新版原生导出复核) · [真实资料原生迁移](proposal_trend_transfer_2026-11-20.md#2026-11-22-公开仓库资料原生迁移)
+
+## d30026d 候选
 
 以干净源码 `d30026d3a79b628b589433b9ba2e3a0ba3cae684` 独立构建。产品版本 `0.10.1`，构建编号 `plan61-20261120T180030Z-5f79b794`，文件 19,143,759 字节，SHA-256 为 `e5ac43ce2c5a26e2d5c923a5d0d637f4ff7e79a1cd8ccc401f99b69d1bc7643e`。前端与 PyInstaller 均退出 0，六个模块入口和三个包内前端资源与产物核对。构建器列出体积提示，以及 `pycparser.lextab`、`pycparser.yacctab`、`tzdata` 缺失导入提示。[新版 EXE](../../dist/windows-proposal-20261121-d30026d/ProjectHealthStudio.exe) · [构建身份](../../dist/windows-proposal-20261121-d30026d/ProjectHealthStudio.build-info.json) · [包内核对](../../build/acceptance/rp21/artifact-verification.json)
 

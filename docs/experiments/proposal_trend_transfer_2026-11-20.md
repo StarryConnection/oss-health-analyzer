@@ -44,3 +44,13 @@
 旧构建在快照已经打开后改变隔离目标的历史基期摘要，服务端重新计算拒绝该基期，但点击 HTML 导出仍弹出系统对话框。验收取消保存，确认原 HTML 摘要相同，并恢复原测试文件字节。深色模式同时可见原图例对比度不足。[服务端拒绝证据](../../build/acceptance/al22/multi02/changed-source.json) · [旧版导出复现](../../build/acceptance/al22/multi02/31-old-stale-save-reproduced.png)
 
 导出前会再次读取保存快照，禁止缓存该请求，并对未保存结果重新执行原计算请求。请求、当前工作区及逐月结果一致后才生成 HTML。首次浏览器脚本绕过导航后没有加载历史列表，随后修正入口和控件定位。最终 Edge 实际通过五个渲染场景，包括有效快照保存、改动基期拒绝、恢复源后再次保存、未保存计算成果的源变化拒绝及恢复后的保存。图表深浅主题跟随系统切换，轴与图例清楚可读。前端 569 项通过，构建成功。可选贡献结构缺失产生一次可解释的 404，所有其它页面检查通过，临时服务退出并释放端口。[浏览器回执](../../build/acceptance/al22/trend-browser04/results.json) · [深色](../../build/acceptance/al22/trend-browser04/01-chart-dark.png) · [浅色](../../build/acceptance/al22/trend-browser04/02-chart-light.png) · [退出核对](../../build/acceptance/al22/trend-browser04/exit.json)
+
+## 新版原生导出复核
+
+`2b9a401` 实机从已迁移的合成快照打开双项目趋势。只在隔离目标的历史摘要尾部追加一个空格后，点击保存显示来源变化提示，未弹出另存为且未写入 HTML。还原摘要的原有字节后点击同一控件，原生对话框保存成功。新旧 HTML 的差别限于四段内嵌 JSON 的键顺序，归一化后整份 HTML 一致。启动进程和界面进程均退出 0，端口 51143 已释放。另用与 EXE 内嵌字节一致的前端在 Edge 通过相同五种交互，端口 51276 已释放。[原生拒绝](../../build/acceptance/al22/native-fix/04-rejected.png) · [原生恢复后保存](../../build/acceptance/al22/native-fix/06-saved.png) · [文件与退出核对](../../build/acceptance/al22/native-fix/verified.json) · [包内前端浏览器复验](../../build/acceptance/al22/trend-browser-packaged/results.json) · [浏览器退出](../../build/acceptance/al22/trend-browser-packaged/exit.json)
+
+## 2026-11-22 公开仓库资料原生迁移
+
+将 `chmln/sd` 和 `sharkdp/hexyl` 的真实公开成果复制到隔离源工作区。用双仓试点配置复算 22 个历史仓库月，核对 2026-01 至 2026-10 的 20 条结果后保存趋势快照。实际 `2b9a401` GUI 导出快照 JSON 和包含两个运行、十个成果文件的 ZIP，使用系统文件夹选择及「切换并重新打开」进入空目标。目标初入资料库时恢复不可选，点击「刷新数据」后可选择归档。预览显示可新增 2 个运行，无冲突或无效项，确认后全部恢复。[样本与口径](proposal_real_cohort_pilot_2026-11-21.md) · [空目标](../../build/acceptance/al22/native-public/11-public-empty.png) · [恢复预览](../../build/acceptance/al22/native-public/12-public-restore-preview.png) · [恢复回执](../../build/acceptance/al22/native-public/13-public-restored.png)
+
+目标导入原 JSON 并重算，实际保存双仓趋势 HTML。关闭后以无工作区参数启动，应用记住目标工作区，输入原编号后可重开。核对快照编号、创建时间、基期摘要及 20 条结果，目标的十个成果文件均与源逐字节一致，原试点资料摘要也一致。初次退出监测超时，切换前重新接入同一对仍存活的进程。源、目标与重启后三对进程均取得退出码 0，端口 61640 与 57449 可重新独占绑定。此验收覆盖已采集公开成果的迁移与复算。[导入后的趋势图](../../build/acceptance/al22/native-public/14-public-trend-imported.png) · [按编号重开](../../build/acceptance/al22/native-public/17-public-reopened-by-id.png) · [实际导出 HTML](../../build/acceptance/al22/native-public/profile/fixed-history-trend-comparison.html) · [文件及进程复核](../../build/acceptance/al22/native-public/verified.json)

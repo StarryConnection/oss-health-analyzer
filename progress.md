@@ -1008,6 +1008,8 @@ A5首独立审查ed8a42af发现P1原票摘要未强制比对、P2实际会话/�
 
 ## 2026-11-21 · 五类资源逐页恢复
 
+本日继续完成双仓真实评分试点、480 个 MySQL 合成仓库月的三层文件核对、四运行的双项目 Windows 原生迁移。发现离线 HTML 沿用打开时的来源状态，补充保存前重新校验，实际浏览器验证了正向、拦截及恢复流程。[研究试点](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md) · [多项目迁移](docs/experiments/proposal_trend_transfer_2026-11-20.md#2026-11-21-多项目原生迁移)
+
 从 `0fc369b` 推进现有开题对齐计划。真实匿名 GitHub 任务经五次受控退出分别恢复提交、Issue、PR、贡献者和 Release，生成 22 个月的部分覆盖结果和三层文件。浏览器已用合成 Issue 请求复验任务向导和恢复入口。当前对齐任务及后续条件见[总计划](docs/plans/proposal_remaining_alignment_2026-11-06.md)及[续传记录](docs/experiments/github_page_resume_tasks_2026-11-17.md#2026-11-21-五类资源连续恢复复验)。
 
 `d30026d` 通过 2,111 项后端及 568 项前端回归，12 项按环境条件跳过。独立新 EXE 从真实任务副本恢复 Release 第 2 页，源 23 页字节摘要匹配，实际看板显示 22 个月部分覆盖。进程和端口完成清理。真实 MySQL 验证 20 仓同规模合成三层导入、100 份原始文件读回和新增月。[原生证据](docs/experiments/proposal_desktop_candidate_2026-11-20.md#d30026d-候选) · [数据库证据](docs/experiments/proposal_mysql_monthly_storage_2026-11-19.md#2026-11-21-同规模合成样本验收)
@@ -1033,3 +1035,7 @@ A5首独立审查ed8a42af发现P1原票摘要未强制比对、P2实际会话/�
 `540f428` Windows 原生完成源备份、工作区切换、两运行 ZIP 恢复、快照导入和重启后按原编号打开。`0101452` 从独立干净源码构建，新包实际启动并拒绝缺少基期资料的快照。[原生迁移](docs/experiments/proposal_trend_transfer_2026-11-20.md) · [新包](docs/experiments/proposal_desktop_candidate_2026-11-20.md)
 
 五类混合合成资源的本地复验覆盖 20 仓各 24 月和 194,000 条记录。所有月度指标及分区索引均核对。剩余重点为五类资源独立恢复、真实规模与增量、模型研究。[本地规模](docs/experiments/proposal_local_scale_2026-11-20.md)
+
+## 2026-11-22 · 公开资料迁移与五仓真实样本
+
+当前发布候选 `2b9a401` 已在 Windows 验证保存来源的正反向保护，并复验两个公开仓库 20 条趋势结果的迁移与重开。包内前端另在真实 Edge 重跑五项导出验证。新增三仓共 27 次公开请求，五仓的 55 个回溯历史样本及 50 个目标综合分已重算。同月批次仅 2 个月能对五仓评分，另 8 个月的不可评分原因已留档。后续按当前计划补真实增量计时、不同原生在线中断和同仓同月独立评价。[实机记录](docs/experiments/proposal_trend_transfer_2026-11-20.md#2026-11-22-公开仓库资料原生迁移) · [五仓实测](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#五仓扩展复验)

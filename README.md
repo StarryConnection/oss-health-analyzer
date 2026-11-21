@@ -8,7 +8,9 @@
 
 ## 当前状态
 
-2026-11-21 **Windows 候选 `d30026d` 已构建并实机复验**。可在任务中心从五类资源的保存页续传。已用真实中断任务副本接续 Release 第 2 页，并打开 22 个月的部分覆盖看板。[最新版 ProjectHealthStudio.exe](dist/windows-proposal-20261121-d30026d/ProjectHealthStudio.exe) · [原生复验](docs/experiments/proposal_desktop_candidate_2026-11-20.md#d30026d-候选)
+2026-11-22 **当前 Windows 候选为 `2b9a401`**。离线报告保存前会重新核对来源。用两个公开仓库的成果在 Windows 完成 ZIP 恢复、趋势快照迁移、HTML 保存和重启后按原编号打开。[最新版 ProjectHealthStudio.exe](dist/windows-proposal-20261121-2b9a401/ProjectHealthStudio.exe) · [构建核对](docs/experiments/proposal_desktop_candidate_2026-11-20.md#2b9a401-候选) · [真实资料迁移](docs/experiments/proposal_trend_transfer_2026-11-20.md#2026-11-22-公开仓库资料原生迁移)
+
+`d30026d` 在原生任务中心用真实中断任务副本接续 Release 第 2 页，并打开 22 个月的部分覆盖看板。[该候选的原生联网复验](docs/experiments/proposal_desktop_candidate_2026-11-20.md#d30026d-候选)
 
 2026-11-21 **Windows 候选包已更新**。`0101452` 包含历史基期趋势和 GitHub 数字仓库 ID 的分页兼容修复。隔离复验覆盖双工作区的原生备份、迁移、重开，以及缺少基期资料时拒绝导入。[新版 ProjectHealthStudio.exe](dist/windows-proposal-20261121-0101452/ProjectHealthStudio.exe) · [构建与复验记录](docs/experiments/proposal_desktop_candidate_2026-11-20.md)
 
@@ -22,7 +24,9 @@
 
 公开 GitHub 仓库的提交、Issue、PR、贡献者和 Release 已分别通过逐页重启恢复和三层写入复验。该成果显示部分覆盖，相关月度计数保持未知。真实混合规模、五维模型研究和原生在线恢复继续验收。[续传复验](docs/experiments/github_page_resume_tasks_2026-11-17.md#2026-11-21-五类资源连续恢复复验) · [剩余工作](docs/plans/proposal_remaining_alignment_2026-11-06.md)
 
-真实 MySQL 8.4.11 完成 20 仓、24 月、194,000 条混合合成记录的三层导入，并复核 100 份原始文件、40 个仓库月指标及一次新增月份。[数据库规模复验](docs/experiments/proposal_mysql_monthly_storage_2026-11-19.md#2026-11-21-同规模合成样本验收)
+MySQL 8.4.11 完成 20 仓、24 月、194,000 条混合合成记录的三层导入。逐字节核对 480 个仓库月的 4,360 份文件，并复验同仓追加一个新运行。[数据库规模复验](docs/experiments/proposal_mysql_monthly_storage_2026-11-19.md#2026-11-21-全月份读回)
+
+五个公开仓库共 55 个历史仓库月用于复算固定基期，产生 50 个后续项目月综合分，其中 10 个带补零标记。逐月按当月五仓比较时，10 个月中有 2 个月全部可评分，其他月份存在指标参考上下界相同。研究继续核验样本代表性与评分有效性。[真实样本及敏感性对照](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#五仓扩展复验)
 
 2026-10-24 **0.10.1数值修复包限定交付完成（D0–D4）**：[新EXE](dist/windows-numeric-0101-20261024-od101/ProjectHealthStudio.exe)来自clean `69da7a2`，SHA `4d384947…`，已纳入`4e18ce6`。Python1570通过/6权限skip/2既有warnings、前端515通过；D4独立证据复核OK with notes、无发现，独立浏览器及普通candidate补验、最终包原生保存/双取消/占用保护、A/B切换和空argv恢复已核验，5轮父/GUI均0/0、7端口释放，184项保护不变（另24项raw/processed按禁读排除）。401位PR包内API正常但前端失败关闭，明确不支持任意大整数GUI；未证明真实模型更准。范围、原失败与当前复核状态见[本轮报告](docs/experiments/optimization_delivery_2026-10-24.md)。
 
