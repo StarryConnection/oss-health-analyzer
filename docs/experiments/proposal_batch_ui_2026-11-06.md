@@ -34,3 +34,5 @@
 五仓共 15 份试点输入摘要保持一致。临时容器停止成功并已移除，数据库和浏览器服务的本机端口均释放。此次使用已采集的公开仓库资料，当前 Windows 包的同一界面流程待实机验收。[清理回执](../../build/acceptance/pb22/mysql3/result.json)
 
 改用预编译参数后重新运行后端定向回归，32 项通过，1 项因系统无法创建符号链接而跳过。前端 569 项通过，生产构建成功，保留既有包体积提示。[后端定向](../../build/acceptance/pb22/tests2/results.log) · [前端回归](../../build/acceptance/pb22/frontend-tests.log) · [生产构建](../../build/acceptance/pb22/frontend-build.log)
+
+独立目录的完整后端回归中，首次未将包路径和统一编码传入命令行子进程。调整后一次全量运行有 2116 项通过，12 项因系统权限或平台跳过，剩下的 1 项断点恢复测试因子进程找不到测试辅助模块失败。补齐测试目录后，该项单独重跑通过，两条第三方弃用警告仍有记录。[全量回归](../../build/acceptance/pb22/full3/results.log) · [断点恢复补跑](../../build/acceptance/pb22/resume-check/results.log)

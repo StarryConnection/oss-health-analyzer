@@ -2,6 +2,8 @@
 
 月度五维评分已通过本地及临时 MySQL 留存复验。覆盖五仓评分、故障回退、重复写入、跨月和旧库兼容。保留同一月度库中的原三层结果。面向修订稿的当前阶段继续，优先补真实月度追加耗时、新版 Windows 实机和模型独立评价。[对齐总表](docs/plans/proposal_remaining_alignment_2026-11-06.md) · [实库回执](docs/experiments/proposal_batch_ui_2026-11-06.md#mysql-月度批次实库复验)
 
+首个真实单仓追加已完成。19 次匿名请求采集相邻的历史 21 月及新增 1 月；追加到本地月投影 12.699 秒，另测 MySQL 追加 2.677 秒。Windows 候选已从 `087d69d` 构建。多仓规模、不同资源的 Windows 原生在线中断与当前包使用、同仓同月的独立评价仍在对齐范围。[单仓实测](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#真实单仓月度追加与复算) · [Windows 候选](docs/experiments/proposal_desktop_candidate_2026-11-20.md#087d69d-月度评分留存候选)
+
 # 2026-11-17：持续完成开题对齐
 
 多项目固定基期趋势源码已提交 `3758ef1`，合成浏览器和离线报告已验；真实工作区切换、原生包和真实数据仍待验。GitHub 页续传 v2 已在合成输入下贯通采集、规范化、月指标、资料库和备份恢复，所有资源保守 incomplete，指标不补零；真实联网及普通任务入口未验。专项与历史回归分别见[页续传记录](docs/experiments/github_page_resume_v2_2026-11-17.md)及[多项目趋势记录](docs/experiments/proposal_multirun_trend_2026-11-16.md)。继续推进未完成的来源、活跃天数、月分层、结果持久化、研究和分层验收，目标保持进行中。

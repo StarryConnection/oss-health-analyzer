@@ -53,3 +53,20 @@
 ### 截止前冻结的后续基期
 
 2026-11-22（北京时间）另冻结一份后续前瞻基期，截止月为 2026-11。选用五仓 2025-02 至 2026-10 的 105 个历史仓库月，保留补零与截断记录。五份来源记录时点均早于 2026-12-01 UTC。两次计算摘要一致，基期 SHA-256 为 `8a70b283cedf622ea1a99b88083addfddd84985d7c6156bbfec431a8fe6392d6`。可用的首个目标月为 2026-12，目前目标月有效结果为 0。[冻结配置](../../build/acceptance/al22/cohort-verify/prospective-config.json) · [基期记录](../../build/acceptance/al22/cohort-verify/prospective-basis.json) · [实际冻结时点](../../build/acceptance/al22/cohort-verify/prospective-freeze.json)
+
+## 真实单仓月度追加与复算
+
+2026-11-22，在独立工作区对 `sharkdp/hyperfine` 做两次公开匿名采集。先采 2025-01 至 2026-09（21 个 UTC 自然月），再用新运行只采相邻的 2026-10。19 个请求均返回 HTTP 200，按采集时 API 可见范围，五类资源及各自的 21 和 1 个项目月均为完整覆盖。贡献者是各次采集的快照。首次运行的 132 个文件在新月落盘后逐字节相同。[在线请求记录](../../build/acceptance/pb22/real-increment/http-audit.jsonl) · [覆盖核对](../../build/acceptance/pb22/real-increment/coverage-verification.json) · [本地耗时和计数](../../build/acceptance/pb22/real-increment/result.json)
+
+| 一次实测 | 历史 21 月 | 新增 1 月 |
+| --- | ---: | ---: |
+| 事件条数，不含各 122 条贡献者快照 | 161 | 271 |
+| 采集 | 16.615 秒 | 11.908 秒 |
+| 清洗、指标、两个现有评分 | 0.259 秒 | 0.279 秒 |
+| 采集至三层本地月投影完成 | 18.559 秒 | 12.699 秒 |
+| 另测三层 MySQL 导入 | 11.026 秒 | 2.677 秒 |
+| 另测同固定基期五维评分 | 0.307 秒 | 0.248 秒 |
+
+主机为 16 逻辑处理器的 Windows、Python 3.12.10。另用临时 MySQL 8.4.11 依次导入两次运行，2026-09 和新增 2026-10 的月指标与本地一致。重复导入新月返回未变更，耗时 2.749 秒。再用已留存的五仓固定基期复算，2026-10 得分约 82.420，与更早一次采集计算的同月得分一致。临时数据库已停止、移除并释放端口。[数据库回执](../../build/acceptance/pb22/real-mysql/result.json) · [新增月评分](../../build/acceptance/pb22/real-mysql/append-fixed-basis.json)
+
+这些耗时来自同一仓库的一次真实采集及独立的数据库和五维复算。单月新增记录数高于在先的 21 月。多仓、真实大数据量、联网变化及连续更新性能仍需测量。
