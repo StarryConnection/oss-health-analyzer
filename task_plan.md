@@ -806,4 +806,6 @@ Plan 35 窄屏初始基线页面右侧越界 `40.796875px`；应用窄屏 CSS �
 - [x] 两个公开仓库同月基期试点和三组件对照，22 个历史仓库月和 20 个目标仓库月，留存事后采集、IQR 与权重比较证据。[真实样本](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md)
 - [x] `2b9a401` 新包在实际 Edge 和 Windows 原生复验趋势保存前来源变化。以两个公开仓库的成果在 Windows 完成 ZIP 恢复、同编号重算、HTML 保存和重启后重开。[构建与实机记录](docs/experiments/proposal_desktop_candidate_2026-11-20.md#2b9a401-候选)
 - [x] 扩为五个公开仓库，独立复算 10 个同月批次、2 个月的有效同批比较及固定基期的 50 个目标分数。该组基期为截止后回溯。[真实样本](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#五仓扩展复验)
+- [x] 复验同一五维分数精确归并及三组件近似权重。另以 105 个历史仓库月提前冻结 2026-11 截止的下一份基期，目标月继续验收。[五仓对照](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#三组件权重的五仓核验)
+- [ ] 单月五维批次按月保存并查询，保留配置、分数和指标来源关系，核对本地与 MySQL 留存。[当前计划](docs/plans/proposal_remaining_alignment_2026-11-06.md#单月五维评分的保存与查询)
 - [ ] 真实混合规模、代表性实际增量读写、五维评分的独立评价，以及原生从首轮开始执行及中断后续传。记录基期采集时点及其对研究设计的限制。[总计划](docs/plans/proposal_remaining_alignment_2026-11-06.md)

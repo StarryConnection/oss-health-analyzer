@@ -45,3 +45,11 @@
 用全部 55 个历史仓库月复算同一固定历史基期，得到五仓各 10 个后续月的综合分。基期摘要为 `3b088726e83f689e2a8df08d03dc11ff528e0883c9afce0533cce360c0940b41`。五个来源都是截止月后采集。采集报告中 `hyperfine` 有 225 条提交响应、223 条写入、2 条跳过，活跃开发天数保留未知。其中 11 个历史月和 10 个目标月明确按补零规则参与计算。其他四仓的 40 个目标月均没有补零标记。[固定历史基期](../../build/acceptance/al22/cohort-expand/history-basis.json) · [复核脚本与记录](../../build/acceptance/al22/cohort-verify/verify.py) · [逐月结果核对](../../build/acceptance/al22/cohort-verify/verified.json)
 
 本次覆盖的是五个命令行工具仓库的回溯样本。旧 AI 参考来自另两个框架仓库，比较样本未配对。两组结果可分别用于说明样本内的权重敏感性与代理参考一致性，评分有效性仍需可配对和独立的评价证据。
+
+### 三组件权重的五仓核验
+
+对两个可评分的当月批次及 50 个固定基期结果，以同一组五维分数聚合三组件。按原 AHP 权重精确归并时，60 个综合分均在 `1e-10` 容差内一致。只将三组件权重换为 0.40、0.35、0.25 后，当月比较的 2026-09 有两仓名次变化，固定基期比较的 2026-03 和 2026-08 各有两仓名次变化。上述样本的等级均相同。权重差小于 0.02 仍可能改变相近项目的排序。[参数、项目分数与名次](../../build/acceptance/al22/cohort-verify/group-weights.json)
+
+### 截止前冻结的后续基期
+
+2026-11-22（北京时间）另冻结一份后续前瞻基期，截止月为 2026-11。选用五仓 2025-02 至 2026-10 的 105 个历史仓库月，保留补零与截断记录。五份来源记录时点均早于 2026-12-01 UTC。两次计算摘要一致，基期 SHA-256 为 `8a70b283cedf622ea1a99b88083addfddd84985d7c6156bbfec431a8fe6392d6`。可用的首个目标月为 2026-12，目前目标月有效结果为 0。[冻结配置](../../build/acceptance/al22/cohort-verify/prospective-config.json) · [基期记录](../../build/acceptance/al22/cohort-verify/prospective-basis.json) · [实际冻结时点](../../build/acceptance/al22/cohort-verify/prospective-freeze.json)
