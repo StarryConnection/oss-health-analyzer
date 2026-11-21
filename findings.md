@@ -767,3 +767,5 @@ GitHub 提交页实际返回仓库数字 ID 路径。只有来自任务已核对
 公开 Issue 列表的分页链接含前后向游标。实测同时出现标准和 URL-safe Base64，接续时保留服务器返回的前向地址，同时绑定仓库 ID、页码和原筛选项。PR 可在创建时间越过窗口时停止，Release 直到最后一页。支持页级恢复的五类资源实际完成 24 页验证，未知数据持续标为未知。[真实资源复验](docs/experiments/github_page_resume_tasks_2026-11-17.md#2026-11-21-五类资源连续恢复复验)
 
 桌面包原生在线接续对四类已结束资源复用其已有完整页链，仅为 Release 增加一页。远端分页漂移仍标为未知。数据库重复导入会重新检查源成果，一个仓的既有运行复验耗时 13.27 秒，16 条新月数据导入耗时 1.59 秒，两项的输入规模不同。[原生复验](docs/experiments/proposal_desktop_candidate_2026-11-20.md#d30026d-候选) · [数据库测量](docs/experiments/proposal_mysql_monthly_storage_2026-11-19.md#2026-11-21-同规模合成样本验收)
+
+本地资料库的已有摘要和月行共 7 仓、15 次运行、230 个运行月。当前覆盖判定均为未知，下一步先核对原始采集证明及窗口，再选择可比研究数据。[盘点回执](build/acceptance/rp21/research-preflight/coverage-inventory.json)
