@@ -7,7 +7,7 @@ import hmac
 import json
 import re
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -172,7 +172,10 @@ def history_trend_parameters(basis: Mapping) -> dict:
             "baseline_source": "Reproduced local history SHA-256 " + basis["sha256"], "dimensions": basis["dimensions"]}
 
 
-def evaluate_trend_on_history_basis(run: Path, trend_config: Mapping, basis: Mapping) -> dict:
+def evaluate_trend_on_history_basis(
+    run: Path | Mapping[str, Path], trend_config: Mapping, basis: Mapping, *,
+    history_observations: Sequence[CuratedObservations] = (),
+) -> dict:
     """Apply one fitted basis and verify that the target uses the same time conventions."""
     if _month(basis["baseline_end"]) >= _month(trend_config["start_period"]):
         raise ValueError("historical basis must end before the first scored month")
@@ -180,8 +183,15 @@ def evaluate_trend_on_history_basis(run: Path, trend_config: Mapping, basis: Map
     source = result["source"]
     if source.get("commit_time_basis") != basis["commit_time_basis"]:
         raise ValueError("scored and historical commit time basis mismatch")
+    contributor_basis = source.get("contributor_commit_time_basis")
+    if contributor_basis is not None:
+        historical_bases = {snapshot.contributor_commit_time_basis for snapshot in history_observations}
+        if historical_bases != {contributor_basis}:
+            raise ValueError("scored and historical contributor commit time basis mismatch")
+        source["historical_contributor_commit_time_basis"] = contributor_basis
     timing = source.get("release_timing")
-    if timing is not None and basis["release_time_basis"] is not None and timing["basis"] != basis["release_time_basis"]:
+    release_basis = source.get("release_time_basis") if source.get("mode") == "monthly_runs" else (timing["basis"] if timing is not None else None)
+    if release_basis is not None and basis["release_time_basis"] is not None and release_basis != basis["release_time_basis"]:
         raise ValueError("scored and historical release time basis mismatch")
     result["limitations"] = [
         message for message in result["limitations"] if message not in {
@@ -191,7 +201,7 @@ def evaluate_trend_on_history_basis(run: Path, trend_config: Mapping, basis: Map
     return result
 
 
-def evaluate_trend_with_history(run: Path, trend_config: Mapping, history_config: Mapping, expected_sha256: str) -> dict:
+def evaluate_trend_with_history(run: Path | Mapping[str, Path], trend_config: Mapping, history_config: Mapping, expected_sha256: str) -> dict:
     """Use reproduced parameters only when the pinned basis digest matches."""
     if not isinstance(trend_config, Mapping) or set(trend_config) != _TREND_FIELDS:
         raise ValueError("invalid trend configuration for a reproduced basis")
@@ -200,7 +210,7 @@ def evaluate_trend_with_history(run: Path, trend_config: Mapping, history_config
     basis, snapshots = read_history_basis(history_config)
     if not hmac.compare_digest(basis["sha256"], expected_sha256):
         raise ValueError("historical basis digest mismatch")
-    result = evaluate_trend_on_history_basis(run, trend_config, basis)
+    result = evaluate_trend_on_history_basis(run, trend_config, basis, history_observations=snapshots)
     for snapshot in snapshots:
         snapshot.recheck()
     return {**result, "historical_basis": basis}

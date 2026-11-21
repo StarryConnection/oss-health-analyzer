@@ -6,9 +6,9 @@
     <p>日均提交次数由当月提交数除以该 UTC 自然月天数得到；同时选择提交数与日均提交次数会重复计权。</p>
     <form @submit.prevent="calculate">
       <div class="grid">
-        <label>模式<select v-model="form.mode"><option value="single">单项目</option><option value="compare">多项目对比</option></select></label>
+        <label>模式<select v-model="form.mode"><option value="single">单项目</option><option value="monthly">单项目按月指定来源</option><option value="compare">多项目对比</option></select></label>
         <label v-if="form.mode === 'single'">资料库运行<select v-model="form.selected" required><option value="" disabled>请选择</option><option v-for="run in validRuns" :key="run.key" :value="run.key">{{ run.label }}</option></select></label>
-        <label v-else>资料库运行（选择 2 至 20 个）<select v-model="form.selectedProjects" multiple size="6"><option v-for="run in validRuns" :key="run.key" :value="run.key">{{ run.label }}</option></select></label>
+        <label v-else-if="form.mode === 'compare'">资料库运行（选择 2 至 20 个）<select v-model="form.selectedProjects" multiple size="6"><option v-for="run in validRuns" :key="run.key" :value="run.key">{{ run.label }}</option></select></label>
         <label>开始月份<input v-model="form.start" type="month" required></label>
         <label>结束月份<input v-model="form.end" type="month" required></label>
         <label>基期名称<input v-model="form.baselineId" maxlength="256" required></label>
@@ -19,6 +19,10 @@
         <label>稳定阈值（分/月）<input v-model="form.stable" type="number" min="0" max="100" step="any" required></label>
         <label>快速下降阈值（分/月）<input v-model="form.fast" type="number" min="0" max="100" step="any" required></label>
       </div>
+      <fieldset v-if="form.mode === 'monthly'" class="monthly-source-picker"><legend>每月资料库运行</legend>
+        <p>选择 2 至 24 个连续月，为每月选择同一仓库的一份运行。至少使用两次独立采集。窗口起点不同的运行，只能使用统计口径一致的指标。</p>
+        <div class="grid"><label v-for="period in monthlyPeriods" :key="period">{{ period }} 来源运行<select v-model="form.monthlyRuns[period]" required><option value="" disabled>请选择</option><option v-for="run in validRuns" :key="run.key" :value="run.key">{{ run.label }}</option></select></label></div>
+      </fieldset>
       <fieldset v-if="form.basisMode === 'history'"><legend>历史基期资料（1 至 20 份运行）</legend>
         <p>为每份运行选择连续月份，最多 24 个月，且不晚于基期截止月。历史只反映采集时可见记录；缺失和负值会补零。</p>
         <div v-for="(entry, index) in form.historyRuns" :key="entry.id" class="grid">
@@ -121,11 +125,20 @@
         </div>
       </section>
       <details><summary>逐月维度及指标明细</summary><div v-for="row in result.months" :key="row.period"><h3>{{ row.period }}</h3><div v-for="key in DIMENSIONS" :key="key"><strong>{{ key }} · 等权得分 {{ number(row.dimensions?.[key]?.score) }}</strong><ul><li v-for="item in row.metrics?.[key] || []" :key="item.metric">{{ metricLabel(item.metric) }}：原值 {{ number(item.normalization?.original) }}，{{ quality(item.normalization?.quality) }}，得分 {{ number(item.normalization?.score) }}</li></ul></div></div></details>
-      <CommitActivityEvidence v-if="usesCommitActivity(result.basis.dimensions)" :evidence="result.source.commit_activity" />
-      <PrMergeEvidence v-if="usesPrMergeHistory(result.basis.dimensions)" :evidence="result.source.pr_merge_history" />
-      <ReleaseTimingEvidence v-if="result.source.release_timing !== undefined" :evidence="result.source.release_timing" />
-      <IssueMaintenanceEvidence v-if="result.source.issue_maintenance !== undefined" :evidence="result.source.issue_maintenance" :show-cohort="usesIssueCohort(result.basis.dimensions)" />
-      <details><summary>来源与基期证据（声明不等于认证）</summary><p>仓库 {{ result.source.repo }}；运行 {{ result.source.source_run_id }}；基期摘要 {{ result.basis_sha256 }}。</p><p v-if="commitTimeBasisLabel(result.source.commit_time_basis)">提交时间口径：{{ commitTimeBasisLabel(result.source.commit_time_basis) }}。历史基期提交时间口径请参见历史基期证据。</p><p>摘要 SHA-256：{{ result.source.summary_sha256 }}；指标 SHA-256：{{ result.source.metrics_sha256 }}。</p><p v-if="result.source.activity_days_provenance">活跃日期摘要：{{ result.source.activity_days_sha256 || '不可用' }}；来源状态：{{ activeDaysProvenanceLabel(result.source.activity_days_provenance) }}。摘要不认证来源。</p><p>API 要求所选月份的来源覆盖满足条件；覆盖不证明指标适用或评分准确。</p><pre>{{ JSON.stringify(result.source.period_coverage, null, 2) }}</pre></details>
+      <h3 v-if="result.source.mode === 'monthly_runs'">逐月运行来源</h3>
+      <p v-if="result.source.identity_evidence === 'legacy_path'">这些旧版 GitHub 资料按仓库路径关联。路径相同的资料可能缺少可核对的稳定仓库编号。</p>
+      <section class="trend-run-source" v-for="group in result.source.mode === 'monthly_runs' ? result.source.runs : [{ source: result.source }]" :key="group.source.source_run_id">
+        <template v-if="group.periods">
+          <h4>{{ group.periods.join('、') }} · {{ group.source.source_run_id }}</h4>
+          <p>采集窗口从 {{ group.requested_window.start }} 到 {{ group.requested_window.end_exclusive }}，结束时点不计入。</p>
+          <p v-if="Object.keys(group.metric_unavailable).length">{{ Object.keys(group.metric_unavailable).join('、') }} 的提交间隔缺少跨月观测，原值为未知。</p>
+        </template>
+        <CommitActivityEvidence v-if="usesCommitActivity(result.basis.dimensions)" :evidence="group.source.commit_activity" />
+        <PrMergeEvidence v-if="usesPrMergeHistory(result.basis.dimensions)" :evidence="group.source.pr_merge_history" />
+        <ReleaseTimingEvidence v-if="group.source.release_timing !== undefined" :evidence="group.source.release_timing" />
+        <IssueMaintenanceEvidence v-if="group.source.issue_maintenance !== undefined" :evidence="group.source.issue_maintenance" :show-cohort="usesIssueCohort(result.basis.dimensions)" />
+        <details><summary>来源与基期证据（声明不等于认证）</summary><p>仓库 {{ group.source.repo }}；运行 {{ group.source.source_run_id }}；基期摘要 {{ result.basis_sha256 }}。</p><p v-if="commitTimeBasisLabel(group.source.commit_time_basis)">提交时间口径：{{ commitTimeBasisLabel(group.source.commit_time_basis) }}。历史基期提交时间口径请参见历史基期证据。</p><p>摘要 SHA-256：{{ group.source.summary_sha256 }}；指标 SHA-256：{{ group.source.metrics_sha256 }}。</p><p v-if="group.source.activity_days_provenance">活跃日期摘要：{{ group.source.activity_days_sha256 || '不可用' }}；来源状态：{{ activeDaysProvenanceLabel(group.source.activity_days_provenance) }}。摘要不认证来源。</p><p>API 要求所选月份的来源覆盖满足条件；覆盖不证明指标适用或评分准确。</p><pre>{{ JSON.stringify(group.source.period_coverage, null, 2) }}</pre></details>
+      </section>
       </div>
     </div>
   </section>
@@ -148,14 +161,15 @@ import IssueMaintenanceEvidence from "./IssueMaintenanceEvidence.vue";
 import { runFromAnalysisItem, runIdentity } from "../workspace.js";
 import { saveDiagnosticHtmlArtifact } from "../diagnosticReportAction.js";
 import { saveDashboardExport } from "../export.js";
-import { buildTrendSeries, createFixedTrendHtml, createCompareFixedTrendHtml, compareTrendLabel, describeObservedChanges, makeTrendPayload, validateTrendResponse, makeCompareTrendPayload, validateCompareTrendResponse, makeHistoryBasisPayload, validateHistoryBasis } from "../proposalFixedTrend.js";
+import { buildTrendSeries, createFixedTrendHtml, createCompareFixedTrendHtml, compareTrendLabel, describeObservedChanges, makeTrendPayload, validateTrendResponse, makeCompareTrendPayload, validateCompareTrendResponse, makeHistoryBasisPayload, validateHistoryBasis, trendMonths } from "../proposalFixedTrend.js";
 
 const props = defineProps({ theme: { type: String, default: "light" }, workspaceId: { type: String, default: "" }, runs: { type: Array, default: () => [] }, calculateTrend: { type: Function, required: true }, calculateCompare: { type: Function, required: true } });
 const dimensionList = [{ key: "DA", label: "开发活跃度" }, { key: "IM", label: "Issue 维护效率" }, { key: "PR", label: "Pull Request 协作" }, { key: "CA", label: "社区活跃度" }, { key: "RM", label: "版本维护" }];
 let id = 0;
 function newMetric() { return { id: ++id, metric: "", direction: "", lower: "", upper: "", min: "", max: "" }; }
 function newHistoryRun() { return { id: ++id, selected: "", start: "", end: "" }; }
-const form = reactive({ basisMode: "manual", historyRuns: [newHistoryRun()], mode: "single", selected: "", selectedProjects: [], start: "", end: "", baselineId: "", baselineSource: "", baselineEnd: "", allowImputed: "yes", stable: "2", fast: "5", dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, [newMetric()]])) });
+const form = reactive({ basisMode: "manual", historyRuns: [newHistoryRun()], mode: "single", selected: "", selectedProjects: [], monthlyRuns: {}, start: "", end: "", baselineId: "", baselineSource: "", baselineEnd: "", allowImputed: "yes", stable: "2", fast: "5", dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, [newMetric()]])) });
+const monthlyPeriods = computed(() => trendMonths(form.start, form.end));
 const validRuns = computed(() => props.runs.map(runFromAnalysisItem).filter(Boolean).map(run => ({ key: runIdentity(run), label: `${run.repo} · ${run.schema_version === 2 ? `${run.repository_identity.platform} · ${run.repository_identity.instance_url}` : 'GitHub'} · ${run.source_run_id}` })));
 const historyBasis = ref(null), historyPayload = ref(null), previewLoading = ref(false), previewError = ref("");
 let previewGeneration = 0, previewController = null;
@@ -244,7 +258,9 @@ async function calculate() {
         invalidatePreview();
         error.value = "历史基期资料已变化或不可用，请重新预览后再计算。";
       } else {
-        error.value = "趋势计算失败，请检查所选运行、月份覆盖和基期参数后重试。";
+        error.value = form.mode === "monthly"
+          ? "趋势计算失败，请检查每月运行、月份覆盖和基期参数。窗口内创建的 Issue 或 PR 的关闭、合并指标要求采集起点一致。"
+          : "趋势计算失败，请检查所选运行、月份覆盖和基期参数后重试。";
       }
     }
   }
@@ -360,6 +376,7 @@ async function downloadSnapshot() {
   finally { if (ticket === generation) { transferBusy.value = false; controller = null; } }
 }
 function projectLabel(index) {
+  if (results.value[index]?.source?.mode === "monthly_runs") return results.value[index].source.repo;
   if (snapshot.value) return compareTrendLabel(index, `${results.value[index]?.source?.repo || "运行身份不可用"} · ${results.value[index]?.source?.source_run_id || ""}`);
   const key = form.mode === "compare" ? form.selectedProjects[index] : form.selected;
   return compareTrendLabel(index, validRuns.value.find(run => run.key === key)?.label || "运行身份不可用");

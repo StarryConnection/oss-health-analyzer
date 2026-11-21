@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .proposal_ahp import DIMENSIONS
-from .proposal_curated import COMMIT_METRICS, _METRICS, _metric_value, _commit_time_basis
+from .proposal_curated import COMMIT_METRICS, ProposalCuratedError, _METRICS, _metric_value, _commit_time_basis
 from .commit_activity import COMMIT_ACTIVITY_METRICS, commit_activity_source, validate_commit_activity
 from .issue_maintenance import ISSUE_MAINTENANCE_METRICS, issue_maintenance_source, validate_issue_maintenance
 from .pr_merge_history import PR_MERGE_METRICS, pr_merge_source, validate_pr_merge_summary
@@ -32,13 +32,16 @@ class CuratedObservations:
     source: dict
     generated_at: str
     _recheck: Callable[[], None]
+    requested_window: dict | None = None
+    stable_ids: frozenset[str] = frozenset()
+    contributor_commit_time_basis: str | None = None
 
     def recheck(self) -> None:
         self._recheck()
 
 
 def read_curated_observations(
-    run: Path, periods: Sequence[str], chosen_metrics: set[str],
+    run: Path, periods: Sequence[str], chosen_metrics: set[str], *, _monthly: bool = False,
 ) -> CuratedObservations:
     """Read selected raw values and evidence, retaining a lightweight recheck."""
     if not isinstance(run, Path) or not periods or not chosen_metrics or not chosen_metrics <= _METRICS.keys():
@@ -118,13 +121,36 @@ def read_curated_observations(
         source["pr_merge_history"] = pr_merge_source(summary, pr_merge, iter(periods))
     source["run_id"] = run.name
     source["period_coverage"] = [coverage_by_period[period] for period in periods]
-    return CuratedObservations(observations, source, summary["generated_at"], recheck)
+    window, ids = None, set()
+    if _monthly:
+        window = dict(summary["source"]["requested_window"])
+        identity = summary.get("repository_identity")
+        if identity:
+            ids.add(str(identity["remote_id"]))
+        for evidence in summary["source"].get("resource_provenance", {}).get("resources", {}).values():
+            if evidence.get("source") == "page_resumed":
+                ids.add(evidence["request"]["repository_id"])
+            elif evidence.get("source") == "reused":
+                ids.add(str(evidence["source_repository_identity"]["remote_id"]))
+        if "pr_merge_history" in summary:
+            validate_pr_merge_summary(summary, rows)
+            ids.add(summary["pr_merge_history"]["repository_id"])
+        if len(ids) > 1:
+            raise ValueError("conflicting repository IDs within a run")
+    contributor_basis = None
+    if "active_contributor_count" in chosen_metrics:
+        try:
+            contributor_basis = basis if uses_commits else _commit_time_basis(summary)
+        except ProposalCuratedError:
+            if _monthly:
+                raise
+    return CuratedObservations(observations, source, summary["generated_at"], recheck, window, frozenset(ids), contributor_basis)
 
 
-def evaluate_curated_trend(run: Path, data: Mapping[str, Any]) -> dict[str, Any]:
+def evaluate_curated_trend(run: Path | Mapping[str, Path], data: Mapping[str, Any]) -> dict[str, Any]:
     required = {"start_period", "end_period", "baseline_id", "baseline_end", "baseline_source",
                 "dimensions", "allow_imputed", "stable_threshold", "fast_decline_threshold"}
-    if not isinstance(data, Mapping) or set(data) != required or not isinstance(run, Path):
+    if not isinstance(data, Mapping) or set(data) != required or not isinstance(run, (Path, Mapping)):
         raise ValueError("invalid curated trend input")
     start, end = _month(data["start_period"]), _month(data["end_period"])
     if start > end or end - start >= 24 or _month(data["baseline_end"]) >= start:
@@ -152,7 +178,11 @@ def evaluate_curated_trend(run: Path, data: Mapping[str, Any]) -> dict[str, Any]
     for number in range(start, end + 1):
         year, month = divmod(number - 1, 12)
         periods.append(f"{year:04d}-{month + 1:02d}")
-    curated = read_curated_observations(run, periods, chosen_metrics)
+    if isinstance(run, Path):
+        curated = read_curated_observations(run, periods, chosen_metrics)
+    else:
+        from .proposal_monthly_sources import read_monthly_sources
+        curated = read_monthly_sources(run, periods, chosen_metrics)
     months = [
         {"period": period, "values": {
             name: {item["metric"]: curated.observations[period][item["metric"]] for item in fixed[name]}

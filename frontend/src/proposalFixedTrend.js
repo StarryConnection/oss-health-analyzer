@@ -16,6 +16,18 @@ const numeric = (value, label) => {
 };
 const monthIndex = value => Number(value.slice(0, 4)) * 12 + Number(value.slice(5));
 
+export function trendMonths(start, end) {
+  if (!MONTH.test(start || "") || !MONTH.test(end || "")) return [];
+  const first = monthIndex(start), last = monthIndex(end);
+  if (last < first || last - first >= 24) return [];
+  return Array.from({ length: last - first + 1 }, (_, offset) => {
+    const index = first + offset - 1;
+    const year = String(Math.floor(index / 12)).padStart(4, "0");
+    const month = String(index % 12 + 1).padStart(2, "0");
+    return `${year}-${month}`;
+  });
+}
+
 function projectFor(run, index) {
   const project = { project_id: `project-${index + 1}`, schema_version: run.schema_version, run_id: run.source_run_id };
   if (run.schema_version === 2) project.repository_id = run.repository_identity.repository_id;
@@ -100,13 +112,32 @@ export function validateHistoryBasis(response, payload) {
 
 export function makeTrendPayload({ workspaceId, runs, form }) {
   if (!/^workspace-[a-f0-9]{64}$/.test(workspaceId || "")) throw new Error("工作区身份不可用，请刷新资料库。");
-  const available = (runs || []).map(runFromAnalysisItem).filter(Boolean).filter(run => runIdentity(run) === form.selected);
-  if (available.length !== 1) throw new Error("请选择一个有效运行。");
-  const run = available[0];
+  const available = (runs || []).map(runFromAnalysisItem).filter(Boolean);
   if (![form.start, form.end, form.baselineEnd].every(value => MONTH.test(value || ""))) throw new Error("请选择有效的开始、结束和基期截止月份。");
   const start = monthIndex(form.start), end = monthIndex(form.end);
   if (end < start || end - start >= 24) throw new Error("月份范围须为 1 至 24 个连续月。");
   if (monthIndex(form.baselineEnd) >= start) throw new Error("基期截止月须早于开始月。");
+  let project;
+  if (form.mode === "monthly") {
+    const grouped = new Map();
+    const repositories = new Set();
+    for (const period of trendMonths(form.start, form.end)) {
+      const key = form.monthlyRuns?.[period];
+      const selected = available.filter(run => runIdentity(run) === key);
+      if (selected.length !== 1) throw new Error(`请为 ${period} 选择一份有效运行。`);
+      const run = selected[0];
+      repositories.add(run.schema_version === 2 ? `2:${run.repository_identity.repository_id}` : `1:${run.repo}`);
+      if (!grouped.has(key)) grouped.set(key, { project: projectFor(run, 0), periods: [] });
+      grouped.get(key).periods.push(period);
+    }
+    if (repositories.size !== 1) throw new Error("按月指定的运行必须来自同一个仓库。");
+    if (grouped.size < 2) throw new Error("请为至少两个月选择不同的运行。");
+    project = { project_id: "project-1", monthly_sources: [...grouped.values()] };
+  } else {
+    const selected = available.filter(run => runIdentity(run) === form.selected);
+    if (selected.length !== 1) throw new Error("请选择一个有效运行。");
+    project = projectFor(selected[0], 0);
+  }
   const historical = form.basisMode === "history";
   if (historical && (!form.historyBasis || !form.historyPayload)) throw new Error("请先预览当前历史基期。");
   const baselineId = (form.baselineId || "").trim(), baselineSource = historical ? form.historyBasis.baseline_source : (form.baselineSource || "").trim();
@@ -136,7 +167,7 @@ export function makeTrendPayload({ workspaceId, runs, form }) {
       return { metric: entry.metric, reverse: entry.direction === "lower", iqr_lower, iqr_upper, reference_min, reference_max };
     });
   }
-  return { workspace_id: workspaceId, project: projectFor(run, 0), start_period: form.start, end_period: form.end,
+  return { workspace_id: workspaceId, project, start_period: form.start, end_period: form.end,
     baseline_id: baselineId, baseline_end: form.baselineEnd, baseline_source: baselineSource,
     dimensions, allow_imputed: form.allowImputed === "yes", stable_threshold: stable, fast_decline_threshold: fast,
     ...(historical ? { baseline_history: { runs: form.historyPayload.runs, sha256: form.historyBasis.historical_basis.sha256 } } : {}) };
@@ -295,6 +326,75 @@ export function buildTrendSeries(months) {
   return segments;
 }
 
+function validateTrendRunSource(source, project, periods, dimensions, intervalGaps = null) {
+  if (!source || source.source_run_id !== project.run_id ||
+      (project.schema_version === 1 ? source.repo !== `${project.owner}/${project.repo}` : source.repository_identity?.repository_id !== project.repository_id)) {
+    throw new Error("趋势结果的运行身份不匹配。");
+  }
+  if (![source.summary_sha256, source.metrics_sha256].every(value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value)) ||
+      !Array.isArray(source.period_coverage) || source.period_coverage.length !== periods.length || !source.resource_coverage ||
+      typeof source.resource_coverage !== "object" || Array.isArray(source.resource_coverage)) {
+    throw new Error("趋势结果缺少来源证据。");
+  }
+  if (usesActiveDays(dimensions)) validateActiveDaysSource(source);
+  for (const key of ["commits", "issues", "pull_requests", "contributors", "releases"]) {
+    const entry = source.resource_coverage[key];
+    if (!entry || !["full", "partial", "unknown", "missing"].includes(entry.status) || !Array.isArray(entry.reasons)) reject();
+  }
+  const release = usesReleaseTiming(dimensions) ? validateReleaseTiming(source.release_timing, periods, true) : null;
+  const activity = usesCommitActivity(dimensions) ? validateCommitActivity(source.commit_activity, periods, source.commit_time_basis) : null;
+  const issues = usesIssueMaintenance(dimensions) ? validateIssueMaintenance(source.issue_maintenance, periods) : null;
+  const prs = usesPrMergeHistory(dimensions) ? validatePrMergeHistory(source.pr_merge_history, periods) : null;
+  const checksInterval = DIMENSIONS.some(key => dimensions[key].some(item => item.metric === "commit_mean_interval_days"));
+  const gapPeriods = [];
+  const evidence = periods.map((period, index) => {
+    const coverage = source.period_coverage[index];
+    if (coverage?.period !== period || coverage.status !== "full" || coverage.window_status !== "full" || coverage.has_metrics !== true) reject();
+    const hidesInterval = intervalGaps !== null && checksInterval && activity?.[index]?.interval?.cross_month_count !== 1;
+    if (hidesInterval) {
+      if (intervalGaps[period]?.commit_mean_interval_days !== "cross_month_interval_unavailable" || Object.keys(intervalGaps[period]).length !== 1) reject();
+      gapPeriods.push(period);
+    }
+    return [period, { release: release?.[index], activity: activity?.[index], issues: issues?.[index], prs: prs?.[index], hidesInterval }];
+  });
+  if (intervalGaps !== null && !sameList(Object.keys(intervalGaps).sort(), gapPeriods)) reject();
+  return evidence;
+}
+
+function checkedTrendSources(source, project, periods, dimensions) {
+  if (!project.monthly_sources) {
+    if (source.mode === "monthly_runs") reject();
+    return new Map(validateTrendRunSource(source, project, periods, dimensions));
+  }
+  if (source.mode !== "monthly_runs" || !Array.isArray(source.runs) || source.runs.length !== project.monthly_sources.length || source.runs.length < 2) reject();
+  const expectedIdentity = source.repository_identity ? "platform_identity" : "legacy_path";
+  if (source.identity_evidence !== expectedIdentity) reject();
+  if (DIMENSIONS.some(key => dimensions[key].some(item => item.metric === "active_contributor_count")) &&
+      (!commitTimeBasisLabel(source.contributor_commit_time_basis) || (source.commit_time_basis && source.commit_time_basis !== source.contributor_commit_time_basis))) reject();
+  const verified = new Map(), releaseBases = new Set();
+  for (const expected of project.monthly_sources) {
+    const run = source.runs.find(item => item?.source?.source_run_id === expected.project.run_id), evidence = run?.source;
+    const selectedPeriods = [...expected.periods].sort();
+    if (!run || !sameList(run.periods, selectedPeriods) || !evidence || evidence.repo !== source.repo ||
+        evidence.repository_identity?.repository_id !== source.repository_identity?.repository_id ||
+        source.commit_time_basis !== evidence.commit_time_basis ||
+        !run.metric_unavailable || typeof run.metric_unavailable !== "object" || Array.isArray(run.metric_unavailable)) reject();
+    const begin = Date.parse(run.requested_window?.start), end = Date.parse(run.requested_window?.end_exclusive);
+    if (!Number.isFinite(begin) || !Number.isFinite(end) || end <= begin) reject();
+    if (evidence.release_timing?.basis) releaseBases.add(evidence.release_timing.basis);
+    for (const [period, data] of validateTrendRunSource(evidence, expected.project, selectedPeriods, dimensions, run.metric_unavailable)) {
+      const startOfMonth = new Date(`${period}-01T00:00:00Z`);
+      const nextMonth = new Date(startOfMonth);
+      nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
+      if (verified.has(period) || begin > startOfMonth || end < nextMonth) reject();
+      verified.set(period, data);
+    }
+  }
+  if (usesReleaseTiming(dimensions) && (releaseBases.size > 1 || source.release_time_basis !== ([...releaseBases][0] ?? null))) reject();
+  if (verified.size !== periods.length || periods.some(period => !verified.has(period))) reject();
+  return verified;
+}
+
 export function validateTrendResponse(response, payload) {
   const result = response?.result, source = result?.source, basis = result?.basis;
   if (response?.experimental !== true || response.project_id !== payload.project.project_id || response.workspace_id !== payload.workspace_id || result?.model !== "proposal-fixed-history-trend-v1" || !source || !basis || !Array.isArray(result.months) || !result.thresholds || result.thresholds.status !== "exploratory") throw new Error("趋势结果结构或工作区不匹配。");
@@ -302,53 +402,38 @@ export function validateTrendResponse(response, payload) {
     validateHistoryBasis({ workspace_id: payload.workspace_id, basis: { ...basis, historical_basis: result.historical_basis } }, { workspace_id: payload.workspace_id, baseline_id: payload.baseline_id, baseline_end: payload.baseline_end, runs: payload.baseline_history.runs, dimensions: payload.dimensions });
     if (result.historical_basis.sha256 !== payload.baseline_history.sha256) throw new Error("历史基期摘要不匹配。");
     if (result.historical_basis.commit_time_basis !== (source.commit_time_basis ?? null)) throw new Error("历史基期提交时间口径不匹配。");
+    if (source.release_time_basis && result.historical_basis.release_time_basis && source.release_time_basis !== result.historical_basis.release_time_basis) throw new Error("历史基期发布时间口径不匹配。");
+    if (source.contributor_commit_time_basis && source.contributor_commit_time_basis !== source.historical_contributor_commit_time_basis) throw new Error("历史基期贡献者提交时间口径不匹配。");
   } else if (result.historical_basis != null) throw new Error("历史基期证据与请求不匹配。");
-  if (usesActiveDays(payload.dimensions)) validateActiveDaysSource(source);
   if (usesCommitMetrics(payload.dimensions) && !commitTimeBasisLabel(source.commit_time_basis)) throw new Error("提交时间口径缺失或无效。");
-  if (source.source_run_id !== payload.project.run_id || (payload.project.schema_version === 1 ? source.repo !== `${payload.project.owner}/${payload.project.repo}` : source.repository_identity?.repository_id !== payload.project.repository_id)) throw new Error("趋势结果的运行身份不匹配。");
   if (basis.baseline_id !== payload.baseline_id || basis.baseline_end !== payload.baseline_end || basis.baseline_source !== payload.baseline_source || basis.allow_imputed !== payload.allow_imputed || result.thresholds.stable !== payload.stable_threshold || result.thresholds.fast_decline !== payload.fast_decline_threshold || result.thresholds.unit !== "score_points_per_month") throw new Error("趋势结果的基期或参数不匹配。");
-  if (typeof result.basis_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(result.basis_sha256) || !Array.isArray(source.period_coverage) || ![source.summary_sha256, source.metrics_sha256].every(value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value))) throw new Error("趋势结果缺少来源证据。");
+  if (typeof result.basis_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(result.basis_sha256)) throw new Error("趋势结果缺少来源证据。");
   for (const key of DIMENSIONS) {
     const expected = payload.dimensions[key], actual = basis.dimensions?.[key];
     if (!Array.isArray(actual) || actual.length !== expected.length || actual.some((item, index) => !item || ["metric", "reverse", "iqr_lower", "iqr_upper", "reference_min", "reference_max"].some(field => item[field] !== expected[index][field]) || item.count_metric !== !nonCount.has(item.metric))) throw new Error("趋势结果的指标基期不匹配。");
   }
-  if (source.period_coverage.length !== result.months.length || !source.resource_coverage || typeof source.resource_coverage !== "object" || Array.isArray(source.resource_coverage)) reject();
-  const releaseMonths = usesReleaseTiming(payload.dimensions)
-    ? validateReleaseTiming(source.release_timing, result.months.map(row => row?.period), true)
-    : null;
-  const commitMonths = usesCommitActivity(payload.dimensions) ? validateCommitActivity(source.commit_activity, result.months.map(row => row?.period), source.commit_time_basis) : null;
-  const issueMonths = usesIssueMaintenance(payload.dimensions)
-    ? validateIssueMaintenance(source.issue_maintenance, result.months.map(row => row?.period))
-    : null;
-  const prMonths = usesPrMergeHistory(payload.dimensions)
-    ? validatePrMergeHistory(source.pr_merge_history, result.months.map(row => row?.period))
-    : null;
-  for (const key of ["commits", "issues", "pull_requests", "contributors", "releases"]) {
-    const entry = source.resource_coverage[key];
-    if (!entry || !["full", "partial", "unknown", "missing"].includes(entry.status) || !Array.isArray(entry.reasons)) reject();
-  }
-  let previous = monthIndex(payload.start_period) - 1;
+  const periods = trendMonths(payload.start_period, payload.end_period);
+  if (!periods.length || !sameList(result.months.map(row => row?.period), periods)) throw new Error("趋势月份不完整。");
+  const sources = checkedTrendSources(source, payload.project, periods, payload.dimensions);
   const earlier = [];
-  for (const [index, row] of result.months.entries()) {
-    const coverage = source.period_coverage[index];
-    if (!row || !MONTH.test(row.period || "") || monthIndex(row.period) !== previous + 1 || monthIndex(row.period) > monthIndex(payload.end_period) || coverage?.period !== row.period || coverage.status !== "full" || coverage.window_status !== "full" || coverage.has_metrics !== true) throw new Error("趋势月份数据无效。");
+  for (const row of result.months) {
+    const { release, activity, issues, prs, hidesInterval } = sources.get(row.period);
     earlier.push(validateRow(row, payload, earlier));
-    if (releaseMonths && DIMENSIONS.some(key => row.metrics[key].some(({ metric, normalization }) =>
-      isReleaseTimingMetric(metric) && normalization.original !== (releaseMonths[index]?.[metric] ?? null)))) {
+    if (DIMENSIONS.some(key => row.metrics[key].some(({ metric, normalization }) =>
+      isReleaseTimingMetric(metric) && normalization.original !== (release?.[metric] ?? null)))) {
       throw new Error("指标原值与发布时间证据不符，请重新计算。");
     }
-    if (commitMonths && DIMENSIONS.some(key => row.metrics[key].some(({ metric, normalization }) => isCommitActivityMetric(metric) && normalization.original !== commitActivityValue(commitMonths[index], metric)))) throw new Error("指标原值与提交活动证据不符，请重新计算。");
-    if (issueMonths && DIMENSIONS.some(key => row.metrics[key].some(({ metric, normalization }) =>
-      isIssueMaintenanceMetric(metric) && normalization.original !== (issueMonths[index]?.[metric] ?? null)))) {
+    if (DIMENSIONS.some(key => row.metrics[key].some(({ metric, normalization }) =>
+      isCommitActivityMetric(metric) && normalization.original !== (hidesInterval && metric === "commit_mean_interval_days" ? null : commitActivityValue(activity, metric))))) throw new Error("指标原值与提交活动证据不符，请重新计算。");
+    if (DIMENSIONS.some(key => row.metrics[key].some(({ metric, normalization }) =>
+      isIssueMaintenanceMetric(metric) && normalization.original !== (issues?.[metric] ?? null)))) {
       throw new Error("指标原值与 Issue 历史证据不符，请重新计算。");
     }
-    if (prMonths && DIMENSIONS.some(key => row.metrics[key].some(({ metric, normalization }) =>
-      isPrMergeMetric(metric) && normalization.original !== (prMonths[index]?.[metric] ?? null)))) {
+    if (DIMENSIONS.some(key => row.metrics[key].some(({ metric, normalization }) =>
+      isPrMergeMetric(metric) && normalization.original !== (prs?.[metric] ?? null)))) {
       throw new Error("指标原值与 PR 合并月证据不符，请重新计算。");
     }
-    previous++;
   }
-  if (previous !== monthIndex(payload.end_period)) throw new Error("趋势月份不完整。");
   return result;
 }
 
@@ -360,11 +445,14 @@ export function createFixedTrendHtml(result) {
   const identity = result.source.repository_identity;
   const platformLabel = identity ? `${identity.platform} · ${identity.instance_url}` : "GitHub";
   const detail = value => escape(JSON.stringify(value, null, 2));
+  const monthlySources = result.source.mode === "monthly_runs";
+  const sourceLabel = monthlySources ? "来源按月指定" : `运行 ${escape(result.source.source_run_id)}`;
+  const digestLabel = monthlySources ? "各月摘要请见来源明细。" : `来源摘要 ${escape(result.source.summary_sha256)}；指标摘要 ${escape(result.source.metrics_sha256)}。`;
   const trendLabel = value => ({ unknown: "未知", up: "上升", stable: "稳定", slow_decline: "缓慢下降", fast_decline: "快速下降" })[value] || "未知";
   const qualityLabel = value => ({ observed: "原始值", missing_filled_zero: "缺失补零", negative_filled_zero: "负值补零" })[value] || "未知";
   const rows = result.months.map(row => `<tr><th>${escape(row.period)}</th><td>${escape(row.score)}</td><td>${escape(row.level)}</td><td>${escape(trendLabel(row.trend?.trend))}</td><td>${escape(row.trend?.change)}</td><td>${row.high_risk === null ? "未知" : row.high_risk ? "是" : "否"}</td><td>${escape((row.imputed_dimensions || []).join("、") || "无")}</td></tr>`).join("");
   const monthly = result.months.map(row => `<section><h3>${escape(row.period)}</h3>${DIMENSIONS.map(key => `<h4>${key} · 得分 ${escape(row.dimensions?.[key]?.score)} · 质量 ${escape(qualityLabel(row.dimensions?.[key]?.quality))}</h4><table><thead><tr><th>指标</th><th>原值</th><th>质量</th><th>补零后</th><th>裁剪后</th><th>变换后</th><th>得分</th><th>不可用原因</th></tr></thead><tbody>${(row.metrics?.[key] || []).map(item => `<tr><td>${escape(METRICS.find(([id]) => id === item.metric)?.[1] || item.metric)}</td><td>${escape(item.normalization?.original)}</td><td>${escape(qualityLabel(item.normalization?.quality))}</td><td>${escape(item.normalization?.filled)}</td><td>${escape(item.normalization?.clipped)}</td><td>${escape(item.normalization?.transformed)}</td><td>${escape(item.normalization?.score)}</td><td>${escape(item.normalization?.unavailable_reason)}</td></tr>`).join("")}</tbody></table>`).join("")}<p>不可用原因：${escape(row.unavailable_reason)}；趋势不可用原因：${escape(row.trend?.reason)}</p></section>`).join("");
-  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>固定历史基期趋势探索</title><style>body{font:15px/1.6 sans-serif;margin:2rem;max-width:1100px;color:#1d2d42;overflow-wrap:anywhere}table{display:block;overflow-x:auto;border-collapse:collapse;width:100%;margin:1rem 0}th,td{border:1px solid #cbd5e1;padding:.4rem;text-align:left;white-space:nowrap}pre{white-space:pre-wrap;overflow-wrap:anywhere}section{margin:2rem 0}@media print{body{margin:0}section{break-inside:avoid}}</style></head><body><h1>固定历史基期趋势探索</h1><p>单项目逐月探索，基期名称、来源与截止月由使用者声明，尚未认证。阈值仅供探索，未经实测校准；评分准确性和原因未验证。补零可能影响结果，逆向指标补零可能得到高分。</p><p>平台 ${escape(platformLabel)}；仓库 ${escape(result.source.repo)}；运行 ${escape(result.source.source_run_id)}；提交时间口径 ${escape(commitTimeBasisLabel(result.source.commit_time_basis))}；基期 ${escape(result.basis.baseline_id)}；来源 ${escape(result.basis.baseline_source)}；截止月 ${escape(result.basis.baseline_end)}。</p><p>稳定阈值 ${escape(result.thresholds.stable)}；快速下降阈值 ${escape(result.thresholds.fast_decline)} 分/月；允许补零参与总分：${result.basis.allow_imputed ? "是" : "否"}。</p><p>基期摘要 ${escape(result.basis_sha256)}；来源摘要 ${escape(result.source.summary_sha256)}；指标摘要 ${escape(result.source.metrics_sha256)}。覆盖不证明指标适用或评分准确。</p>${usesActiveDays(result.basis.dimensions) ? `<p>活跃开发天数来自处理时记录的活跃提交 UTC 日期数；旧成果缺该证据为未知，启用缺失补零时会标记且可能影响评分。活跃日期摘要 ${escape(result.source.activity_days_sha256)}；来源状态 ${escape(activeDaysProvenanceLabel(result.source.activity_days_provenance))}；摘要不认证来源。</p>` : ""}<h2>逐月汇总</h2><table><thead><tr><th>月份</th><th>综合分</th><th>等级</th><th>趋势</th><th>变化</th><th>高风险</th><th>补零维度</th></tr></thead><tbody>${rows}</tbody></table><h2>逐月维度及指标质量</h2>${monthly}<h2>基期参数与来源证据</h2><pre>${detail({ basis: result.basis, source: result.source, thresholds: result.thresholds, limitations: result.limitations ?? [] })}</pre><p>缺失值不等于零；不可比月份不能推断变化原因。历史基期提交时间口径未知，尚未核验，不能认定与当前成果一致。来源证据与基期声明不构成认证。</p></body></html>`;
+  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>固定历史基期趋势探索</title><style>body{font:15px/1.6 sans-serif;margin:2rem;max-width:1100px;color:#1d2d42;overflow-wrap:anywhere}table{display:block;overflow-x:auto;border-collapse:collapse;width:100%;margin:1rem 0}th,td{border:1px solid #cbd5e1;padding:.4rem;text-align:left;white-space:nowrap}pre{white-space:pre-wrap;overflow-wrap:anywhere}section{margin:2rem 0}@media print{body{margin:0}section{break-inside:avoid}}</style></head><body><h1>固定历史基期趋势探索</h1><p>单项目逐月探索，基期名称、来源与截止月由使用者声明，尚未认证。阈值仅供探索，未经实测校准；评分准确性和原因未验证。补零可能影响结果，逆向指标补零可能得到高分。</p><p>平台 ${escape(platformLabel)}；仓库 ${escape(result.source.repo)}；${sourceLabel}；提交时间口径 ${escape(commitTimeBasisLabel(result.source.commit_time_basis))}；基期 ${escape(result.basis.baseline_id)}；来源 ${escape(result.basis.baseline_source)}；截止月 ${escape(result.basis.baseline_end)}。</p><p>稳定阈值 ${escape(result.thresholds.stable)}；快速下降阈值 ${escape(result.thresholds.fast_decline)} 分/月；允许补零参与总分：${result.basis.allow_imputed ? "是" : "否"}。</p><p>基期摘要 ${escape(result.basis_sha256)}。${digestLabel}覆盖不证明指标适用或评分准确。</p>${!monthlySources && usesActiveDays(result.basis.dimensions) ? `<p>活跃开发天数来自处理时记录的活跃提交 UTC 日期数；旧成果缺该证据为未知，启用缺失补零时会标记且可能影响评分。活跃日期摘要 ${escape(result.source.activity_days_sha256)}；来源状态 ${escape(activeDaysProvenanceLabel(result.source.activity_days_provenance))}；摘要不认证来源。</p>` : ""}<h2>逐月汇总</h2><table><thead><tr><th>月份</th><th>综合分</th><th>等级</th><th>趋势</th><th>变化</th><th>高风险</th><th>补零维度</th></tr></thead><tbody>${rows}</tbody></table><h2>逐月维度及指标质量</h2>${monthly}<h2>基期参数与来源证据</h2><pre>${detail({ basis: result.basis, source: result.source, thresholds: result.thresholds, limitations: result.limitations ?? [] })}</pre><p>缺失值不等于零；不可比月份不能推断变化原因。历史基期提交时间口径未知，尚未核验，不能认定与当前成果一致。来源证据与基期声明不构成认证。</p></body></html>`;
   const timing = result.source.release_timing;
   let content = html;
   if (result.historical_basis) {
@@ -374,6 +462,17 @@ export function createFixedTrendHtml(result) {
       .replace("单项目逐月探索，基期名称、来源与截止月由使用者声明，尚未认证。", "单项目逐月探索，历史基期来源证据不构成认证。")
       .replace("历史基期提交时间口径未知，尚未核验，不能认定与当前成果一致。", "历史基期时间口径及采集限制请参见证据。")
       .replace("</body>", `${section}</body>`);
+  }
+  if (monthlySources) {
+    const groups = result.source.runs.map(run => {
+      const source = run.source, window = run.requested_window;
+      const gaps = Object.keys(run.metric_unavailable);
+      const prHistory = source.pr_merge_history;
+      const pr = usesPrMergeHistory(result.basis.dimensions) ? `<h4>PR 合并月证据（UTC）</h4>${prHistory ?
+        `<p>公开搜索索引的观察时点 ${escape(prHistory.observed_at)}。</p><ul>${prHistory.periods.map(row => `<li>${escape(describePrMergeMonth(row))}</li>`).join("")}</ul>` : `<p>${PR_MERGE_UNKNOWN}</p>`}` : "";
+      return `<section><h3>${escape(run.periods.join("、"))}</h3><p>运行 ${escape(source.source_run_id)}。采集窗口从 ${escape(window.start)} 到 ${escape(window.end_exclusive)}，结束时点不计入。</p><p>来源摘要 ${escape(source.summary_sha256)}，指标摘要 ${escape(source.metrics_sha256)}。</p>${gaps.length ? `<p>${escape(gaps.join("、"))} 的提交间隔缺少跨月观测，原值为未知。</p>` : ""}${pr}</section>`;
+    }).join("");
+    return { format: "html", filename: "fixed-history-trend.html", mimeType: "text/html;charset=utf-8", content: content.replace("<h2>基期参数与来源证据</h2>", `<h2>逐月运行来源</h2>${groups}<h2>基期参数与来源证据</h2>`) };
   }
   if (usesReleaseTiming(result.basis.dimensions)) {
     const rows = timing?.periods?.map(row => `<li>${escape(row.period)}：最近发布 ${escape(row.latest_published_at)}；前一次发布 ${escape(row.previous_published_at)}。${escape(releaseTimingReasonLabel(row.reason))}</li>`).join("");

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parse, compileScript, compileTemplate } from "@vue/compiler-sfc";
 import { DIMENSIONS } from "../src/proposalBatch.js";
-import { buildTrendSeries, describeObservedChanges, makeTrendPayload, validateTrendResponse, makeCompareTrendPayload, validateCompareTrendResponse, compareTrendLabel } from "../src/proposalFixedTrend.js";
+import { buildTrendSeries, describeObservedChanges, makeTrendPayload, validateTrendResponse, makeCompareTrendPayload, validateCompareTrendResponse, compareTrendLabel, createFixedTrendHtml } from "../src/proposalFixedTrend.js";
 
 const workspaceId = "workspace-" + "a".repeat(64);
 const runs = [{ repo: "example/project", source_run_id: "run-1", schema_version: 1 }];
@@ -55,6 +55,44 @@ test("validates source, fixed basis and ordered complete monthly result", () => 
   assert.throws(() => validateTrendResponse({ ...response, result: { ...response.result, months: [response.result.months[1]] } }, payload));
   assert.throws(() => validateTrendResponse({ ...response, result: { ...response.result, basis: { ...response.result.basis, baseline_end: "2025-01" } } }, payload), /基期/);
   assert.throws(() => validateTrendResponse({ ...response, result: { ...response.result, source: { ...response.result.source, repo: "other/project" } } }, payload), /身份/);
+});
+
+test("assigns each selected month and requires at least two runs from the same repository", () => {
+  const another = { ...runs[0], source_run_id: "run-2" };
+  const monthlyRuns = { "2025-01": args.form.selected, "2025-02": "example/project::run-2", "2025-03": args.form.selected };
+  const selection = { ...args, runs: [...runs, another], form: { ...form, mode: "monthly", end: "2025-03", monthlyRuns } };
+  const { project } = makeTrendPayload(selection);
+  assert.deepEqual(project.monthly_sources.map(group => [group.project.run_id, group.periods]),
+    [["run-1", ["2025-01", "2025-03"]], ["run-2", ["2025-02"]]]);
+  assert.throws(() => makeTrendPayload({ ...selection, form: { ...selection.form, monthlyRuns: {} } }), /2025-01/);
+  assert.throws(() => makeTrendPayload({ ...selection, form: { ...selection.form, monthlyRuns: { ...monthlyRuns, "2025-02": args.form.selected } } }), /不同的运行/);
+  const wrongRepo = { ...another, repo: "example/other" };
+  assert.throws(() => makeTrendPayload({ ...selection, runs: [...runs, wrongRepo], form: { ...selection.form, monthlyRuns: { ...monthlyRuns, "2025-02": "example/other::run-2" } } }), /同一个仓库/);
+});
+
+test("checks each monthly run's coverage, identity and window and exports evidence per source", () => {
+  const monthlyRuns = { "2025-01": args.form.selected, "2025-02": "example/project::run-2" };
+  const payload = makeTrendPayload({ ...args, runs: [...runs, { ...runs[0], source_run_id: "run-2" }], form: { ...form, mode: "monthly", monthlyRuns } });
+  const response = validResponse(payload), single = response.result.source;
+  response.result.source = { mode: "monthly_runs", identity_evidence: "legacy_path", repo: single.repo, repository_identity: null, commit_time_basis: single.commit_time_basis,
+    runs: payload.project.monthly_sources.map(({ project, periods }, index) => ({ periods, metric_unavailable: {},
+      requested_window: { start: `${periods[0]}-01T00:00:00Z`, end_exclusive: `2025-0${index + 2}-01T00:00:00Z` },
+      source: { ...single, source_run_id: project.run_id, period_coverage: [single.period_coverage[index]] } })) };
+  assert.equal(validateTrendResponse(response, payload), response.result);
+  const report = createFixedTrendHtml(response.result).content;
+  assert.match(report, /逐月运行来源/);
+  assert.match(report, /运行 run-2/);
+  for (const mutate of [
+    group => group.source.source_run_id = "other",
+    group => group.source.commit_time_basis = "committed_at",
+    group => group.requested_window.start = "2025-02-02T00:00:00Z",
+    group => group.source.period_coverage[0].status = "partial",
+    group => group.metric_unavailable["2025-01"] = { commit_mean_interval_days: "cross_month_interval_unavailable" },
+  ]) {
+    const altered = structuredClone(response);
+    mutate(altered.result.source.runs[1]);
+    assert.throws(() => validateTrendResponse(altered, payload));
+  }
 });
 
 test("rejects tampered basis, quality, null handling, trend, risk and coverage", () => {

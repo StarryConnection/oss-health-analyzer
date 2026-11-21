@@ -104,6 +104,14 @@
 
 真实面向当前单仓单月。逐月选择运行、其他仓库及月份的真实覆盖、Windows 实机和独立人工评价仍有各自验收项。
 
+## 三仓跨运行逐月趋势
+
+使用 `hyperfine`、`hexyl` 和 `sd` 的真实 2026-08 至 2026-10 成果，按月显式指定三次运行，另按每仓长窗口运行复算同组月份。五仓 55 个历史仓库月用于回溯拟合固定参数，PR 选择 `pr_opened_count`。三仓统一基期摘要为 `a3250bb11d9d1a37a8e221a9a987c615d8342a29b25f5fbd84ab0c708bebbe1b`。逐项核对指标原值、质量、分数、趋势、覆盖和实际运行摘要。50 个输入文件的前后摘要一致。[离线命令回执](../../build/acceptance/pm22/timeline/result.json)
+
+`hexyl` 和 `sd` 各三个月的完整结果与长窗口一致。`hyperfine` 9 月活跃开发天数在逐月来源为已观测 `0`，长窗口结果的原值为 `null` 并标记补零。两者综合分都是 57.390683；观测质量的差异使逐月方案 9 月、10 月趋势为未知，长窗口分别为稳定和上升。混用不同窗口起点的创建队列合并指标时，命令拒绝计算。缺月请求同样拒绝；同一长窗口的原命令仍能计算。[来源冲突和缺月回执](../../build/acceptance/pm22/timeline/negative-reasons.json)
+
+同仓使用手填示范参数检查新合并月指标。8、9 月原值均为未知；10 月在浏览器和下载的 HTML 中显示可见合并 77 个、平均耗时 60.195 天。Edge 完成三个月指定运行、宽窄屏核查、保存、重新打开和实际下载。暂时移出一个来源副本后，快照显示核验失败且无法导出；原件放回后核验恢复。十三个输入文件摘要一致，测试浏览器和端口已关闭。此处手填界限用于检查产品行为，模型校准继续依赖独立证据。[浏览器回执](../../build/acceptance/pm22/tu2/result.json) · [窄屏截图](../../build/acceptance/pm22/tu2/02-october-source-narrow.png) · [下载的 HTML](../../build/acceptance/pm22/tu2/monthly-sources.html)
+
 ## 同仓同月独立盲评准备
 
 为五个工具仓库 2026-01 至 2026-10 制作 50 张候选盲评卡，每张含目标月与前三个月公开活动。评审包已逐文件核对，未包含软件分数、权重、等级或主持者配对资料。另存路径、来源摘要与配对清单。候选样本全部待填写，真人有效评价为 0。材料依据事后采集快照，旧正式研究的验证样本名单与门槛继续独立使用。[盲评材料 ZIP](../../build/acceptance/mi22/paired-review/独立盲评材料.zip) · [配对清单](../../build/acceptance/mi22/paired-review/host/pairing-manifest.json) · [核验回执](../../build/acceptance/mi22/paired-review/host/verification-receipt.json)

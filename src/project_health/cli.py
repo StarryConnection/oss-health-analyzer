@@ -86,9 +86,11 @@ def build_parser() -> argparse.ArgumentParser:
     history_basis.set_defaults(handler=_proposal_history_basis_command)
 
     curated_trend = subparsers.add_parser(
-        "proposal-curated-trend", help="export a fixed-basis trend from one local curated run as JSON"
+        "proposal-curated-trend", help="export a fixed-basis trend from local curated runs as JSON"
     )
-    curated_trend.add_argument("--run", required=True, type=Path, help="absolute path of the curated run")
+    trend_source = curated_trend.add_mutually_exclusive_group(required=True)
+    trend_source.add_argument("--run", type=Path, help="absolute path of the curated run")
+    trend_source.add_argument("--monthly-sources", type=Path, help="JSON mapping each month to an absolute curated run path")
     curated_trend.add_argument("--config", required=True, type=Path, help="fixed-basis trend configuration JSON")
     curated_trend.add_argument("--history-config", type=Path, help="reproduce the basis from the same historical selection JSON")
     curated_trend.add_argument("--history-sha256", help="expected digest from proposal-history-basis")
@@ -275,6 +277,11 @@ def _proposal_curated_trend_command(args: argparse.Namespace) -> int:
     if args.history_config is not None or args.history_sha256 is not None:
         if args.history_config is None or args.history_sha256 is None:
             return _input_error("--history-config and --history-sha256 must be supplied together")
+    if args.monthly_sources is not None:
+        from .analytics.proposal_monthly_sources_cli import export_monthly_trend
+
+        return export_monthly_trend(args.monthly_sources, args.config, args.history_config, args.history_sha256)
+    if args.history_config is not None:
         from .analytics.proposal_history_basis import export_trend_with_history
 
         return export_trend_with_history(args.run, args.config, args.history_config, args.history_sha256)

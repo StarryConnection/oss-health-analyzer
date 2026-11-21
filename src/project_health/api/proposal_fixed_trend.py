@@ -84,8 +84,14 @@ class FixedTrendParameters(BaseModel):
     baseline_history: PinnedHistory | None = None
 
 
+class MonthlyTrendProject(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    project_id: Annotated[StrictStr, Field(min_length=1, max_length=128)]
+    monthly_sources: Annotated[list[HistoryRun], Field(min_length=2, max_length=24)]
+
+
 class FixedTrendRequest(FixedTrendParameters):
-    project: ProjectSelection
+    project: ProjectSelection | MonthlyTrendProject
 
 
 class FixedTrendCompareRequest(FixedTrendParameters):
@@ -160,7 +166,27 @@ def _prepare_pinned_history(body: FixedTrendParameters, root: Path, pinned: Pinn
 def _evaluate_in_workspace(body: FixedTrendRequest, workspace_root: Path, history: PreparedHistory | None = None) -> dict:
     item = body.project
     try:
-        path = _selected_run(workspace_root, item)
+        if isinstance(item, MonthlyTrendProject):
+            if not item.project_id.strip():
+                raise ValueError("invalid project identity")
+            path = {}
+            selected = {}
+            directories = set()
+            for group in item.monthly_sources:
+                if group.project.project_id != item.project_id:
+                    raise ValueError("project identity mismatch")
+                directory = _selected_run(workspace_root, group.project)
+                directory_key = os.path.normcase(str(directory.resolve()))
+                if directory_key in directories:
+                    raise ValueError("duplicate source run")
+                directories.add(directory_key)
+                for period in group.periods:
+                    if period in path:
+                        raise ValueError("duplicate source month")
+                    path[period] = directory
+                    selected[period] = group.project
+        else:
+            path = _selected_run(workspace_root, item)
         payload = body.model_dump(exclude={"workspace_id", "project", "baseline_history"})
         single_history = body.baseline_history is not None and history is None
         if single_history:
@@ -168,11 +194,25 @@ def _evaluate_in_workspace(body: FixedTrendRequest, workspace_root: Path, histor
         if history is None:
             result = evaluate_curated_trend(path, payload)
         else:
-            result = evaluate_trend_on_history_basis(path, payload, history.basis)
+            result = evaluate_trend_on_history_basis(path, payload, history.basis, history_observations=history.observations)
             if single_history:
                 history.recheck()
             result["historical_basis"] = history.evidence
-        _check_selected_source(item, result["source"])
+        if isinstance(item, MonthlyTrendProject):
+            source = result["source"]
+            if source.get("mode") != "monthly_runs" or not isinstance(source.get("runs"), list):
+                raise ValueError("invalid monthly source evidence")
+            checked = set()
+            for run in source["runs"]:
+                for period in run["periods"]:
+                    if period in checked or period not in selected:
+                        raise ValueError("monthly source evidence mismatch")
+                    _check_selected_source(selected[period], run["source"])
+                    checked.add(period)
+            if checked != set(selected):
+                raise ValueError("monthly source evidence mismatch")
+        else:
+            _check_selected_source(item, result["source"])
         return {"experimental": True, "workspace_id": body.workspace_id, "project_id": item.project_id, "result": result}
     except _SOURCE_ERRORS as exc:
         raise HTTPException(status_code=400, detail="invalid or unavailable fixed trend") from exc
