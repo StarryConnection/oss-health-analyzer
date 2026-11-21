@@ -6,12 +6,13 @@ export const METRICS = Object.freeze([
   ["issue_closed_count", "关闭 Issue（窗口内创建，个）"], ["issue_repository_closed_count", "仓库月关闭 Issue（个）"],
   ["issue_backlog_at_month_end", "月末积压 Issue（个）"], ["pr_opened_count", "新建 PR（个）"],
   ["issue_cohort_close_rate", "Issue 30 天关闭率（比例）"], ["issue_first_response_mean_days", "Issue 平均首次响应时间（天）"],
-  ["pr_closed_count", "关闭 PR（个）"], ["pr_merged_count", "合并 PR（个）"],
-  ["pr_merge_rate", "PR 合并率（比例）"], ["active_contributor_count", "活跃贡献者（人）"],
+  ["pr_closed_count", "窗口内创建的 PR 关闭数（个）"], ["pr_merged_count", "窗口内创建的 PR 合并数（个）"],
+  ["pr_merge_rate", "窗口内创建的 PR 合并率（比例）"], ["active_contributor_count", "活跃贡献者（人）"],
   ["release_count", "发布数（次）"], ["days_since_latest_release", "月末距最近发布（天）"],
   ["latest_release_interval_days", "最近两次发布间隔（天）"], ["issue_closed_duration_sample_count", "Issue 时长样本数"],
   ["issue_closed_median_days", "Issue 关闭时长中位数（天）"],
-  ["pr_merged_duration_sample_count", "PR 时长样本数"], ["pr_merged_median_days", "PR 合并时长中位数（天）"]
+  ["pr_merged_duration_sample_count", "窗口内创建的 PR 合并时长样本数"],
+  ["pr_merged_median_days", "窗口内创建的 PR 合并时长中位数（天）"]
 ]);
 
 export const RELEASE_TIMING_HELP = "按 UTC 月末计算，只用采集时可见且记有实际发布时间的发布。无证据时保留未知；发布间隔至少需要两次发布。";
