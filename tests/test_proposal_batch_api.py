@@ -113,3 +113,117 @@ def test_rejects_unknown_and_duplicate_fields_without_leaking_body(tmp_path, mon
     response = client.post('/api/v1/control/proposal/batch', content=b'{"secret":"TOKEN_VALUE","secret":2}', headers=headers())
     assert response.status_code == 400
     assert 'TOKEN_VALUE' not in response.text
+
+
+def test_batch_snapshots_are_monthly_and_repeatable(tmp_path, monkeypatch):
+    monkeypatch.setenv('API_DATA_BACKEND', 'files')
+    for repo in ('example/a', 'example/b'):
+        add_source(_make_v1_run(tmp_path, repo=repo))
+    client, _, workspace = setup_client(tmp_path)
+    body = request_body(workspace)
+    route = '/api/v1/control/proposal/batch'
+    snapshots = route + '/snapshots'
+    month = snapshots + '/2025-01'
+    params = {'workspace_id': workspace}
+    reports = tmp_path / 'data/reports/proposal_batches'
+    evaluation = client.post(route, json=body, headers=headers()).json()
+    assert not reports.exists()
+    save_request = {'evaluation': body, 'evaluation_sha256': evaluation['evaluation_sha256']}
+    assert client.post(snapshots, json=save_request).status_code in (401, 403)
+    response = client.post(snapshots, json=save_request, headers=headers())
+    assert response.status_code == 200, response.text
+    saved = response.json()
+    assert saved['status'] == 'saved' and saved['verification'] == 'verified'
+    assert saved['request'] == body
+    assert saved['response']['result'] == evaluation['result']
+    snapshot_id = saved['snapshot_id']
+    snapshot = reports / '2025-01' / (snapshot_id + '.json')
+    before = snapshot.read_bytes()
+    saved_again = client.post(snapshots, json=save_request, headers=headers()).json()
+    assert saved_again == {**saved, 'status': 'unchanged'}
+    assert snapshot.read_bytes() == before
+
+    second = {**body, 'batch_id': 'another batch'}
+    second_evaluation = client.post(route, json=second, headers=headers()).json()
+    second_save = {'evaluation': second, 'evaluation_sha256': second_evaluation['evaluation_sha256']}
+    assert client.post(snapshots, json=second_save, headers=headers()).json()['snapshot_id'] != snapshot_id
+    listing = client.get(month, params=params, headers=headers()).json()
+    assert {(item['period'], item['batch_id']) for item in listing['items']} == {
+        ('2025-01', 'synthetic'), ('2025-01', 'another batch'),
+    }
+    assert client.get(snapshots + '/2025-02', params=params, headers=headers()).json()['items'] == []
+    assert client.get(snapshots + '/2025-02/' + snapshot_id, params=params, headers=headers()).status_code == 404
+    assert client.get(snapshots + '/2025-13', params=params, headers=headers()).status_code == 404
+    assert client.get(month, params=params).status_code in (401, 403)
+    assert client.get(month, params={'workspace_id': 'workspace-' + 'f' * 64}, headers=headers()).status_code == 409
+    loaded = client.get(month + '/' + snapshot_id, params=params, headers=headers()).json()
+    assert loaded == {key: value for key, value in saved.items() if key != 'status'}
+
+
+def test_batch_save_rechecks_sources_and_read_preserves_frozen_result(tmp_path, monkeypatch):
+    monkeypatch.setenv('API_DATA_BACKEND', 'files')
+    a = _make_v1_run(tmp_path, repo='example/a')
+    add_source(a)
+    add_source(_make_v1_run(tmp_path, repo='example/b'))
+    client, _, workspace = setup_client(tmp_path)
+    body = request_body(workspace)
+    route = '/api/v1/control/proposal/batch'
+    snapshots = route + '/snapshots'
+    summary = a / 'summary.json'
+    clean = summary.read_bytes()
+    evaluated = client.post(route, json=body, headers=headers()).json()
+    save_request = {'evaluation': body, 'evaluation_sha256': evaluated['evaluation_sha256']}
+    summary.write_bytes(clean + b' ')
+    assert client.post(snapshots, json=save_request, headers=headers()).status_code == 409
+    summary.unlink()
+    assert client.post(snapshots, json=save_request, headers=headers()).status_code == 409
+    assert not (tmp_path / 'data/reports/proposal_batches').exists()
+    summary.write_bytes(clean)
+    saved = client.post(snapshots, json=save_request, headers=headers()).json()
+    snapshot_id = saved['snapshot_id']
+    snapshot = tmp_path / 'data/reports/proposal_batches/2025-01' / (snapshot_id + '.json')
+    load_path = snapshots + '/2025-01/' + snapshot_id
+    params = {'workspace_id': workspace}
+    initial = snapshot.read_bytes()
+    summary.write_bytes(clean + b' ')
+    data = client.get(load_path, params=params, headers=headers()).json()
+    assert data['verification'] == 'source_changed_or_unavailable'
+    assert data['response'] == saved['response'] and snapshot.read_bytes() == initial
+
+    summary.write_bytes(clean)
+    invalid = json.loads(initial)
+    invalid['response']['result']['projects']['a']['score'] = 90
+    snapshot.write_text(json.dumps(invalid), encoding='utf-8')
+    changed = snapshot.read_bytes()
+    assert client.get(load_path, params=params, headers=headers()).status_code == 404
+    assert client.post(snapshots, json=save_request, headers=headers()).status_code == 409
+    assert snapshot.read_bytes() == changed
+
+
+def test_batch_saved_during_external_source_change_is_marked_unverified(tmp_path, monkeypatch):
+    from project_health.application import proposal_trend_snapshots as storage
+
+    monkeypatch.setenv('API_DATA_BACKEND', 'files')
+    a = _make_v1_run(tmp_path, repo='example/a')
+    add_source(a)
+    add_source(_make_v1_run(tmp_path, repo='example/b'))
+    client, _, workspace = setup_client(tmp_path)
+    body = request_body(workspace)
+    route = '/api/v1/control/proposal/batch'
+    evaluated = client.post(route, json=body, headers=headers()).json()
+    original = storage.save_batch_snapshot
+
+    def save_then_change(*args):
+        saved = original(*args)
+        summary = a / 'summary.json'
+        summary.write_bytes(summary.read_bytes() + b' ')
+        return saved
+
+    monkeypatch.setattr(storage, 'save_batch_snapshot', save_then_change)
+    response = client.post(route + '/snapshots', json={
+        'evaluation': body, 'evaluation_sha256': evaluated['evaluation_sha256'],
+    }, headers=headers())
+    assert response.status_code == 200, response.text
+    saved = response.json()
+    assert saved['verification'] == 'source_changed_or_unavailable'
+    assert saved['response']['result'] == evaluated['result']

@@ -33,11 +33,30 @@
         </fieldset>
         <button type="button" :disabled="form.dimensions[dimension.key].length >= METRICS.length" :aria-label="`为 ${dimension.key} 添加指标`" @click="addMetric(dimension.key)">添加指标</button>
       </fieldset>
-      <div class="actions"><button type="submit" :disabled="loading || !validRuns.length">{{ loading ? "计算中…" : "计算探索批次" }}</button><button v-if="loading" type="button" @click="cancel">取消</button></div>
+      <div class="actions"><button type="submit" :disabled="!!pending || !validRuns.length">{{ pending === 'calculate' ? "计算中…" : "计算探索批次" }}</button><button v-if="pending === 'calculate'" type="button" @click="cancel">取消</button></div>
     </form>
+    <section v-if="workspaceReady" class="batch-history" aria-labelledby="proposal-batch-history">
+      <h3 id="proposal-batch-history">已保存的月度评分</h3>
+      <form class="actions" @submit.prevent="loadSavedBatches">
+        <label>查询月份<input v-model="historyMonth" type="month" required></label>
+        <button type="submit" :disabled="historyBusy || !!pending || !historyMonth">{{ historyBusy ? '查询中…' : '查询已保存批次' }}</button>
+      </form>
+      <p v-if="historyMessage" role="status">{{ historyMessage }}</p>
+      <ul v-if="savedBatches.length">
+        <li v-for="item in savedBatches" :key="item.snapshot_id">
+          <span>{{ item.batch_id }} · {{ item.period }} · {{ item.created_at }}</span>
+          <button type="button" :disabled="!!pending || historyBusy" @click="openSavedBatch(item)">打开批次</button>
+        </li>
+      </ul>
+    </section>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="status" role="status">{{ status }}</p>
     <div v-if="result" class="results">
+      <div class="actions">
+        <button v-if="result.evaluationDigest" type="button" :disabled="!!pending" @click="saveCurrentBatch">{{ pending === 'save' ? '正在保存…' : '保存本月评分' }}</button>
+        <span v-if="result.snapshotId">已保存批次 {{ result.snapshotId }}</span>
+      </div>
+      <p v-if="result.verification === 'source_changed_or_unavailable'" role="status">以下为保存时的评分。当前来源已变化或无法核对。</p>
       <p>补零影响批次四分位数及其他项目的归一化；逆向指标补零可能得到高分。允许补零参与总分：{{ result.allowImputed ? '是' : '否' }}。</p>
       <p v-if="result.data.batch_imputed_dimensions?.length">补零影响的维度：{{ result.data.batch_imputed_dimensions.join('、') }}</p>
       <ul v-if="result.data.limitations?.length"><li v-for="(limitation, index) in result.data.limitations" :key="index">{{ limitationText(limitation) }}</li></ul>
@@ -63,6 +82,7 @@ import HealthRadar from "./HealthRadar.vue";
 import CommitActivityEvidence from "./CommitActivityEvidence.vue";
 import ReleaseTimingEvidence from "./ReleaseTimingEvidence.vue";
 import IssueMaintenanceEvidence from "./IssueMaintenanceEvidence.vue";
+import { fetchProposalBatchSnapshots, getProposalBatchSnapshot, saveProposalBatchSnapshot } from "../api.js";
 import {
   isCommitActivityMetric, usesCommitActivity, COMMIT_ACTIVITY_HELP, DIMENSIONS, METRICS, makePayload, validateResponse, commitTimeBasisLabel, activeDaysProvenanceLabel,
   isReleaseTimingMetric, RELEASE_TIMING_HELP, isIssueMaintenanceMetric, ISSUE_MAINTENANCE_HELP,
@@ -76,27 +96,123 @@ let nextMetricId = 0;
 function newMetric() { return { id: ++nextMetricId, metric: "", direction: "", history: "", historyId: "" }; }
 const form = reactive({ batchId: "", period: "", allowImputed: "yes", selected: [], dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, [newMetric()]])) });
 const validRuns = computed(() => props.runs.map(runFromAnalysisItem).filter(Boolean).map(run => ({ key: runIdentity(run), label: `${run.repo} · ${run.schema_version === 2 ? `${run.repository_identity.platform} · ${run.repository_identity.instance_url}` : 'GitHub'} · ${run.source_run_id}` })));
-const loading = ref(false), result = ref(null), error = ref(""), status = ref("");
+const pending = ref(""), result = ref(null), error = ref(""), status = ref("");
+const workspaceReady = computed(() => /^workspace-[a-f0-9]{64}$/.test(props.workspaceId));
+const historyMonth = ref(""), savedBatches = ref([]), historyBusy = ref(false), historyMessage = ref("");
 let controller = null, generation = 0;
-function invalidate() { generation++; controller?.abort(); controller = null; loading.value = false; result.value = null; error.value = ""; status.value = ""; }
+let historyController = null;
+function invalidate() { generation++; controller?.abort(); controller = null; pending.value = ""; result.value = null; error.value = ""; status.value = ""; }
+function clearHistory() {
+  historyController?.abort();
+  historyController = null;
+  savedBatches.value = [];
+  historyBusy.value = false;
+  historyMessage.value = "";
+}
 watch([form, () => props.workspaceId, () => props.runs], invalidate, { deep: true, flush: "sync" });
-onBeforeUnmount(invalidate);
+watch([historyMonth, () => props.workspaceId], clearHistory, { flush: "sync" });
+onBeforeUnmount(() => { invalidate(); clearHistory(); });
 function addMetric(key) { if (form.dimensions[key].length < METRICS.length) form.dimensions[key].push(newMetric()); }
 function removeMetric(key, index) { if (form.dimensions[key].length > 1) form.dimensions[key].splice(index, 1); }
 function cancel() { invalidate(); status.value = "已取消。"; }
+
+async function perform(action, execute, failureMessage) {
+  if (pending.value) return;
+  const ticket = ++generation, abort = new AbortController();
+  controller = abort;
+  pending.value = action;
+  error.value = status.value = "";
+  const current = () => ticket === generation && !abort.signal.aborted;
+  try { await execute({ signal: abort.signal, current }); }
+  catch { if (current()) error.value = failureMessage; }
+  finally {
+    if (current()) {
+      pending.value = "";
+      controller = null;
+    }
+  }
+}
+
+function resultFor(response, payload) {
+  const data = validateResponse(response, payload);
+  return {
+    data, payload, allowImputed: payload.allow_imputed,
+    projects: payload.projects.map(({ project_id: id }) => {
+      const source = data.sources[id];
+      const identity = source.repository_identity;
+      const label = [source.repo, identity?.platform ?? "GitHub", identity?.instance_url, source.source_run_id].filter(Boolean).join(" · ");
+      return { id, label, value: data.projects[id] };
+    }),
+  };
+}
+
 async function calculate() {
+  if (pending.value) return;
   let payload;
   try { payload = makePayload({ workspaceId: props.workspaceId, runs: props.runs, selected: form.selected, period: form.period, batchId: form.batchId, allowImputed: form.allowImputed, dimensions: form.dimensions }); }
   catch (err) { error.value = err.message; result.value = null; return; }
   invalidate();
-  const ticket = generation, abort = new AbortController(); controller = abort; loading.value = true;
+  await perform("calculate", async ({ signal, current }) => {
+    const response = await props.calculateBatch(payload, { signal });
+    if (!current()) return;
+    const evaluationDigest = /^[a-f0-9]{64}$/.test(response.evaluation_sha256) ? response.evaluation_sha256 : "";
+    result.value = { ...resultFor(response, payload), evaluationDigest };
+  }, "计算失败，请检查所选成果、月份和历史数据后重试。");
+}
+
+function showSavedBatch(snapshot, month, expectedId = snapshot?.snapshot_id) {
+  if (!/^[0-9a-f]{32}$/.test(expectedId) || snapshot?.snapshot_id !== expectedId
+      || snapshot.request?.period !== month || snapshot.request.workspace_id !== props.workspaceId
+      || !["verified", "source_changed_or_unavailable"].includes(snapshot.verification)) {
+    throw new Error("invalid batch snapshot");
+  }
+  result.value = { ...resultFor(snapshot.response, snapshot.request), snapshotId: expectedId, verification: snapshot.verification };
+}
+
+function saveCurrentBatch() {
+  const currentResult = result.value;
+  if (!currentResult?.evaluationDigest) return;
+  return perform("save", async ({ signal, current }) => {
+    const snapshot = await saveProposalBatchSnapshot({
+      evaluation: currentResult.payload, evaluation_sha256: currentResult.evaluationDigest,
+    }, { signal });
+    if (!current()) return;
+    const month = currentResult.payload.period;
+    showSavedBatch(snapshot, month);
+    if (snapshot.verification === "verified") {
+      status.value = snapshot.status === "unchanged" ? "此批次已保存。" : "本月评分已保存。";
+    }
+    historyMonth.value = month;
+    clearHistory();
+    await loadSavedBatches();
+  }, "保存未完成，请重新计算并核对来源后再保存。");
+}
+
+async function loadSavedBatches() {
+  if (!workspaceReady.value || !historyMonth.value || historyBusy.value) return;
+  const abort = new AbortController(), month = historyMonth.value, workspace = props.workspaceId;
+  historyController = abort;
+  historyBusy.value = true;
+  historyMessage.value = "";
   try {
-    const response = await props.calculateBatch(payload, { signal: abort.signal });
-    if (ticket !== generation || abort.signal.aborted) return;
-    const data = validateResponse(response, payload);
-    result.value = { data, allowImputed: payload.allow_imputed, projects: payload.projects.map((project, index) => ({ id: project.project_id, label: validRuns.value.find(run => run.key === form.selected[index])?.label || project.project_id, value: data.projects[project.project_id] })) };
-  } catch (err) { if (ticket === generation && !abort.signal.aborted) error.value = "计算失败，请检查所选成果、月份和历史数据后重试。"; }
-  finally { if (ticket === generation) { loading.value = false; controller = null; } }
+    const listing = await fetchProposalBatchSnapshots(workspace, month, { signal: abort.signal });
+    if (historyController !== abort) return;
+    savedBatches.value = listing.items.filter(item => item.period === month && item.request?.workspace_id === workspace && /^[0-9a-f]{32}$/.test(item.snapshot_id));
+    historyMessage.value = listing.truncated || listing.skipped_count ? "部分记录超出查询范围或无法读取。" : savedBatches.value.length ? "" : "这个月份还没有已保存的评分。";
+  } catch {
+    if (historyController === abort) { savedBatches.value = []; historyMessage.value = "查询失败，请稍后重试。"; }
+  } finally {
+    if (historyController === abort) { historyBusy.value = false; historyController = null; }
+  }
+}
+
+function openSavedBatch(item) {
+  return perform("open", async ({ signal, current }) => {
+    const snapshot = await getProposalBatchSnapshot(props.workspaceId, item.period, item.snapshot_id, { signal });
+    if (!current() || historyMonth.value !== item.period) return;
+    showSavedBatch(snapshot, item.period, item.snapshot_id);
+    status.value = "已打开月度评分。";
+  }, "无法打开这个批次，请重新查询。");
 }
 function number(value) {
   if (typeof value !== "number" || !Number.isFinite(value)) return "不可用";
@@ -149,5 +265,10 @@ function radarScores(project) { return Object.fromEntries(DIMENSIONS.map(key => 
 .run-list { display: grid; gap: 8px; max-height: 240px; overflow: auto; }
 .run-list label { display: flex; align-items: baseline; overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.actions span { min-width: 0; overflow-wrap: anywhere; }
+.batch-history { margin-top: 16px; }
+.batch-history .actions { align-items: end; }
+.batch-history li { margin: 5px 0; overflow-wrap: anywhere; }
+.batch-history li button { margin-inline-start: 8px; }
 .project-result { margin-top: 20px; padding: 16px; border: 1px solid #d7e1ec; border-radius: 12px; overflow-wrap: anywhere; }
 </style>

@@ -285,6 +285,20 @@ export function calculateProposalBatch(payload, { signal } = {}) {
   });
 }
 
+export function saveProposalBatchSnapshot(payload, { signal } = {}) {
+  return requestControlJson("/proposal/batch/snapshots", { method: "POST", payload, signal, timeoutMs: CURATED_OPERATION_TIMEOUT_MS });
+}
+
+export function fetchProposalBatchSnapshots(workspaceId, month, { signal } = {}) {
+  const query = new URLSearchParams({ workspace_id: workspaceId });
+  return requestControlJson(`/proposal/batch/snapshots/${encodeURIComponent(month)}?${query}`, { signal, cache: "no-store" });
+}
+
+export function getProposalBatchSnapshot(workspaceId, month, snapshotId, { signal } = {}) {
+  const query = new URLSearchParams({ workspace_id: workspaceId });
+  return requestControlJson(`/proposal/batch/snapshots/${encodeURIComponent(month)}/${encodeURIComponent(snapshotId)}?${query}`, { signal, cache: "no-store", timeoutMs: CURATED_OPERATION_TIMEOUT_MS });
+}
+
 export function previewFixedTrendHistoryBasis(payload, { signal } = {}) {
   return requestControlJson("/proposal/fixed-trend/history-basis", { method: "POST", payload, signal, timeoutMs: CURATED_OPERATION_TIMEOUT_MS });
 }

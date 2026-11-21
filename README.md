@@ -20,6 +20,8 @@
 
 比较页面提供单月五维探索评分及固定历史基期趋势。可从资料库选取运行与月份生成基期，预览参数和补零记录后计算单项目或多项目趋势。各维内等权，默认允许补零计分并标记，可切换。[发布指标](docs/experiments/proposal_release_timing_2026-11-20.md) · [固定历史基期趋势](docs/proposal_curated_trend.md) · [成果评分](docs/proposal_curated_scoring.md) · [权重敏感性](docs/proposal_sensitivity.md)
 
+源码运行的五维探索批次现可显式保存并按月查询。保存时会重新核对来源，重开时展示保存结果与当前核对状态。本地工作区已用五个公开仓库复验。[使用说明](docs/proposal_curated_scoring.md#按月保存与读回) · [实测](docs/experiments/proposal_batch_ui_2026-11-06.md#按月留存复验)
+
 常规公开 GitHub 仓库任务可选采集 Issue 历史。完成核对的成果支持仓库月关闭量、UTC 月末积压，以及按创建月计算的 30 天关闭率和平均首次响应时间。[月关闭量和积压](docs/experiments/proposal_issue_maintenance_2026-11-20.md) · [首次响应与关闭率](docs/experiments/proposal_issue_cohorts_2026-11-20.md)
 
 公开 GitHub 仓库的提交、Issue、PR、贡献者和 Release 已分别通过逐页重启恢复和三层写入复验。该成果显示部分覆盖，相关月度计数保持未知。真实混合规模、五维模型研究和原生在线恢复继续验收。[续传复验](docs/experiments/github_page_resume_tasks_2026-11-17.md#2026-11-21-五类资源连续恢复复验) · [剩余工作](docs/plans/proposal_remaining_alignment_2026-11-06.md)

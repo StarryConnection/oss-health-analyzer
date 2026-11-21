@@ -1,4 +1,4 @@
-"""Local fixed-trend snapshots. SHA-256 detects changes, not authorship.
+"""Local proposal result snapshots. SHA-256 detects changes, not authorship.
 
 The caller must hold the workspace lock, validate the workspace, and compute
 response on the server before saving. These checks do not defeat an external
@@ -68,10 +68,14 @@ def _encode(value):
         raise ValueError("invalid snapshot JSON") from exc
 
 
-def _directory(workspace_root, create=False):
+def _directory(workspace_root, create=False, *, period=None):
     root = _safe_existing_path(Path(workspace_root), directory=True)
+    if period is not None and (type(period) is not str or period.startswith("0000")
+                               or not re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", period)):
+        raise ValueError("invalid batch month")
+    report_path = ("proposal_fixed_trend",) if period is None else ("proposal_batches", period)
     path = root
-    for component in ("data", "reports", "proposal_fixed_trend"):
+    for component in ("data", "reports", *report_path):
         path = path / component
         if not _contained_without_reparse(path, root):
             raise ValueError("unsafe snapshot directory")
@@ -118,6 +122,52 @@ def _with_digest(content):
     return {**content, "sha256": hashlib.sha256(_encode(content)).hexdigest()}
 
 
+def evaluation_digest(response):
+    return hashlib.sha256(_encode(response)).hexdigest()
+
+
+def save_batch_snapshot(workspace_root, request_body, computed_response):
+    """Save a server-calculated monthly batch once for these exact inputs and results."""
+    identity = {"request": request_body, "response": computed_response}
+    _json_value(identity)
+    snapshot_id = evaluation_digest(identity)[:32]
+    doc = _with_digest({
+        "version": 1, "snapshot_id": snapshot_id,
+        "created_at": datetime.now(timezone.utc).isoformat(), **identity,
+    })
+    period = request_body["period"]
+    _check_batch_scope(doc, period)
+    try:
+        _publish_snapshot(workspace_root, doc, period=period)
+    except FileExistsError:
+        current = load_batch_snapshot(workspace_root, period, snapshot_id)
+        if _encode(identity) != _encode({"request": current["request"], "response": current["response"]}):
+            raise SnapshotConflict("a different batch snapshot already exists") from None
+        return current, "unchanged"
+    return doc, "saved"
+
+
+def _check_batch_scope(doc, period):
+    request = doc["request"]
+    response = doc["response"]
+    result = response.get("result")
+    if (type(period) is not str or request.get("period") != period
+            or type(result) is not dict or result.get("period") != period
+            or type(request.get("workspace_id")) is not str
+            or not re.fullmatch(r"workspace-[a-f0-9]{64}", request["workspace_id"])
+            or response.get("workspace_id") != request.get("workspace_id") or response.get("experimental") is not True
+            or type(request.get("batch_id")) is not str or not 1 <= len(request["batch_id"]) <= 128
+            or result.get("batch_id") != request["batch_id"]
+            or evaluation_digest({"request": request, "response": response})[:32] != doc["snapshot_id"]):
+        raise ValueError("invalid monthly batch snapshot")
+
+
+def load_batch_snapshot(workspace_root, period, snapshot_id):
+    if period is None:
+        raise ValueError("batch month required")
+    return _load_snapshot(workspace_root, snapshot_id, MAX_SNAPSHOT_BYTES, period=period)
+
+
 def transfer_snapshot(workspace_root, original, request_body, computed_response):
     """Publish a validated snapshot after an exact destination replay."""
     workspace_id = request_body["workspace_id"]
@@ -141,13 +191,13 @@ def transfer_snapshot(workspace_root, original, request_body, computed_response)
     return doc, "imported"
 
 
-def _publish_snapshot(workspace_root, doc):
+def _publish_snapshot(workspace_root, doc, *, period=None):
     snapshot_id = doc["snapshot_id"]
     _valid_id(snapshot_id)
     payload = _encode(doc)
     if len(payload) > MAX_SNAPSHOT_BYTES:
         raise ValueError("snapshot too large")
-    directory = _directory(workspace_root, create=True)
+    directory = _directory(workspace_root, create=True, period=period)
     target = directory / (snapshot_id + ".json")
     temporary = None
     try:
@@ -171,9 +221,9 @@ def load_snapshot(workspace_root, snapshot_id):
     return _load_snapshot(workspace_root, snapshot_id, MAX_SNAPSHOT_BYTES)
 
 
-def _load_snapshot(workspace_root, snapshot_id, byte_limit):
+def _load_snapshot(workspace_root, snapshot_id, byte_limit, *, period=None):
     _valid_id(snapshot_id)
-    directory = _directory(workspace_root)
+    directory = _directory(workspace_root, period=period)
     if directory is None:
         raise FileNotFoundError(snapshot_id)
     path = directory / (snapshot_id + ".json")
@@ -198,7 +248,10 @@ def _load_snapshot(workspace_root, snapshot_id, byte_limit):
             raise ValueError("snapshot changed")
     finally:
         os.close(fd)
-    return decode_snapshot(raw, snapshot_id)
+    doc = decode_snapshot(raw, snapshot_id)
+    if period is not None:
+        _check_batch_scope(doc, period)
+    return doc
 
 
 def decode_snapshot(raw: bytes, expected_id: str | None = None) -> dict:
@@ -227,7 +280,7 @@ def decode_snapshot(raw: bytes, expected_id: str | None = None) -> dict:
         raise ValueError("invalid snapshot") from exc
 
 
-def list_snapshots(workspace_root):
+def list_snapshots(workspace_root, *, period=None):
     """Return compact verified summaries from a bounded directory scan.
 
     Scan at most MAX_SCAN directory entries in filesystem order, and stop
@@ -238,7 +291,7 @@ def list_snapshots(workspace_root):
     detect a file growing while read. Returns (items, truncated, skipped_count);
     skipped_count counts invalid candidates encountered before truncation.
     """
-    directory = _directory(workspace_root)
+    directory = _directory(workspace_root, period=period)
     if directory is None:
         return [], False, 0
     reports = []
@@ -261,14 +314,18 @@ def list_snapshots(workspace_root):
                     truncated = True
                     break
                 remaining -= size + 1
-                doc = _load_snapshot(workspace_root, entry.name[:-5], size)
+                doc = _load_snapshot(workspace_root, entry.name[:-5], size, period=period)
                 workspace_id = doc["request"].get("workspace_id")
                 if workspace_id is not None and (type(workspace_id) is not str or len(workspace_id) > 128):
                     raise ValueError("invalid workspace identifier")
-                reports.append({"snapshot_id": doc["snapshot_id"],
-                                "created_at": doc["created_at"],
-                                "request": {"workspace_id": workspace_id},
-                                "mode": "compare" if "projects" in doc["request"] else "single"})
+                summary = {"snapshot_id": doc["snapshot_id"], "created_at": doc["created_at"],
+                           "request": {"workspace_id": workspace_id}}
+                if period is None:
+                    summary["mode"] = "compare" if "projects" in doc["request"] else "single"
+                else:
+                    summary["batch_id"] = doc["request"]["batch_id"]
+                    summary["period"] = period
+                reports.append(summary)
                 reports.sort(key=lambda item: (datetime.fromisoformat(item["created_at"]), item["snapshot_id"]), reverse=True)
                 if len(reports) > MAX_LIST:
                     truncated = True

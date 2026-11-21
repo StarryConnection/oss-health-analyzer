@@ -1,4 +1,4 @@
-"""Explicit, read-only experimental proposal batch endpoint.
+"""Explicit experimental proposal batch evaluation and monthly history.
 
 Mount only as a child of the authenticated control router. The workspace root
 is supplied by the trusted application runtime, never by the request.
@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, model_validator
 from starlette.concurrency import run_in_threadpool
 
@@ -21,9 +21,11 @@ from project_health.api import data_access
 from project_health.api.context import current_project_root
 from project_health.api.curated import CuratedDataError, _safe_component
 from project_health.api.platform_curated import _plain_path
+from project_health.application import proposal_trend_snapshots as snapshots
 from project_health.application.curated_import import _contained_without_reparse
 
 _MAX_BODY = 512 * 1024
+WorkspaceIdentity = Annotated[str, Query(pattern=r"^workspace-[a-f0-9]{64}$")]
 
 
 class ProjectSelection(BaseModel):
@@ -82,6 +84,12 @@ class ProposalBatchRequest(BaseModel):
     allow_imputed: StrictBool
 
 
+class SaveProposalBatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    evaluation: ProposalBatchRequest
+    evaluation_sha256: Annotated[StrictStr, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
 def _unique_object(pairs):
     result = {}
     for key, value in pairs:
@@ -128,7 +136,7 @@ def _evaluate_in_workspace(body: ProposalBatchRequest, workspace_root: Path) -> 
         raise HTTPException(status_code=400, detail="invalid or unavailable proposal batch") from exc
 
 
-def _evaluate_guarded(body: ProposalBatchRequest, runtime) -> dict:
+def _in_active_workspace(workspace_id, runtime, operation):
     # Activation holds this same lock, so one request cannot span a switch.
     with runtime._activation_lock:
         if runtime._stopping:
@@ -147,9 +155,74 @@ def _evaluate_guarded(body: ProposalBatchRequest, runtime) -> dict:
         identity = "workspace-" + hashlib.sha256(
             ("v1\n" + os.path.normcase(str(Path(root).resolve())) + "\n" + backend).encode("utf-8")
         ).hexdigest()
-        if body.workspace_id != identity:
+        if workspace_id != identity:
             raise HTTPException(status_code=409, detail="workspace identity changed")
-        return _evaluate_in_workspace(body, Path(root))
+        return operation(Path(root))
+
+
+async def _read_request(request: Request, model, *, limit=_MAX_BODY):
+    try:
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > limit:
+                raise HTTPException(status_code=413, detail="request too large")
+            raw.extend(chunk)
+        payload = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object,
+                             parse_constant=lambda _: (_ for _ in ()).throw(ValueError("invalid number")))
+        return model.model_validate(payload)
+    except HTTPException:
+        raise
+    except (ValueError, TypeError, UnicodeError, RecursionError):
+        raise HTTPException(status_code=400, detail="invalid proposal request") from None
+
+
+def _verification(doc, body, root):
+    try:
+        response = _evaluate_in_workspace(body, root)
+    except HTTPException:
+        return "source_changed_or_unavailable"
+    if snapshots.evaluation_digest(response) != snapshots.evaluation_digest(doc["response"]):
+        return "source_changed_or_unavailable"
+    return "verified"
+
+
+def _save_batch(root, body: SaveProposalBatchRequest):
+    try:
+        response = _evaluate_in_workspace(body.evaluation, root)
+    except HTTPException as exc:
+        if exc.status_code != 400:
+            raise
+        raise HTTPException(status_code=409, detail="proposal batch changed or unavailable") from None
+    if snapshots.evaluation_digest(response) != body.evaluation_sha256:
+        raise HTTPException(status_code=409, detail="proposal batch changed")
+    request_body = body.evaluation.model_dump(exclude_none=True)
+    try:
+        doc, status = snapshots.save_batch_snapshot(root, request_body, response)
+    except snapshots.SnapshotConflict:
+        raise HTTPException(status_code=409, detail="proposal batch snapshot conflict") from None
+    except (ValueError, OSError, RuntimeError):
+        raise HTTPException(status_code=409, detail="proposal batch snapshot unavailable") from None
+    return {**doc, "status": status, "verification": _verification(doc, body.evaluation, root)}
+
+
+def _list_batches(root, period, workspace_id):
+    try:
+        items, truncated, skipped = snapshots.list_snapshots(root, period=period)
+    except (ValueError, OSError, RuntimeError):
+        raise HTTPException(status_code=404, detail="proposal batch month unavailable") from None
+    matched = [item for item in items if item["request"]["workspace_id"] == workspace_id]
+    return {"items": matched, "truncated": truncated, "skipped_count": skipped + len(items) - len(matched)}
+
+
+def _read_batch(root, period, snapshot_id, workspace_id):
+    try:
+        doc = snapshots.load_batch_snapshot(root, period, snapshot_id)
+        body = ProposalBatchRequest.model_validate(doc["request"])
+        if body.workspace_id != workspace_id:
+            raise ValueError("workspace identity does not match snapshot")
+    except (ValueError, OSError, RuntimeError):
+        raise HTTPException(status_code=404, detail="proposal batch snapshot unavailable") from None
+    return {**doc, "verification": _verification(doc, body, root)}
 
 
 def create_proposal_batch_router(runtime) -> APIRouter:
@@ -158,19 +231,29 @@ def create_proposal_batch_router(runtime) -> APIRouter:
 
     @router.post("/proposal/batch")
     async def proposal_batch(request: Request) -> dict:
-        try:
-            raw = bytearray()
-            async for chunk in request.stream():
-                if len(raw) + len(chunk) > _MAX_BODY:
-                    raise HTTPException(status_code=413, detail="request too large")
-                raw.extend(chunk)
-            payload = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object,
-                                 parse_constant=lambda _: (_ for _ in ()).throw(ValueError("invalid number")))
-            body = ProposalBatchRequest.model_validate(payload)
-        except HTTPException:
-            raise
-        except (ValueError, TypeError, UnicodeError, RecursionError):
-            raise HTTPException(status_code=400, detail="invalid proposal request") from None
-        return await run_in_threadpool(_evaluate_guarded, body, runtime)
+        body = await _read_request(request, ProposalBatchRequest)
+        response = await run_in_threadpool(
+            _in_active_workspace, body.workspace_id, runtime, lambda root: _evaluate_in_workspace(body, root)
+        )
+        return {**response, "evaluation_sha256": snapshots.evaluation_digest(response)}
+
+    @router.post("/proposal/batch/snapshots")
+    async def save_batch(request: Request) -> dict:
+        body = await _read_request(request, SaveProposalBatchRequest, limit=_MAX_BODY + 512)
+        return await run_in_threadpool(
+            _in_active_workspace, body.evaluation.workspace_id, runtime, lambda root: _save_batch(root, body)
+        )
+
+    @router.get("/proposal/batch/snapshots/{period}")
+    async def list_batches(period: str, workspace_id: WorkspaceIdentity) -> dict:
+        return await run_in_threadpool(
+            _in_active_workspace, workspace_id, runtime, lambda root: _list_batches(root, period, workspace_id)
+        )
+
+    @router.get("/proposal/batch/snapshots/{period}/{snapshot_id}")
+    async def read_batch(period: str, snapshot_id: str, workspace_id: WorkspaceIdentity) -> dict:
+        return await run_in_threadpool(
+            _in_active_workspace, workspace_id, runtime, lambda root: _read_batch(root, period, snapshot_id, workspace_id)
+        )
 
     return router
