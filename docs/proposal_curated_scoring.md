@@ -44,4 +44,6 @@ python -m project_health proposal-score --config 'D:\自行准备的目录\propo
 
 在「已保存的月度评分」选择查询月份，点击「查询已保存批次」，再打开所需记录。页面重新核对当下来源。若来源已变化或无法核对，仍可查看保存时的结果，并在该结果旁显示提示。保存期间外部文件发生变化也会在发布后复核时标记。工作区切换和存储操作受现有锁约束，外部文件修改仍可发生。
 
-本地受保护接口的计算响应包含 `evaluation_sha256`。保存请求向 `POST /api/v1/control/proposal/batch/snapshots` 提交原请求 `evaluation` 和其计算摘要。以 `GET /api/v1/control/proposal/batch/snapshots/{period}` 查询月份，在路径末尾添加快照编号读取记录，两者均需当前 `workspace_id`。本轮验收覆盖本地文件工作区，MySQL 批次读写及新版 Windows 打包另行验收。[五仓浏览器复验](experiments/proposal_batch_ui_2026-11-06.md#按月留存复验)
+配置了月度 MySQL 的工作区可同步保存同一快照。数据库暂时不可用时，应用保留本地结果，并在评分来源仍可复核时允许重试。使用数据库历史查询需要为该工作区配置只读账号。程序按当前工作区及月份合并记录，同一编号只列一次。[MySQL 配置与权限](mysql_monthly_storage.md#保存和查询月度评分批次) · [五仓浏览器复验](experiments/proposal_batch_ui_2026-11-06.md#按月留存复验)
+
+本地受保护接口的计算响应包含 `evaluation_sha256`。保存请求向 `POST /api/v1/control/proposal/batch/snapshots` 提交原请求 `evaluation` 和其计算摘要。以 `GET /api/v1/control/proposal/batch/snapshots/{period}` 查询月份，在路径末尾添加快照编号读取记录，两者均需当前 `workspace_id`。已配置数据库时，接口通过 `mysql_status` 报告同步或查询结果。

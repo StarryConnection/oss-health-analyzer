@@ -1,4 +1,4 @@
-"""Local proposal result snapshots. SHA-256 detects changes, not authorship.
+"""Proposal result snapshots and the local file store.
 
 The caller must hold the workspace lock, validate the workspace, and compute
 response on the server before saving. These checks do not defeat an external
@@ -27,6 +27,7 @@ MAX_LIST = 100
 MAX_SCAN = 1000
 MAX_LIST_BYTES = 32 * 1024 * 1024
 _ID = re.compile(r"^[0-9a-f]{32}$")
+_BATCH_PERIOD = re.compile(r"(?!0000)[0-9]{4}-(0[1-9]|1[0-2])")
 _FIELDS = {"version", "snapshot_id", "created_at", "request", "response", "sha256"}
 
 
@@ -70,8 +71,7 @@ def _encode(value):
 
 def _directory(workspace_root, create=False, *, period=None):
     root = _safe_existing_path(Path(workspace_root), directory=True)
-    if period is not None and (type(period) is not str or period.startswith("0000")
-                               or not re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", period)):
+    if period is not None and (type(period) is not str or not _BATCH_PERIOD.fullmatch(period)):
         raise ValueError("invalid batch month")
     report_path = ("proposal_fixed_trend",) if period is None else ("proposal_batches", period)
     path = root
@@ -151,7 +151,7 @@ def _check_batch_scope(doc, period):
     request = doc["request"]
     response = doc["response"]
     result = response.get("result")
-    if (type(period) is not str or request.get("period") != period
+    if (type(period) is not str or not _BATCH_PERIOD.fullmatch(period) or request.get("period") != period
             or type(result) is not dict or result.get("period") != period
             or type(request.get("workspace_id")) is not str
             or not re.fullmatch(r"workspace-[a-f0-9]{64}", request["workspace_id"])
@@ -160,6 +160,30 @@ def _check_batch_scope(doc, period):
             or result.get("batch_id") != request["batch_id"]
             or evaluation_digest({"request": request, "response": response})[:32] != doc["snapshot_id"]):
         raise ValueError("invalid monthly batch snapshot")
+
+
+def decode_batch_snapshot(raw, period, snapshot_id, workspace_id=None):
+    doc = decode_snapshot(raw, snapshot_id)
+    _check_batch_scope(doc, period)
+    if workspace_id is not None and doc["request"]["workspace_id"] != workspace_id:
+        raise ValueError("batch snapshot workspace does not match")
+    return doc
+
+
+def encode_batch_snapshot(doc):
+    """Serialize a batch record using the local file format."""
+    return _encode(doc)
+
+
+def batch_snapshot_summary(doc):
+    request = doc["request"]
+    return {
+        "snapshot_id": doc["snapshot_id"],
+        "created_at": doc["created_at"],
+        "request": {"workspace_id": request["workspace_id"]},
+        "batch_id": request["batch_id"],
+        "period": request["period"],
+    }
 
 
 def load_batch_snapshot(workspace_root, period, snapshot_id):
@@ -248,10 +272,9 @@ def _load_snapshot(workspace_root, snapshot_id, byte_limit, *, period=None):
             raise ValueError("snapshot changed")
     finally:
         os.close(fd)
-    doc = decode_snapshot(raw, snapshot_id)
     if period is not None:
-        _check_batch_scope(doc, period)
-    return doc
+        return decode_batch_snapshot(raw, period, snapshot_id)
+    return decode_snapshot(raw, snapshot_id)
 
 
 def decode_snapshot(raw: bytes, expected_id: str | None = None) -> dict:
@@ -318,13 +341,12 @@ def list_snapshots(workspace_root, *, period=None):
                 workspace_id = doc["request"].get("workspace_id")
                 if workspace_id is not None and (type(workspace_id) is not str or len(workspace_id) > 128):
                     raise ValueError("invalid workspace identifier")
-                summary = {"snapshot_id": doc["snapshot_id"], "created_at": doc["created_at"],
-                           "request": {"workspace_id": workspace_id}}
                 if period is None:
-                    summary["mode"] = "compare" if "projects" in doc["request"] else "single"
+                    summary = {"snapshot_id": doc["snapshot_id"], "created_at": doc["created_at"],
+                               "request": {"workspace_id": workspace_id},
+                               "mode": "compare" if "projects" in doc["request"] else "single"}
                 else:
-                    summary["batch_id"] = doc["request"]["batch_id"]
-                    summary["period"] = period
+                    summary = batch_snapshot_summary(doc)
                 reports.append(summary)
                 reports.sort(key=lambda item: (datetime.fromisoformat(item["created_at"]), item["snapshot_id"]), reverse=True)
                 if len(reports) > MAX_LIST:

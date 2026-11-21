@@ -19,15 +19,25 @@ from .mysql_store import MySQLStoreError
 from .raw_monthly_partitions import RESOURCE_FILENAMES, _read, reconstruct_raw_from_reader
 
 
-def read_writer_settings(path: Path) -> dict[str, str]:
-    """Use only the selected workspace's explicit writer configuration."""
+_WRITER_SETTINGS = {"MYSQL_HOST", "MYSQL_PORT", "MYSQL_DATABASE", "MYSQL_USER", "MYSQL_PASSWORD"}
+_READER_SETTINGS = {"MYSQL_API_USER", "MYSQL_API_PASSWORD"}
+
+
+def read_workspace_settings(path: Path) -> dict[str, str]:
+    """Read the workspace's writer and optional paired reader settings."""
     _check_path(path)
     content = _read(path, 16 * 1024).decode("utf-8-sig")
     values = dotenv_values(stream=StringIO(content), interpolate=False)
-    required = {"MYSQL_HOST", "MYSQL_PORT", "MYSQL_DATABASE", "MYSQL_USER", "MYSQL_PASSWORD"}
-    if set(values) != required or any(not value or not value.strip() for value in values.values()):
-        raise ValueError("monthly MySQL writer settings are incomplete")
+    if set(values) not in (_WRITER_SETTINGS, _WRITER_SETTINGS | _READER_SETTINGS) or any(
+        not value or not value.strip() for value in values.values()
+    ):
+        raise ValueError("monthly MySQL settings are incomplete")
     return {key: value for key, value in values.items() if value is not None}
+
+
+def read_writer_settings(path: Path) -> dict[str, str]:
+    settings = read_workspace_settings(path)
+    return {key: settings[key] for key in _WRITER_SETTINGS}
 
 
 def import_run(

@@ -53,7 +53,7 @@
     <p v-if="status" role="status">{{ status }}</p>
     <div v-if="result" class="results">
       <div class="actions">
-        <button v-if="result.evaluationDigest" type="button" :disabled="!!pending" @click="saveCurrentBatch">{{ pending === 'save' ? '正在保存…' : '保存本月评分' }}</button>
+        <button v-if="result.evaluationDigest" type="button" :disabled="!!pending" @click="saveCurrentBatch">{{ pending === 'save' ? '正在保存…' : result.snapshotId ? '重试数据库写入' : '保存本月评分' }}</button>
         <span v-if="result.snapshotId">已保存批次 {{ result.snapshotId }}</span>
       </div>
       <p v-if="result.verification === 'source_changed_or_unavailable'" role="status">以下为保存时的评分。当前来源已变化或无法核对。</p>
@@ -179,7 +179,12 @@ function saveCurrentBatch() {
     if (!current()) return;
     const month = currentResult.payload.period;
     showSavedBatch(snapshot, month);
-    if (snapshot.verification === "verified") {
+    if (snapshot.mysql_status === "unavailable" || snapshot.mysql_status === "conflict") {
+      status.value = "本地评分已保存。数据库副本尚未写入。";
+      if (snapshot.verification === "verified") result.value.evaluationDigest = currentResult.evaluationDigest;
+    } else if (snapshot.mysql_status === "saved" || snapshot.mysql_status === "unchanged") {
+      status.value = "本地评分及数据库副本已保存。";
+    } else if (snapshot.verification === "verified") {
       status.value = snapshot.status === "unchanged" ? "此批次已保存。" : "本月评分已保存。";
     }
     historyMonth.value = month;
@@ -198,7 +203,13 @@ async function loadSavedBatches() {
     const listing = await fetchProposalBatchSnapshots(workspace, month, { signal: abort.signal });
     if (historyController !== abort) return;
     savedBatches.value = listing.items.filter(item => item.period === month && item.request?.workspace_id === workspace && /^[0-9a-f]{32}$/.test(item.snapshot_id));
-    historyMessage.value = listing.truncated || listing.skipped_count ? "部分记录超出查询范围或无法读取。" : savedBatches.value.length ? "" : "这个月份还没有已保存的评分。";
+    if (listing.mysql_status === "reader_unconfigured") {
+      historyMessage.value = "数据库查询需要只读账号。此处显示本机留存。";
+    } else if (listing.mysql_status === "unavailable") {
+      historyMessage.value = "数据库查询暂不可用。此处显示本机留存。";
+    } else {
+      historyMessage.value = listing.truncated || listing.skipped_count ? "部分记录超出查询范围或无法读取。" : savedBatches.value.length ? "" : "这个月份还没有已保存的评分。";
+    }
   } catch {
     if (historyController === abort) { savedBatches.value = []; historyMessage.value = "查询失败，请稍后重试。"; }
   } finally {
@@ -211,7 +222,7 @@ function openSavedBatch(item) {
     const snapshot = await getProposalBatchSnapshot(props.workspaceId, item.period, item.snapshot_id, { signal });
     if (!current() || historyMonth.value !== item.period) return;
     showSavedBatch(snapshot, item.period, item.snapshot_id);
-    status.value = "已打开月度评分。";
+    status.value = snapshot.mysql_status === "unavailable" ? "已打开本机留存。数据库查询暂不可用。" : "已打开月度评分。";
   }, "无法打开这个批次，请重新查询。");
 }
 function number(value) {

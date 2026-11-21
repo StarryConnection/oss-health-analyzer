@@ -64,11 +64,20 @@ def test_import_rolls_back_failed_file_and_retries(tmp_path, monkeypatch):
             self.runs, self.chunks = {}, {}
             self.partitions = {table: {'1000-01-01'} for table in store._TABLES}
 
-        def cursor(self):
+        def cursor(self, *, prepared=False):
+            self.prepared = prepared
             return self
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            self.prepared = False
 
         def execute(self, sql, args=()):
             sql = ' '.join(sql.split())
+            if sql.startswith('INSERT INTO'):
+                assert self.prepared
             if sql.startswith(('SELECT GET_LOCK', 'SELECT RELEASE_LOCK')):
                 self.result = (1,)
             elif sql.startswith('SELECT MAX(version)'):
@@ -123,7 +132,7 @@ def test_import_rolls_back_failed_file_and_retries(tmp_path, monkeypatch):
     target = tmp_path / path
     target.parent.mkdir(parents=True)
     target.write_bytes(b'wrong')
-    data = b'valid'
+    data = b'{"body":"Valid JSON containing DELIMITER as ordinary text"}\n'
     catalog = catalog_for(path, data)
     for name in store._REQUIRED:
         file = tmp_path / name

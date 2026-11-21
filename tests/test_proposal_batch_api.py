@@ -227,3 +227,55 @@ def test_batch_saved_during_external_source_change_is_marked_unverified(tmp_path
     saved = response.json()
     assert saved['verification'] == 'source_changed_or_unavailable'
     assert saved['response']['result'] == evaluated['result']
+
+
+def test_batch_database_failure_keeps_local_save_and_retry(tmp_path, monkeypatch):
+    from project_health.storage import mysql_proposal_batches as database
+    from project_health.storage.mysql_store import MySQLStoreError
+
+    monkeypatch.setenv('API_DATA_BACKEND', 'files')
+    for repo in ('example/a', 'example/b'):
+        add_source(_make_v1_run(tmp_path, repo=repo))
+    client, _, workspace = setup_client(tmp_path)
+    config = tmp_path / 'data/runtime/monthly-mysql.env'
+    config.write_text(
+        'MYSQL_HOST=127.0.0.1\nMYSQL_PORT=3307\nMYSQL_DATABASE=lab\n'
+        'MYSQL_USER=writer\nMYSQL_PASSWORD=synthetic-writer\n',
+        encoding='utf-8',
+    )
+    attempts = []
+
+    def save(doc, *, settings):
+        assert settings['MYSQL_PASSWORD'] == 'synthetic-writer'
+        attempts.append(doc)
+        if len(attempts) == 1:
+            raise MySQLStoreError('connection unavailable')
+        return doc, 'saved'
+
+    def unexpected_read(*args, **kwargs):
+        raise AssertionError('queries require explicitly configured reader settings')
+
+    monkeypatch.setattr(database, 'save_snapshot', save)
+    monkeypatch.setattr(database, 'get_snapshot', unexpected_read)
+    monkeypatch.setattr(database, 'list_snapshots', unexpected_read)
+    route = '/api/v1/control/proposal/batch'
+    body = request_body(workspace)
+    evaluated = client.post(route, json=body, headers=headers()).json()
+    request = {'evaluation': body, 'evaluation_sha256': evaluated['evaluation_sha256']}
+    month = route + '/snapshots/2025-01'
+    params = {'workspace_id': workspace}
+
+    first = client.post(route + '/snapshots', json=request, headers=headers()).json()
+    assert first['status'] == 'saved'
+    assert first['mysql_status'] == 'unavailable'
+    listing = client.get(month, params=params, headers=headers()).json()
+    assert listing['mysql_status'] == 'reader_unconfigured'
+    assert listing['items'][0]['snapshot_id'] == first['snapshot_id']
+    reopened = client.get(month + '/' + first['snapshot_id'], params=params, headers=headers()).json()
+    assert reopened['response'] == first['response']
+    assert reopened['mysql_status'] == 'reader_unconfigured'
+
+    second = client.post(route + '/snapshots', json=request, headers=headers()).json()
+    assert second['status'] == 'unchanged'
+    assert second['mysql_status'] == 'saved'
+    assert attempts[0] == attempts[1]

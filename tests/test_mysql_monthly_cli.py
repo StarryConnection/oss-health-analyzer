@@ -77,3 +77,11 @@ def test_workspace_writer_config_is_self_contained(tmp_path, monkeypatch):
         mysql_monthly.read_writer_settings(config)
     config.write_text(body + "MYSQL_PASSWORD=local-synthetic-value\n", encoding="utf-8")
     assert mysql_monthly.read_writer_settings(config)["MYSQL_PASSWORD"] == "local-synthetic-value"
+    config.write_text(body + "MYSQL_PASSWORD=local-synthetic-value\nMYSQL_API_USER=reader\n", encoding="utf-8")
+    monkeypatch.setenv("MYSQL_API_PASSWORD", "ignored-process-reader")
+    with pytest.raises(ValueError, match="incomplete"):
+        mysql_monthly.read_workspace_settings(config)
+    with config.open("a", encoding="utf-8") as stream:
+        stream.write("MYSQL_API_PASSWORD=workspace-synthetic-reader\n")
+    assert mysql_monthly.read_workspace_settings(config)["MYSQL_API_PASSWORD"] == "workspace-synthetic-reader"
+    assert "MYSQL_API_PASSWORD" not in mysql_monthly.read_writer_settings(config)

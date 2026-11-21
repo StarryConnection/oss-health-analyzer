@@ -5,6 +5,7 @@ is supplied by the trusted application runtime, never by the request.
 """
 from __future__ import annotations
 
+from datetime import datetime
 import hashlib
 import json
 import os
@@ -23,6 +24,8 @@ from project_health.api.curated import CuratedDataError, _safe_component
 from project_health.api.platform_curated import _plain_path
 from project_health.application import proposal_trend_snapshots as snapshots
 from project_health.application.curated_import import _contained_without_reparse
+from project_health.storage import mysql_monthly, mysql_proposal_batches
+from project_health.storage.mysql_store import IdentityConflict
 
 _MAX_BODY = 512 * 1024
 WorkspaceIdentity = Annotated[str, Query(pattern=r"^workspace-[a-f0-9]{64}$")]
@@ -186,6 +189,21 @@ def _verification(doc, body, root):
     return "verified"
 
 
+def _batch_database(root, operation, *, read=False):
+    config = root / "data" / "runtime" / "monthly-mysql.env"
+    if not os.path.lexists(config):
+        return None, None
+    try:
+        settings = mysql_monthly.read_workspace_settings(config)
+        if read and "MYSQL_API_USER" not in settings:
+            return None, "reader_unconfigured"
+        return operation(settings), "available"
+    except IdentityConflict:
+        return None, "conflict"
+    except (ValueError, OSError, RuntimeError):
+        return None, "unavailable"
+
+
 def _save_batch(root, body: SaveProposalBatchRequest):
     try:
         response = _evaluate_in_workspace(body.evaluation, root)
@@ -202,7 +220,15 @@ def _save_batch(root, body: SaveProposalBatchRequest):
         raise HTTPException(status_code=409, detail="proposal batch snapshot conflict") from None
     except (ValueError, OSError, RuntimeError):
         raise HTTPException(status_code=409, detail="proposal batch snapshot unavailable") from None
-    return {**doc, "status": status, "verification": _verification(doc, body.evaluation, root)}
+    stored, mysql_status = _batch_database(
+        root, lambda settings: mysql_proposal_batches.save_snapshot(doc, settings=settings)
+    )
+    if stored is not None:
+        doc, mysql_status = stored
+    result = {**doc, "status": status, "verification": _verification(doc, body.evaluation, root)}
+    if mysql_status is not None:
+        result["mysql_status"] = mysql_status
+    return result
 
 
 def _list_batches(root, period, workspace_id):
@@ -210,19 +236,55 @@ def _list_batches(root, period, workspace_id):
         items, truncated, skipped = snapshots.list_snapshots(root, period=period)
     except (ValueError, OSError, RuntimeError):
         raise HTTPException(status_code=404, detail="proposal batch month unavailable") from None
-    matched = [item for item in items if item["request"]["workspace_id"] == workspace_id]
-    return {"items": matched, "truncated": truncated, "skipped_count": skipped + len(items) - len(matched)}
+    matched = {item["snapshot_id"]: item for item in items if item["request"]["workspace_id"] == workspace_id}
+    skipped += len(items) - len(matched)
+    stored, mysql_status = _batch_database(
+        root, lambda settings: mysql_proposal_batches.list_snapshots(workspace_id, period, settings=settings),
+        read=True,
+    )
+    if stored is not None:
+        db_items, db_truncated, db_skipped = stored
+        matched.update((item["snapshot_id"], item) for item in db_items)
+        skipped += db_skipped
+        truncated = truncated or db_truncated or len(matched) > snapshots.MAX_LIST
+    latest = sorted(
+        matched.values(),
+        key=lambda item: (datetime.fromisoformat(item["created_at"]), item["snapshot_id"]),
+        reverse=True,
+    )
+    result = {"items": latest[:snapshots.MAX_LIST], "truncated": truncated, "skipped_count": skipped}
+    if mysql_status is not None:
+        result["mysql_status"] = mysql_status
+    return result
 
 
 def _read_batch(root, period, snapshot_id, workspace_id):
     try:
-        doc = snapshots.load_batch_snapshot(root, period, snapshot_id)
+        snapshots._valid_id(snapshot_id)
+        if not snapshots._BATCH_PERIOD.fullmatch(period):
+            raise ValueError("invalid batch month")
+    except ValueError:
+        raise HTTPException(status_code=404, detail="proposal batch snapshot unavailable") from None
+
+    doc, mysql_status = _batch_database(
+        root,
+        lambda settings: mysql_proposal_batches.get_snapshot(workspace_id, period, snapshot_id, settings=settings),
+        read=True,
+    )
+    try:
+        if doc is None:
+            doc = snapshots.load_batch_snapshot(root, period, snapshot_id)
         body = ProposalBatchRequest.model_validate(doc["request"])
         if body.workspace_id != workspace_id:
             raise ValueError("workspace identity does not match snapshot")
     except (ValueError, OSError, RuntimeError):
+        if mysql_status in ("unavailable", "reader_unconfigured"):
+            raise HTTPException(status_code=503, detail="proposal batch database unavailable") from None
         raise HTTPException(status_code=404, detail="proposal batch snapshot unavailable") from None
-    return {**doc, "verification": _verification(doc, body, root)}
+    result = {**doc, "verification": _verification(doc, body, root)}
+    if mysql_status is not None:
+        result["mysql_status"] = mysql_status
+    return result
 
 
 def create_proposal_batch_router(runtime) -> APIRouter:

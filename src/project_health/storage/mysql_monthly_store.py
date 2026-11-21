@@ -27,6 +27,10 @@ _LOCK = 'project_health_monthly_v1'
 _REQUIRED = {'raw/manifest.json', 'raw/projection.json', 'processed/projection.json',
              'metrics/projection.json', 'metrics/summary.json', 'metrics/metrics.jsonl'}
 _TABLES = ('monthly_raw', 'monthly_processed', 'monthly_metrics')
+_INSERT_MONTHLY = {
+    table: f'INSERT INTO {table} (month_start, repository_key, source_run_id, path, chunk_no, payload) VALUES (%s,%s,%s,%s,%s,%s)'
+    for table in _TABLES
+}
 
 
 def _location(path: str) -> tuple[str, str | None]:
@@ -134,14 +138,24 @@ def _initialize(cursor, conn):
         cursor.execute(f'''CREATE TABLE IF NOT EXISTS {table} (month_start DATE NOT NULL, {columns},
             PRIMARY KEY (month_start, repository_key, source_run_id, path, chunk_no)) ENGINE=InnoDB
             PARTITION BY LIST COLUMNS(month_start) (PARTITION p100001 VALUES IN ('1000-01-01'))''')
-    _partitions(cursor)
+    cursor.execute('''CREATE TABLE IF NOT EXISTS monthly_proposal_batches (
+        month_start DATE NOT NULL,
+        workspace_id VARCHAR(74) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        snapshot_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        created_at VARCHAR(40) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        payload LONGBLOB NOT NULL,
+        payload_sha256 CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        PRIMARY KEY (month_start, workspace_id, snapshot_id),
+        KEY batch_listing (month_start, workspace_id, created_at, snapshot_id)) ENGINE=InnoDB
+        PARTITION BY LIST COLUMNS(month_start) (PARTITION p100001 VALUES IN ('1000-01-01'))''')
+    _partitions(cursor, (*_TABLES, 'monthly_proposal_batches'))
     if not row or row[0] is None:
         cursor.execute('INSERT INTO monthly_schema_versions (version) VALUES (%s)', (_VERSION,))
     conn.commit()
 
-def _partitions(cursor):
+def _partitions(cursor, tables=_TABLES):
     result = {}
-    for table in _TABLES:
+    for table in tables:
         cursor.execute('''SELECT PARTITION_NAME, PARTITION_METHOD, PARTITION_EXPRESSION, PARTITION_DESCRIPTION
             FROM information_schema.PARTITIONS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s''', (table,))
         found = set()
@@ -241,32 +255,34 @@ def import_bundle(staging: Path, catalog: dict, *, settings: Mapping[str, str] |
                 existing = _stored_catalog(cursor, key, run)
                 if existing is not None and existing != catalog:
                     raise IdentityConflict('monthly run identity has different content')
-                if existing is None:
-                    cursor.execute('INSERT INTO monthly_runs (repository_key, source_run_id, catalog_json, fingerprint) VALUES (%s,%s,%s,%s)', (key, run, encoded, fingerprint))
-                for path, info in sorted(catalog['files'].items()):
-                    table, month = _location(path)
-                    digest, size, index = hashlib.sha256(), 0, 0
-                    with _source(Path(staging), path) as source:
-                        while True:
-                            chunk = source.read(_CHUNK)
-                            if not chunk and index:
-                                break
-                            digest.update(chunk)
-                            size += len(chunk)
-                            if size > info['size']:
-                                raise MySQLStoreError('staged monthly file does not match catalog')
-                            if existing is None:
-                                if month:
-                                    cursor.execute(f'INSERT INTO {table} (month_start, repository_key, source_run_id, path, chunk_no, payload) VALUES (%s,%s,%s,%s,%s,%s)', (month, key, run, path, index, chunk))
-                                else:
-                                    cursor.execute('INSERT INTO monthly_aux (repository_key, source_run_id, path, chunk_no, payload) VALUES (%s,%s,%s,%s,%s)', (key, run, path, index, chunk))
-                            index += 1
-                            if not chunk:
-                                break
-                    if size != info['size'] or digest.hexdigest() != info['sha256']:
-                        raise MySQLStoreError('staged monthly file does not match catalog')
-                    if existing is not None:
-                        _checked_bytes(_rows(cursor, key, run, path), info, collect=False)
+                # Keep repository text and file bytes out of the driver's SQL script parser.
+                with conn.cursor(prepared=True) as writer:
+                    if existing is None:
+                        writer.execute('INSERT INTO monthly_runs (repository_key, source_run_id, catalog_json, fingerprint) VALUES (%s,%s,%s,%s)', (key, run, encoded, fingerprint))
+                    for path, info in sorted(catalog['files'].items()):
+                        table, month = _location(path)
+                        digest, size, index = hashlib.sha256(), 0, 0
+                        with _source(Path(staging), path) as source:
+                            while True:
+                                chunk = source.read(_CHUNK)
+                                if not chunk and index:
+                                    break
+                                digest.update(chunk)
+                                size += len(chunk)
+                                if size > info['size']:
+                                    raise MySQLStoreError('staged monthly file does not match catalog')
+                                if existing is None:
+                                    if month:
+                                        writer.execute(_INSERT_MONTHLY[table], (month, key, run, path, index, chunk))
+                                    else:
+                                        writer.execute('INSERT INTO monthly_aux (repository_key, source_run_id, path, chunk_no, payload) VALUES (%s,%s,%s,%s,%s)', (key, run, path, index, chunk))
+                                index += 1
+                                if not chunk:
+                                    break
+                        if size != info['size'] or digest.hexdigest() != info['sha256']:
+                            raise MySQLStoreError('staged monthly file does not match catalog')
+                        if existing is not None:
+                            _checked_bytes(_rows(cursor, key, run, path), info, collect=False)
                 conn.commit()
                 return 'unchanged' if existing is not None else 'imported'
             except Exception:

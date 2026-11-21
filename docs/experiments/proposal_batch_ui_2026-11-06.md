@@ -22,3 +22,15 @@
 真实 Edge 选择五个公开仓库的 2026-02 成果后，页面计算的五个综合分与已核对的试验结果逐项一致。计算后改动隔离副本的来源，保存被拒绝。恢复原字节后保存成功，刷新页面可按月查询和重开。再改动副本时，重开显示原五个分数及来源变化提示。已审阅宽屏评分和 390 像素历史查询，两处均可读，窄屏无横向溢出。磁盘记录的五个分数与页面及独立复算一致。[已保存列表](../../build/acceptance/al22/batch-browser04/02-history-saved-wide.png) · [重开评分](../../build/acceptance/al22/batch-browser04/03-reopened-score.png) · [窄屏](../../build/acceptance/al22/batch-browser04/04-history-mobile.png) · [交互回执](../../build/acceptance/al22/batch-browser04/results.json)
 
 早期验收包括控件定位超时、来源不匹配时返回状态的统一，以及夹具补齐原看板默认模型。最终只有预期的一次来源变化拒绝与可选贡献结构 404，页面错误和外部请求为零。浏览器退出 0，服务停止并释放 57221，五仓的 15 份试点输入摘要匹配。本节为源码运行的本地文件模式验收。MySQL 按月批次及新包原生仍待验。[退出和保护核对](../../build/acceptance/al22/batch-browser04/exit.json)
+
+## MySQL 月度批次实库复验
+
+2026-11-22，使用临时 MySQL 8.4.11 和独立 Edge。先用 `6b872e5` 初始化旧表并导入已有合成三层资料，再用当前源码初始化。旧月度库版本保持为 1，旧目录记录和一次月指标查询在两个版本读回一致。
+
+实际页面计算五个公开仓库 2026-02 的综合分，逐项与独立复算一致。将验收库的 writer 密码临时换错后保存，本地结果已写入，页面给出数据库失败提示。恢复后点击重试，只新增一条同编号的数据库记录，与本地快照逐字节一致。暂移本地快照并刷新页面，Edge 仍能在同一月份查到该批次，重开得到相同的五个评分。已审阅宽屏和 390 像素截图。页面无脚本异常或外部请求，三次 404 来自样本缺少可选贡献结构。[实库回执](../../build/acceptance/pb22/mysql3/result.json) · [失败提示](../../build/acceptance/pb22/mysql3/01-database-fallback.png) · [数据库重开](../../build/acceptance/pb22/mysql3/03-mysql-reopened-score.png) · [窄屏查询](../../build/acceptance/pb22/mysql3/04-mysql-history-mobile.png)
+
+接口另验证工作区隔离、两个月各自建分区并按月读回、只读账号禁止写入。人为改坏验收库的一条摘要后，查询标记损坏且重试不覆盖，已有本地副本仍可读。保留首次旧版导入错误，真实 PR 内容触发了连接器对 SQL 文本的误处理。改用预编译参数传递数据后，原样导入 `sharkdp/hyperfine`，五类原始记录均逐字节还原。[首次错误记录](../../build/acceptance/pb22/mysql2/run.log) · [MySQL 参数传递说明](https://dev.mysql.com/doc/connector-python/en/connector-python-api-mysqlcursorprepared.html)
+
+五仓共 15 份试点输入摘要保持一致。临时容器停止成功并已移除，数据库和浏览器服务的本机端口均释放。此次使用已采集的公开仓库资料，当前 Windows 包的同一界面流程待实机验收。[清理回执](../../build/acceptance/pb22/mysql3/result.json)
+
+改用预编译参数后重新运行后端定向回归，32 项通过，1 项因系统无法创建符号链接而跳过。前端 569 项通过，生产构建成功，保留既有包体积提示。[后端定向](../../build/acceptance/pb22/tests2/results.log) · [前端回归](../../build/acceptance/pb22/frontend-tests.log) · [生产构建](../../build/acceptance/pb22/frontend-build.log)
