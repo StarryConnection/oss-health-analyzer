@@ -21,21 +21,8 @@ from project_health.ingestion.platform_collector import _safe_existing_path
 from .commit_activity import COMMIT_ACTIVITY_METRICS, commit_activity_source, validate_commit_activity
 from .issue_maintenance import ISSUE_MAINTENANCE_METRICS, issue_maintenance_source, validate_issue_maintenance
 from .pr_merge_history import PR_MERGE_METRICS, pr_merge_source, validate_pr_merge_summary
+from .proposal_metric_units import PROPOSAL_METRIC_UNITS as _METRICS
 from .release_timing import RELEASE_TIMING_METRICS, validate_release_timing
-
-# These units follow the existing curated metric export contract.
-_METRICS = {
-    "active_development_days": "count", "commit_frequency_per_day": "commits_per_day", "commit_count": "count", "issue_opened_count": "count", "issue_closed_count": "count",
-    "pr_opened_count": "count", "pr_closed_count": "count", "pr_merged_count": "count",
-    "pr_merge_rate": "ratio", "active_contributor_count": "count", "release_count": "count",
-    "issue_closed_duration_sample_count": "count", "issue_closed_median_days": "days",
-    "pr_merged_duration_sample_count": "count", "pr_merged_median_days": "days",
-    "days_since_latest_release": "days", "latest_release_interval_days": "days",
-    "issue_repository_closed_count": "count", "issue_backlog_at_month_end": "count",
-    "issue_cohort_close_rate": "ratio", "issue_first_response_mean_days": "days",
-    "pr_repository_merged_count": "count", "pr_repository_merge_mean_days": "days",
-    "commit_mean_interval_days": "days", "commit_author_retention_rate": "ratio",
-}
 
 COMMIT_METRICS = COMMIT_ACTIVITY_METRICS | {"commit_count", "commit_frequency_per_day", "active_development_days"}
 

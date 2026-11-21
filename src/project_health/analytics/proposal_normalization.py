@@ -14,7 +14,9 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-MAX_DIMENSION_METRICS = 23
+from .proposal_metric_units import PROPOSAL_METRIC_UNITS
+
+MAX_DIMENSION_METRICS = len(PROPOSAL_METRIC_UNITS)
 
 
 def _finite(value: Any, name: str) -> float:
