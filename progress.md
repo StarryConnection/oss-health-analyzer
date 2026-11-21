@@ -1047,3 +1047,5 @@ A5首独立审查ed8a42af发现P1原票摘要未强制比对、P2实际会话/�
 现已接入临时 MySQL 验收。五仓评分在故意写入失败时保留本地结果，重试沿用原编号，暂移本地副本后可从数据库重开。旧库查询保持一致，两个工作区和两个自然月分别查询，损坏行保留原记录。新版 Windows 同流程待验。[MySQL 实库复验](docs/experiments/proposal_batch_ui_2026-11-06.md#mysql-月度批次实库复验)
 
 真实单仓新月追加通过。19 个公开请求成功，新增月从采集至本地落盘 12.699 秒，独立 MySQL 导入测得 2.677 秒，新旧月各自与本地指标一致。`087d69d` 生成了包含数据库驱动和功能的新 Windows 候选。实际窗口操作继续验收。[真实单仓实测](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#真实单仓月度追加与复算) · [Windows 候选](docs/experiments/proposal_desktop_candidate_2026-11-20.md#087d69d-月度评分留存候选)
+
+三仓真实同月并发入库通过，包含原输入重试的整批耗时 7.986 秒，并行读到的 21 份旧月结果一致。已核对 50 张盲评卡，全部待填写。新增字段名称明确 PR 的创建窗口，Edge 通过实际评分交互。`087d69d` 的后端单次完整回归 2117 项通过，前端字段最终回归 569 项通过。[三仓更新和盲评](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#三仓月度更新与并发入库) · [Windows 候选回归](build/acceptance/mi22/core/results.log)

@@ -1,6 +1,6 @@
 # 修订版开题指标与现有成果对照
 
-核对更新于 2026-11-20。依据开题报告的“指标体系与健康度评价模型”、月度数据字典和现行评分字段，逐项记录来源、覆盖条件和待验证的研究口径。[开题报告修订稿](../../文档/开题报告/38范华伟开源软件项目活跃度分析与健康度趋势评估系统设计与实现开题报告_修订稿.docx) · [月度数据字典](experiments/data_dictionary.md) · [评分字段](../src/project_health/analytics/proposal_curated.py)
+核对更新于 2026-11-22。依据开题报告的“指标体系与健康度评价模型”、月度数据字典和现行评分字段，逐项记录来源、覆盖条件和待验证的研究口径。[开题报告修订稿](../../文档/开题报告/38范华伟开源软件项目活跃度分析与健康度趋势评估系统设计与实现开题报告_修订稿.docx) · [月度数据字典](experiments/data_dictionary.md) · [评分字段](../src/project_health/analytics/proposal_curated.py)
 
 “现有字段”表示代码中有可用字段，并非已验证能完全代表对应研究指标。五维评分由使用者选择字段及方向；系统支持选择不等于该选择已获得研究验证。正常评分仍须通过运行身份、月份和覆盖校验，详情见[五维评分说明](proposal_curated_scoring.md)。
 
@@ -15,7 +15,7 @@
 | Issue：解决时间 | `issue_closed_median_days`：上述创建队列中有有效样本的关闭 Issue，从创建到关闭的时长中位数；另有 `issue_closed_duration_sample_count`。 | 非平均解决时间；未关闭项不计入，存在选择偏差，样本数为零时中位数为 `null`。样本数是质量信息，不应直接当作同义的解决时间指标。 |
 | Issue：积压量 | `issue_backlog_at_month_end` 根据已核对的创建、关闭与重开历史，重建 UTC 月末仍打开的 Issue 数。 | 仅支持已核对的公开 GitHub 历史范围。证据不足时原值为未知。[实验记录](experiments/proposal_issue_maintenance_2026-11-20.md) |
 | Issue：关闭率、响应时间 | `issue_cohort_close_rate` 和 `issue_first_response_mean_days` 按 UTC 创建月对可见 Issue 分组，对每项使用固定 30 天探索观察期。 | 保留关闭分子和分母，以及响应、未响应、未知和等待期满样本。空队列或缺首响样本时相应原值未知，评论失败仍可用已核对的关闭率。真实样本有效性待验。[实验记录](experiments/proposal_issue_cohorts_2026-11-20.md) |
-| PR：合并情况 | `pr_opened_count`、`pr_closed_count`、`pr_merged_count`、`pr_merge_rate` 和 `pr_merged_median_days` 等。 | 仅覆盖窗口内创建的 PR 队列；当前月合并率为该口径下当月合并数/关闭数，分母为零为 `null`，不代表全历史合并率。`pr_merged_duration_sample_count` 是时长样本量。 |
+| PR：合并情况 | `pr_opened_count`、`pr_closed_count`、`pr_merged_count`、`pr_merge_rate` 和 `pr_merged_median_days` 等。 | 仅覆盖窗口内创建的 PR 队列，当月合并率为该队列的当月合并数/关闭数，分母为零时为 `null`。创建起点会影响合并量，`hyperfine` 的同一月实测为 60 和 75。`pr_merged_duration_sample_count` 是时长样本量。[窗口差异](experiments/proposal_real_cohort_pilot_2026-11-21.md#合并-pr-的采集窗差异) |
 | 社区：贡献者变化 | `commit_author_retention_rate` 是本月仍有提交的前月可确认非机器人作者占比，另提供留存、新进入和本月未出现的人数。`active_contributor_count` 继续反映当月多类事件账号数。 | 按稳定账号比较相邻月。缺前月、前月分母为零或身份不全时留存率为 `null`。账号本月未出现只说明本月状态。[验收记录](experiments/proposal_commit_activity_2026-11-20.md) |
 | 版本：发布频率 | `release_count` 为窗口内 Release 的月度数量，按发布时间、缺失时按创建时间归月。 | 可说明窗口内每月发布量，不自动等同于已确定的其他发布频率定义；需注意历史事件和完整覆盖。 |
 | 版本：最近发布时间、发布间隔 | 新成果保存逐月 UTC 发布证据，可选 `days_since_latest_release`（月末距最近发布）及 `latest_release_interval_days`（最近两次发布间隔）。 | 以采集时可见且有明确发布时间的 Release 为范围，需覆盖该月。无证据为未知，只有一次发布时间时仅能得出距最近发布的天数。真实样本和原生程序待验。[实验记录](experiments/proposal_release_timing_2026-11-20.md) |

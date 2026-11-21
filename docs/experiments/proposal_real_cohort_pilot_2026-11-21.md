@@ -70,3 +70,25 @@
 主机为 16 逻辑处理器的 Windows、Python 3.12.10。另用临时 MySQL 8.4.11 依次导入两次运行，2026-09 和新增 2026-10 的月指标与本地一致。重复导入新月返回未变更，耗时 2.749 秒。再用已留存的五仓固定基期复算，2026-10 得分约 82.420，与更早一次采集计算的同月得分一致。临时数据库已停止、移除并释放端口。[数据库回执](../../build/acceptance/pb22/real-mysql/result.json) · [新增月评分](../../build/acceptance/pb22/real-mysql/append-fixed-basis.json)
 
 这些耗时来自同一仓库的一次真实采集及独立的数据库和五维复算。单月新增记录数高于在先的 21 月。多仓、真实大数据量、联网变化及连续更新性能仍需测量。
+
+## 三仓月度更新与并发入库
+
+2026-11-22 另对 `sharkdp/hexyl` 和 `chmln/sd` 分别采集 2026-09、2026-10 两个完整 UTC 自然月。25 次匿名调用包含一次额度查询，全部返回 200，最后观察到核心额度剩余 11 次。四次都生成清洗、月指标、评分和三层月投影，两个 9 月运行的 52 份文件保持原字节。10 月采集分别用时 5.7106 和 5.5706 秒。指标层按来源 v1 的规则标记全月，原始投影仍保留覆盖未知与来源未认证。[在线回执](../../build/acceptance/mi22/online/result.json) · [请求审计](../../build/acceptance/mi22/online/http-audit.jsonl)
+
+复用此前 `sharkdp/hyperfine` 的真实月更新成果，三仓在临时 MySQL 8.4.11 中各先导入旧运行。新月共 280 条事件，另有 213 条贡献者快照。对两个独立库分别串行和并发提交三份新运行及一次同内容重试。串行整批 10.015 秒，并发整批 7.986 秒。每库均新增三条运行登记，重复内容返回未变更。并发期间 21 次旧月查询均与写入前一致。两个库分别核对 30 份原始资源文件、两月指标、原分区和历史登记。临时容器已移除，端口释放。这是一次包含重试的小样本测量，真实 20 仓持续更新待复验。[数据库回执](../../build/acceptance/mi22/database/result.json)
+
+以同一固定基期重算三仓 9 月与 10 月的六个综合分，均与此前长窗口样本相同。`hyperfine` 的分数一致，原值和质量标记仍有差异。[六个评分回执](../../build/acceptance/mi22/database/result.json)
+
+## 合并 PR 的采集窗差异
+
+对照 `hyperfine` 的真实原始 PR 记录。旧长窗口可见 2026-10 合并的 PR 有 75 项，单月采集为 60 项，少的 15 项均于 10 月之前创建。现行列表按创建时间筛选，现行指标按入选队列的合并时间计月。9 月活跃开发天数也有差异，长窗口缺少可用证据，独立的新旧月试验中 9 月观测为 0。六个综合分复算相同，`hyperfine` 的缺失状态及两个月趋势详情发生变化。[PR 编号及月份核对](../../build/acceptance/mi22/month-sources/pr-window-difference.json) · [三仓逐月复算](../../build/acceptance/mi22/month-sources/result.json)
+
+当前趋势入口为每仓选择一个运行。用 10 月单月成果请求覆盖 8–10 月时，三个仓库均按覆盖条件拒绝。在隔离脚本中明确选择三个月各自的来源后，两个仓库逐月结果与长窗口一致。`hyperfine` 的合并 PR 原值和活跃天数证据仍需统一口径，跨运行趋势须保留各月来源。[入口和复算回执](../../build/acceptance/mi22/month-sources/result.json)
+
+另尝试以 GitHub 列表的更新时间倒序读取。现有项目的页续传规则仅允许创建时间排序，首轮在请求 PR 前拒绝。独立受限验证发出两次 PR GET，均返回 HTTP 200，但验证到第二页时出现更新时间顺序反转。这样判定跨过月初会有漏计风险，完整覆盖依然未知。[GitHub PR 列表参数](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests) · [请求审计](../../build/acceptance/mi22/month-sources/updated-pr2-http-audit.jsonl) · [顺序检查](../../build/acceptance/mi22/month-sources/updated-pr2-run.log)
+
+五维批次、固定基期趋势及其页面报告的 PR 关闭、合并、合并率和合并时长字段已注明创建窗口。首次措辞将口径写进单位括号，前端回归发现单位解析变化，移到字段名称后复跑 569 项全部通过。实际 Edge 两个入口的选项均核对，在同月计算五仓后，原综合分逐项一致，宽屏与 390 像素均可阅读。服务端口释放，15 份原数据文件保持原字节。新版字段文字的 Windows 打包和原生交互待验。[前端回归](../../build/acceptance/mi22/pr-ui/test2.log) · [Edge 回执](../../build/acceptance/mi22/pr-ui/validation.json) · [窄屏识别](../../build/acceptance/mi22/pr-ui/02-pr-metric-narrow.png)
+
+## 同仓同月独立盲评准备
+
+为五个工具仓库 2026-01 至 2026-10 制作 50 张候选盲评卡，每张含目标月与前三个月公开活动。评审包已逐文件核对，未包含软件分数、权重、等级或主持者配对资料。另存路径、来源摘要与配对清单。候选样本全部待填写，真人有效评价为 0。材料依据事后采集快照，旧正式研究的验证样本名单与门槛继续独立使用。[盲评材料 ZIP](../../build/acceptance/mi22/paired-review/独立盲评材料.zip) · [配对清单](../../build/acceptance/mi22/paired-review/host/pairing-manifest.json) · [核验回执](../../build/acceptance/mi22/paired-review/host/verification-receipt.json)
