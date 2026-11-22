@@ -76,3 +76,54 @@ def test_numeric_pagination_alias_is_bound_to_repository():
         else:
             with pytest.raises(GitHubApiError):
                 list(pages)
+
+
+def test_issue_capture_comment_pagination_alias_uses_actual_stream():
+    from datetime import datetime, timezone
+    from urllib.parse import urlsplit, urlunsplit
+    import pytest
+    from project_health.ingestion.github_client import GitHubClient
+
+    for alias_id, expected_status in [(10, 'complete'), (11, 'unavailable')]:
+        client = GitHubClient(max_retries=0)
+        urls = []
+        row = {**issue(), 'user': {'id': 100}, 'comments': 2}
+        comments = [
+            {'id': 31, 'created_at': '2020-01-02T00:00:00Z',
+             'issue_url': 'https://api.github.com/repos/owner/repo/issues/1',
+             'user': {'id': 101, 'type': 'User'}},
+            {'id': 32, 'created_at': '2020-01-02T01:00:00Z',
+             'issue_url': 'https://api.github.com/repositories/10/issues/1',
+             'user': {'id': 100, 'type': 'User'}},
+        ]
+
+        def request(url, *, opener=None):
+            urls.append(url)
+            parsed = urlsplit(url)
+            if parsed.path == '/repos/owner/repo/issues':
+                return [row], {}
+            if parsed.path == '/repos/owner/repo/issues/events':
+                return [event()], {}
+            if parsed.path == '/repos/owner/repo/issues/comments':
+                next_url = urlunsplit((parsed.scheme, parsed.netloc,
+                    f'/repositories/{alias_id}/issues/comments', parsed.query + '&page=2', ''))
+                return [comments[0]], {'Link': f'<{next_url}>; rel="next"'}
+            if parsed.path == '/repositories/10/issues/comments':
+                return [comments[1]], {}
+            pytest.fail(f'unexpected request: {url}')
+
+        client._request_json = request
+        result = capture_issue_history(client, repo='owner/repo', run_id='run',
+            repository_detail={'id': 10, 'full_name': 'owner/repo'}, supported=True,
+            window_start=datetime(2020, 1, 1, tzinfo=timezone.utc),
+            window_end=datetime(2020, 2, 1, tzinfo=timezone.utc))
+        assert result['status'] == 'complete'
+        response = result['response_evidence']
+        assert response['status'] == expected_status
+        assert sum('/issues/comments' in url for url in urls) == (2 if alias_id == 10 else 1)
+        assert not any('/repositories/11/' in url for url in urls)
+        if alias_id == 10:
+            assert response['pages'] == 2
+            assert [item['id'] for item in response['comments']] == [31, 32]
+            assert response['comments'][0]['kind'] == 'user'
+            assert response['comments'][0]['author_id'] == 101

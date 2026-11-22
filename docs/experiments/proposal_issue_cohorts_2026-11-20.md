@@ -30,3 +30,9 @@
 浏览器加载构建 `index-CJvZMsZR.js`（SHA-256 `d3a464af7f38ace44515016c32d0a193ac7626cea518d10485ec3c28ea6769f3`）及 `index-BWg4hCBu.css`（SHA-256 `4166bae7dfb3f5c18183bb9096003db8ee3f6132779421e7fd5b9a12523bc4aa`）。保留早期服务未就绪及测试脚本自身触发画布提示的记录，最终在新目录复验。已有两份未提交计划和一份测试文件按哈希复核。
 
 真实仓库、跨平台评论语义、新原生 EXE、规模和模型研究有效性仍待验收。
+
+## 评论分页的实际调用回归
+
+2026-11-22 的离线演练经过原有 `GitHubClient` 分页校验。修复前，传入评论数字路径时在发出请求前报路径不可用，生命周期仍可汇总，首响原值为 `null`。早期评论夹具替换了分页层，因而没有触发此问题。修复后，评论使用同仓库数字路径继续读取下一页，原筛选参数和仓库绑定均须一致。定向回归覆盖同仓第 2 页及跨仓链接拒绝。[失败回执](../../build/acceptance/it22/rehearsal2/hexyl/result.json) · [分页回归日志](../../build/acceptance/it22/independent/issue-comment-pagination-test.log)
+
+同一演练使用构造的事件和评论。修复后原始采集、新月投影及固定基期分别得到当月关闭量 2、月末积压 1、30 天关闭率 0.5、平均首次响应 0.5 天。[修复后演练](../../build/acceptance/it22/rehearsal3/results.log)
