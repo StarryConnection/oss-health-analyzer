@@ -1,5 +1,19 @@
 # 修订版 Windows 候选包 · 2026-11-20
 
+## 571bcc3 Issue 关闭时间核对候选
+
+2026-11-22 从干净源码 `571bcc396657cdf6e54a3b4a22a5a98f7f610c4d` 构建。产品版本 `0.10.1`，构建编号 `plan61-20261122T145955Z-c5fee3a3`，EXE SHA-256 为 `ee9eabb027166565f8d800027d85d3fecbed3bfc4dfa715527a469817402ec75`。前端与打包各退出 `0`。包内的关闭时间校验函数与同一提交编译结果一致，评论分页路径得到核对，三个前端资源逐字节比对。构建保留既有 `pycparser.lextab` 和 `pycparser.yacctab` 隐藏导入提示。[候选程序](../../dist/windows-proposal-20261122-571bcc3/ProjectHealthStudio.exe) · [构建回执](../../build/acceptance/it22/package2-verified.json) · [完整日志](../../build/acceptance/it22/package2.log)
+
+干净源码完整后端 2,159 项通过、12 项按平台条件跳过，退出 `0`，保留两条依赖弃用提示。早期运行分别遇到测试脚本搜索路径和子进程编码问题。最终复验显式传入源码根、源码和辅助测试路径，在独立短路径目录启用 UTF-8 模式后通过。后端定向 58 项、前端 573 项通过。[完整后端](../../build/acceptance/it22/f2/results.log) · [前序运行](../../build/acceptance/it22/full2-final/results.log) · [后端定向](../../build/acceptance/it22/target2-final/results.log) · [前端回归](../../build/acceptance/it22/ui2-test.log)
+
+后台 Chrome 使用同一包内前端和对应源码，验证实际 Issue 原值、宽窄显示及 HTML 导出。此包的原生实体窗口、保存及重开待验。[浏览器回执](../../build/acceptance/it22/browser/retry-5/result.json) · [公开 GitHub 复验](proposal_issue_cohorts_2026-11-20.md#公开-github-仓库实测)
+
+## 58dbeee Issue 评论分页修复候选
+
+2026-11-22 从干净源码 `58dbeeed8fe566c7b6d3661a9cb18b2cb45d86ec` 构建。产品版本为 `0.10.1`，构建编号为 `plan61-20261122T095626Z-d4824d01`，EXE SHA-256 为 `bcb84957bb2b62cd77a5b36f0b32254d3045d714970e925714e9d561f92c1fd5`。核对了包内实际编译的评论分页路径及同次构建的三个网页资源。当前按用户选择进行后台核验，原生结果仍按下方实际执行过的版本记录。[修复候选](../../dist/windows-proposal-20261122-58dbeee/ProjectHealthStudio.exe) · [构建回执](../../build/acceptance/it22/package-verified.json)
+
+修复提交的后端完整回归 2,153 项通过，12 项因平台或符号链接权限跳过，两项既有依赖弃用提示已记录。前端 573 项通过。新版候选的实体窗口与文件对话框待验。[全量后端](../../build/acceptance/it22/full/results.log) · [前端结果](../../build/acceptance/it22/ui-test.log)
+
 ## 9dfc97c 逐月趋势候选
 
 2026-11-22，从独立干净源码 `9dfc97c2fae5b547c7cc12128bb8b716dc1e1fad` 构建 Windows 候选 `0.10.1`。构建编号为 `plan61-20261121T193549Z-8bd8c77e`，文件为 19,188,192 字节，SHA-256 为 `2fa443f470a296117e97243f6f47fa118563b7677af4ca62afbc4d28427c86a5`。构建器均退出 `0`。包内核对了 PR 合并月、逐月指定来源及评分指标上限模块，三个前端文件与同一次生产构建逐字节一致。构建日志保留两个 `pycparser` 隐藏导入提示。[候选程序](../../dist/windows-proposal-20261122-9dfc97c/ProjectHealthStudio.exe) · [构建身份](../../dist/windows-proposal-20261122-9dfc97c/ProjectHealthStudio.build-info.json) · [包内容核对](../../build/acceptance/pm22/package-final-verified.json)

@@ -1,5 +1,7 @@
 # 2026-11-22 合并月、逐月趋势与真实规模
 
+- `58dbeee` 修复同仓评论分页，`571bcc3` 修复可验证的关闭时间差异。`sharkdp/hexyl` 单月经 18 次公开匿名请求取得完整事件和评论证据，四项原值的正式链路和独立复算一致，ZIP、MySQL、后台 Chrome 的宽窄屏和 HTML 均通过。新 Windows 候选从干净 `571bcc3` 构建，包内内容校验通过。[真实复验](docs/experiments/proposal_issue_cohorts_2026-11-20.md#公开-github-仓库实测) · [候选包](docs/experiments/proposal_desktop_candidate_2026-11-20.md#571bcc3-issue-关闭时间核对候选)
+- `571bcc3` 独立干净源码的后端完整回归 2,159 项通过、12 项跳过，前端 573 项通过，均退出 `0`。已有两份计划、一份测试文件及旧 EXE 核对原哈希。[后端结果](build/acceptance/it22/f2/results.log) · [前端结果](build/acceptance/it22/ui2-test.log)
 - 2026-11-22 下午，`9dfc97c` 的独立 Windows 窗口实际导入三个月快照并显示趋势图，原快照身份及 15 个资料文件核验通过，两个进程退出 `0` 且端口释放。其余工作按用户选择转为后台，原生保存、重启重开继续待验。[原生回执](docs/experiments/proposal_desktop_candidate_2026-11-20.md#原生窗口与逐月快照导入)
 - 五仓的 109 个真实项目月复算了提交与发布的六项指标，654 个值一致。旧观测的提交覆盖缺口仍保留未知。[逐项回执](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#五仓提交与发布指标复算)
 - `hyperfine` 的公开合并月验证完成。10 月可见 77 条，平均 60.194887 天；创建窗口指标 60 条。完成真实采集、MySQL 原值读回、ZIP 迁移与 Edge 保存和导出。[采集及复验](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#按-utc-合并月复验公开-pr)

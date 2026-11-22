@@ -135,3 +135,5 @@
 ## 同仓同月独立盲评准备
 
 为五个工具仓库 2026-01 至 2026-10 制作 50 张候选盲评卡，每张含目标月与前三个月公开活动。评审包已逐文件核对，未包含软件分数、权重、等级或主持者配对资料。另存路径、来源摘要与配对清单。候选样本全部待填写，真人有效评价为 0。材料依据事后采集快照，旧正式研究的验证样本名单与门槛继续独立使用。[盲评材料 ZIP](../../build/acceptance/mi22/paired-review/独立盲评材料.zip) · [配对清单](../../build/acceptance/mi22/paired-review/host/pairing-manifest.json) · [核验回执](../../build/acceptance/mi22/paired-review/host/verification-receipt.json)
+
+用离线接收工具复核 50 张空白卡、冻结来源及五份固定基期结果。每张卡至少需要两名由主持者核实的独立参与者，有效共识须获合格答案的严格多数。保留缺人、分歧、平票及未知原因。实际零答复报告记录 0 份答复及 50 项待评价；另用五项合成回归检查门禁。收到符合资格的资料后可将人工共识与同仓同月的五维等级并列。不同量表的等级对照须先明确，才能据此计算准确率。[主持者接收说明](../../build/acceptance/it22/review/README.md) · [零答复回执](../../build/acceptance/it22/review/zero-report-verified.json) · [门禁验证](../../build/acceptance/it22/review/test-majority-log.txt)

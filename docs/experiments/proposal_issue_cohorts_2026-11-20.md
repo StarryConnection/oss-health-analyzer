@@ -29,10 +29,31 @@
 
 浏览器加载构建 `index-CJvZMsZR.js`（SHA-256 `d3a464af7f38ace44515016c32d0a193ac7626cea518d10485ec3c28ea6769f3`）及 `index-BWg4hCBu.css`（SHA-256 `4166bae7dfb3f5c18183bb9096003db8ee3f6132779421e7fd5b9a12523bc4aa`）。保留早期服务未就绪及测试脚本自身触发画布提示的记录，最终在新目录复验。已有两份未提交计划和一份测试文件按哈希复核。
 
-真实仓库、跨平台评论语义、新原生 EXE、规模和模型研究有效性仍待验收。
+上述回归使用合成数据。公开仓库的现场复验见下节。跨平台评论语义、新原生 EXE、更大规模和模型研究有效性仍待验收。
 
 ## 评论分页的实际调用回归
 
 2026-11-22 的离线演练经过原有 `GitHubClient` 分页校验。修复前，传入评论数字路径时在发出请求前报路径不可用，生命周期仍可汇总，首响原值为 `null`。早期评论夹具替换了分页层，因而没有触发此问题。修复后，评论使用同仓库数字路径继续读取下一页，原筛选参数和仓库绑定均须一致。定向回归覆盖同仓第 2 页及跨仓链接拒绝。[失败回执](../../build/acceptance/it22/rehearsal2/hexyl/result.json) · [分页回归日志](../../build/acceptance/it22/independent/issue-comment-pagination-test.log)
 
 同一演练使用构造的事件和评论。修复后原始采集、新月投影及固定基期分别得到当月关闭量 2、月末积压 1、30 天关闭率 0.5、平均首次响应 0.5 天。[修复后演练](../../build/acceptance/it22/rehearsal3/results.log)
+
+## 公开 GitHub 仓库实测
+
+2026-11-22 首次试采将每种资源限制为 6 页，事件接口第 6 页仍有后续页，系统保留 `capture_limit`。改在 2026-02 单月以 16 页为上限，读取 13 页事件后发现 7 个已关闭 Issue 的事件时间比列表关闭时间晚恰好 1 秒。状态一致，两个时间同在一个 UTC 月且位于 30 天观察边界的同一侧。原规则在这种情况下判为 `history_unverifiable`。[分页受限回执](../../build/acceptance/it22/real/hexyl/result.json) · [时间差诊断](../../build/acceptance/it22/real/hexyl-feb/diagnosis.json) · [修复前月度读回](../../build/acceptance/it22/real/hexyl-feb/result.json)
+
+`571bcc3` 保留事件时间作为计算依据，只在上述两个归属条件同时成立时接纳事件晚 1 秒的记录。事件早于列表、差异超过 1 秒、跨 UTC 月或恰好越过排他观察截止线的用例均保留未知。两个原始时间均保存在证据中。GitHub 分别提供 Issue 的 `closed_at` 和事件的 `created_at`。本规则来源于该仓库的观测。[Issue 字段](https://docs.github.com/en/rest/issues/issues#list-repository-issues) · [事件字段](https://docs.github.com/en/rest/issues/events#list-issue-events-for-a-repository) · [修复回归](../../build/acceptance/it22/target2-final/results.log)
+
+修复后复用同仓同窗、校验和一致的五个普通资源文件。另做 18 次 GitHub 匿名只读请求，均返回 200，取回仓库标识、3 页 Issue 列表、13 页事件及 1 页评论。去除 PR 后有 126 个 Issue，1211 条原始事件中的 504 条与 Issue 有关，其中 122 条是关闭或重开。仓库评论接口共返回 19 条，结合 Issue 范围和评论计数核对首响样本。2026-02 队列有 3 个新增，30 天内关闭 1 个，有 2 个可核实的首响样本，另 1 个在观察期内无响应。没有未知或待期满样本。[请求及链路回执](../../build/acceptance/it22/real/hexyl-reconciled/result.json) · [独立复算](../../build/acceptance/it22/independent/hexyl-recomputed.json)
+
+| `sharkdp/hexyl`，2026-02 UTC | 原值 |
+| --- | ---: |
+| 当月关闭量 | 3 个 |
+| 月末积压 | 18 个 |
+| 当月新增 Issue 的 30 天关闭率 | 1/3，约 33.33% |
+| 平均首次响应 | 1.628732638888889 天 |
+
+正式采集、标准化、月投影、固定基期结果和独立复算的四项原值一致。5 个成果文件经 ZIP 恢复后逐字节一致。临时 MySQL `8.4.11` 读回相同四项值、来源、队列和原始 Issue 文件，重复导入返回 `unchanged`。临时容器退出且端口可重新绑定。[ZIP 往返回执](../../build/acceptance/it22/zip/result.json) · [MySQL 读回与释放](../../build/acceptance/it22/db/result.json)
+
+实际无界面 Chrome 用 `571bcc3` 包内前端和同一源码服务运行固定基期功能，核对接口原值、宽屏和 390 像素页面。导出 HTML 后核对仓库运行编号、月份以及四项指标和样本数。浏览器退出 `0`，本地服务关闭且端口已释放，来源文件摘要不变。早期 Edge 启动因 Windows 用户目录错误退出，转用独立临时配置的 Chrome 完成复验。[宽屏](../../build/acceptance/it22/browser/retry-5/wide.png) · [窄屏](../../build/acceptance/it22/browser/retry-5/narrow.png) · [HTML](../../build/acceptance/it22/browser/retry-5/report.html) · [HTML 核对](../../build/acceptance/it22/browser/retry-5/report-readback.json) · [关闭回执](../../build/acceptance/it22/browser/retry-5/result.json) · [Edge 首轮日志](../../build/acceptance/it22/browser/logs/browser.log)
+
+该次验证覆盖一个公开仓库的一个完整自然月和采集时可见的记录。30 天仍为探索口径。更大规模、历史删除、不可见评论与独立模型评估另有待验条件。

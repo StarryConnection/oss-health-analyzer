@@ -6,14 +6,14 @@
 
 | 差距 | 当前状态 | 完成条件与验证 |
 | --- | --- | --- |
-| 五维指标与来源 | 五仓 109 个真实项目月的提交与发布六项指标已逐项复算。UTC 合并月 PR 指标通过真实单月 MySQL、ZIP 和 Edge 复验。公开 GitHub 仓库可选 Issue 月关闭量、月末积压、30 天关闭率及平均首次响应。正式跨运行趋势已接通。[提交与发布](../experiments/proposal_real_cohort_pilot_2026-11-21.md#五仓提交与发布指标复算) · [PR 复验](../experiments/proposal_real_cohort_pilot_2026-11-21.md#按-utc-合并月复验公开-pr) | 取得真实 Issue 生命周期和响应证据，继续核验上游覆盖及模型表现。 |
+| 五维指标与来源 | 五仓 109 个真实项目月的提交与发布六项指标已逐项复算。UTC 合并月 PR 指标通过真实单月 MySQL、ZIP 和 Edge 复验。真实 `sharkdp/hexyl` 单月四项 Issue 指标通过独立复算、ZIP、MySQL 及后台 Chrome 复验。[提交与发布](../experiments/proposal_real_cohort_pilot_2026-11-21.md#五仓提交与发布指标复算) · [PR 复验](../experiments/proposal_real_cohort_pilot_2026-11-21.md#按-utc-合并月复验公开-pr) · [Issue 复验](../experiments/proposal_issue_cohorts_2026-11-20.md#公开-github-仓库实测) | 继续核验更多仓库的上游覆盖及模型表现。 |
 | 月度五维评分留存 | 五仓真实评分通过本地文件和临时 MySQL 按月保存、查询及重开。Edge 通过数据库写入失败、重试及仅数据库读回。旧库兼容、跨月与工作区隔离已复验，Windows 候选 `087d69d` 已构建。[实库复验](../experiments/proposal_batch_ui_2026-11-06.md#mysql-月度批次实库复验) · [候选包](../experiments/proposal_desktop_candidate_2026-11-20.md#087d69d-月度评分留存候选) | 完成新版 Windows 实机验收。 |
 | 采集中断恢复 | 匿名公开 GitHub 五类资源各自经真实进程中断并从第 2 页恢复。旧版仅提交页成果可读。隔离浏览器验证了任务向导与任务中心，`d30026d` 原生验证了接续真实 Release 第 2 页。[复验记录](../experiments/github_page_resume_tasks_2026-11-17.md#2026-11-21-五类资源连续恢复复验) | 原生从首轮开始运行再中断、其余资源在原生端的恢复、不同仓库场景和真实完整覆盖继续验收。远端分页漂移保留未知。 |
 | 分层与按月存储 | 20 仓、24 月、194,000 条混合合成记录入库，480 个仓库月及 4,360 份文件逐字节核对。五仓真实历史首次入库后，三仓分两轮并发追加、读回并核对既有月份。[全月份验收](../experiments/proposal_mysql_monthly_storage_2026-11-19.md#2026-11-21-全月份读回) · [真实多轮实测](../experiments/proposal_real_cohort_pilot_2026-11-21.md#五仓历史与两轮真实增量) | 在更大、活动分布更多样的真实输入上核对负载和持续增量。 |
 | 趋势及解释 | 固定历史基期支持单运行、单项目按月指定多个运行及 2–20 个项目的比较。三仓逐月复算和 Edge 快照、HTML 已通过。五仓回溯试点得 50 个目标分，其中 10 个带补零标记。另在截止前冻结 105 个历史仓库月的前瞻基期。[逐月复验](../experiments/proposal_real_cohort_pilot_2026-11-21.md#三仓跨运行逐月趋势) · [前瞻基期](../experiments/proposal_real_cohort_pilot_2026-11-21.md#截止前冻结的后续基期) | 核验趋势和解释的研究有效性及新包原生操作。前瞻基期的首个目标月为 2026-12，目前没有目标结果。 |
 | 页面与导出 | `2b9a401` 实机通过双仓真实资料迁移、重开和 HTML 保存。`9dfc97c` 原生窗口完成三个真实月份的快照导入、图表显示和目标工作区结果复算，进程正常退出并释放端口。[前序迁移](../experiments/proposal_trend_transfer_2026-11-20.md#2026-11-22-公开仓库资料原生迁移) · [当前原生验收](../experiments/proposal_desktop_candidate_2026-11-20.md#原生窗口与逐月快照导入) | 当前版本原生保存及重启后重开待验。 |
-| 研究与论文证据 | 旧资料库 7 仓、15 次运行共 230 个运行月的覆盖仍未知。五仓有 2 个月可做同批权重敏感性比较，50 个固定基期项目月已逐项复算。已为同仓同月配对准备 50 张含三个月背景的空白盲评卡。[实算记录](../experiments/proposal_real_cohort_pilot_2026-11-21.md) · [盲评材料](../experiments/proposal_real_cohort_pilot_2026-11-21.md#同仓同月独立盲评准备) | 取得真实自愿且独立的评价并配对，按实际样本及范围解释分歧。 |
-| 规模、性能与交付 | 已实测真实单仓的在线采集，也已复验五仓历史和三仓双轮增量。五仓历史离线重放 1.310 秒，首次串行入库 56.575 秒。新 Windows 候选 `9dfc97c` 已构建并核对包内页面。[规模与耗时](../experiments/proposal_real_cohort_pilot_2026-11-21.md#五仓历史与两轮真实增量) · [候选验收](../experiments/proposal_desktop_candidate_2026-11-20.md#9dfc97c-逐月趋势候选) | 继续核验更大真实规模的在线时间及当前候选完整实机流程。开题的 20 仓、24 月和约 20 万条是容量估算。 |
+| 研究与论文证据 | 旧资料库 7 仓、15 次运行共 230 个运行月的覆盖仍未知。五仓有 2 个月可做同批权重敏感性比较，50 个固定基期项目月已逐项复算。50 张盲评卡及离线接收校验已准备，实际有效答复为 0。[实算与盲评材料](../experiments/proposal_real_cohort_pilot_2026-11-21.md#同仓同月独立盲评准备) | 取得真实自愿且独立的评价并配对，明确等级对应规则，并按实际样本解释分歧。 |
+| 规模、性能与交付 | 合成 20 仓、各 24 月和 194,000 条记录的清洗、指标及本地投影实测 180.96 秒。五仓真实历史首次串行入库 56.575 秒，真实三仓双轮并发追加及读回分别为 18.233、7.106 秒。新 Windows 候选 `571bcc3` 已构建并核对包内模块和页面资源。[合成规模](../experiments/proposal_local_scale_2026-11-20.md#2026-11-21-五类混合记录复验) · [真实分段耗时](../experiments/proposal_real_cohort_pilot_2026-11-21.md#五仓历史与两轮真实增量) · [候选验收](../experiments/proposal_desktop_candidate_2026-11-20.md#571bcc3-issue-关闭时间核对候选) | 修订稿估算 20 仓各 24 月、约 20 万条的全量采集为 2–4 小时，处理约 5 分钟，月度增量不超过 1 分钟。更大真实负载的在线端到端耗时及当前候选完整实机流程待验。 |
 
 GH Archive 完整月份、三层 Parquet、Spark local/DuckDB 属修订稿中的条件扩展；不将其扩大成无条件的第一版实现要求。报告未给出的下降快慢阈值、子项聚合及历史样本来源须先研究并明确，不能虚构结论。
 
@@ -123,9 +123,9 @@ GH Archive 完整月份、三层 Parquet、Spark local/DuckDB 属修订稿中的
 
 ## Issue 维护效率
 
-可见 Issue 的月关闭量、月末积压、首次响应与 30 天关闭率均通过合成采集链、实际浏览器与隔离 MySQL 验收。真实仓库与研究口径待验证。[月关闭量与积压](../experiments/proposal_issue_maintenance_2026-11-20.md) · [首次响应与关闭率](../experiments/proposal_issue_cohorts_2026-11-20.md) · [阶段计划](proposal_issue_maintenance_2026-11-20.md)
+可见 Issue 的月关闭量、月末积压、首次响应与 30 天关闭率均通过合成采集链、实际浏览器与隔离 MySQL 验收。公开 GitHub 单仓单月现已完成在线采集、独立复算及存储读回。研究口径和更大规模继续验收。[月关闭量与积压](../experiments/proposal_issue_maintenance_2026-11-20.md) · [首次响应与关闭率](../experiments/proposal_issue_cohorts_2026-11-20.md) · [阶段计划](proposal_issue_maintenance_2026-11-20.md)
 
-真实试点优先用已授权的 `sharkdp/hexyl`，复用时间窗口相同的五类公开资源，额外读取 Issues、事件和评论。重点核对已达到 30 天观察期的 2026-02，单独保留无样本、不可核对与已观察零值。额外请求受匿名额度和分页上限约束。独立复算只使用与计算相关的公开字段，正文和账号名不进入复验材料。
+真实试点用 `sharkdp/hexyl`，复用时间窗口相同的五类公开资源，额外读取 Issues、事件和评论。2026-02 四项原值分别为 3、18、1/3 和 1.628732638888889 天。分页超限保留未知，真实旧快照的 1 秒关闭差异仅在同一月和同一观察区间内接纳。独立复算使用计算所需的公开字段，不存正文和账号名。[真实请求、修复和读回](../experiments/proposal_issue_cohorts_2026-11-20.md#公开-github-仓库实测)
 
 ## 提交间隔与贡献者变化（已接入合成验收）
 

@@ -1,6 +1,6 @@
 # 2026-11-22 修订版开题对齐续做
 
-当日下午，当前 Windows 候选的实际快照导入、图表、复算与退出通过。现按用户选择仅做后台验收，原生保存和应用重启后重开继续待验。真实提交和发布的六项指标已核对五仓 109 个月，下一项在有额度时核对 Issue 的关闭、积压和首次响应证据。[原生及回执](docs/experiments/proposal_desktop_candidate_2026-11-20.md#原生窗口与逐月快照导入) · [真实指标](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#五仓提交与发布指标复算)
+`9dfc97c` Windows 候选的实际快照导入、图表、复算与退出通过。现按用户选择仅做后台验收，原生保存和应用重启后重开继续待验。真实提交和发布的六项指标已核对五仓 109 个月。`571bcc3` 修复真实 GitHub 关闭时间的边界核对，公开仓库单月四项 Issue 指标已通过独立复算、ZIP 和 MySQL 读回。继续当前计划的原生操作、规模和独立评价验收。[原生及回执](docs/experiments/proposal_desktop_candidate_2026-11-20.md#原生窗口与逐月快照导入) · [提交与发布](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#五仓提交与发布指标复算) · [Issue 实测](docs/experiments/proposal_issue_cohorts_2026-11-20.md#公开-github-仓库实测)
 已有计划继续实施。`a7600cf` 完成公开 PR 合并月口径，`ee667ba` 统一五维指标上限，`9dfc97c` 完成跨运行逐月趋势的命令、受保护接口、页面及快照。五仓历史和三仓两轮增量通过独立实库复验。当前候选已构建并核对包内页面。继续完成当前候选原生操作、更大真实联网负载以及独立评议。[最新对齐表](docs/plans/proposal_remaining_alignment_2026-11-06.md) · [真实逐月复验](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#三仓跨运行逐月趋势) · [候选程序](docs/experiments/proposal_desktop_candidate_2026-11-20.md#9dfc97c-逐月趋势候选)
 
 月度五维评分已通过本地及临时 MySQL 留存复验。覆盖五仓评分、故障回退、重复写入、跨月和旧库兼容。保留同一月度库中的原三层结果。面向修订稿的当前阶段继续，优先补真实月度追加耗时、新版 Windows 实机和模型独立评价。[对齐总表](docs/plans/proposal_remaining_alignment_2026-11-06.md) · [实库回执](docs/experiments/proposal_batch_ui_2026-11-06.md#mysql-月度批次实库复验)

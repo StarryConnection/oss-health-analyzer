@@ -20,4 +20,4 @@
 
 浏览器加载的前端文件为 `index-CN-vtcn6.js` 和 `index-2L71ppir.css`，构建和验收副本的 SHA-256 一致。保留 Vite 的现有包体积警告。工作区原有两份计划与一份测试文件已按哈希复核。[构建身份](../../build/acceptance/ih20/web4/ui-hashes.json)
 
-真实 GitHub 仓库、Gitee、GitLab、新原生 EXE、规模及实际研究有效性待验。平均首次响应时间与关闭率继续按阶段计划实施。
+2026-11-22，在公开 GitHub 仓库 `sharkdp/hexyl` 的 2026-02 月读到 3 个关闭和 18 个积压，独立复算、资料 ZIP 和 MySQL 读回一致。从完整事件中识别出的关闭时间一秒差异已修复，并添加跨月及跨观察期拒绝用例。首响和 30 天关闭率的同源结果一并留档。Gitee、GitLab 的扩展口径、新原生 EXE、更大规模及研究有效性仍待验。[公开 GitHub 复验](proposal_issue_cohorts_2026-11-20.md#公开-github-仓库实测)
