@@ -1,5 +1,7 @@
 # 2026-11-22 合并月、逐月趋势与真实规模
 
+- 2026-11-22 下午，`9dfc97c` 的独立 Windows 窗口实际导入三个月快照并显示趋势图，原快照身份及 15 个资料文件核验通过，两个进程退出 `0` 且端口释放。其余工作按用户选择转为后台，原生保存、重启重开继续待验。[原生回执](docs/experiments/proposal_desktop_candidate_2026-11-20.md#原生窗口与逐月快照导入)
+- 五仓的 109 个真实项目月复算了提交与发布的六项指标，654 个值一致。旧观测的提交覆盖缺口仍保留未知。[逐项回执](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#五仓提交与发布指标复算)
 - `hyperfine` 的公开合并月验证完成。10 月可见 77 条，平均 60.194887 天；创建窗口指标 60 条。完成真实采集、MySQL 原值读回、ZIP 迁移与 Edge 保存和导出。[采集及复验](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#按-utc-合并月复验公开-pr)
 - 正式逐月入口通过三仓实际成果复算，Edge 用 `hyperfine` 三个月通过来源选择、缺失显示、快照重开及实际 HTML 下载。缺任一来源时按保存结果展示并停用导出。候选 `9dfc97c` 包内网页在同源后端再次通过。[逐月验收](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#三仓跨运行逐月趋势) · [候选](docs/experiments/proposal_desktop_candidate_2026-11-20.md#9dfc97c-逐月趋势候选)
 - 五仓真实 21–22 月历史首次实库导入耗时 56.575 秒。三仓分别在两个目标月并发追加并成功读回，耗时 18.233 秒和 7.106 秒。11 个已有真实运行离线重放成功。[复验](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#五仓历史与两轮真实增量)
