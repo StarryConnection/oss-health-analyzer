@@ -1,5 +1,7 @@
 # 2026-11-22 修订版开题对齐续做
 
+已有计划继续实施。`a7600cf` 完成公开 PR 合并月口径，`ee667ba` 统一五维指标上限，`9dfc97c` 完成跨运行逐月趋势的命令、受保护接口、页面及快照。五仓历史和三仓两轮增量通过独立实库复验。当前候选已构建并核对包内页面。继续完成当前候选原生操作、更大真实联网负载以及独立评议。[最新对齐表](docs/plans/proposal_remaining_alignment_2026-11-06.md) · [真实逐月复验](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#三仓跨运行逐月趋势) · [候选程序](docs/experiments/proposal_desktop_candidate_2026-11-20.md#9dfc97c-逐月趋势候选)
+
 月度五维评分已通过本地及临时 MySQL 留存复验。覆盖五仓评分、故障回退、重复写入、跨月和旧库兼容。保留同一月度库中的原三层结果。面向修订稿的当前阶段继续，优先补真实月度追加耗时、新版 Windows 实机和模型独立评价。[对齐总表](docs/plans/proposal_remaining_alignment_2026-11-06.md) · [实库回执](docs/experiments/proposal_batch_ui_2026-11-06.md#mysql-月度批次实库复验)
 
 首个真实单仓追加已完成。19 次匿名请求采集相邻的历史 21 月及新增 1 月；追加到本地月投影 12.699 秒，另测 MySQL 追加 2.677 秒。Windows 候选已从 `087d69d` 构建。多仓规模、不同资源的 Windows 原生在线中断与当前包使用、同仓同月的独立评价仍在对齐范围。[单仓实测](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#真实单仓月度追加与复算) · [Windows 候选](docs/experiments/proposal_desktop_candidate_2026-11-20.md#087d69d-月度评分留存候选)

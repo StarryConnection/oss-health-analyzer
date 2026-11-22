@@ -1,6 +1,14 @@
 # 修订版 Windows 候选包 · 2026-11-20
 
-## 当前候选
+## 9dfc97c 逐月趋势候选
+
+2026-11-22，从独立干净源码 `9dfc97c2fae5b547c7cc12128bb8b716dc1e1fad` 构建 Windows 候选 `0.10.1`。构建编号为 `plan61-20261121T193549Z-8bd8c77e`，文件为 19,188,192 字节，SHA-256 为 `2fa443f470a296117e97243f6f47fa118563b7677af4ca62afbc4d28427c86a5`。构建器均退出 `0`。包内核对了 PR 合并月、逐月指定来源及评分指标上限模块，三个前端文件与同一次生产构建逐字节一致。构建日志保留两个 `pycparser` 隐藏导入提示。[候选程序](../../dist/windows-proposal-20261122-9dfc97c/ProjectHealthStudio.exe) · [构建身份](../../dist/windows-proposal-20261122-9dfc97c/ProjectHealthStudio.build-info.json) · [包内容核对](../../build/acceptance/pm22/package-final-verified.json)
+
+使用包内前端资源和同一来源提交的本机服务，在 Edge 打开真实资料副本。逐月选择、窗口证据、宽窄页面、快照保存与重开、实际 HTML 下载均通过。来源缺失期间快照核验失败并停用导出，恢复同一来源后可通过核验。浏览器退出 `0`，服务关闭，端口释放，13 个原文件摘要一致。候选 EXE 的实际原生窗口与保存对话框待验。[包内页面回执](../../build/acceptance/pm22/pack-ui-final/result.json) · [窄屏截图](../../build/acceptance/pm22/pack-ui-final/02-october-source-narrow.png)
+
+同一提交的完整后端回归 2,152 项通过，12 项按系统平台或符号链接权限跳过，退出 `0`。前端 573 项通过。前序全量回归曾发现新增指标的数量上限未统一，三个相关失败在 `ee667ba` 修复后通过。最终构建包含该提交。[最终后端回执](../../build/acceptance/pm22/full2/results.log) · [前端回执](../../build/acceptance/pm22/tu2/test.log)
+
+## 前序候选
 
 ### 2b9a401 候选
 

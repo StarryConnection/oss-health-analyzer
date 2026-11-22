@@ -1,3 +1,10 @@
+# 2026-11-22 合并月、逐月趋势与真实规模
+
+- `hyperfine` 的公开合并月验证完成。10 月可见 77 条，平均 60.194887 天；创建窗口指标 60 条。完成真实采集、MySQL 原值读回、ZIP 迁移与 Edge 保存和导出。[采集及复验](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#按-utc-合并月复验公开-pr)
+- 正式逐月入口通过三仓实际成果复算，Edge 用 `hyperfine` 三个月通过来源选择、缺失显示、快照重开及实际 HTML 下载。缺任一来源时按保存结果展示并停用导出。候选 `9dfc97c` 包内网页在同源后端再次通过。[逐月验收](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#三仓跨运行逐月趋势) · [候选](docs/experiments/proposal_desktop_candidate_2026-11-20.md#9dfc97c-逐月趋势候选)
+- 五仓真实 21–22 月历史首次实库导入耗时 56.575 秒。三仓分别在两个目标月并发追加并成功读回，耗时 18.233 秒和 7.106 秒。11 个已有真实运行离线重放成功。[复验](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#五仓历史与两轮真实增量)
+- 候选 `9dfc97c` 完整后端回归 2,152 项通过，12 项按平台或权限跳过。前端 573 项通过。Windows 原生操作与独立人评待验。[完整结果](build/acceptance/pm22/full2/results.log)
+
 # 2026-11-17：GitHub 部分页续传合成链路
 
 - 显式 v2 生产、页证据、规范化、月指标与资料库链路已在合成数据下联通；五资源均 incomplete，指标保留 null。资料库原只允许 Gitee/GitLab v2，新增有严格部分页来源与五资源门禁的 GitHub v2 支持，备份恢复保留摘要与未知值。
