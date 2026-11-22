@@ -54,7 +54,7 @@ def test_compare_rejects_duplicates_and_missing_coverage(tmp_path, monkeypatch):
     assert client.post(URL, json=bad, headers=headers()).status_code == 400
 
 
-@pytest.mark.parametrize("metric", ["commit_count", "commit_mean_interval_days", "commit_author_retention_rate"])
+@pytest.mark.parametrize("metric", ["commit_count", "commit_mean_interval_days", "commit_author_retention_rate", "active_contributor_count"])
 def test_compare_rejects_mixed_and_unknown_commit_time(tmp_path, monkeypatch, metric):
     monkeypatch.setenv("API_DATA_BACKEND", "files")
     selections = []
@@ -63,6 +63,8 @@ def test_compare_rejects_mixed_and_unknown_commit_time(tmp_path, monkeypatch, me
         selections.append({"project_id": str(number), "schema_version": 2, "repository_id": identity["repository_id"], "run_id": run.name})
     client, _, workspace = client_for(tmp_path)
     body = request(workspace); body.pop("project"); body["projects"] = selections
+    for values in body["dimensions"].values():
+        values[0]["metric"] = "issue_opened_count"
     body["dimensions"]["DA"][0]["metric"] = metric
     path = run / "summary.json"
     summary = json.loads(path.read_text(encoding="utf-8"))
@@ -92,15 +94,15 @@ def test_compare_release_basis_mismatch_and_missing_evidence(tmp_path, monkeypat
         values[0]["metric"] = "days_since_latest_release"
     bases = {"a": "published_at", "b": "released_at"}
 
-    def evaluate(item, _root):
+    def evaluate(item, _root, _history):
         project = item.project
         basis = bases[project.project_id]
         return {"project_id": project.project_id, "result": {"source": {
             "repo": f"{project.owner}/{project.repo}", "repository_identity": None,
             "release_timing": {"basis": basis} if basis else None,
-        }}}
+        }}}, None
 
-    monkeypatch.setattr(api, "_evaluate_in_workspace", evaluate)
+    monkeypatch.setattr(api, "_read_in_workspace", evaluate)
     assert client.post(URL, json=body, headers=headers()).status_code == 400
     bases["b"] = None
     assert client.post(URL, json=body, headers=headers()).status_code == 200

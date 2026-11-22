@@ -7,7 +7,7 @@ import pytest
 
 from project_health.analytics import proposal_history_basis
 from project_health.analytics.proposal_ahp import DIMENSIONS
-from project_health.analytics.proposal_curated_trend import evaluate_curated_trend
+from project_health.analytics.proposal_curated_trend import evaluate_curated_trend, read_curated_trend
 from project_health.analytics.proposal_history_basis import build_history_basis, evaluate_trend_with_history
 from project_health.analytics.proposal_normalization import fit_historical_metric
 from project_health.cli import main
@@ -117,12 +117,12 @@ def test_refuses_changed_basis_and_source_change_during_scoring(tmp_path, monkey
     captured = build_history_basis(capture)
 
     def mutate_source(*args):
-        result = evaluate_curated_trend(*args)
+        result = read_curated_trend(*args)
         source = activity / "summary.json"
         source.write_bytes(source.read_bytes() + b" ")
         return result
 
-    monkeypatch.setattr(proposal_history_basis, "evaluate_curated_trend", mutate_source)
+    monkeypatch.setattr(proposal_history_basis, "read_curated_trend", mutate_source)
     with pytest.raises(ValueError, match="source changed"):
         evaluate_trend_with_history(activity, _trend("2026-03", "2026-04"), capture, captured["sha256"])
 
@@ -142,6 +142,29 @@ def test_commit_time_basis_is_compared_for_history_and_scored_run(tmp_path):
     basis = build_history_basis(history)
     with pytest.raises(ValueError, match="scored and historical commit time basis mismatch"):
         evaluate_trend_with_history(platform, _trend(), history, basis["sha256"])
+
+
+def test_contributor_history_checks_single_run_commit_time_basis(tmp_path):
+    legacy = _legacy_run(tmp_path, "example/project", january=2)
+    other = _legacy_run(tmp_path, "example/other")
+    platform, _ = _make_v2_run(tmp_path, platform="gitee", instance_url="https://gitee.com", remote_id=42)
+    path = platform / "summary.json"
+    summary = json.loads(path.read_bytes())
+    summary["source"]["commit_time_basis"] = "committed_at"
+    summary["source"]["resources"]["commits"]["collection"]["time_field"] = "commit.committer.date"
+    path.write_text(json.dumps(summary), encoding="utf-8")
+    history = _history([_selection(legacy, "2025-01"), _selection(other, "2025-01")])
+    for items in history["dimensions"].values():
+        items[0]["metric"] = "active_contributor_count"
+    basis = build_history_basis(history)
+    result = evaluate_trend_with_history(legacy, _trend(), history, basis["sha256"])
+    assert "contributor_commit_time_basis" not in result["source"]
+
+    with pytest.raises(ValueError, match="scored and historical contributor commit time basis mismatch"):
+        evaluate_trend_with_history(platform, _trend(), history, basis["sha256"])
+    history["runs"][1] = _selection(platform, "2025-01")
+    with pytest.raises(ValueError, match="historical contributor commit time basis mismatch"):
+        build_history_basis(history)
 
 
 def test_constant_or_negative_calibration_preserves_quality():

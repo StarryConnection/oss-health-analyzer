@@ -17,7 +17,7 @@ from .proposal_cli import _unique_object
 from .proposal_curated import _METRICS
 from .proposal_curated_trend import (
     MANUAL_BASELINE_LIMITATION, MANUAL_CUTOFF_LIMITATION, MANUAL_TIME_BASIS_LIMITATION,
-    CuratedObservations, evaluate_curated_trend, read_curated_observations,
+    CuratedObservations, read_curated_observations, read_curated_trend,
 )
 from .proposal_fixed_trend import _month
 from .proposal_normalization import fit_historical_metric
@@ -128,6 +128,10 @@ def read_history_basis(config: Mapping) -> tuple[dict, list[CuratedObservations]
         raise ValueError("at least two historical repository months are required")
     if len(commit_bases) > 1 or len(release_bases) > 1:
         raise ValueError("historical time basis mismatch")
+    if "active_contributor_count" in metrics:
+        contributor_bases = {snapshot.contributor_commit_time_basis for snapshot in snapshots}
+        if len(contributor_bases) != 1 or None in contributor_bases:
+            raise ValueError("historical contributor commit time basis mismatch")
 
     sources = [item[1] for item in sorted(keyed_sources, key=lambda item: item[0])]
     samples = [period["observations"] for source in sources for period in source["periods"]]
@@ -179,16 +183,16 @@ def evaluate_trend_on_history_basis(
     """Apply one fitted basis and verify that the target uses the same time conventions."""
     if _month(basis["baseline_end"]) >= _month(trend_config["start_period"]):
         raise ValueError("historical basis must end before the first scored month")
-    result = evaluate_curated_trend(run, {**trend_config, **history_trend_parameters(basis)})
+    result, contributor_basis = read_curated_trend(run, {**trend_config, **history_trend_parameters(basis)})
     source = result["source"]
     if source.get("commit_time_basis") != basis["commit_time_basis"]:
         raise ValueError("scored and historical commit time basis mismatch")
-    contributor_basis = source.get("contributor_commit_time_basis")
-    if contributor_basis is not None:
+    if "active_contributor_count" in basis["metric_evidence"]:
         historical_bases = {snapshot.contributor_commit_time_basis for snapshot in history_observations}
-        if historical_bases != {contributor_basis}:
+        if contributor_basis is None or historical_bases != {contributor_basis}:
             raise ValueError("scored and historical contributor commit time basis mismatch")
-        source["historical_contributor_commit_time_basis"] = contributor_basis
+        if "contributor_commit_time_basis" in source:
+            source["historical_contributor_commit_time_basis"] = contributor_basis
     timing = source.get("release_timing")
     release_basis = source.get("release_time_basis") if source.get("mode") == "monthly_runs" else (timing["basis"] if timing is not None else None)
     if release_basis is not None and basis["release_time_basis"] is not None and release_basis != basis["release_time_basis"]:

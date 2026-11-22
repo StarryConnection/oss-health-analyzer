@@ -140,6 +140,7 @@ def build_proposal_batch(
     uses_commit_activity = bool(chosen_metrics & COMMIT_ACTIVITY_METRICS)
     uses_pr_merge = bool(chosen_metrics & PR_MERGE_METRICS)
     uses_commits = bool(chosen_metrics & COMMIT_METRICS)
+    uses_contributors = "active_contributor_count" in chosen_metrics
     common_commit_basis = None
     common_release_basis = None
     sources = {}
@@ -183,7 +184,7 @@ def build_proposal_batch(
         selected = [row for row in rows if row["period"] == period]
         if len(matches) != 1 or matches[0]["status"] != "full" or not matches[0]["has_metrics"] or len(selected) != 1:
             raise ProposalCuratedError("selected month lacks full validated coverage")
-        if uses_commits:
+        if uses_commits or uses_contributors:
             basis = _commit_time_basis(summary)
             if common_commit_basis is not None and basis != common_commit_basis:
                 raise ProposalCuratedError("commit time basis mismatch")

@@ -148,6 +148,13 @@ def read_curated_observations(
 
 
 def evaluate_curated_trend(run: Path | Mapping[str, Path], data: Mapping[str, Any]) -> dict[str, Any]:
+    return read_curated_trend(run, data)[0]
+
+
+def read_curated_trend(
+    run: Path | Mapping[str, Path], data: Mapping[str, Any],
+) -> tuple[dict[str, Any], str | None]:
+    """Return the result and contributor time evidence for callers comparing runs."""
     required = {"start_period", "end_period", "baseline_id", "baseline_end", "baseline_source",
                 "dimensions", "allow_imputed", "stable_threshold", "fast_decline_threshold"}
     if not isinstance(data, Mapping) or set(data) != required or not isinstance(run, (Path, Mapping)):
@@ -219,7 +226,7 @@ def evaluate_curated_trend(run: Path | Mapping[str, Path], data: Mapping[str, An
     result["limitations"].extend(["Curated source rechecks cannot provide an atomic snapshot or detect change-and-restore races.",
                                   "Full recorded coverage does not prove complete collection or metric validity.",
                                   MANUAL_CUTOFF_LIMITATION])
-    return result
+    return result, curated.contributor_commit_time_basis
 
 
 def export_curated_trend(run: Path, config: Path) -> int:

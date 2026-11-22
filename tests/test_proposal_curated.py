@@ -46,6 +46,25 @@ def test_valid_read_only_batch_and_cli_contract(tmp_path: Path):
     assert before == {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for run in (a, b) for p in run.iterdir() if p.is_file()}
 
 
+def test_contributor_comparison_requires_matching_commit_time(tmp_path):
+    legacy = _make_v1_run(tmp_path, repo="example/a")
+    add_source(legacy)
+    platform, _ = _make_v2_run(tmp_path, platform="gitee", instance_url="https://gitee.com", remote_id=123)
+    dimensions = selections()
+    dimensions["DA"]["metric"] = "issue_opened_count"
+    runs = {"legacy": legacy, "platform": platform}
+    result = build(runs, dimensions=dimensions)
+    assert all("commit_time_basis" not in source for source in result["sources"].values())
+
+    path = platform / "summary.json"
+    summary = json.loads(path.read_bytes())
+    summary["source"]["commit_time_basis"] = "committed_at"
+    summary["source"]["resources"]["commits"]["collection"]["time_field"] = "commit.committer.date"
+    path.write_text(json.dumps(summary), encoding="utf-8")
+    with pytest.raises(ProposalCuratedError, match="commit time basis mismatch"):
+        build(runs, dimensions=dimensions)
+
+
 def test_unknown_partial_and_missing_month_blocked(tmp_path: Path):
     run = _make_v1_run(tmp_path)
     with pytest.raises(ValueError, match="coverage"):

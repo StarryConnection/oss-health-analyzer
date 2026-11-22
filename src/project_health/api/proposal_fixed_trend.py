@@ -12,7 +12,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr
 from starlette.concurrency import run_in_threadpool
 
-from project_health.analytics.proposal_curated_trend import CuratedObservations, evaluate_curated_trend
+from project_health.analytics.proposal_curated_trend import CuratedObservations, read_curated_trend
 from project_health.analytics.proposal_curated import COMMIT_METRICS, _METRICS
 from project_health.analytics.proposal_history_basis import (
     evaluate_trend_on_history_basis, history_trend_parameters, read_history_basis,
@@ -163,7 +163,13 @@ def _prepare_pinned_history(body: FixedTrendParameters, root: Path, pinned: Pinn
     return history
 
 
-def _evaluate_in_workspace(body: FixedTrendRequest, workspace_root: Path, history: PreparedHistory | None = None) -> dict:
+def _evaluate_in_workspace(body: FixedTrendRequest, workspace_root: Path) -> dict:
+    return _read_in_workspace(body, workspace_root)[0]
+
+
+def _read_in_workspace(
+    body: FixedTrendRequest, workspace_root: Path, history: PreparedHistory | None = None,
+) -> tuple[dict, str | None]:
     item = body.project
     try:
         if isinstance(item, MonthlyTrendProject):
@@ -192,9 +198,10 @@ def _evaluate_in_workspace(body: FixedTrendRequest, workspace_root: Path, histor
         if single_history:
             history = _prepare_pinned_history(body, workspace_root, body.baseline_history)
         if history is None:
-            result = evaluate_curated_trend(path, payload)
+            result, contributor_basis = read_curated_trend(path, payload)
         else:
             result = evaluate_trend_on_history_basis(path, payload, history.basis, history_observations=history.observations)
+            contributor_basis = history.observations[0].contributor_commit_time_basis
             if single_history:
                 history.recheck()
             result["historical_basis"] = history.evidence
@@ -213,7 +220,7 @@ def _evaluate_in_workspace(body: FixedTrendRequest, workspace_root: Path, histor
                 raise ValueError("monthly source evidence mismatch")
         else:
             _check_selected_source(item, result["source"])
-        return {"experimental": True, "workspace_id": body.workspace_id, "project_id": item.project_id, "result": result}
+        return {"experimental": True, "workspace_id": body.workspace_id, "project_id": item.project_id, "result": result}, contributor_basis
     except _SOURCE_ERRORS as exc:
         raise HTTPException(status_code=400, detail="invalid or unavailable fixed trend") from exc
 
@@ -227,10 +234,11 @@ def _evaluate_compare_in_workspace(body: FixedTrendCompareRequest, root: Path) -
     common = body.model_dump(exclude={"projects"})
     results = []
     identities, paths = set(), {}
+    contributor_bases = set()
     for item in projects:
         single = FixedTrendRequest.model_validate({**common, "project": item.model_dump()})
-        evaluated = (_evaluate_in_workspace(single, root) if history is None
-                     else _evaluate_in_workspace(single, root, history))
+        evaluated, contributor_basis = _read_in_workspace(single, root, history)
+        contributor_bases.add(contributor_basis)
         source = evaluated["result"]["source"]
         identity = source["repository_identity"]
         key = ((identity["platform"], identity["instance_url"], identity["remote_id"])
@@ -242,12 +250,14 @@ def _evaluate_compare_in_workspace(body: FixedTrendCompareRequest, root: Path) -
         identities.add(key)
         paths[path_key] = kind
         results.append({"project_id": evaluated["project_id"], "result": evaluated["result"]})
-    if any(metric.metric in COMMIT_METRICS
-           for metrics in body.dimensions.values() for metric in metrics):
+    chosen = {metric.metric for metrics in body.dimensions.values() for metric in metrics}
+    if chosen & COMMIT_METRICS:
         bases = {row["result"]["source"].get("commit_time_basis") for row in results}
         if len(bases) != 1 or not bases.issubset({"authored_with_committer_fallback", "committed_at"}):
             raise HTTPException(status_code=400, detail="invalid or unavailable fixed trend comparison")
-    if any(metric.metric in RELEASE_TIMING_METRICS for metrics in body.dimensions.values() for metric in metrics):
+    if "active_contributor_count" in chosen and (len(contributor_bases) != 1 or None in contributor_bases):
+        raise HTTPException(status_code=400, detail="invalid or unavailable fixed trend comparison")
+    if chosen & RELEASE_TIMING_METRICS:
         bases = {timing["basis"] for row in results
                  if (timing := row["result"]["source"].get("release_timing")) is not None}
         if len(bases) > 1:

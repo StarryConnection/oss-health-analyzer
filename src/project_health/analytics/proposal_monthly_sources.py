@@ -81,4 +81,5 @@ def read_monthly_sources(runs: Mapping[str, Path], periods: Sequence[str], metri
     def recheck():
         for _, snapshot in snapshots:
             snapshot.recheck()
-    return CuratedObservations(observations, output, snapshots[0][1].generated_at, recheck)
+    return CuratedObservations(observations, output, snapshots[0][1].generated_at, recheck,
+                               contributor_commit_time_basis=output.get('contributor_commit_time_basis'))
