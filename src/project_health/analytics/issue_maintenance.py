@@ -10,6 +10,7 @@ import math
 import re
 from typing import Any
 
+from project_health.ingestion.issue_history import ISSUE_FOLLOW_UP_DAYS as _FOLLOW_UP_DAYS
 from project_health.ingestion.issue_history import ISSUE_HISTORY_BASIS, ISSUE_HISTORY_FAILURES, MAX_ISSUE_HISTORY_MONTHS
 
 ISSUE_LIFECYCLE_METRICS = frozenset({"issue_repository_closed_count", "issue_backlog_at_month_end"})
@@ -17,7 +18,6 @@ ISSUE_COHORT_METRICS = frozenset({"issue_cohort_close_rate", "issue_first_respon
 ISSUE_MAINTENANCE_METRICS = ISSUE_LIFECYCLE_METRICS | ISSUE_COHORT_METRICS
 _COHORT_FIELDS = frozenset({"opened", "pending", "closed", "responded", "unanswered", "unknown", "confirmed_mean_days", "reason", "response_reason"})
 _RESPONSE_FAILURES = frozenset({"capture_failed", "capture_limit", "history_unverifiable"})
-_FOLLOW_UP_DAYS = 30
 _FOLLOW_UP = timedelta(days=_FOLLOW_UP_DAYS)
 _FIELDS = frozenset({"schema_version", "basis", "repository_id", "observed_at", "history_sha256", "status", "reason", "periods", "content_sha256"})
 _PERIOD_FIELDS = frozenset({"period", "issue_repository_closed_count", "issue_backlog_at_month_end", "reason"})

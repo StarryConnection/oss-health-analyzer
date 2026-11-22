@@ -1,4 +1,7 @@
 import copy
+
+import pytest
+
 from project_health.ingestion.issue_history import capture_issue_history, validate_issue_history, _digest
 
 
@@ -56,8 +59,25 @@ def test_unverifiable_and_limit():
     assert result['reason'] == 'capture_limit' and not client.calls
 
 
+@pytest.mark.parametrize(('recorded_close', 'event_time', 'expected_status'), [
+    ('2020-01-03T00:00:00Z', '2020-01-03T00:00:00Z', 'complete'),
+    ('2020-01-03T00:00:00Z', '2020-01-03T00:00:01Z', 'complete'),
+    ('2020-01-03T00:00:01Z', '2020-01-03T00:00:00Z', 'unavailable'),
+    ('2020-01-03T00:00:00Z', '2020-01-03T00:00:02Z', 'unavailable'),
+    ('2020-01-31T23:59:59Z', '2020-02-01T00:00:00Z', 'unavailable'),
+    ('2020-01-30T23:59:59Z', '2020-01-31T00:00:00Z', 'unavailable'),
+])
+def test_reconcile_close_time_only_within_scoring_boundaries(recorded_close, event_time, expected_status):
+    result, _ = collect([issue(closed_at=recorded_close)], [event(at=event_time)])
+    assert result['status'] == expected_status
+    if expected_status == 'complete':
+        assert result['issues'][0]['closed_at'] == recorded_close
+        assert result['events'][0]['at'] == event_time
+    else:
+        assert result['reason'] == 'history_unverifiable'
+
+
 def test_numeric_pagination_alias_is_bound_to_repository():
-    import pytest
     from project_health.ingestion.github_client import GitHubClient, GitHubApiError
 
     for numeric_id, succeeds in [('10', True), ('11', False)]:
@@ -81,7 +101,6 @@ def test_numeric_pagination_alias_is_bound_to_repository():
 def test_issue_capture_comment_pagination_alias_uses_actual_stream():
     from datetime import datetime, timezone
     from urllib.parse import urlsplit, urlunsplit
-    import pytest
     from project_health.ingestion.github_client import GitHubClient
 
     for alias_id, expected_status in [(10, 'complete'), (11, 'unavailable')]:

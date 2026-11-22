@@ -11,6 +11,7 @@ from .github_client import GitHubApiError
 
 ISSUE_HISTORY_BASIS = 'github_visible_issue_lifecycle_v1'
 ISSUE_HISTORY_FAILURES = frozenset({'unsupported_repository', 'capture_failed', 'capture_limit', 'history_unverifiable'})
+ISSUE_FOLLOW_UP_DAYS = 30
 _LIMIT = 10_000
 _PAGES = 100
 MAX_ISSUE_HISTORY_MONTHS = 1200
@@ -88,8 +89,19 @@ def validate_issue_history(value, *, repo: str, run_id: str, repository_id: str 
             if state == 'closed':
                 last_close = event['at']
             last_at = event['at']
-        if state != issue['state'] or (state == 'closed' and last_close != issue['closed_at']):
+        if state != issue['state']:
             raise ValueError('issue lifecycle mismatch')
+        if state == 'closed' and last_close != issue['closed_at']:
+            # GitHub can record the closure event one second after updating closed_at.
+            # Accept the lag only when both timestamps yield the same scoring boundaries.
+            event_time = _timestamp(last_close)
+            recorded_close = _timestamp(issue['closed_at'])
+            created = _timestamp(issue['created_at'])
+            follow_up = timedelta(days=ISSUE_FOLLOW_UP_DAYS)
+            if (event_time - recorded_close != timedelta(seconds=1)
+                    or (event_time.year, event_time.month) != (recorded_close.year, recorded_close.month)
+                    or (event_time - created < follow_up) != (recorded_close - created < follow_up)):
+                raise ValueError('issue lifecycle mismatch')
     if 'response_evidence' in value:
         _validate_response(value['response_evidence'], by_id, observed, window_start, window_end, per_page, max_pages)
     return dict(value)
