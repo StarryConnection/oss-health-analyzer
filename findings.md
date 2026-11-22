@@ -1,5 +1,6 @@
 # 2026-11-22 合并月与跨运行口径
 
+- `ripgrep` 中 21 条提交的作者时间在窗口外而提交者时间在窗口内，正好对应普通采集的 21 条筛除。基础月份完整，提交间隔和作者留存仍受覆盖门禁限制。真实双仓的 12 次同月权重对照中，等权使 `fzf` 在 2026-06 从「一般」变为「健康」。该范围内没有排名变化。[日期和权重实测](docs/experiments/proposal_public_long_window_2026-11-22.md)
 - `hexyl` 共有 7 个关闭事件比列表的关闭时间晚恰好一秒，导致旧程序把整个生命周期判为不可核对。接纳条件为同一 UTC 月、同侧 30 天截止线及一致的最终状态。记录原始的两个时间并用事件时间计算。独立复算同样找到 7 个可接纳差异。单月首响样本为两个。[时间差诊断](build/acceptance/it22/real/hexyl-feb/diagnosis.json) · [独立复验](build/acceptance/it22/independent/hexyl-recomputed.json)
 - `9dfc97c` 原生导入的三月快照保留编号和创建时间，绑定到目标工作区后可精确复算，15 个输入文件的摘要与基线一致。五仓活动样本中实际零值与未知可分辨。例如 `hexyl` 有月频率为零、平均提交间隔无样本，`hyperfine` 的提交覆盖缺口仍使部分指标未知。[原生落盘](build/acceptance/n221/logs/first/transfer-verified.json) · [后台指标核对](build/acceptance/it22/activity/result.json)
 - 搜索索引读回一致界定本次可见记录。`hyperfine` 两次搜索的服务端 `Date` 相同，仍可能来自同一索引快照。17 条在目标月之前创建，旧差集中 15 条全部定位到；旧创建队列读回 60。观察空月计数为零，检索可能不完整则保持未知。[采集记录](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#按-utc-合并月复验公开-pr)

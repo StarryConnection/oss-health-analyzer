@@ -1,5 +1,6 @@
 # 2026-11-22 合并月、逐月趋势与真实规模
 
+- 新增 `ripgrep`、`fzf` 两仓各 24 月真实长窗。3,126 条原始记录经 49 次公开请求获得，采集 125.586 秒。48 月本地核对及 MySQL 读回通过，两仓各五类原始字节可重建，重复导入与旧月稳定性通过。两仓固定基期得 24 个目标分，12 个同月批次权重对照完成。[双仓后台实测](docs/experiments/proposal_public_long_window_2026-11-22.md)
 - `58dbeee` 修复同仓评论分页，`571bcc3` 修复可验证的关闭时间差异。`sharkdp/hexyl` 单月经 18 次公开匿名请求取得完整事件和评论证据，四项原值的正式链路和独立复算一致，ZIP、MySQL、后台 Chrome 的宽窄屏和 HTML 均通过。新 Windows 候选从干净 `571bcc3` 构建，包内内容校验通过。[真实复验](docs/experiments/proposal_issue_cohorts_2026-11-20.md#公开-github-仓库实测) · [候选包](docs/experiments/proposal_desktop_candidate_2026-11-20.md#571bcc3-issue-关闭时间核对候选)
 - `571bcc3` 独立干净源码的后端完整回归 2,159 项通过、12 项跳过，前端 573 项通过，均退出 `0`。已有两份计划、一份测试文件及旧 EXE 核对原哈希。[后端结果](build/acceptance/it22/f2/results.log) · [前端结果](build/acceptance/it22/ui2-test.log)
 - 2026-11-22 下午，`9dfc97c` 的独立 Windows 窗口实际导入三个月快照并显示趋势图，原快照身份及 15 个资料文件核验通过，两个进程退出 `0` 且端口释放。其余工作按用户选择转为后台，原生保存、重启重开继续待验。[原生回执](docs/experiments/proposal_desktop_candidate_2026-11-20.md#原生窗口与逐月快照导入)

@@ -1,5 +1,7 @@
 # 2026-11-22 修订版开题对齐续做
 
+在后台补测较活跃仓库。`BurntSushi/ripgrep`、`junegunn/fzf` 各成功采集 2024-11 至 2026-10 的 24 个完整自然月。3,126 条真实原始记录已通过清洗、评分、本地月投影及 MySQL 读回。两仓用完本轮 49 次匿名请求预算，`jqlang/jq` 保留待采。更大真实负载、原生窗口及独立人评按当前计划继续验收。[双仓长窗记录](docs/experiments/proposal_public_long_window_2026-11-22.md)
+
 `9dfc97c` Windows 候选的实际快照导入、图表、复算与退出通过。现按用户选择仅做后台验收，原生保存和应用重启后重开继续待验。真实提交和发布的六项指标已核对五仓 109 个月。`571bcc3` 修复真实 GitHub 关闭时间的边界核对，公开仓库单月四项 Issue 指标已通过独立复算、ZIP 和 MySQL 读回。继续当前计划的原生操作、规模和独立评价验收。[原生及回执](docs/experiments/proposal_desktop_candidate_2026-11-20.md#原生窗口与逐月快照导入) · [提交与发布](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#五仓提交与发布指标复算) · [Issue 实测](docs/experiments/proposal_issue_cohorts_2026-11-20.md#公开-github-仓库实测)
 已有计划继续实施。`a7600cf` 完成公开 PR 合并月口径，`ee667ba` 统一五维指标上限，`9dfc97c` 完成跨运行逐月趋势的命令、受保护接口、页面及快照。五仓历史和三仓两轮增量通过独立实库复验。当前候选已构建并核对包内页面。继续完成当前候选原生操作、更大真实联网负载以及独立评议。[最新对齐表](docs/plans/proposal_remaining_alignment_2026-11-06.md) · [真实逐月复验](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#三仓跨运行逐月趋势) · [候选程序](docs/experiments/proposal_desktop_candidate_2026-11-20.md#9dfc97c-逐月趋势候选)
 
