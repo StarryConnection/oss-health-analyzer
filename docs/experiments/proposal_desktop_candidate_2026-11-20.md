@@ -1,5 +1,13 @@
 # 修订版 Windows 候选包 · 2026-11-20
 
+## 763da05 完整空月候选
+
+2026-11-23 从干净源码 `763da05a5c03ed32e0daa7ce4f85dbe0f6fd49e0` 构建，构建编号 `plan61-20261123T073602Z-34f6faa7`。EXE SHA-256 为 `639ff9acfda8a8cf68883bdfc2cd6acfa5febca1b1fa1a905969872a0b06167f`。前端构建和打包均退出 0，并核对实际内嵌的采集、清洗、复用、聚合与覆盖函数及网页字节。[Windows 候选程序](../../dist/windows-proposal-20261123-763da05/ProjectHealthStudio.exe) · [构建身份](../../build/acceptance/ws23/pack-verified2.json)
+
+包内网页在后台 Chrome 同时读取旧版 `sufograph` 和新空月成果。2024-11 的提交数分别显示「缺少指标行」与 0，新结果的零样本 PR 合并率显示空值。宽屏和 390 像素宽度通过，旧运行未生成的可选健康度文件按预期返回 404，其余页面与接口检查通过。服务关闭并释放回环端口。原生实际保存、重启重开及首轮中断续传待验。[浏览器回执](../../build/acceptance/ws23/ui-final/result.json) · [新旧月度截图](../../build/acceptance/ws23/ui-final/wide.png) · [窄屏截图](../../build/acceptance/ws23/ui-final/narrow.png)
+
+最终后端 2,176 项通过，12 项按环境跳过。前端 574 项通过。两轮代码回归定位到复用接口没带上日期证明，修复后定向、整套及真实复采均通过。[后端回归](../../build/acceptance/ws23/full2.txt) · [前端回归](../../build/acceptance/ws23/frontend-763da05.txt) · [五仓在线与实库记录](proposal_monthly_increment_2026-11-23.md#低活动仓库与完整空月复验)
+
 ## 5121ef9 提交时间口径候选
 
 2026-11-23 从干净源码 `5121ef99b47aa12223fa41b51ca6ab1d3c4e3418` 构建，构建编号 `plan61-20261123T000936Z-cc1e7cec`。EXE SHA-256 为 `b8754e0feec7253c569a5f6f0508eaca4a2002bb0db7bcb3ea0c277390043aa5`。前端构建和打包均退出 0。对照同一源码核对包内提交时间字段、采集、清洗和固定基期函数及三个网页资源。[Windows 候选程序](../../dist/windows-proposal-20261123-5121ef9/ProjectHealthStudio.exe) · [构建身份](../../build/acceptance/ct23/package-verified.json)

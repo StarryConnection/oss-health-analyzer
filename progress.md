@@ -1,3 +1,10 @@
+# 2026-11-23 完整空月和五仓真实扩样
+
+- `860ab83` 生成有完整证据的空月，`763da05` 为资源复用保留日期筛选证据。真实归档仓在新采集中正确生成 24 个零值月，复用后的 `sd` 也补齐了窗首月份。[复验](docs/experiments/proposal_monthly_increment_2026-11-23.md#低活动仓库与完整空月复验)
+- 真实五仓共 120 个仓库月及 1,275 行原始记录，独立复算 1,080 个值后完成 MySQL 读回。原先无指标行的旧成果同库存放，保持缺行状态。[实库回执](build/acceptance/ws23/mysql2/result.json)
+- 相同基期采用发布次数时，边界相同的 60 个综合分为空；距最近发布天数对照得到 60 个分数，其中 12 个标注了该指标补零。[版本指标对照](build/acceptance/ws23/release-recency/result.json)
+- 后端 2,176 项通过、12 项按环境跳过，前端 574 项通过。新 Windows 候选从 `763da05` 构建并完成后台浏览器复验。原生、独立人评与真实总规模待继续。[Windows 与回归](docs/experiments/proposal_desktop_candidate_2026-11-20.md#763da05-完整空月候选)
+
 # 2026-11-23 普通 GitHub 提交时间对齐
 
 - `6472592` 为活跃贡献者数补齐五维批次、历史基期和多仓趋势的时间口径门禁。同口径旧快照按原摘要重开。[首轮回归](build/acceptance/ct23/contributor/verified.txt)
