@@ -1,3 +1,9 @@
+# 2026-11-23 公开 GitHub 规模试验与十仓读回
+
+- 同窗新增 HTTPX，13 次公开请求成功，原文筛选、24 个月和 216 个独立指标值一致。Flask 的首次请求保留了已完成的提交与 Issue 证据。[采集与复算](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#新增在线结果)
+- 20 仓批量配置的离线预检成功。实库统一核对现有 10 仓、240 月、50 份原始文件，10 次重复导入保持同一结果。170 个输入的摘要一致，临时容器移除且端口释放。[20 仓配置](config/repositories.proposal-scale.json) · [实库回执](build/acceptance/rs23-1550/mysql-10-repo/result.json)
+- 9 仓固定基期回溯验证每维两个指标的归一化、等权及 AHP 合成。108 个目标分、1,080 个子指标复算一致，85 个目标分标记了补零。真实整体规模、当前包原生操作和独立人评继续验收。[回溯结果](build/acceptance/rs23-1550/trend-nine-final/result.json)
+
 # 2026-11-23 完整空月和五仓真实扩样
 
 - `860ab83` 生成有完整证据的空月，`763da05` 为资源复用保留日期筛选证据。真实归档仓在新采集中正确生成 24 个零值月，复用后的 `sd` 也补齐了窗首月份。[复验](docs/experiments/proposal_monthly_increment_2026-11-23.md#低活动仓库与完整空月复验)
