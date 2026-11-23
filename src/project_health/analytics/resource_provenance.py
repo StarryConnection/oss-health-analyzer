@@ -502,21 +502,27 @@ def _validate_page_provenance(manifest: Mapping[str, Any], directory: Path, reso
         if (source_id is None and origins != [current_origin]) or (source_id is not None and (source_id == current_run_id or all(x == current_origin for x in origins))):
             raise ValueError("invalid origin declaration")
         rebuilt = rebuild_resource_pages(state, window_start=start, window_end=end, commit_time_basis=commit_time_basis)
-        actual = checkpoint._read_file(RESOURCE_FILENAMES[resource])
-        written = actual.count(b"\n")
-        if (rebuilt != actual or hashlib.sha256(actual).hexdigest() != entry["output_sha256"]
+        written = rebuilt.count(b"\n")
+        output = {"sha256": hashlib.sha256(rebuilt).hexdigest(), "byte_count": len(rebuilt), "record_count": written}
+        if (output["sha256"] != entry["output_sha256"]
                 or written != stats.get("written") or stats.get("requests") != len(pages)
                 or stats.get("fetched") != state["stats"]["fetched"]
                 or stats.get("skipped") != state["stats"]["fetched"] - written
                 or any(type(stats.get(key)) is not int for key in ("written", "requests", "fetched", "skipped"))):
             raise ValueError("page output mismatch")
+        # The combined JSONL can exceed the limit for one immutable page.
+        # Check it in chunks and supply the verified reconstruction to processing.
+        output_path = directory / RESOURCE_FILENAMES[resource]
+        if _measure_resource_file(output_path, max_bytes=len(rebuilt)) != output:
+            raise ValueError("page output mismatch")
         if schema == 1:
             _require_complete_resource(stats, 1, "commits")
         elif stats.get("status") != "incomplete" or stats.get("end_reached") is not False or stats.get("reason") != "pagination_drift_unknown" or stats.get("pages") != len(pages):
             raise ValueError("invalid partial page status")
-        if checkpoint._read_file(checkpoint.filename) != index_before or checkpoint.load() != state or checkpoint._read_file(RESOURCE_FILENAMES[resource]) != actual:
+        if (checkpoint._read_file(checkpoint.filename) != index_before or checkpoint.load() != state
+                or _measure_resource_file(output_path, max_bytes=len(rebuilt)) != output):
             raise ValueError("page evidence changed")
-        return actual
+        return rebuilt
     except (PageCheckpointError, OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError) as exc:
         raise ResourceProvenanceError("page provenance cannot be verified") from exc
 
@@ -598,10 +604,12 @@ def _require_complete_resource(stats: Mapping[str, Any], schema_version: int, na
         raise ResourceProvenanceError("provenance resource did not reach the end")
 
 
-def _measure_resource_file(path: Path) -> dict[str, Any]:
+def _measure_resource_file(path: Path, *, max_bytes: int | None = None) -> dict[str, Any]:
     try:
         safe_path = _plain_resource_path(path)
         before = safe_path.lstat()
+        if max_bytes is not None and before.st_size > max_bytes:
+            raise ResourceProvenanceError("resource exceeds verified size")
         digest = hashlib.sha256()
         byte_count = record_count = 0
         last_byte = b""
@@ -609,8 +617,10 @@ def _measure_resource_file(path: Path) -> dict[str, Any]:
             if _stat_signature(before) != _stat_signature(os.fstat(handle.fileno())):
                 raise ResourceProvenanceError("resource changed during proof validation")
             while chunk := handle.read(1024 * 1024):
-                digest.update(chunk)
                 byte_count += len(chunk)
+                if max_bytes is not None and byte_count > max_bytes:
+                    raise ResourceProvenanceError("resource exceeds verified size")
+                digest.update(chunk)
                 record_count += chunk.count(b"\n")
                 last_byte = chunk[-1:]
             after_open = os.fstat(handle.fileno())

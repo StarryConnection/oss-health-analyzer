@@ -2,6 +2,7 @@ import copy
 import hashlib
 import json
 from datetime import date
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -10,6 +11,7 @@ from project_health.analytics.resource_provenance import (
     validate_resource_provenance_extension,
 )
 from project_health.ingestion.collector import CollectionRequest, RepositoryCollector
+from project_health.ingestion import github_page_checkpoint
 from project_health.processing import normalizer
 from test_page_resume_all_resources import OfflineClient, RESOURCES
 
@@ -18,6 +20,39 @@ def make_run(tmp_path):
     request = CollectionRequest('owner/repo', date(2024, 1, 1), date(2024, 1, 31), tmp_path, per_page=2)
     run = RepositoryCollector(OfflineClient()).collect(request, public_commit_pages=True, page_resume_v2=True)
     return run, json.loads((run / 'manifest.json').read_text(encoding='utf-8'))
+
+
+def test_combined_resource_may_exceed_one_page_limit(tmp_path, monkeypatch):
+    page_limit = 128 * 1024
+    monkeypatch.setattr(github_page_checkpoint, "_MAX_BYTES", page_limit)
+
+    class WidePulls(OfflineClient):
+        def _request_json(self, url, *, opener=None):
+            parsed = urlsplit(url)
+            if not parsed.path.endswith("/pulls"):
+                return super()._request_json(url, opener=opener)
+            number = int(parse_qs(parsed.query).get("page", ["1"])[0])
+            headers = {"Link": f'<{url}&page=2>; rel="next"'} if number == 1 else {}
+            return [{
+                "id": number, "number": number, "state": "open",
+                "created_at": "2024-01-02T00:00:00Z", "body": "x" * (70 * 1024)
+            }], headers
+
+    request = CollectionRequest("owner/repo", date(2024, 1, 1), date(2024, 1, 31), tmp_path / "raw", per_page=1)
+    run = RepositoryCollector(WidePulls()).collect(request, public_commit_pages=True, page_resume_v2=True)
+    path = run / "pull_requests.jsonl"
+    original = path.read_bytes()
+    assert len(original) > page_limit
+    manifest = json.loads((run / "manifest.json").read_bytes())
+    _, verified = validate_raw_resource_provenance_with_resource_pages(manifest, run, source_run_id=run.name)
+    assert verified["pull_requests"] == original
+    processed = normalizer.process_run(run, tmp_path / "processed")
+    assert (processed / "pull_requests.jsonl").read_bytes().count(b"\n") == 2
+
+    path.write_bytes(original.replace(b"x", b"y", 1))
+    assert path.stat().st_size == len(original)
+    with pytest.raises(ResourceProvenanceError, match="page provenance cannot be verified"):
+        validate_raw_resource_provenance_with_resource_pages(manifest, run, source_run_id=run.name)
 
 
 def test_every_resource_snapshot_is_consumed_even_if_file_changes(tmp_path, monkeypatch):
