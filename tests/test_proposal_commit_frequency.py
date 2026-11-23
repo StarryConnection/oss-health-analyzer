@@ -66,6 +66,8 @@ def test_mixed_and_unknown_commit_basis_fail_closed(tmp_path, monkeypatch):
     body["projects"][1] = {"project_id":"b", "schema_version":2, "repository_id":identity["repository_id"], "run_id":b.name}
     assert client.post("/api/v1/control/proposal/batch", json=body, headers=headers()).status_code == 400
     body["dimensions"]["DA"]["metric"] = "issue_opened_count"
+    assert client.post("/api/v1/control/proposal/batch", json=body, headers=headers()).status_code == 400
+    body["dimensions"]["CA"]["metric"] = "pr_opened_count"
     assert client.post("/api/v1/control/proposal/batch", json=body, headers=headers()).status_code == 200
     summary["source"].pop("commit_time_basis")
     summary["source"]["resources"]["commits"]["collection"]["time_field"] = "unrecognized"

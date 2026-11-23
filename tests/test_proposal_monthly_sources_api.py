@@ -78,12 +78,12 @@ def test_invalid_monthly_selection_and_source_binding(tmp_path, monkeypatch):
 def test_monthly_source_evidence_is_checked_against_each_selection(tmp_path, monkeypatch):
     from project_health.api import proposal_fixed_trend as module
     client, _, body, _, _ = setup(tmp_path, monkeypatch)
-    evaluate = module.evaluate_curated_trend
+    evaluate = module.read_curated_trend
     def wrong_source(*args):
-        result = evaluate(*args)
+        result, contributor_basis = evaluate(*args)
         result["source"]["runs"][1]["source"]["source_run_id"] = "run-001"
-        return result
-    monkeypatch.setattr(module, "evaluate_curated_trend", wrong_source)
+        return result, contributor_basis
+    monkeypatch.setattr(module, "read_curated_trend", wrong_source)
     response = client.post("/api/v1/control/proposal/fixed-trend", json=body, headers=headers())
     assert response.status_code == 400
 
