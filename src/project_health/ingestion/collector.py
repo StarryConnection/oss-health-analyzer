@@ -27,6 +27,7 @@ from .github_commit_page_rebuild import (
 )
 from .platform_collector import (
     _ResourceReuseCancelled,
+    _ReuseSourceChanged, _read_small_file, _safe_existing_child, _unique_manifest_object,
     _load_reuse_source,
     _measure_written_resource,
     _try_reuse_resource,
@@ -195,11 +196,16 @@ class RepositoryCollector:
                     manifest["repository_detail"]["created_at"] = created_at
             calendar_evidence = committed_time and "created_at" in manifest["repository_detail"]
             page_checkpoints = {}
+            page_basis = None
             if public_commit_pages:
                 if request_descriptor is None or repository_detail.get("private") is not False:
                     raise GitHubApiError("page resume requires a verified public repository")
                 manifest["repository_detail"] = {"id": repository_detail["id"], "full_name": repository_detail["full_name"], "private": False}
                 if page_resume_v2:
+                    page_basis = (COMMITTED_TIME if resume_commit_run is None
+                                  else self._resume_page_basis(Path(resume_commit_run)))
+                    if page_basis == COMMITTED_TIME:
+                        manifest["commit_time_basis"] = COMMITTED_TIME
                     manifest.update(schema_version=2, repository_identity=request_descriptor["repository_identity"])
                     manifest["resources"]["repository"] = {"path": None, "requests": 1, "pages": 1, "fetched": 1, "written": 0, "skipped": 0, "status": "complete", "end_reached": True, "time_field": None, "snapshot_at": started_at}
                 manifest["collection_parameters"] = {"per_page": request.per_page, "max_pages": request.max_pages}
@@ -207,6 +213,7 @@ class RepositoryCollector:
                 page_checkpoints = self._prepare_public_checkpoints(
                     request, repository_detail, storage.run_dir, resume_commit_run,
                     tuple(_RESOURCE_FILES) if page_resume_v2 else ("commits",),
+                    commit_time_basis=page_basis,
                 )
                 if copy_marker is not None:
                     copy_marker.unlink()
@@ -230,7 +237,7 @@ class RepositoryCollector:
                     "snapshot_at": _format_timestamp(datetime.now(timezone.utc)),
                 }
 
-                if committed_time and resource == "commits":
+                if (committed_time or page_basis == COMMITTED_TIME) and resource == "commits":
                     stats["time_field"] = GITHUB_COMMITTED_TIME_FIELD
                 if calendar_evidence and resource != "contributors":
                     stats["undated_skipped"] = 0
@@ -422,12 +429,34 @@ class RepositoryCollector:
             raise
 
     @staticmethod
+    def _resume_page_basis(source: Path) -> str | None:
+        path = source / "manifest.json"
+        try:
+            try:
+                path.lstat()
+            except FileNotFoundError:
+                return None
+            path = _safe_existing_child(source, "manifest.json")
+            data = _read_small_file(path, 16 * 1024 * 1024, None)
+            document = json.loads(data.decode("utf-8"), object_pairs_hook=_unique_manifest_object)
+            if not isinstance(document, dict):
+                raise ValueError("invalid manifest")
+            if "commit_time_basis" not in document:
+                return None
+            if document["commit_time_basis"] != COMMITTED_TIME:
+                raise ValueError("unsupported commit time basis")
+            return COMMITTED_TIME
+        except (OSError, ValueError, RecursionError, _ReuseSourceChanged) as exc:
+            raise PageCheckpointError("invalid source commit time basis") from exc
+
+    @staticmethod
     def _prepare_public_checkpoints(
         request: CollectionRequest,
         metadata: Mapping[str, Any],
         run_dir: Path,
         source: Path | None,
         resources: tuple[str, ...],
+        *, commit_time_basis: str | None = None,
     ) -> dict[str, tuple[dict[str, Any], GitHubPageCheckpointV4, str | None]]:
         if source is not None:
             source = Path(source)
@@ -443,6 +472,7 @@ class RepositoryCollector:
                 resource, repo_id=metadata["id"], repo=metadata["full_name"],
                 window_start=request.window_start, window_end=request.window_end,
                 per_page=request.per_page, max_pages=request.max_pages,
+                commit_time_basis=commit_time_basis if resource == "commits" else None,
             )
             encoded = json.dumps(descriptor, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
             kwargs = {
@@ -486,6 +516,7 @@ class RepositoryCollector:
                 initial.path, params=dict(parse_qsl(initial.query)), max_pages=request.max_pages,
                 resume_url=state["next_url"], pagination_alias=f"/repositories/{repository_id}/{endpoint}",
             ))
+            prior = state["stats"]
             while True:
                 if cancel_requested is not None and cancel_requested():
                     raise GitHubApiError("GitHub collection cancelled")
@@ -493,7 +524,6 @@ class RepositoryCollector:
                     page = next(iterator)
                 except StopIteration:
                     break
-                prior = target.load()["stats"]
                 count = len(page["records"])
                 page_stats = {"requests": prior["requests"] + 1, "fetched": prior["fetched"] + count,
                               "consumed": prior["consumed"] + count, "written": prior["written"] + count,
@@ -506,10 +536,12 @@ class RepositoryCollector:
                     stats=page_stats, first_observed_at=_format_timestamp(datetime.now(timezone.utc)),
                     origin_run_id=origin, termination="window_boundary" if stop else "complete",
                 )
+                prior = page_stats
                 if stop:
                     break
         state = target.load()
-        raw = rebuild_resource_pages(state, window_start=request.window_start, window_end=request.window_end)
+        raw = rebuild_resource_pages(state, window_start=request.window_start, window_end=request.window_end,
+                                     commit_time_basis=descriptor.get("commit_time_basis"))
         pages = state["pages"]
         provenance = {"source": "page_resumed", "schema_version": 1, "request": descriptor,
                       "request_sha256": target.identity,

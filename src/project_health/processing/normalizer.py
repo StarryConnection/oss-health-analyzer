@@ -798,7 +798,12 @@ def _normalize_platform_commit(
         committer = commit.get("committer") if isinstance(commit, Mapping) else None
         authored_date = author.get("date") if isinstance(author, Mapping) else None
         committed_date = committer.get("date") if isinstance(committer, Mapping) else None
-        event_time = _first_valid_time(committed_date) if metadata.commit_time_basis == COMMITTED_TIME else _first_valid_time(authored_date, committed_date)
+        if platform == "github" and metadata.commit_time_basis == COMMITTED_TIME:
+            event_time = github_committer_timestamp(raw)
+        elif metadata.commit_time_basis == COMMITTED_TIME:
+            event_time = _first_valid_time(committed_date)
+        else:
+            event_time = _first_valid_time(authored_date, committed_date)
         author_user = raw.get("author")
         committer_user = raw.get("committer")
         author_date_basis = "commit.committer.date" if metadata.commit_time_basis == COMMITTED_TIME else ("commit.author.date" if _valid_timestamp(authored_date) else "commit.committer.date")

@@ -89,6 +89,19 @@ def validate_commit_time_basis(
     if not isinstance(collection, Mapping):
         raise ValueError("Commit collection evidence is invalid")
     field = collection.get("time_field")
+    if platform == "github":
+        provenance = document.get("resource_provenance")
+        resources = provenance.get("resources") if isinstance(provenance, Mapping) else None
+        commits = resources.get("commits") if isinstance(resources, Mapping) else None
+        request = commits.get("request") if isinstance(commits, Mapping) else None
+        if isinstance(request, Mapping) and "commit_time_basis" in request:
+            if (type(provenance.get("schema_version")) is int and provenance["schema_version"] == 2
+                    and commits.get("source") == "page_resumed"
+                    and request.get("commit_time_basis") == COMMITTED_TIME
+                    and document.get("commit_time_basis") == COMMITTED_TIME
+                    and field == GITHUB_COMMITTED_TIME_FIELD):
+                return COMMITTED_TIME
+            raise ValueError("GitHub page commit time basis does not match the request and collection")
     if "commit_time_basis" not in document:
         if field in COMMITTED_TIME_FIELDS.values():
             raise ValueError("committed Commit time field requires an explicit basis")

@@ -6,8 +6,8 @@ from project_health.ingestion.collector import CollectionRequest, RepositoryColl
 from project_health.ingestion.github_client import GitHubApiError, GitHubClient
 
 
-def commit(n):
-    return {"sha": f"{n:040x}", "commit": {"author": {"date": "2024-01-02T00:00:00Z"}}}
+def commit(n, *, author="2024-01-02T00:00:00Z", committer="2024-01-02T00:00:00Z"):
+    return {"sha": f"{n:040x}", "commit": {"author": {"date": author}, "committer": {"date": committer}}}
 
 
 class Client(GitHubClient):

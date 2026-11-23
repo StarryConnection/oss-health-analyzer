@@ -17,6 +17,7 @@ import stat
 from typing import Any
 from urllib.parse import urlsplit
 
+from project_health.commit_time import COMMITTED_TIME, validate_commit_time_basis
 from project_health.ingestion.github_commit_page_rebuild import build_public_page_request, rebuild_resource_pages
 from project_health.ingestion.github_page_checkpoint import GitHubPageCheckpointV4, PAGE_RESUME_COPY_MARKER, PageCheckpointError
 from project_health.ingestion.resource_reuse import (
@@ -159,7 +160,11 @@ def validate_resource_provenance_extension(
                 raise ResourceProvenanceError("invalid page provenance")
             request = raw_entry["request"]
             request_fields = {"version", "platform", "api_url", "auth", "visibility", "repository_id", "repository_path", "resource", "window_start", "window_end_exclusive", "per_page", "max_pages", "initial_url"}
-            if not isinstance(request, Mapping) or set(request) != request_fields:
+            if not isinstance(request, Mapping):
+                raise ResourceProvenanceError("invalid page request")
+            if version == 2 and name == "commits" and request.get("commit_time_basis") == COMMITTED_TIME:
+                request_fields.add("commit_time_basis")
+            if set(request) != request_fields:
                 raise ResourceProvenanceError("invalid page request")
             if (type(request["version"]) is not int or request["version"] != 1 or request["platform"] != "github" or request["api_url"] != "https://api.github.com" or request["auth"] != "anonymous" or request["visibility"] != "public" or request["resource"] != name):
                 raise ResourceProvenanceError("unsupported page request")
@@ -182,6 +187,7 @@ def validate_resource_provenance_extension(
                         window_start=_validate_timestamp(request["window_start"], "window start"),
                         window_end=_validate_timestamp(request["window_end_exclusive"], "window end"),
                         per_page=request["per_page"], max_pages=request["max_pages"],
+                        commit_time_basis=request.get("commit_time_basis"),
                     )
                     if expected != request:
                         raise ValueError("initial resource request mismatch")
@@ -456,9 +462,13 @@ def _validate_page_provenance(manifest: Mapping[str, Any], directory: Path, reso
     try:
         start = _validate_timestamp(window["start"], "window start")
         end = _validate_timestamp(window["end_exclusive"], "window end")
+        commit_time_basis = entry["request"].get("commit_time_basis")
+        if schema == 2 and resource == "commits":
+            validate_commit_time_basis(manifest, stats, "github")
         expected = build_public_page_request(
             resource, repo_id=detail["id"], repo=detail["full_name"], window_start=start,
             window_end=end, per_page=params["per_page"], max_pages=params["max_pages"],
+            commit_time_basis=commit_time_basis,
         )
         if schema == 2 and (identity["remote_id"] != expected["repository_id"] or identity["path"].casefold() != expected["repository_path"]):
             raise ValueError("identity mismatch")
@@ -491,7 +501,7 @@ def _validate_page_provenance(manifest: Mapping[str, Any], directory: Path, reso
         current_origin = hashlib.sha256(("github-page-origin-v1\n" + identity + "\n" + current_run_id).encode("utf-8")).hexdigest()
         if (source_id is None and origins != [current_origin]) or (source_id is not None and (source_id == current_run_id or all(x == current_origin for x in origins))):
             raise ValueError("invalid origin declaration")
-        rebuilt = rebuild_resource_pages(state, window_start=start, window_end=end)
+        rebuilt = rebuild_resource_pages(state, window_start=start, window_end=end, commit_time_basis=commit_time_basis)
         actual = checkpoint._read_file(RESOURCE_FILENAMES[resource])
         written = actual.count(b"\n")
         if (rebuilt != actual or hashlib.sha256(actual).hexdigest() != entry["output_sha256"]

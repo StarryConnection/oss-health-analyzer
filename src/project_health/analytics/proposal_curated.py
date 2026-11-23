@@ -18,7 +18,7 @@ from project_health.analytics.coverage import build_coverage
 from project_health.analytics.proposal_ahp import DIMENSIONS
 from project_health.application.curated_import import _read_source_file, _validate_metrics_run
 from project_health.ingestion.platform_collector import _safe_existing_path
-from project_health.commit_time import validate_github_v1_commit_time_basis
+from project_health.commit_time import COMMITTED_TIME, validate_commit_time_basis, validate_github_v1_commit_time_basis
 from .commit_activity import COMMIT_ACTIVITY_METRICS, commit_activity_source, validate_commit_activity
 from .issue_maintenance import ISSUE_MAINTENANCE_METRICS, issue_maintenance_source, validate_issue_maintenance
 from .pr_merge_history import PR_MERGE_METRICS, pr_merge_source, validate_pr_merge_summary
@@ -42,12 +42,18 @@ def _commit_time_basis(summary: Mapping[str, Any]) -> str:
         except ValueError as exc:
             raise ProposalCuratedError("commit time basis unavailable") from exc
     elif version == 2:
+        platform = (summary.get("repository_identity") or {}).get("platform")
+        if platform == "github" and marker == COMMITTED_TIME:
+            try:
+                return validate_commit_time_basis(source, collection, platform)
+            except ValueError as exc:
+                raise ProposalCuratedError("commit time basis conflict") from exc
         field = collection.get("time_field")
         if "time_field" not in collection and "commit_time_basis" not in source:
             basis = "authored_with_committer_fallback"
         elif field in {"commit.author.date|authored_date|commit.committer.date|committed_date", "author_time", "authored_date", "commit.author.date"}:
             basis = "authored_with_committer_fallback"
-        elif ((summary.get("repository_identity") or {}).get("platform"), field) in {("gitee", "commit.committer.date"), ("gitlab", "committed_date")} and marker == "committed_at":
+        elif (platform, field) in {("gitee", "commit.committer.date"), ("gitlab", "committed_date")} and marker == COMMITTED_TIME:
             basis = "committed_at"
         else:
             raise ProposalCuratedError("commit time basis unavailable")

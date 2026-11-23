@@ -857,7 +857,8 @@ def _validate_record(
     if resource == "commits":
         if not isinstance(record.get("sha"), str) or not record["sha"].strip():
             raise MetricsError(f"{location} sha is invalid")
-        if metadata.schema_version == 1 and (metadata.source or {}).get("commit_time_basis") == COMMITTED_TIME:
+        platform = (metadata.repository_identity or {}).get("platform", "github")
+        if platform == "github" and (metadata.source or {}).get("commit_time_basis") == COMMITTED_TIME:
             if (record.get("event_time_basis") != GITHUB_COMMITTED_TIME_FIELD
                     or github_committer_timestamp(record["raw"]) != event_time):
                 raise MetricsError(f"{location} event_time disagrees with the GitHub committer timestamp")

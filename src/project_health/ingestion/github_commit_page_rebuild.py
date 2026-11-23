@@ -11,13 +11,17 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
+from project_health.commit_time import COMMITTED_TIME, github_committer_timestamp
 
-def rebuild_commit_pages(state: dict[str, Any], *, window_start: datetime, window_end: datetime) -> bytes:
+
+def rebuild_commit_pages(state: dict[str, Any], *, window_start: datetime, window_end: datetime,
+                         commit_time_basis: str | None = None) -> bytes:
     """Produce RunStorage-compatible JSONL in page order or reject conflicts."""
-    # Import at call time so a future collector can reuse this helper without an
-    # import cycle. This preserves the current collector's author-first time basis.
+    # Reuse the author-first parser for legacy checkpoints without an import cycle.
     from .collector import _parse_timestamp, _record_timestamp
 
+    if commit_time_basis not in (None, COMMITTED_TIME):
+        raise ValueError("unsupported commit time basis")
     if (not isinstance(state, dict) or state.get("version") != 4 or state.get("resource") != "commits"
             or state.get("termination") != "exhausted" or state.get("next_url") is not None):
         raise ValueError("a complete v4 commits checkpoint is required")
@@ -52,16 +56,22 @@ def rebuild_commit_pages(state: dict[str, Any], *, window_start: datetime, windo
                     raise ValueError("conflicting duplicate commit")
                 continue
             seen[sha] = canonical
-            stamp = _parse_timestamp(_record_timestamp("commits", record))
+            stamp = (github_committer_timestamp(record) if commit_time_basis == COMMITTED_TIME
+                     else _parse_timestamp(_record_timestamp("commits", record)))
+            if commit_time_basis == COMMITTED_TIME and stamp is None:
+                raise ValueError("commit has no valid committer timestamp")
             if stamp is not None and start <= stamp < end:
                 lines.append(line)
     return b"".join(lines)
 
 
 def build_public_commit_request(*, repo_id: int | str, repo: str, window_start: datetime,
-                                window_end: datetime, per_page: int, max_pages: int) -> dict[str, Any]:
+                                window_end: datetime, per_page: int, max_pages: int,
+                                commit_time_basis: str | None = None) -> dict[str, Any]:
     """Build the secret-free descriptor for one anonymous public GitHub request."""
     from urllib.parse import quote, urlencode
+    if commit_time_basis not in (None, COMMITTED_TIME):
+        raise ValueError("unsupported commit time basis")
     if isinstance(repo_id, bool) or not isinstance(repo_id, (int, str)) or not str(repo_id).isdigit() or int(repo_id) <= 0:
         raise ValueError("invalid repository identity")
     if not isinstance(repo, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
@@ -75,20 +85,26 @@ def build_public_commit_request(*, repo_id: int | str, repo: str, window_start: 
     start, end = stamp(window_start), stamp(window_end)
     owner, name = repo.split("/", 1)
     url = "https://api.github.com/repos/" + quote(owner, safe="") + "/" + quote(name, safe="") + "/commits?" + urlencode({"per_page": per_page, "since": start, "until": end})
-    return {"version": 1, "platform": "github", "api_url": "https://api.github.com", "auth": "anonymous", "visibility": "public", "repository_id": str(int(repo_id)), "repository_path": repo.casefold(), "resource": "commits", "window_start": start, "window_end_exclusive": end, "per_page": per_page, "max_pages": max_pages, "initial_url": url}
+    descriptor = {"version": 1, "platform": "github", "api_url": "https://api.github.com", "auth": "anonymous", "visibility": "public", "repository_id": str(int(repo_id)), "repository_path": repo.casefold(), "resource": "commits", "window_start": start, "window_end_exclusive": end, "per_page": per_page, "max_pages": max_pages, "initial_url": url}
+    if commit_time_basis is not None:
+        descriptor["commit_time_basis"] = commit_time_basis
+    return descriptor
 
 
 def build_public_page_request(resource: str, *, repo_id: int | str, repo: str,
                               window_start: datetime, window_end: datetime,
-                              per_page: int, max_pages: int) -> dict[str, Any]:
+                              per_page: int, max_pages: int, commit_time_basis: str | None = None) -> dict[str, Any]:
     """Build the existing public request descriptor for any supported endpoint."""
     from urllib.parse import urlencode
     from .github_page_checkpoint import PUBLIC_PAGE_ENDPOINTS
 
     if resource not in PUBLIC_PAGE_ENDPOINTS:
         raise ValueError("unsupported resource")
+    if commit_time_basis not in (None, COMMITTED_TIME):
+        raise ValueError("unsupported commit time basis")
     descriptor = build_public_commit_request(repo_id=repo_id, repo=repo, window_start=window_start,
-                                             window_end=window_end, per_page=per_page, max_pages=max_pages)
+                                             window_end=window_end, per_page=per_page, max_pages=max_pages,
+                                             commit_time_basis=commit_time_basis if resource == "commits" else None)
     if resource == "commits":
         return descriptor
     params: dict[str, str | int] = {"per_page": per_page}
@@ -126,13 +142,15 @@ def public_page_crosses_window(resource: str, records: list[dict[str, Any]], *,
     return all(a >= b for a, b in zip(stamps, stamps[1:])) and stamps[-1] < start
 
 
-def rebuild_resource_pages(state: dict[str, Any], *, window_start: datetime, window_end: datetime) -> bytes:
+def rebuild_resource_pages(state: dict[str, Any], *, window_start: datetime, window_end: datetime,
+                           commit_time_basis: str | None = None) -> bytes:
     """Rebuild deterministic JSONL from a fully consumed resource checkpoint."""
     from .collector import _parse_timestamp, _record_timestamp
     from .github_page_checkpoint import PUBLIC_PAGE_ENDPOINTS
 
     if isinstance(state, dict) and state.get("resource") == "commits":
-        return rebuild_commit_pages(state, window_start=window_start, window_end=window_end)
+        return rebuild_commit_pages(state, window_start=window_start, window_end=window_end,
+                                    commit_time_basis=commit_time_basis)
     start, end = _window(window_start, window_end)
     if not isinstance(state, dict) or state.get("version") != 4:
         raise ValueError("a complete v4 checkpoint is required")

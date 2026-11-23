@@ -100,6 +100,56 @@ test("GitHub v1 requires matching marker and native committer field, including c
   assert.equal(resolveCommitTimeBasis({ schemaVersion: 2, platform: "github", timeField: "commit.committer.date" }).status, "unknown");
 });
 
+test("GitHub v2 resumed pages require complete provenance and preserve it for frozen evidence", () => {
+  const snapshot = committedSnapshot("github");
+  const provenance = { schema_version: 2, resources: { commits: {
+    source: "page_resumed", request: { commit_time_basis: "committed_at", extra: "omit" }, extra: "omit"
+  } } };
+  snapshot.summary.source.resource_provenance = structuredClone(provenance);
+  snapshot.health.source.resource_provenance = structuredClone(provenance);
+  assert.equal(resolveSnapshotCommitTimeBasis(snapshot).basis, "committed_at");
+  const frozen = commitTimeBasisSourceEvidence(snapshot);
+  assert.deepEqual(frozen.summary.source.resource_provenance, { schema_version: 2, resources: { commits: {
+    source: "page_resumed", request: { commit_time_basis: "committed_at" }
+  } } });
+  assert.equal(resolveSnapshotCommitTimeBasis({ ...frozen, schemaVersion: 2, platform: "github" }).basis, "committed_at");
+  for (const mutate of [
+    s => delete s.summary.source.resource_provenance,
+    s => { s.summary.source.resource_provenance.schema_version = 1; },
+    s => { s.summary.source.resource_provenance.resources.commits.source = "fresh"; },
+    s => delete s.summary.source.resource_provenance.resources.commits.request.commit_time_basis,
+    s => { s.summary.source.resource_provenance.resources.commits.request.commit_time_basis = "authored_with_committer_fallback"; },
+    s => delete s.summary.source.commit_time_basis,
+    s => delete s.summary.source.resources.commits.collection.time_field,
+    s => { s.summary.source.resources.commits.collection.time_field = "authored_date"; },
+    s => delete s.health.source.resource_provenance
+  ]) {
+    const changed = structuredClone(snapshot);
+    mutate(changed);
+    assert.notEqual(resolveSnapshotCommitTimeBasis(changed).status, "known");
+  }
+  const conflict = structuredClone(snapshot);
+  conflict.coverage.resources.commits.collection.time_field = "authored_date";
+  assert.equal(resolveSnapshotCommitTimeBasis(conflict).status, "mismatch");
+  assert.equal(resolveSnapshotCommitTimeBasis(committedSnapshot("github")).status, "unknown");
+  assert.equal(resolveCommitTimeBasis({ schemaVersion: 2, platform: "github", timeField: "commit.committer.date" }).status, "unknown");
+});
+
+test("a v2 GitHub page descriptor cannot be downgraded to legacy when source fields are missing", () => {
+  const source = { resources: { commits: { collection: {} } }, resource_provenance: {
+    schema_version: 2, resources: { commits: { source: "page_resumed", request: { commit_time_basis: "committed_at" } } }
+  } };
+  const snapshot = { schemaVersion: 2, platform: "github", summary: { source } };
+  assert.equal(resolveSnapshotCommitTimeBasis(snapshot).status, "unknown");
+  const frozen = commitTimeBasisSourceEvidence(snapshot);
+  assert.equal(resolveSnapshotCommitTimeBasis({ ...frozen, schemaVersion: 2, platform: "github" }).status, "unknown");
+  delete source.resource_provenance.resources.commits.request.commit_time_basis;
+  assert.equal(resolveSnapshotCommitTimeBasis(snapshot).basis, "authored_with_committer_fallback");
+  const oldFrozen = commitTimeBasisSourceEvidence(snapshot);
+  assert.equal(Object.hasOwn(oldFrozen.summary.source.resource_provenance.resources.commits.request, "commit_time_basis"), false);
+  assert.equal(resolveSnapshotCommitTimeBasis({ ...oldFrozen, schemaVersion: 2, platform: "github" }).basis, "authored_with_committer_fallback");
+});
+
 test("unknown explicit fields, unsupported pairs and v2 missing fields stay unknown", () => {
   assert.equal(resolveCommitTimeBasis({ schemaVersion: 2, platform: "gitlab", timeField: "future_time" }).status,
     "unknown");

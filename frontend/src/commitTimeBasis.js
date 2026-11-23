@@ -78,11 +78,23 @@ function sourceFrom(document) {
   return document.source ?? document.source_metadata ?? null;
 }
 
+function isGithubPageCommittedSource(source, normalized) {
+  const provenance = source?.resource_provenance;
+  const commits = provenance?.resources?.commits;
+  return normalized.schemaVersion === 2 && normalized.platform === "github" &&
+    provenance?.schema_version === 2 && commits?.source === "page_resumed" &&
+    commits?.request?.commit_time_basis === "committed_at" &&
+    source?.commit_time_basis === "committed_at" &&
+    resourcesFrom(source)?.commits?.collection?.time_field === "commit.committer.date";
+}
+
 function resolveDeclaredCommitTimeBasis({
   schemaVersion, platform, timeField, hasTimeField, nativeField = true, marker, hasMarker,
-  requireMarkerForCommitted = true
+  requireMarkerForCommitted = true, githubPageCommitted = false
 }) {
-  const fieldBasis = resolveCommitTimeBasis({ schemaVersion, platform, timeField, hasTimeField, nativeField });
+  const fieldBasis = githubPageCommitted && nativeField && timeField === "commit.committer.date"
+    ? result("known", "committed_at")
+    : resolveCommitTimeBasis({ schemaVersion, platform, timeField, hasTimeField, nativeField });
   if (!hasMarker) {
     if (requireMarkerForCommitted &&
         fieldBasis.status === "known" && fieldBasis.basis === "committed_at") {
@@ -117,19 +129,23 @@ function sourceCommitTimeFieldDeclarations(document, sourceName, normalized, des
     return;
   }
   const sourceCommits = resourcesFrom(source)?.commits;
+  const pageRequest = source.resource_provenance?.resources?.commits?.request;
   const legacyV2SourceWithoutTimeField = normalized.schemaVersion === 2 &&
     !Object.hasOwn(source, "commit_time_basis") && isRecord(sourceCommits) &&
     isRecord(sourceCommits.collection) && !Object.hasOwn(sourceCommits.collection, "time_field") &&
-    !Object.hasOwn(sourceCommits, "time_field");
+    !Object.hasOwn(sourceCommits, "time_field") &&
+    !(normalized.platform === "github" && isRecord(pageRequest) && Object.hasOwn(pageRequest, "commit_time_basis"));
   commitTimeFieldDeclarations({ ...source, ...normalized }, sourceName, destination, {
-    legacyV2SourceWithoutTimeField
+    legacyV2SourceWithoutTimeField,
+    githubPageCommitted: isGithubPageCommittedSource(source, normalized)
   });
 }
 
 function commitTimeFieldDeclarations(value, sourceName, destination, {
   checkMarker = true,
   missingFieldIsLegacy = true,
-  legacyV2SourceWithoutTimeField = false
+  legacyV2SourceWithoutTimeField = false,
+  githubPageCommitted = false
 } = {}) {
   const resources = resourcesFrom(value);
   const commits = resources?.commits;
@@ -186,7 +202,8 @@ function commitTimeFieldDeclarations(value, sourceName, destination, {
         nativeField,
         marker: value.commit_time_basis,
         hasMarker,
-        requireMarkerForCommitted: checkMarker
+        requireMarkerForCommitted: checkMarker,
+        githubPageCommitted
       })
     });
   }
@@ -223,7 +240,8 @@ export function commitTimeBasisEvidence(snapshot = {}) {
   if (isRecord(snapshot.coverage)) {
     commitTimeFieldDeclarations({ ...snapshot.coverage, ...normalized }, "coverage", declarations, {
       checkMarker: false,
-      missingFieldIsLegacy: false
+      missingFieldIsLegacy: false,
+      githubPageCommitted: isGithubPageCommittedSource(sourceFrom(snapshot.summary), normalized)
     });
   }
   return declarations;
@@ -278,6 +296,20 @@ function projectSourceDeclaration(document) {
   }
   if (Object.hasOwn(source, "resources")) {
     projected.resources = projectResources(source.resources);
+  }
+  const pageRequest = source.resource_provenance?.resources?.commits?.request;
+  if (source.resource_provenance?.schema_version === 2 ||
+      (isRecord(pageRequest) && Object.hasOwn(pageRequest, "commit_time_basis"))) {
+    const provenance = source.resource_provenance;
+    const commits = provenance?.resources?.commits;
+    projected.resource_provenance = {
+      schema_version: provenance?.schema_version,
+      resources: { commits: {
+        source: commits?.source,
+        request: isRecord(pageRequest) && Object.hasOwn(pageRequest, "commit_time_basis")
+          ? { commit_time_basis: pageRequest.commit_time_basis } : {}
+      } }
+    };
   }
   return { [sourceKey]: projected };
 }

@@ -6,7 +6,7 @@ import pytest
 from project_health.analytics.resource_provenance import ResourceProvenanceError, validate_raw_resource_provenance_with_pages
 from project_health.ingestion.collector import CollectionRequest, RepositoryCollector
 from project_health.ingestion.github_client import GitHubClient
-from test_public_commit_resume_v4 import Client as CommitClient
+from test_public_commit_resume_v4 import Client as CommitClient, commit
 
 
 class V2Client(CommitClient):
@@ -27,7 +27,7 @@ class Client(GitHubClient):
     def _request_json(self, url, *, opener=None):
         if '/commits?' not in url:
             return [], {}
-        return [{"sha": "1" * 40, "commit": {"author": {"date": "2024-01-02T00:00:00Z"}}}], {}
+        return [commit(1)], {}
     def paginate(self, *args, **kwargs):
         kwargs["on_page"](1)
         return iter([])
