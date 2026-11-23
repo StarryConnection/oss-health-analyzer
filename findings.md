@@ -1,3 +1,8 @@
+# 2026-11-23 接续后的同口径长窗与趋势
+
+- Flask 和 `jq` 在重新开始的运行中复用已经完整落盘的提交及 Issue。`jq` 保留全部 244 条共同提交，其中 3 条重新归月，另补回 2 条作者日期落在窗口外的提交。[提交对照](build/acceptance/rs23-1550/jq-window-comparison.json)
+- 十二仓共用 144 个历史仓库月拟合基期。144 个目标分复算一致，94 个目标分含补零标记。132 对相邻月中 70 对产出趋势，62 对因所用指标质量变化保留未知。[十二仓回溯](build/acceptance/rs23-1550/trend-final-twelve/result.json)
+
 # 2026-11-23 公开长窗规模与五维复算
 
 - HTTPX 新增长窗 516 条、24 个月。首次 Flask 请求在保留 6 次额度时停止，217 条提交和 125 条 Issue 均有已完成证明。10 仓留存的 6,067 条包含 1,539 条采集时贡献者快照。[范围与证据](docs/experiments/proposal_public_scale_cohort_2026-11-23.md)

@@ -1,3 +1,8 @@
+# 2026-11-23 匿名额度刷新及十二仓回溯
+
+- Flask、`requests` 和 `jq` 的最新 24 月运行均成功。四份本轮成果的保存响应、96 个仓库月、864 个基础值与实库 20 份原始文件均核对。临时库已移除，端口可重新绑定。[接续复算](build/acceptance/rs23-1550/counts-jq-tail/result.json) · [读回](build/acceptance/rs23-1550/mysql-final-latest/result.json)
+- 台账计入每仓最新适用的一份，合计 12 仓、288 个月、8,459 条。1,440 个子指标和 144 个分数复算通过。论文草稿更新了实际样本、补零和相邻月可比性。[台账](build/acceptance/rs23-1550/ledger-final/result.json) · [论文支撑](docs/thesis/experiment_chapter_draft.md#修订稿实验结果)
+
 # 2026-11-23 公开 GitHub 规模试验与十仓读回
 
 - 同窗新增 HTTPX，13 次公开请求成功，原文筛选、24 个月和 216 个独立指标值一致。Flask 的首次请求保留了已完成的提交与 Issue 证据。[采集与复算](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#新增在线结果)
