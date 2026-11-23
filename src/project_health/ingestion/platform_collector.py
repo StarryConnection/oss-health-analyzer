@@ -1277,6 +1277,12 @@ def _source_resource_stats(
         "skipped": skipped,
         "snapshot_at": snapshot_at,
     }
+    if "undated_skipped" in entry:
+        undated = entry["undated_skipped"]
+        if (platform != "github" or manifest.get("commit_time_basis") != COMMITTED_TIME or resource == "contributors"
+                or type(undated) is not int or not 0 <= undated <= skipped):
+            return None, "source_manifest_invalid"
+        result["undated_skipped"] = undated
     state_requests = entry.get("state_requests")
     if state_requests is not None:
         if not isinstance(state_requests, Mapping) or not state_requests:
