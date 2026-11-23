@@ -318,7 +318,7 @@ export function resourceReason(source, period, resource) {
     return "resource_evidence_missing";
   }
   const completeStatus = source.schema_version === 2 ? "complete" : "success";
-  if (item.collection.status !== completeStatus) {
+  if (item.collection.status !== completeStatus || (item.collection.undated_skipped ?? 0) > 0) {
     return item.collection.status === "unavailable" ? "resource_unavailable" : "collection_incomplete";
   }
   if (item.processing.status !== "success") return "processing_incomplete";

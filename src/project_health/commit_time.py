@@ -11,10 +11,7 @@ COMMITTED_TIME_FIELDS = {"gitee": "commit.committer.date", "gitlab": "committed_
 GITHUB_COMMITTED_TIME_FIELD = "commit.committer.date"
 
 
-def github_committer_timestamp(record: Mapping[str, Any]) -> datetime | None:
-    commit = record.get("commit")
-    committer = commit.get("committer") if isinstance(commit, Mapping) else None
-    value = committer.get("date") if isinstance(committer, Mapping) else None
+def github_timestamp(value: Any) -> datetime | None:
     if not isinstance(value, str):
         return None
     try:
@@ -22,6 +19,12 @@ def github_committer_timestamp(record: Mapping[str, Any]) -> datetime | None:
         return parsed.astimezone(timezone.utc) if parsed.tzinfo is not None else None
     except (ValueError, OverflowError):
         return None
+
+
+def github_committer_timestamp(record: Mapping[str, Any]) -> datetime | None:
+    commit = record.get("commit")
+    committer = commit.get("committer") if isinstance(commit, Mapping) else None
+    return github_timestamp(committer.get("date")) if isinstance(committer, Mapping) else None
 
 
 def validate_github_v1_commit_time_basis(document: Mapping[str, Any], collection: Mapping[str, Any]) -> str:

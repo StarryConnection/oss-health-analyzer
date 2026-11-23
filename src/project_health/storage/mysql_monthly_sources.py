@@ -15,7 +15,9 @@ from project_health.commit_time import LEGACY_COMMIT_TIME, validate_github_v1_co
 from project_health.analytics.release_timing import build_release_timing, validate_release_timing
 from project_health.ingestion.release_history import validate_release_history
 from project_health.platforms import validate_repository_identity
-from project_health.processing.normalizer import ProcessingError, validate_raw_issue_history, validate_raw_pr_merge_history
+from project_health.processing.normalizer import (
+    ProcessingError, complete_github_month_window, validate_raw_issue_history, validate_raw_pr_merge_history,
+)
 from project_health.storage.monthly_partitions import (
     PartitionError, _check_path, _read_index, _read_partition, create_monthly_projection,
 )
@@ -126,6 +128,10 @@ def prepare_bundle(raw_run: Path, processed_run: Path, curated_run: Path, stagin
             raise PartitionError("commit time evidence is invalid") from exc
         if raw_basis != processed_basis or raw_basis != source.get("commit_time_basis", LEGACY_COMMIT_TIME):
             raise PartitionError("commit time basis differs across stored layers")
+        complete = source.get("complete_month_window")
+        if (complete != metadata.get("complete_month_window")
+                or (complete is not None and complete != complete_github_month_window(manifest))):
+            raise PartitionError("complete month window differs across stored layers")
     accumulator = _commit_activity_accumulator(processed_index, summary, rows)
     for kind, index in indexes.items():
         for name, evidence in index["files"].items():

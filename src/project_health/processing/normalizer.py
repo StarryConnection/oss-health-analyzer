@@ -23,7 +23,7 @@ from project_health.ingestion.platform_collector import _read_small_file, _safe_
 from project_health.ingestion.resource_reuse import build_resource_reuse_contract
 from project_health.commit_time import (
     COMMITTED_TIME, GITHUB_COMMITTED_TIME_FIELD, github_committer_timestamp,
-    validate_commit_time_basis, validate_github_v1_raw_commit_time_basis,
+    github_timestamp, validate_commit_time_basis, validate_github_v1_raw_commit_time_basis,
 )
 
 
@@ -72,6 +72,7 @@ class SourceMetadata:
     issue_history: dict[str, Any] | None = None
     issue_history_repository_id: str | None = None
     pr_merge_history: dict[str, Any] | None = None
+    complete_month_window: dict[str, str] | None = None
 
 
 def process_run(
@@ -208,6 +209,10 @@ def process_run(
             manifest["resources"][resource] = _public_stats(current_stats)
             _write_manifest(destination_dir, manifest)
 
+        if metadata.complete_month_window is not None and all(
+            stats["skipped"] == 0 for stats in manifest["resources"].values()
+        ):
+            manifest["complete_month_window"] = metadata.complete_month_window
         manifest["status"] = "success"
         manifest["completed_at"] = _format_timestamp(datetime.now(timezone.utc))
         _write_manifest(destination_dir, manifest)
@@ -453,7 +458,46 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
         issue_history=issue_history,
         issue_history_repository_id=issue_history_repository_id,
         pr_merge_history=pr_merge_history,
+        complete_month_window=complete_github_month_window(manifest),
     )
+
+
+def complete_github_month_window(manifest: Mapping[str, Any]) -> dict[str, str] | None:
+    """Read the closed months supported by a previously validated ordinary GitHub manifest."""
+    if (manifest.get("schema_version", 1) != 1 or manifest.get("commit_time_basis") != COMMITTED_TIME
+            or manifest.get("status") != "success"):
+        return None
+    detail, requested, resources = (
+        manifest.get("repository_detail"), manifest.get("window"), manifest.get("resources"),
+    )
+    if not all(isinstance(value, Mapping) for value in (detail, requested, resources)):
+        return None
+    birth = github_timestamp(detail.get("created_at"))
+    start = github_timestamp(requested.get("start"))
+    end = github_timestamp(requested.get("end_exclusive"))
+    completed = github_timestamp(manifest.get("completed_at"))
+    if birth is None or start is None or end is None or completed is None:
+        return None
+
+    snapshots = []
+    for name in RESOURCE_FILES:
+        if name == "contributors":
+            continue
+        stats = resources.get(name)
+        if (not isinstance(stats, Mapping) or stats.get("status") != "success"
+                or type(stats.get("undated_skipped")) is not int or stats["undated_skipped"] != 0):
+            return None
+        observed = github_timestamp(stats.get("snapshot_at"))
+        if observed is None or not birth <= observed <= completed:
+            return None
+        snapshots.append(observed)
+
+    from project_health.analytics.issue_maintenance import closed_month_window
+
+    bounds = closed_month_window(max(start, birth), end, min(snapshots))
+    if bounds is None:
+        return None
+    return {"start": _format_timestamp(bounds[0]), "end_exclusive": _format_timestamp(bounds[1])}
 
 
 def _collection_evidence(
@@ -489,6 +533,12 @@ def _collection_evidence(
         }
         if resource == "commits" and "commit_time_basis" in manifest:
             evidence[resource]["time_field"] = stats.get("time_field")
+        if "undated_skipped" in stats:
+            undated = stats["undated_skipped"]
+            if (manifest.get("commit_time_basis") != COMMITTED_TIME or resource == "contributors"
+                    or type(undated) is not int or not 0 <= undated <= skipped):
+                return None
+            evidence[resource]["undated_skipped"] = undated
     return evidence
 
 

@@ -188,6 +188,11 @@ class _Accumulator:
         else:
             starts = [_month_start(min(self.period_timestamps))] if self.period_timestamps else []
             ends = [_month_start(max(self.period_timestamps))] if self.period_timestamps else []
+            complete = (self.metadata.source or {}).get("complete_month_window")
+            if complete is not None:
+                starts.append(_parse_timestamp(complete["start"], "complete_month_window.start"))
+                end = _parse_timestamp(complete["end_exclusive"], "complete_month_window.end_exclusive")
+                ends.append(_month_start(end - timedelta(microseconds=1)))
             history = self.metadata.issue_history
             if history is not None and history["status"] == "complete":
                 from .issue_maintenance import closed_month_window
@@ -585,8 +590,8 @@ def _read_source_metadata(source_dir: Path, fingerprints: dict[Path, tuple] | No
             )
         except ValueError as exc:
             raise MetricsError("processed source metadata is invalid") from exc
-    elif schema_version == 2:
-        raise MetricsError("v2 source manifest window is missing")
+    elif schema_version == 2 or "complete_month_window" in manifest:
+        raise MetricsError("source manifest window is missing")
 
     release_history = release_history_processed_sha256 = None
     if "release_history" in manifest or "release_history_processed_sha256" in manifest:
@@ -672,7 +677,7 @@ def _build_source_metadata(
         or not isinstance(processing, Mapping)
         or set(processing) != set(RESOURCE_NAMES)
     ):
-        if schema_version == 2 or "resource_provenance" in manifest or "commit_time_basis" in manifest:
+        if schema_version == 2 or any(key in manifest for key in ("resource_provenance", "commit_time_basis", "complete_month_window")):
             raise ValueError("processed manifest resource evidence is incomplete")
         return None
 
@@ -750,10 +755,12 @@ def _build_source_metadata(
         source["resource_provenance"] = manifest["resource_provenance"]
     if "commit_time_basis" in manifest:
         source["commit_time_basis"] = manifest["commit_time_basis"]
+    if "complete_month_window" in manifest:
+        source["complete_month_window"] = manifest["complete_month_window"]
     try:
         validate_source(source, repository_identity=manifest.get("repository_identity"), repo=manifest.get("repo"))
     except (TypeError, ValueError):
-        if "resource_provenance" in manifest or "commit_time_basis" in manifest:
+        if any(key in manifest for key in ("resource_provenance", "commit_time_basis", "complete_month_window")):
             raise
         return None
     return source

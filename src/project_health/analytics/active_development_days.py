@@ -42,8 +42,10 @@ def _reason(summary, row, coverage, basis):
     if basis is None:
         return "commit_time_basis_unknown"
     commits = source["resources"]["commits"]
+    window = source.get("complete_month_window")
+    checked_filtering = window is not None and window["start"][:7] <= row["period"] < window["end_exclusive"][:7]
     if (coverage.get("status") != "full" or coverage.get("window_status") != "full"
-            or row["commit_count"] is None or commits["collection"]["skipped"] != 0
+            or row["commit_count"] is None or (commits["collection"]["skipped"] != 0 and not checked_filtering)
             or commits["processing"]["skipped"] != 0 or commits["processing"]["invalid"] != 0):
         return "coverage_incomplete"
     return None

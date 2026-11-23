@@ -8,7 +8,7 @@ import re
 from typing import Any
 
 from project_health.platforms import validate_repository_identity
-from project_health.commit_time import validate_commit_time_basis, validate_github_v1_commit_time_basis
+from project_health.commit_time import COMMITTED_TIME, validate_commit_time_basis, validate_github_v1_commit_time_basis
 from project_health.analytics.resource_provenance import (
     ResourceProvenanceError,
     validate_resource_provenance_extension,
@@ -98,6 +98,8 @@ def validate_source(
         raise ValueError("summary source schema_version is unsupported")
     allowed_source_fields = _SOURCE_FIELDS | frozenset({"resource_provenance"})
     allowed_source_fields |= frozenset({"commit_time_basis"})
+    if version == 1:
+        allowed_source_fields |= {"complete_month_window"}
     if not _SOURCE_FIELDS <= set(source) or set(source) - allowed_source_fields:
         raise ValueError("summary source fields are invalid")
 
@@ -177,6 +179,8 @@ def validate_source(
             raise ValueError(f"summary source resource {name} is invalid")
         collection = entry.get("collection")
         optional_fields = {"time_field"} if name == "commits" else set()
+        if name != "contributors" and source.get("commit_time_basis") == COMMITTED_TIME:
+            optional_fields.add("undated_skipped")
         if (not isinstance(collection, Mapping) or not _COLLECTION_FIELDS <= set(collection)
                 or set(collection) - _COLLECTION_FIELDS - optional_fields):
             raise ValueError(f"summary source resource {name} collection is invalid")
@@ -194,6 +198,9 @@ def validate_source(
         _require_nonnegative_int(collection_skipped, f"{name} collection skipped")
         if page_count < 1 or fetched != collected + collection_skipped:
             raise ValueError(f"summary source resource {name} collection counts are inconsistent")
+        undated = collection.get("undated_skipped", 0)
+        if type(undated) is not int or not 0 <= undated <= collection_skipped:
+            raise ValueError(f"summary source resource {name} undated count is invalid")
 
         processing = entry.get("processing")
         if not isinstance(processing, Mapping) or set(processing) != _PROCESSING_FIELDS:
@@ -234,7 +241,18 @@ def validate_source(
         if reason_total != invalid:
             raise ValueError(f"summary source resource {name} invalid reasons are inconsistent")
 
-    validate_github_v1_commit_time_basis(canonical_source, resources["commits"]["collection"])
+    basis = validate_github_v1_commit_time_basis(canonical_source, resources["commits"]["collection"])
+    if "complete_month_window" in source:
+        complete = source["complete_month_window"]
+        if (basis != COMMITTED_TIME or not isinstance(complete, Mapping) or set(complete) != _WINDOW_FIELDS
+                or any(item["processing"]["skipped"] for item in resources.values())
+                or any(item["collection"].get("undated_skipped") != 0
+                       for name, item in resources.items() if name != "contributors")):
+            raise ValueError("complete month window lacks complete GitHub collection evidence")
+        first = _parse_utc_timestamp(complete["start"], "complete month window start")
+        last = _parse_utc_timestamp(complete["end_exclusive"], "complete month window end")
+        if not (start <= first < last <= end and _is_month_boundary(first) and _is_month_boundary(last)):
+            raise ValueError("complete month window exceeds the requested months")
     return canonical_source
 
 
@@ -426,7 +444,7 @@ def coverage_summary_status(
     if not _is_month_boundary(start) or not _is_month_boundary(end):
         return "partial"
     if any(
-        resource["processing"]["invalid"] > 0
+        resource["processing"]["invalid"] > 0 or resource["collection"].get("undated_skipped", 0) > 0
         for resource in source["resources"].values()
     ):
         return "partial"
@@ -508,6 +526,10 @@ def build_coverage(
             resource["processing"]["invalid"] > 0
             for resource in source["resources"].values()
         )
+        has_undated = any(
+            resource["collection"].get("undated_skipped", 0) > 0
+            for resource in source["resources"].values()
+        )
         periods = []
         for period in sorted(selected_periods):
             window_status = _window_status(period, start, end)
@@ -518,6 +540,8 @@ def build_coverage(
                 reasons.append("outside_requested_window")
             if has_invalid and window_status in {"full", "partial"}:
                 reasons.append("invalid_records_excluded")
+            if has_undated and window_status in {"full", "partial"}:
+                reasons.append("undated_records_excluded")
             if page_resumed and window_status in {"full", "partial"}:
                 reasons.append("pagination_drift_unknown")
             has_metrics = period in selected_metric_periods
@@ -527,7 +551,7 @@ def build_coverage(
                 status = "missing"
             elif window_status == "unknown":
                 status = "unknown"
-            elif window_status == "partial" or has_invalid or page_resumed:
+            elif window_status == "partial" or has_invalid or has_undated or page_resumed:
                 status = "partial"
             else:
                 status = "full"
@@ -570,6 +594,11 @@ def build_coverage(
                         "count": evidence["collection"]["skipped"],
                     }
                 )
+            undated = evidence["collection"].get("undated_skipped", 0)
+            if undated > 0:
+                status = "partial"
+                reasons.append("undated_records_excluded")
+                limitations.append({"code": "undated_records_excluded", "resource": name, "count": undated})
             if processing["duplicates"] > 0:
                 limitations.append(
                     {

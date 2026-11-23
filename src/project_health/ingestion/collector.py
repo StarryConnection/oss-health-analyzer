@@ -12,7 +12,7 @@ import re
 from typing import Any
 from urllib.parse import parse_qsl, quote, urlsplit
 
-from project_health.commit_time import COMMITTED_TIME, GITHUB_COMMITTED_TIME_FIELD, github_committer_timestamp
+from project_health.commit_time import COMMITTED_TIME, GITHUB_COMMITTED_TIME_FIELD, github_committer_timestamp, github_timestamp
 
 from .github_client import GitHubApiError, GitHubClient
 from .release_history import ReleaseHistoryCollector
@@ -190,6 +190,10 @@ class RepositoryCollector:
                 request_descriptor["commit_time_basis"] = COMMITTED_TIME
                 manifest["commit_time_basis"] = COMMITTED_TIME
                 manifest["repository_detail"] = {"id": request_descriptor["repository_identity"]["remote_id"], "full_name": repository_detail["full_name"], "private": False}
+                created_at = repository_detail.get("created_at")
+                if github_timestamp(created_at) is not None:
+                    manifest["repository_detail"]["created_at"] = created_at
+            calendar_evidence = committed_time and "created_at" in manifest["repository_detail"]
             page_checkpoints = {}
             if public_commit_pages:
                 if request_descriptor is None or repository_detail.get("private") is not False:
@@ -228,6 +232,8 @@ class RepositoryCollector:
 
                 if committed_time and resource == "commits":
                     stats["time_field"] = GITHUB_COMMITTED_TIME_FIELD
+                if calendar_evidence and resource != "contributors":
+                    stats["undated_skipped"] = 0
 
                 reuse_decision: dict[str, Any] = {
                     "eligible": False,
@@ -267,6 +273,14 @@ class RepositoryCollector:
                         status="success",
                         snapshot_at=reuse_record["source_snapshot_at"],
                     )
+                    if "undated_skipped" in stats:
+                        # A legacy resource with skips has no record of why they were excluded.
+                        default_undated = 0 if source_stats["skipped"] == 0 else None
+                        undated = source_stats.get("undated_skipped", default_undated)
+                        if type(undated) is int and 0 <= undated <= stats["skipped"]:
+                            stats["undated_skipped"] = undated
+                        else:
+                            del stats["undated_skipped"]
                     manifest["resources"][resource] = _public_stats(stats)
                     manifest["resource_provenance"]["resources"][resource] = {
                         "source": "reused",
@@ -640,9 +654,12 @@ class RepositoryCollector:
                     raise GitHubApiError("commit has no valid committer timestamp")
             else:
                 timestamp_text = _record_timestamp(resource, record)
-                timestamp = _parse_timestamp(timestamp_text)
+                timestamp = (github_timestamp(timestamp_text) if "undated_skipped" in stats
+                             else _parse_timestamp(timestamp_text))
             if timestamp is None or not request.window_start <= timestamp < request.window_end:
                 stats["skipped"] += 1
+                if timestamp is None and "undated_skipped" in stats:
+                    stats["undated_skipped"] += 1
                 if timestamp is not None:
                     if resource == "issues":
                         # Ascending pages: everything after the window end is newer.

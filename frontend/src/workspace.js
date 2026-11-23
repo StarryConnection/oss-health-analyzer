@@ -209,6 +209,7 @@ const coverageEvidenceLabels = {
   partial_month_window: "此月份仅部分落在来源请求窗口内。",
   outside_requested_window: "此指标月份位于来源请求窗口之外。",
   invalid_records_excluded: "无效记录已从结果中排除。",
+  undated_records_excluded: "采集时排除了缺少可确认日期的记录。",
   no_materialized_metrics: "此月份没有可用的月度指标行。",
   collector_filtered_records: "采集阶段过滤了部分记录。",
   collection_records_excluded: "采集阶段按窗口和资源规则过滤了部分记录（例如 Issue 采集规则可能排除 PR）。",

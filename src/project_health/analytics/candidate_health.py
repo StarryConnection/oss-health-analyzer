@@ -761,7 +761,7 @@ def _resource_month_fact(
         return {"reason": "resource_evidence_missing"}
     status = collection.get("status")
     complete_statuses = {"complete"} if source.get("schema_version") == 2 else {"success"}
-    if status not in complete_statuses:
+    if status not in complete_statuses or collection.get("undated_skipped", 0) > 0:
         return {"reason": "resource_unavailable" if status == "unavailable" else "collection_incomplete"}
     if processing.get("status") != "success":
         return {"reason": "processing_incomplete"}

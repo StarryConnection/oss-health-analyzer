@@ -59,6 +59,7 @@ const COVERAGE_REASON_CODES = new Set([
   "partial_month_window",
   "outside_requested_window",
   "invalid_records_excluded",
+  "undated_records_excluded",
   "no_materialized_metrics",
   "collector_filtered_records",
   "collection_records_excluded",
