@@ -848,6 +848,7 @@ Plan 35 窄屏初始基线页面右侧越界 `40.796875px`；应用窄屏 CSS �
 - [x] 单月五维批次 MySQL 按月读写和旧库兼容。[实库复验](docs/experiments/proposal_batch_ui_2026-11-06.md#mysql-月度批次实库复验)
 - [x] 统一新版 GitHub 匿名页续传的提交者 UTC 时间，并复验历史检查点、月度未知覆盖和后台 CSV。[本轮记录](docs/experiments/github_page_resume_tasks_2026-11-17.md#2026-11-23-提交日期口径和后台导出)
 - [x] 在最终校验中按重建长度分块核对合并原文，复验 33.4 MiB 旧失败运行和等长损坏拒绝。[容量回执](docs/experiments/github_page_resume_tasks_2026-11-17.md#合并输出分块校验)
-- [ ] 为高活动仓库减少历史页的重复读取及重建的峰值内存，保留摘要验证、故障恢复和部分覆盖语义。[续传容量条件](docs/plans/proposal_remaining_alignment_2026-11-06.md#匿名-github-五类资源按页恢复)
+- [x] 减少历史页的重复读取和重建内存，保留摘要验证、故障恢复和部分覆盖。后台容量确认 353 页、约 650 MB 以及第 61 页恢复。真实大仓与当前候选的原生环节继续验收。[容量及恢复](docs/experiments/github_page_resume_tasks_2026-11-17.md#2026-11-24-逐页验证和清洗)
+- [x] FastAPI 五类原文、24 月指标、实库读回和 13 仓回溯均已复核。[台账](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-fastapi-完整窗口)
 - [ ] 当前 Windows 候选原生保存、重启后重开和从首轮开始的中断恢复。[当前计划](docs/plans/proposal_remaining_alignment_2026-11-06.md)
 - [ ] 真实混合规模、代表性实际增量读写、五维评分的独立评价，以及原生从首轮开始执行及中断后续传。记录基期采集时点及其对研究设计的限制。[总计划](docs/plans/proposal_remaining_alignment_2026-11-06.md)

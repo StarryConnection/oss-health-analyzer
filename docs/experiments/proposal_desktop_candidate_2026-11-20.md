@@ -109,3 +109,9 @@ EXE 为 19,118,134 字节，SHA-256 为 `85fd3c3180764ca8ab5d412ee30ad53c2b586ef
 ## 8c67849 合并输出校验候选
 
 版本 `0.10.1`，构建编号 `plan61-20261123T153953Z-42871494`。前端及 PyInstaller 均退出 0，EXE 和交付副本的 SHA-256 均为 `b0980d480fe4149831d8d3ef1b0c30591cda5712f3aecf854d31608044c317a6`。对照干净源码 `8c6784943e89dbad594e9d5c7e143170b1d9b94c` 复核合并输出校验函数及三个前端资源。使用同源服务和包内资源重跑三份 CSV，测试服务正常关闭并释放端口。后端完整回归 2,184 项通过、12 项因环境条件跳过；该次源码的前端树与 576 项已通过的前端树一致。当前候选原生保存、重开以及浏览器操作待验。[应用程序](../../dist/windows-proposal-20261123-8c67849/ProjectHealthStudio.exe) · [构建信息](../../dist/windows-proposal-20261123-8c67849/ProjectHealthStudio.build-info.json) · [包内核对](../../build/acceptance/pr24-2304/bounded-package-verified.json) · [后台导出](../../build/acceptance/pr24-2304/dashboard-bounded-package/result.json)
+
+## baa207d 逐页处理候选
+
+版本 `0.10.1`，构建编号 `plan61-20261123T233716Z-427e9544`。源自干净提交 `baa207d8d5398a16828fe6aecbf569d4a5c5d6de`，前端及 PyInstaller 均退出 0。发布副本 SHA-256 为 `27988c442505a9a84f517d3c09fdf1f21b48e2df0a1ccfe01e1281b7a8b7d693`。逐页读取、Windows 文件共享保护、续传、快照和清洗函数及三个前端资源均已和构建源核对。[应用程序](../../dist/windows-proposal-20261124-baa207d/ProjectHealthStudio.exe) · [构建信息](../../dist/windows-proposal-20261124-baa207d/ProjectHealthStudio.build-info.json) · [包内核对](../../build/acceptance/pc24-0000/package-verified.json)
+
+用同源后台应用和包内提取的前端资源，实读四份看板结果并调用正式 CSV 生成函数。两份 22 个月的旧、新续传结果分别显示各自口径和空的部分覆盖计数。24 个月的大样本和真实 FastAPI 的逐月 CSV 与服务结果一致。原始输入摘要一致，后台服务关闭并释放端口。前端测试 576 项通过，最新版的浏览器交互及 Windows 原生保存和重开继续验收。[后台导出](../../build/acceptance/pc24-0000/dashboard-package/result.json) · [前端回归](../../build/acceptance/pc24-0000/frontend-full.log) · [保护核对](../../build/acceptance/pc24-0000/protection-after.json)

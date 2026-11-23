@@ -8,7 +8,9 @@
 
 ## 当前状态
 
-2026-11-22 **当前 Windows 候选为 `2b9a401`**。离线报告保存前会重新核对来源。用两个公开仓库的成果在 Windows 完成 ZIP 恢复、趋势快照迁移、HTML 保存和重启后按原编号打开。[最新版 ProjectHealthStudio.exe](dist/windows-proposal-20261121-2b9a401/ProjectHealthStudio.exe) · [构建核对](docs/experiments/proposal_desktop_candidate_2026-11-20.md#2b9a401-候选) · [真实资料迁移](docs/experiments/proposal_trend_transfer_2026-11-20.md#2026-11-22-公开仓库资料原生迁移)
+2026-11-24 **当前 Windows 候选为 `baa207d`**。版本 `0.10.1`，支持逐页重建及清洗大仓匿名续采成果。构建资源、后台接口与 CSV 已核对，当前包的原生操作待验。[ProjectHealthStudio.exe](dist/windows-proposal-20261124-baa207d/ProjectHealthStudio.exe) · [构建与后台验收](docs/experiments/proposal_desktop_candidate_2026-11-20.md#baa207d-逐页处理候选)
+
+2026-11-22，`2b9a401` 在 Windows 用两个公开仓库的成果完成 ZIP 恢复、趋势快照迁移、HTML 保存和重启后按原编号打开。离线报告保存前会重新核对来源。[该候选的构建核对](docs/experiments/proposal_desktop_candidate_2026-11-20.md#2b9a401-候选) · [真实资料迁移](docs/experiments/proposal_trend_transfer_2026-11-20.md#2026-11-22-公开仓库资料原生迁移)
 
 `d30026d` 在原生任务中心用真实中断任务副本接续 Release 第 2 页，并打开 22 个月的部分覆盖看板。[该候选的原生联网复验](docs/experiments/proposal_desktop_candidate_2026-11-20.md#d30026d-候选)
 
