@@ -18,7 +18,8 @@ from test_local_app import frontend_dist
 
 
 def _synthetic_collection(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
-    commit = {"sha": "1234567890", "commit": {"author": {"date": "2026-01-03T00:00:00Z"}}}
+    stamp = "2026-01-03T00:00:00Z"
+    commit = {"sha": "1234567890", "commit": {"author": {"date": stamp}, "committer": {"date": stamp}}}
     client = FakeClient({"commits": [commit], "issues": [], "pulls": [], "contributors": [], "releases": []})
     monkeypatch.setenv("GITHUB_TOKEN", "synthetic-credential")
     monkeypatch.setenv("API_DATA_BACKEND", "files")

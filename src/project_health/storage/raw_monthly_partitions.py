@@ -15,7 +15,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from project_health.analytics.metrics import _publish_directory_without_replace
-from project_health.commit_time import validate_commit_time_basis
+from project_health.commit_time import (
+    COMMITTED_TIME, github_committer_timestamp, validate_commit_time_basis, validate_github_v1_raw_commit_time_basis,
+)
 from project_health.ingestion.platform_collector import _read_small_file, _safe_existing_child
 from project_health.ingestion.resource_reuse import RESOURCE_FILENAMES, build_resource_reuse_contract, validate_request_descriptor
 from project_health.platforms import validate_repository_identity
@@ -60,11 +62,12 @@ def _semantics(manifest: dict) -> tuple[str | None, str | None]:
         if manifest.get('api_url') != desc['api_url'] or manifest.get('since') != desc['since'] or manifest.get('until') != desc['until']:
             return None, None
         platform = desc['platform']
-        if platform == 'github' and manifest.get('commit_time_basis') not in (None, 'authored_with_committer_fallback'):
+        if platform == 'github':
+            basis = validate_github_v1_raw_commit_time_basis(manifest)
+            return platform, COMMITTED_TIME if basis == COMMITTED_TIME else 'legacy'
+        if manifest.get('repository_identity') != desc['repository_identity'] or manifest.get('commit_time_basis') != COMMITTED_TIME:
             return None, None
-        if platform in ('gitee', 'gitlab') and (manifest.get('repository_identity') != desc['repository_identity'] or manifest.get('commit_time_basis') != 'committed_at'):
-            return None, None
-        return platform, 'legacy' if platform == 'github' else 'committed_at'
+        return platform, COMMITTED_TIME
     except (KeyError, TypeError, ValueError):
         return None, None
 
@@ -76,6 +79,9 @@ def _bucket(resource: str, record: dict, platform: str | None, basis: str | None
         return 'snapshot'
     values = []
     if resource == 'commits':
+        if platform == 'github' and basis == COMMITTED_TIME:
+            timestamp = github_committer_timestamp(record)
+            return 'months/' + timestamp.strftime('%Y-%m') if timestamp is not None else 'unassigned'
         commit = record.get('commit')
         commit = commit if isinstance(commit, dict) else {}
         author = commit.get('author') if isinstance(commit.get('author'), dict) else {}
@@ -208,7 +214,7 @@ def create_raw_monthly_projection(
                 raise PartitionError('raw resource proof mismatch')
             proven = True
         resource_platform = platform if proven else None
-        if resource == 'commits' and resource_platform:
+        if resource == 'commits' and resource_platform in ('gitee', 'gitlab'):
             try:
                 validate_commit_time_basis(manifest, resources.get('commits'), platform)
             except ValueError:
@@ -334,7 +340,7 @@ def _validate_raw_contents(read_file: Callable[[str, int], bytes], resource: str
         if type(entry.get('proof_validated')) is not bool or entry['proof_validated'] != (proof is not None):
             raise ValueError()
         resource_platform = platform if proof is not None else None
-        if resource == 'commits' and resource_platform:
+        if resource == 'commits' and resource_platform in ('gitee', 'gitlab'):
             try:
                 validate_commit_time_basis(manifest_obj, manifest_obj.get('resources', {}).get('commits'), platform)
             except (ValueError, AttributeError):

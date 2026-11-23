@@ -69,7 +69,7 @@ def issue_cohort_run(root, *, mode="complete"):
             yield {"records": records, "next_url": None}
 
     client = CohortClient({
-        "commits": [{"sha": month, "commit": {"author": {"date": month + "-15T12:00:00Z"}}} for month in MONTHS],
+        "commits": [{"sha": month, "commit": {"author": {"date": month + "-15T12:00:00Z"}, "committer": {"date": month + "-15T12:00:00Z"}}} for month in MONTHS],
         "issues": issues, "pulls": [], "contributors": [], "releases": [],
     })
     raw = RepositoryCollector(client).collect(CollectionRequest.from_strings(

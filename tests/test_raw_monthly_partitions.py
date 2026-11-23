@@ -264,7 +264,8 @@ def test_real_github_collector_fixture_projection(tmp_path):
     from test_ingestion import FakeClient
     from project_health.ingestion.collector import CollectionRequest, RepositoryCollector
     payloads = {
-        'commits': [{'sha': 'a', 'commit': {'author': {'date': '2026-01-31T23:30:00-02:00'}}}],
+        'commits': [{'sha': 'a', 'commit': {'author': {'date': '2026-01-31T22:00:00Z'},
+                                          'committer': {'date': '2026-01-31T23:30:00-02:00'}}}],
         'issues': [{'number': 1, 'created_at': '2026-01-05T12:00:00Z'}],
         'pulls': [], 'contributors': [{'login': 'octocat', 'contributions': 1}], 'releases': [],
     }

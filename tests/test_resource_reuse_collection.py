@@ -506,7 +506,7 @@ def _github_request(output_dir: Path) -> CollectionRequest:
 
 def test_github_collector_writes_proof_and_reuses_explicit_complete_run(tmp_path: Path, monkeypatch):
     FakeGitHubClient.records = {
-        "commits": [{"sha": "c1", "commit": {"author": {"date": "2026-01-08T10:00:00Z"}}}],
+        "commits": [{"sha": "c1", "commit": {"committer": {"date": "2026-01-08T10:00:00Z"}}}],
         "issues": [{"id": 1, "created_at": "2026-01-09T10:00:00Z"}],
         "pulls": [{"id": 2, "created_at": "2026-01-10T10:00:00Z"}],
         "contributors": [{"id": 3, "login": "octocat"}],

@@ -21,7 +21,10 @@ from project_health.platforms import validate_repository_identity
 from project_health.ingestion.release_history import validate_release_history
 from project_health.ingestion.platform_collector import _read_small_file, _safe_existing_child
 from project_health.ingestion.resource_reuse import build_resource_reuse_contract
-from project_health.commit_time import COMMITTED_TIME, validate_commit_time_basis
+from project_health.commit_time import (
+    COMMITTED_TIME, GITHUB_COMMITTED_TIME_FIELD, github_committer_timestamp,
+    validate_commit_time_basis, validate_github_v1_raw_commit_time_basis,
+)
 
 
 RESOURCE_FILES = {
@@ -343,8 +346,10 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
     try:
         if schema_version == 2:
             validate_commit_time_basis(manifest, collection_evidence["commits"], repository_identity["platform"])
-        elif "commit_time_basis" in manifest:
-            raise ValueError("explicit Commit time basis requires v2")
+        else:
+            validate_github_v1_raw_commit_time_basis(manifest)
+            if "commit_time_basis" in manifest and collection_evidence is None:
+                raise ValueError("explicit Commit time basis requires complete collection evidence")
     except ValueError as exc:
         raise ProcessingError("source Commit time basis is invalid") from exc
 
@@ -440,7 +445,7 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
         repository_identity=repository_identity,
         source_status=source_status,
         resource_provenance=resource_provenance,
-        commit_time_basis=manifest.get("commit_time_basis") if schema_version == 2 else None,
+        commit_time_basis=manifest.get("commit_time_basis"),
         verified_commits_bytes=verified_commits_bytes,
         verified_resource_pages=verified_resource_pages,
         release_history=release_history,
@@ -482,6 +487,8 @@ def _collection_evidence(
             "written": written,
             "skipped": skipped,
         }
+        if resource == "commits" and "commit_time_basis" in manifest:
+            evidence[resource]["time_field"] = stats.get("time_field")
     return evidence
 
 
@@ -989,11 +996,13 @@ def _normalize_commit(raw: dict[str, Any], metadata: SourceMetadata) -> dict[str
         raise RecordInvalid("missing_commit_object")
 
     sha = _stable_id(raw, "sha")
-    author = commit.get("author")
-    committer = commit.get("committer")
-    author_time = _nested_time(author, "date")
-    committer_time = _nested_time(committer, "date")
-    event_time = author_time or committer_time
+    committed = metadata.commit_time_basis == COMMITTED_TIME
+    if committed:
+        event_time = github_committer_timestamp(raw)
+    else:
+        author_time = _nested_time(commit.get("author"), "date")
+        committer_time = _nested_time(commit.get("committer"), "date")
+        event_time = author_time or committer_time
     if event_time is None:
         raise RecordInvalid("invalid_timestamp")
     _ensure_in_window(event_time, metadata)
@@ -1018,6 +1027,8 @@ def _normalize_commit(raw: dict[str, Any], metadata: SourceMetadata) -> dict[str
             "page_url": _optional_text(raw.get("html_url")),
         }
     )
+    if committed:
+        result["event_time_basis"] = GITHUB_COMMITTED_TIME_FIELD
     return result
 
 

@@ -433,3 +433,27 @@ def test_gitee_resources_use_the_platform_v2_identity_and_fixed_state_queries():
 
     assert result["eligible"] is True
     assert parameter_fingerprint(request, "issues") != parameter_fingerprint(request, "pull_requests")
+
+
+def test_github_committed_basis_changes_only_commit_reuse_and_checks_source_identity():
+    legacy = _request(platform="github", path="acme/demo", visibility="public", branch=None)
+    new = {**legacy, "commit_time_basis": "committed_at"}
+    assert parameter_fingerprint(legacy, "commits") != parameter_fingerprint(new, "commits")
+    for resource in ("issues", "pull_requests", "contributors", "releases"):
+        assert parameter_fingerprint(legacy, resource) == parameter_fingerprint(new, resource)
+    old_source = _manifest(legacy, resource="commits")
+    assert not _evaluate(old_source, target=new, resource="commits")["eligible"]
+    source = _manifest(new, resource="commits")
+    source["commit_time_basis"] = "committed_at"
+    source["repository_detail"] = {"id": 41, "full_name": "acme/demo", "private": False}
+    source["resources"]["commits"]["time_field"] = "commit.committer.date"
+    assert _evaluate(source, target=new, resource="commits")["eligible"]
+    assert not _evaluate(source, target=legacy, resource="commits")["eligible"]
+    source["repository_detail"]["id"] = 42
+    assert not _evaluate(source, target=new, resource="commits")["eligible"]
+
+
+def test_github_committed_descriptor_requires_public_repository():
+    request = _request(platform="github", path="acme/demo", visibility="private", branch=None)
+    with pytest.raises(ResourceReuseContractError):
+        parameter_fingerprint({**request, "commit_time_basis": "committed_at"}, "commits")

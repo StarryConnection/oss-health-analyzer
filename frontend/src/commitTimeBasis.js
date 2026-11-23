@@ -51,6 +51,9 @@ export function resolveCommitTimeBasis({
     return result("known", "authored_with_committer_fallback");
   }
   if (!nativeField) return result("unknown");
+  if (schemaVersion === 1 && platform === "github" && timeField === "commit.committer.date") {
+    return result("known", "committed_at");
+  }
   if (schemaVersion === 2 && platform === "gitlab" && timeField === "committed_date") {
     return result("known", "committed_at");
   }
@@ -81,7 +84,7 @@ function resolveDeclaredCommitTimeBasis({
 }) {
   const fieldBasis = resolveCommitTimeBasis({ schemaVersion, platform, timeField, hasTimeField, nativeField });
   if (!hasMarker) {
-    if (requireMarkerForCommitted && schemaVersion === 2 &&
+    if (requireMarkerForCommitted &&
         fieldBasis.status === "known" && fieldBasis.basis === "committed_at") {
       return result("unknown");
     }
@@ -90,9 +93,10 @@ function resolveDeclaredCommitTimeBasis({
   if (!["committed_at", "authored_with_committer_fallback"].includes(marker)) {
     return result("unknown");
   }
+  if (schemaVersion === 1 && !hasTimeField) return result("unknown");
   const markerBasis = marker === "committed_at" ? "committed_at" : "authored_with_committer_fallback";
   if (fieldBasis.status !== "known") return fieldBasis;
-  if (fieldBasis.basis !== markerBasis) return result("mismatch");
+  if (fieldBasis.basis !== markerBasis) return result(schemaVersion === 1 ? "unknown" : "mismatch");
   return fieldBasis;
 }
 

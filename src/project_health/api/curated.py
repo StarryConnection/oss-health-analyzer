@@ -584,6 +584,9 @@ def _validate_health(
         raise CuratedDataError(500, "health.json has an unsupported schema")
     if health.get("repo") != summary["repo"] or health.get("source_run_id") != summary["source_run_id"]:
         raise CuratedDataError(500, "health.json identity is invalid")
+    expected_source = summary.get("source") or {}
+    if ("commit_time_basis" in expected_source or "source" in health) and health.get("source") != expected_source:
+        raise CuratedDataError(500, "health source does not match summary")
     model = health.get("model")
     if not isinstance(model, Mapping) or model.get("name") != expected_model:
         raise CuratedDataError(500, "health model identity is invalid")

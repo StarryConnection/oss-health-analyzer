@@ -251,8 +251,9 @@ def test_collection_request_validates_repo_dates_and_page_size(tmp_path: Path) -
 class FakeClient:
     base_url = "https://api.github.com"
 
-    def __init__(self, payloads: dict[str, list[dict[str, Any]]]) -> None:
+    def __init__(self, payloads: dict[str, list[dict[str, Any]]], *, private: bool = False) -> None:
         self.payloads = payloads
+        self.private = private
         self.calls: list[tuple[str, dict[str, str | int]]] = []
         self.metadata_calls: list[str] = []
 
@@ -261,7 +262,7 @@ class FakeClient:
         return {
             "id": 1296269,
             "full_name": "octocat/Hello-World",
-            "private": False,
+            "private": self.private,
         }
 
     def paginate(
@@ -281,8 +282,8 @@ class FakeClient:
 def test_collector_filters_resources_and_writes_manifest(tmp_path: Path) -> None:
     payloads = {
         "commits": [
-            {"sha": "inside", "commit": {"author": {"date": "2026-01-10T12:00:00Z"}}},
-            {"sha": "outside", "commit": {"author": {"date": "2025-12-31T12:00:00Z"}}},
+            {"sha": "inside", "commit": {"author": {"date": "2026-01-10T12:00:00Z"}, "committer": {"date": "2026-01-10T12:00:00Z"}}},
+            {"sha": "outside", "commit": {"author": {"date": "2025-12-31T12:00:00Z"}, "committer": {"date": "2025-12-31T12:00:00Z"}}},
         ],
         "issues": [
             {"number": 1, "created_at": "2026-01-05T12:00:00Z"},

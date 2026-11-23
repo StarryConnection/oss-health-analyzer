@@ -249,7 +249,7 @@ const sections = [
 ];
 const activeSection = ref(sections[0].id);
 const metrics = [
-  { name: "commit_count", description: "提交作者时间所在月的 Commit 数。" },
+  { name: "commit_count", description: "按成果标注的时间口径归入 UTC 月的 Commit 数。" },
   { name: "issue_opened_count", description: "窗口内创建的 Issue 数。" },
   { name: "issue_closed_count", description: "窗口内创建且关闭时间落在窗口内的 Issue 数。" },
   { name: "pr_opened_count", description: "窗口内创建的 Pull Request 数。" },

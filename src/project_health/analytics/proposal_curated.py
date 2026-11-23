@@ -18,6 +18,7 @@ from project_health.analytics.coverage import build_coverage
 from project_health.analytics.proposal_ahp import DIMENSIONS
 from project_health.application.curated_import import _read_source_file, _validate_metrics_run
 from project_health.ingestion.platform_collector import _safe_existing_path
+from project_health.commit_time import validate_github_v1_commit_time_basis
 from .commit_activity import COMMIT_ACTIVITY_METRICS, commit_activity_source, validate_commit_activity
 from .issue_maintenance import ISSUE_MAINTENANCE_METRICS, issue_maintenance_source, validate_issue_maintenance
 from .pr_merge_history import PR_MERGE_METRICS, pr_merge_source, validate_pr_merge_summary
@@ -36,7 +37,10 @@ def _commit_time_basis(summary: Mapping[str, Any]) -> str:
     collection = source.get("resources", {}).get("commits", {}).get("collection", {})
     marker = source.get("commit_time_basis")
     if version == 1:
-        basis = "authored_with_committer_fallback"
+        try:
+            return validate_github_v1_commit_time_basis(source, collection)
+        except ValueError as exc:
+            raise ProposalCuratedError("commit time basis unavailable") from exc
     elif version == 2:
         field = collection.get("time_field")
         if "time_field" not in collection and "commit_time_basis" not in source:

@@ -38,7 +38,7 @@ def commit_activity_run(root, *, mode="known", repo="octocat/Hello-World"):
         commit("jan-2", "2026-02-01T07:00:00+08:00", 12, "inactive"),
         commit("jan-1", "2026-01-31T23:00:00Z", 11, "old-login"),
     ]
-    client = FakeClient({"commits": commits, "issues": [], "pulls": [], "contributors": [], "releases": []})
+    client = FakeClient({"commits": commits, "issues": [], "pulls": [], "contributors": [], "releases": []}, private=True)
     raw = RepositoryCollector(client).collect(CollectionRequest.from_strings(
         repo=repo, since="2026-01-01", until="2026-04-30", output_dir=root / "data" / "raw",
     ))

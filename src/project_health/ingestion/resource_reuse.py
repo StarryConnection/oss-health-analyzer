@@ -15,7 +15,10 @@ import re
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
-from project_health.commit_time import COMMITTED_TIME, COMMITTED_TIME_FIELDS
+from project_health.commit_time import (
+    COMMITTED_TIME, COMMITTED_TIME_FIELDS, LEGACY_COMMIT_TIME,
+    validate_github_v1_raw_commit_time_basis,
+)
 from .platform_window import window_parameters
 from project_health.platforms import (
     PLATFORMS,
@@ -80,6 +83,7 @@ def build_request_descriptor(
     max_pages: int,
     format_version: int,
     release_page_policy: str | None = None,
+    commit_time_basis: str | None = None,
 ) -> dict[str, Any]:
     """Build the strict, secret-free descriptor used for a resource fingerprint.
 
@@ -114,6 +118,8 @@ def build_request_descriptor(
     }
     if release_page_policy is not None:
         descriptor["release_page_policy"] = release_page_policy
+    if commit_time_basis is not None:
+        descriptor["commit_time_basis"] = commit_time_basis
     return validate_request_descriptor(descriptor)
 
 
@@ -123,7 +129,7 @@ def validate_request_descriptor(value: object) -> dict[str, Any]:
     if not isinstance(value, Mapping):
         raise ResourceReuseContractError("request_parameters_invalid")
     keys = set(value)
-    if keys - (REQUEST_FIELDS | {"release_page_policy"}):
+    if keys - (REQUEST_FIELDS | {"release_page_policy", "commit_time_basis"}):
         raise ResourceReuseContractError("request_parameters_unknown")
     if not REQUEST_FIELDS <= keys:
         raise ResourceReuseContractError("request_parameters_invalid")
@@ -135,6 +141,8 @@ def validate_request_descriptor(value: object) -> dict[str, Any]:
         raise ResourceReuseContractError("request_parameters_invalid")
     if "release_page_policy" in value and (platform != "github" or value["release_page_policy"] != "exhaust"):
         raise ResourceReuseContractError("request_parameters_unsupported")
+    if "commit_time_basis" in value and (platform != "github" or value["commit_time_basis"] != COMMITTED_TIME):
+        raise ResourceReuseContractError("request_parameters_unsupported")
     try:
         instance_url = normalize_instance_url(value.get("instance_url"))
     except (TypeError, ValueError) as exc:
@@ -143,6 +151,8 @@ def validate_request_descriptor(value: object) -> dict[str, Any]:
         raise ResourceReuseContractError("request_parameters_invalid")
 
     identity = _validate_identity(value.get("repository_identity"))
+    if "commit_time_basis" in value and identity["visibility"] != "public":
+        raise ResourceReuseContractError("request_parameters_unsupported")
     if identity["platform"] != platform or identity["instance_url"] != instance_url:
         raise ResourceReuseContractError("request_parameters_invalid")
     try:
@@ -200,6 +210,7 @@ def validate_request_descriptor(value: object) -> dict[str, Any]:
         "max_pages": max_pages,
         "format_version": expected_format,
         **({"release_page_policy": "exhaust"} if "release_page_policy" in value else {}),
+        **({"commit_time_basis": COMMITTED_TIME} if "commit_time_basis" in value else {}),
     }
 
 
@@ -340,6 +351,15 @@ def evaluate_resource_reuse(
     resource_entry = source_resources.get(resource)
     if not isinstance(resource_entry, Mapping):
         return _decision(False, "resource_not_complete")
+    if resource == "commits" and target["platform"] == "github":
+        try:
+            source_basis = validate_github_v1_raw_commit_time_basis(source_manifest)
+        except (ValueError, ResourceReuseContractError):
+            return _decision(False, "request_parameters_mismatch")
+        expected_basis = (COMMITTED_TIME if source_request.get("commit_time_basis") == COMMITTED_TIME
+                          else LEGACY_COMMIT_TIME)
+        if source_basis != expected_basis:
+            return _decision(False, "request_parameters_mismatch")
     if target["format_version"] == 2 and resource == "commits" and (
         source_manifest.get("commit_time_basis") != COMMITTED_TIME
         or resource_entry.get("time_field") != COMMITTED_TIME_FIELDS.get(target["platform"])
@@ -529,7 +549,8 @@ def _resource_semantics(request: Mapping[str, Any], resource: str) -> dict[str, 
         elif resource == "pull_requests":
             params.update(state="all", sort="created", direction="asc")
         if resource == "commits":
-            timestamps = ["commit.author.date", "commit.committer.date"]
+            timestamps = (["commit.committer.date"] if request.get("commit_time_basis") == COMMITTED_TIME
+                          else ["commit.author.date", "commit.committer.date"])
             early_stop = None
         elif resource in {"issues", "pull_requests"}:
             timestamps = ["created_at"]

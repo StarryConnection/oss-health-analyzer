@@ -236,7 +236,7 @@ test("candidate documents participate in Commit-time projection and preserve the
   assert.equal(commitTimeBasisEvidence(snapshot).some(item => item.source === "candidate_health"), true);
   const conflict = structuredClone(snapshot);
   conflict.candidateHealth.source.commit_time_basis = "committed_at";
-  assert.equal(resolveSnapshotCommitTimeBasis(conflict).status, "mismatch");
+  assert.equal(resolveSnapshotCommitTimeBasis(conflict).status, "unknown");
   const oldProjection = commitTimeBasisSourceEvidence({
     summary: snapshot.summary, health: null, healthExplanation: null,
     calibratedHealth: null, calibratedExplanation: null, coverage: snapshot.coverage

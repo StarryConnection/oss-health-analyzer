@@ -17,7 +17,10 @@ from typing import Any
 
 from .coverage import RESOURCE_NAMES, validate_source
 from .metrics_staging import METRICS_STAGING_PREFIX
-from project_health.commit_time import validate_commit_time_basis
+from project_health.commit_time import (
+    COMMITTED_TIME, GITHUB_COMMITTED_TIME_FIELD, github_committer_timestamp,
+    validate_commit_time_basis, validate_github_v1_commit_time_basis,
+)
 from project_health.platforms import validate_repository_identity
 
 
@@ -669,7 +672,7 @@ def _build_source_metadata(
         or not isinstance(processing, Mapping)
         or set(processing) != set(RESOURCE_NAMES)
     ):
-        if schema_version == 2 or "resource_provenance" in manifest:
+        if schema_version == 2 or "resource_provenance" in manifest or "commit_time_basis" in manifest:
             raise ValueError("processed manifest resource evidence is incomplete")
         return None
 
@@ -706,12 +709,20 @@ def _build_source_metadata(
             source["commit_time_basis"] = manifest["commit_time_basis"]
         return validate_source(source, repository_identity=manifest.get("repository_identity"), repo=manifest.get("repo"))
 
+    commit_collection = collection["commits"]
+    if not isinstance(commit_collection, Mapping):
+        if "commit_time_basis" in manifest:
+            raise ValueError("processed Commit collection evidence is invalid")
+        return None
+    validate_github_v1_commit_time_basis(manifest, commit_collection)
     for name in RESOURCE_NAMES:
         collection_stats = collection.get(name)
         processing_stats = processing.get(name)
         if not isinstance(collection_stats, Mapping) or not isinstance(
             processing_stats, Mapping
         ):
+            if "commit_time_basis" in manifest:
+                raise ValueError("processed manifest resource evidence is incomplete")
             return None
         processing_fields = {
             "status": processing_stats.get("status"),
@@ -737,10 +748,12 @@ def _build_source_metadata(
     }
     if "resource_provenance" in manifest:
         source["resource_provenance"] = manifest["resource_provenance"]
+    if "commit_time_basis" in manifest:
+        source["commit_time_basis"] = manifest["commit_time_basis"]
     try:
         validate_source(source, repository_identity=manifest.get("repository_identity"), repo=manifest.get("repo"))
     except (TypeError, ValueError):
-        if "resource_provenance" in manifest:
+        if "resource_provenance" in manifest or "commit_time_basis" in manifest:
             raise
         return None
     return source
@@ -833,10 +846,14 @@ def _validate_record(
             raise MetricsError(f"{location} contributions must be a non-negative integer")
         return
 
-    _parse_timestamp(record.get("event_time"), "event_time", location)
+    event_time = _parse_timestamp(record.get("event_time"), "event_time", location)
     if resource == "commits":
         if not isinstance(record.get("sha"), str) or not record["sha"].strip():
             raise MetricsError(f"{location} sha is invalid")
+        if metadata.schema_version == 1 and (metadata.source or {}).get("commit_time_basis") == COMMITTED_TIME:
+            if (record.get("event_time_basis") != GITHUB_COMMITTED_TIME_FIELD
+                    or github_committer_timestamp(record["raw"]) != event_time):
+                raise MetricsError(f"{location} event_time disagrees with the GitHub committer timestamp")
         return
     if resource == "issues":
         _validate_number(record, location, allow_string=metadata.schema_version == 2)

@@ -146,7 +146,7 @@ def validate_health_v2(health: Mapping[str, Any], summary: Mapping[str, Any], ro
             or health.get("source") != summary["source"]):
         _invalid("platform health identity mismatch")
     # Preserve the established range/score/component validator; v2 adds identity, not a new model.
-    projected = {k: v for k, v in health.items() if k not in {"repository_identity", "source"}}
+    projected = {k: v for k, v in health.items() if k != "repository_identity"}
     projected["schema_version"] = 1
     curated._validate_health(projected, {**summary, "schema_version": 1}, rows, model)
 

@@ -152,6 +152,13 @@ def explain_health(
             "source_run_id": health_document.get("source_run_id"),
             "commit_time_basis": source.get("commit_time_basis", LEGACY_COMMIT_TIME),
         })
+    elif schema_version == 1 and isinstance(health_document.get("source"), Mapping):
+        try:
+            source = validate_source(health_document["source"], repo=health_document.get("repo"))
+        except (TypeError, ValueError):
+            source = {}
+        if source.get("schema_version") == 1 and "commit_time_basis" in source:
+            result["commit_time_basis"] = source["commit_time_basis"]
     return result
 
 

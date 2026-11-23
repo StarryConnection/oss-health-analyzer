@@ -474,6 +474,13 @@ def _read_input(source_dir: Path) -> tuple[Mapping[str, Any], list[dict[str, Any
         if source_dir.parent.name != expected_parent:
             raise HealthError("repository directory does not match summary repo")
         repository_identity = None
+        source = summary.get("source")
+        if isinstance(source, Mapping) and "commit_time_basis" in source:
+            try:
+                if validate_source(source, repo=repo)["schema_version"] != 1:
+                    raise ValueError("summary source schema does not match")
+            except (TypeError, ValueError) as exc:
+                raise HealthError("summary source is invalid") from exc
     elif schema_version == 2:
         try:
             repository_identity = validate_repository_identity(summary.get("repository_identity"))
@@ -764,8 +771,9 @@ def _build_result(
         }
     if summary.get("schema_version") == 2:
         result["repository_identity"] = summary["repository_identity"]
-        if summary.get("source") is not None:
-            result["source"] = summary["source"]
+    source = summary.get("source")
+    if isinstance(source, Mapping) and (summary.get("schema_version") == 2 or "commit_time_basis" in source):
+        result["source"] = source
     return result
 
 

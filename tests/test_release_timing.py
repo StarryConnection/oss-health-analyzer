@@ -30,7 +30,7 @@ RELEASES = [
 
 def release_run(root, *, releases=RELEASES):
     client = FakeClient({
-        "commits": [{"sha": period, "commit": {"author": {"date": f"{period}-04T00:00:00Z"}}}
+        "commits": [{"sha": period, "commit": {"committer": {"date": f"{period}-04T00:00:00Z"}}}
                     for period in ("2026-01", "2026-02", "2026-03")],
         "issues": [], "pulls": [], "contributors": [], "releases": releases,
     })

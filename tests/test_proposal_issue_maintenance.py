@@ -67,7 +67,7 @@ def issue_run(root, *, mode="complete"):
                 yield {"records": event_rows, "next_url": None}
 
     client = HistoryClient({
-        "commits": [{"sha": month, "commit": {"author": {"date": month + "-15T12:00:00Z"}}}
+        "commits": [{"sha": month, "commit": {"author": {"date": month + "-15T12:00:00Z"}, "committer": {"date": month + "-15T12:00:00Z"}}}
                     for month in (MONTHS if mode == "truncated" else [])],
         "issues": issue_rows, "pulls": [], "contributors": [], "releases": [],
     })

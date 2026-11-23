@@ -489,14 +489,15 @@ def _read_metrics_summary(
     period_count = document.get("period_count")
     if isinstance(period_count, bool) or not isinstance(period_count, int) or period_count < 0:
         raise PipelineError("metrics summary period_count is invalid")
+    source = document.get("source") or {}
     return {
         "period_start": document.get("period_start"),
         "period_end": document.get("period_end"),
         "period_count": period_count,
         "totals": dict(document["totals"]),
         "snapshot": dict(document["snapshot"]),
-        **({"commit_time_basis": document["source"].get("commit_time_basis", LEGACY_COMMIT_TIME)}
-           if document["schema_version"] == 2 else {}),
+        **({"commit_time_basis": source.get("commit_time_basis", LEGACY_COMMIT_TIME)}
+           if document["schema_version"] == 2 or "commit_time_basis" in source else {}),
     }
 
 
@@ -524,6 +525,7 @@ def _read_model_summary(
     trend = document.get("trend")
     if not isinstance(trend, Mapping) or not isinstance(trend.get("direction"), str):
         raise PipelineError(f"{model_name} health trend is invalid")
+    source = document.get("source") or {}
     return {
         "overall_score": _optional_number(document.get("overall_score")),
         "overall_level": document.get("overall_level"),
@@ -534,8 +536,8 @@ def _read_model_summary(
         "trend": trend["direction"],
         **({"provisional": True, "calibration_status": "unvalidated"}
            if model_name == "candidate-v1" else {}),
-        **({"commit_time_basis": document["source"].get("commit_time_basis", LEGACY_COMMIT_TIME)}
-           if document["schema_version"] == 2 else {}),
+        **({"commit_time_basis": source.get("commit_time_basis", LEGACY_COMMIT_TIME)}
+           if document["schema_version"] == 2 or "commit_time_basis" in source else {}),
     }
 
 

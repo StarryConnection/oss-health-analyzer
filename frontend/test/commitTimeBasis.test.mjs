@@ -73,6 +73,33 @@ test("only native platform-specific committed fields are accepted; committed_at 
     "提交时间（按提交者提交时间归月）");
 });
 
+test("GitHub v1 requires matching marker and native committer field, including candidate and coverage evidence", () => {
+  const snapshot = committedSnapshot("github");
+  snapshot.schemaVersion = 1;
+  snapshot.candidateHealth = structuredClone(snapshot.health);
+  snapshot.candidateExplanation = structuredClone(snapshot.healthExplanation);
+  assert.equal(resolveSnapshotCommitTimeBasis(snapshot).basis, "committed_at");
+  const frozen = commitTimeBasisSourceEvidence(snapshot);
+  assert.equal(resolveSnapshotCommitTimeBasis({ ...frozen, schemaVersion: 1, platform: "github" }).basis, "committed_at");
+  for (const mutate of [
+    s => delete s.summary.source.commit_time_basis,
+    s => delete s.summary.source.resources.commits.collection.time_field,
+    s => { s.summary.source.resources.commits.collection.time_field = "authored_date"; },
+    s => { s.summary.source.commit_time_basis = "authored_with_committer_fallback"; },
+    s => { s.candidateHealth.source.resources.commits.collection.time_field = "future"; }
+  ]) {
+    const changed = structuredClone(snapshot);
+    mutate(changed);
+    assert.equal(resolveSnapshotCommitTimeBasis(changed).status, "unknown");
+  }
+  const legacy = { schemaVersion: 1, summary: { source: { resources: { commits: { collection: {} } } } } };
+  assert.equal(resolveSnapshotCommitTimeBasis(legacy).basis, "authored_with_committer_fallback");
+  const contradictoryCoverage = structuredClone(snapshot);
+  contradictoryCoverage.coverage.resources.commits.collection.time_field = "authored_date";
+  assert.equal(resolveSnapshotCommitTimeBasis(contradictoryCoverage).status, "mismatch");
+  assert.equal(resolveCommitTimeBasis({ schemaVersion: 2, platform: "github", timeField: "commit.committer.date" }).status, "unknown");
+});
+
 test("unknown explicit fields, unsupported pairs and v2 missing fields stay unknown", () => {
   assert.equal(resolveCommitTimeBasis({ schemaVersion: 2, platform: "gitlab", timeField: "future_time" }).status,
     "unknown");

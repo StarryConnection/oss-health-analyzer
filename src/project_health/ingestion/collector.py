@@ -12,6 +12,8 @@ import re
 from typing import Any
 from urllib.parse import parse_qsl, quote, urlsplit
 
+from project_health.commit_time import COMMITTED_TIME, GITHUB_COMMITTED_TIME_FIELD, github_committer_timestamp
+
 from .github_client import GitHubApiError, GitHubClient
 from .release_history import ReleaseHistoryCollector
 from .issue_history import MAX_ISSUE_HISTORY_MONTHS, capture_issue_history
@@ -182,6 +184,12 @@ class RepositoryCollector:
             request_descriptor, descriptor_error = self._reuse_descriptor(
                 request, repository_detail, release_exhaust=release_exhaust,
             )
+            committed_time = (not public_commit_pages and request_descriptor is not None
+                              and repository_detail.get("private") is False)
+            if committed_time:
+                request_descriptor["commit_time_basis"] = COMMITTED_TIME
+                manifest["commit_time_basis"] = COMMITTED_TIME
+                manifest["repository_detail"] = {"id": request_descriptor["repository_identity"]["remote_id"], "full_name": repository_detail["full_name"], "private": False}
             page_checkpoints = {}
             if public_commit_pages:
                 if request_descriptor is None or repository_detail.get("private") is not False:
@@ -217,6 +225,9 @@ class RepositoryCollector:
                     "skipped": 0,
                     "snapshot_at": _format_timestamp(datetime.now(timezone.utc)),
                 }
+
+                if committed_time and resource == "commits":
+                    stats["time_field"] = GITHUB_COMMITTED_TIME_FIELD
 
                 reuse_decision: dict[str, Any] = {
                     "eligible": False,
@@ -301,6 +312,7 @@ class RepositoryCollector:
                             raw_records = _observe_releases(raw_records, history)
                         filtered_records = self._filter_records(
                             resource, raw_records, request, stats, release_exhaust=release_exhaust,
+                            committed_time=committed_time,
                         )
                     stats["written"] = storage.write_jsonl(filename, filtered_records)
                 except Exception:
@@ -608,6 +620,7 @@ class RepositoryCollector:
         stats: dict[str, Any],
         *,
         release_exhaust: bool = False,
+        committed_time: bool = False,
     ) -> Iterator[dict[str, Any]]:
         for record in records:
             stats["fetched"] += 1
@@ -621,8 +634,13 @@ class RepositoryCollector:
                 stats["skipped"] += 1
                 continue
 
-            timestamp_text = _record_timestamp(resource, record)
-            timestamp = _parse_timestamp(timestamp_text)
+            if committed_time and resource == "commits":
+                timestamp = github_committer_timestamp(record)
+                if timestamp is None:
+                    raise GitHubApiError("commit has no valid committer timestamp")
+            else:
+                timestamp_text = _record_timestamp(resource, record)
+                timestamp = _parse_timestamp(timestamp_text)
             if timestamp is None or not request.window_start <= timestamp < request.window_end:
                 stats["skipped"] += 1
                 if timestamp is not None:

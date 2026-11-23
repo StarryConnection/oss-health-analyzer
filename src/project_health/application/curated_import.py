@@ -1220,8 +1220,13 @@ def _validate_health_document(
 
         validate_candidate_document(health, summary, rows)
         return
-    _require_keys(health, _HEALTH_FIELDS | {"repository_identity", "source"} if summary.get("schema_version") == 2 else _HEALTH_FIELDS)
-    if summary.get("schema_version") == 2 and health["source"] != summary["source"]:
+    required = _HEALTH_FIELDS
+    if summary.get("schema_version") == 2:
+        required = required | {"repository_identity", "source"}
+    elif "commit_time_basis" in (summary.get("source") or {}):
+        required = required | {"source"}
+    _require_keys(health, required)
+    if "source" in required and health["source"] != summary["source"]:
         raise ValueError("health source does not match summary")
     model = health["model"]
     if not isinstance(model, Mapping) or set(model) not in {

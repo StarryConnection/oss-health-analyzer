@@ -8,7 +8,7 @@ import re
 from typing import Any
 
 from project_health.platforms import validate_repository_identity
-from project_health.commit_time import validate_commit_time_basis
+from project_health.commit_time import validate_commit_time_basis, validate_github_v1_commit_time_basis
 from project_health.analytics.resource_provenance import (
     ResourceProvenanceError,
     validate_resource_provenance_extension,
@@ -97,8 +97,7 @@ def validate_source(
     if isinstance(version, bool) or not isinstance(version, int) or version not in {1, 2}:
         raise ValueError("summary source schema_version is unsupported")
     allowed_source_fields = _SOURCE_FIELDS | frozenset({"resource_provenance"})
-    if version == 2:
-        allowed_source_fields |= frozenset({"commit_time_basis"})
+    allowed_source_fields |= frozenset({"commit_time_basis"})
     if not _SOURCE_FIELDS <= set(source) or set(source) - allowed_source_fields:
         raise ValueError("summary source fields are invalid")
 
@@ -177,7 +176,9 @@ def validate_source(
         if not isinstance(entry, Mapping) or set(entry) != _RESOURCE_FIELDS:
             raise ValueError(f"summary source resource {name} is invalid")
         collection = entry.get("collection")
-        if not isinstance(collection, Mapping) or set(collection) != _COLLECTION_FIELDS:
+        optional_fields = {"time_field"} if name == "commits" else set()
+        if (not isinstance(collection, Mapping) or not _COLLECTION_FIELDS <= set(collection)
+                or set(collection) - _COLLECTION_FIELDS - optional_fields):
             raise ValueError(f"summary source resource {name} collection is invalid")
         if collection.get("status") != "success":
             raise ValueError(f"summary source resource {name} collection is incomplete")
@@ -233,6 +234,7 @@ def validate_source(
         if reason_total != invalid:
             raise ValueError(f"summary source resource {name} invalid reasons are inconsistent")
 
+    validate_github_v1_commit_time_basis(canonical_source, resources["commits"]["collection"])
     return canonical_source
 
 

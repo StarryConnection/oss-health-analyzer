@@ -16,7 +16,8 @@ def runs(tmp_path, monkeypatch):
     paths = AnalysisPaths(raw_root=tmp_path / 'raw', processed_root=tmp_path / 'processed',
                           curated_root=tmp_path / 'curated', reports_root=tmp_path / 'report',
                           projection_root=tmp_path / 'monthly')
-    client = FakeClient({'commits': [{'sha': 'a', 'commit': {'author': {'date': '2026-01-05T00:00:00Z'}, 'message': 'x'}}],
+    stamp = '2026-01-05T00:00:00Z'
+    client = FakeClient({'commits': [{'sha': 'a', 'commit': {'author': {'date': stamp}, 'committer': {'date': stamp}, 'message': 'x'}}],
                          'issues': [], 'pulls': [], 'contributors': [], 'releases': []})
     monkeypatch.setattr(batch, 'GitHubClient', lambda **_: client)
     result = run_analysis(preflight_analysis('octocat/Hello-World', '2026-01-01', '2026-02-28'), paths=paths, token='synthetic')
