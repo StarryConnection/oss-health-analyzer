@@ -310,7 +310,7 @@ def test_moved_line_with_intact_source_hash_is_rejected(tmp_path):
         reconstruct_raw_file(target, 'issues')
 
 
-@pytest.mark.parametrize('case', ['rows', 'total_limit', 'sum_mismatch', 'bool_entry', 'bool_part', 'negative_part'])
+@pytest.mark.parametrize('case', ['rows', 'total_limit', 'part_limit', 'sum_mismatch', 'bool_entry', 'bool_part', 'negative_part'])
 def test_read_rejects_limits_before_partition_io(tmp_path, monkeypatch, case):
     from project_health.storage import raw_monthly_partitions as raw
     body = b'{"created_at":"2026-01-01T00:00:00Z"}\n'
@@ -323,6 +323,8 @@ def test_read_rejects_limits_before_partition_io(tmp_path, monkeypatch, case):
     if case == 'rows':
         monkeypatch.setattr(raw, '_MAX_ROWS', 0)
     elif case == 'total_limit':
+        monkeypatch.setattr(raw, '_RESOURCE_LIMIT', len(body) - 1)
+    elif case == 'part_limit':
         monkeypatch.setattr(raw, '_LIMIT', len(body) - 1)
     elif case == 'sum_mismatch':
         entry['bytes'] += 1
@@ -354,6 +356,51 @@ def test_read_exact_limit_and_oversized_partition(tmp_path, monkeypatch):
     path.write_bytes(body + b'extra')
     with pytest.raises(PartitionError):
         reconstruct_raw_file(target, 'issues')
+
+
+def test_project_resource_larger_than_its_individual_months(tmp_path, monkeypatch):
+    from project_health.storage import raw_monthly_partitions as raw
+
+    jan = b'{"created_at":"2026-01-01T00:00:00Z"}\n'
+    feb = b'{"created_at":"2026-02-01T00:00:00Z"}\n'
+    body = jan + feb + jan
+    source, _ = make_source(tmp_path, body)
+    monkeypatch.setattr(raw, '_LIMIT', 2 * len(jan))
+    monkeypatch.setattr(raw, '_RESOURCE_LIMIT', len(body))
+    target = create_raw_monthly_projection(source, tmp_path / 'valid')
+
+    assert reconstruct_raw_file(target, 'issues') == body
+    january = read_raw_partition(target, 'issues', month='2026-01')
+    assert [row['line'] for row in january] == [1, 3]
+    assert [base64.b64decode(row['base64']) for row in january] == [jan, jan]
+    assert (target / 'months/2026-01/issues.jsonl').read_bytes() == jan + jan
+
+    monkeypatch.setattr(raw, '_LIMIT', 2 * len(jan) - 1)
+    with pytest.raises(PartitionError, match='partition byte limit exceeded'):
+        create_raw_monthly_projection(source, tmp_path / 'oversized-month')
+    assert not (tmp_path / 'oversized-month').exists()
+
+    monkeypatch.setattr(raw, '_RESOURCE_LIMIT', len(body) - 1)
+    with pytest.raises(PartitionError, match='resource byte limit exceeded'):
+        create_raw_monthly_projection(source, tmp_path / 'oversized-resource')
+    assert not (tmp_path / 'oversized-resource').exists()
+
+
+def test_new_projection_rejects_source_change_while_streaming(tmp_path, monkeypatch):
+    from project_health.storage import raw_monthly_partitions as raw
+
+    original_bucket = raw._bucket
+    source, _ = make_source(tmp_path, b'{"created_at":"2026-01-01T00:00:00Z"}\n')
+
+    def change_source(*args):
+        with (source / 'issues.jsonl').open('ab') as changed:
+            changed.write(b'\n')
+        return original_bucket(*args)
+
+    monkeypatch.setattr(raw, '_bucket', change_source)
+    with pytest.raises(PartitionError, match='source changed'):
+        create_raw_monthly_projection(source, tmp_path / 'changed')
+    assert not (tmp_path / 'changed').exists()
 
 
 @pytest.mark.parametrize('field,value', [('version', True), ('origin_authenticated', True), ('coverage', 'complete'), ('platform', 'gitlab'), ('commit_time_basis', 'committed_at')])

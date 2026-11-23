@@ -22,7 +22,7 @@ from project_health.storage.monthly_partitions import (
     PartitionError, _check_path, _read_index, _read_partition, create_monthly_projection,
 )
 from project_health.storage.raw_monthly_partitions import (
-    _loads, _read, create_raw_monthly_projection, reconstruct_raw_from_reader,
+    _loads, _read, create_raw_monthly_projection, reconstruct_raw_from_reader, verify_raw_from_reader,
 )
 
 
@@ -89,7 +89,7 @@ def prepare_bundle(raw_run: Path, processed_run: Path, curated_run: Path, stagin
     expected_hashes = {"raw/manifest.json": _sha(raw_manifest), "raw/projection.json": _sha(raw_index_bytes)}
     expected_sizes = {"raw/manifest.json": len(raw_manifest), "raw/projection.json": len(raw_index_bytes)}
     for resource, entry in raw_index["resources"].items():
-        reconstruct_raw_from_reader(raw_reader, resource)
+        verify_raw_from_reader(raw_reader, resource)
         for bucket, evidence in entry["files"].items():
             name = f"raw/{bucket}/{resource}.jsonl"
             expected_hashes[name] = evidence["sha256"]

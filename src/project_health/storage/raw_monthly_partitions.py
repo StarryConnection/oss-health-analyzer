@@ -11,19 +11,24 @@ import json
 import os
 import secrets
 from collections.abc import Callable
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
+from io import BytesIO
 from pathlib import Path
 
 from project_health.analytics.metrics import _publish_directory_without_replace
 from project_health.commit_time import (
     COMMITTED_TIME, github_committer_timestamp, validate_commit_time_basis, validate_github_v1_raw_commit_time_basis,
 )
-from project_health.ingestion.platform_collector import _read_small_file, _safe_existing_child
+from project_health.ingestion.platform_collector import (
+    _ReuseSourceChanged, _read_small_file, _require_plain_file, _safe_existing_child, _same_file_stat,
+)
 from project_health.ingestion.resource_reuse import RESOURCE_FILENAMES, build_resource_reuse_contract, validate_request_descriptor
 from project_health.platforms import validate_repository_identity
 from project_health.storage.monthly_partitions import PartitionError, _check_path, _month
 
 _LIMIT = 256 * 1024 * 1024
+_RESOURCE_LIMIT = 1024 * 1024 * 1024
 _MANIFEST_LIMIT = _LIMIT
 _INDEX_LIMIT = 32 * 1024 * 1024
 _MAX_ROWS = 500_000
@@ -38,6 +43,26 @@ def _read(path: Path, max_bytes: int = _LIMIT) -> bytes:
 
 def _hash(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+@contextmanager
+def _open_resource(path: Path):
+    try:
+        path = _safe_existing_child(path.parent, path.name)
+        before = path.lstat()
+        _require_plain_file(before)
+        if before.st_size > _RESOURCE_LIMIT:
+            raise PartitionError('raw resource byte limit exceeded')
+        with path.open('rb') as handle:
+            if not _same_file_stat(before, os.fstat(handle.fileno())):
+                raise PartitionError('raw source changed during projection')
+            yield handle, before.st_size
+            after_open = os.fstat(handle.fileno())
+        after_path = _safe_existing_child(path.parent, path.name).lstat()
+        if not _same_file_stat(before, after_open) or not _same_file_stat(before, after_path):
+            raise PartitionError('raw source changed during projection')
+    except (OSError, _ReuseSourceChanged) as exc:
+        raise PartitionError('unable to safely read or project raw source') from exc
 
 
 def _loads(data: bytes):
@@ -111,6 +136,56 @@ def _bucket(resource: str, record: dict, platform: str | None, basis: str | None
     return 'unassigned'
 
 
+def _project_resource(path: Path, destination: Path, resource: str, platform: str | None,
+                      basis: str | None, row_limit: int) -> tuple[dict, int]:
+    digest = hashlib.sha256()
+    total_bytes = records = 0
+    order, partitions = [], {}
+    current_bucket = None
+    with _open_resource(path) as (source, expected_size), ExitStack() as writers:
+        while line := source.readline(_LIMIT + 1):
+            length = len(line)
+            if length > _LIMIT:
+                raise PartitionError('raw partition byte limit exceeded')
+            if not line.endswith(b'\n'):
+                raise PartitionError('truncated JSONL')
+            if len(order) >= row_limit:
+                raise PartitionError('raw projection row limit exceeded')
+            total_bytes += length
+            if total_bytes > expected_size:
+                raise PartitionError('raw source changed during projection')
+            if line.strip():
+                record = _loads(line)
+                if not isinstance(record, dict):
+                    raise PartitionError('raw row must be an object')
+                records += 1
+                bucket = _bucket(resource, record, platform, basis)
+            else:
+                bucket = 'snapshot' if platform and resource == 'contributors' else 'unassigned'
+            if current_bucket != bucket:
+                writers.close()
+                target = destination / bucket / f'{resource}.jsonl'
+                _check_path(target)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                output = writers.enter_context(target.open('ab' if bucket in partitions else 'xb'))
+                if bucket not in partitions:
+                    partitions[bucket] = {'digest': hashlib.sha256(), 'bytes': 0}
+                current_bucket = bucket
+            info = partitions[bucket]
+            info['bytes'] += length
+            if info['bytes'] > _LIMIT:
+                raise PartitionError('raw partition byte limit exceeded')
+            output.write(line)
+            digest.update(line)
+            info['digest'].update(line)
+            order.append([bucket, length])
+        if total_bytes != expected_size:
+            raise PartitionError('raw source changed during projection')
+    files = {bucket: {'sha256': info['digest'].hexdigest(), 'bytes': info['bytes']}
+             for bucket, info in partitions.items()}
+    return {'sha256': digest.hexdigest(), 'bytes': total_bytes, 'order': order, 'files': files}, records
+
+
 def create_raw_monthly_projection(
     source: Path,
     destination: Path,
@@ -121,8 +196,8 @@ def create_raw_monthly_projection(
 ) -> Path:
     """Create a new derived view; source and destination must be disjoint.
 
-    Each file is read once into a bounded verified snapshot. Completion of a
-    collection or authenticity of its manifest cannot be inferred here.
+    Each resource is streamed once into bounded, unpublished calendar files.
+    The consumed bytes and their file identity are checked before publishing.
     """
     source, destination = Path(source), Path(destination)
     strict = any(value is not None for value in (expected_repo, expected_run_id, expected_repository_identity))
@@ -200,55 +275,26 @@ def create_raw_monthly_projection(
     index = {'version': 1, 'kind': 'raw', 'origin_authenticated': False, 'coverage': 'unknown', 'time_semantics': 'raw_collector_timestamp_not_published_or_metric', 'platform': platform, 'commit_time_basis': basis, 'manifest_sha256': _hash(manifest_bytes), 'resources': {}}
     total_rows = 0
     for resource, path in captured.items():
-        data = _read(path)
-        if data and not data.endswith(b'\n'):
-            raise PartitionError('truncated JSONL')
-        total_rows += data.count(b'\n')
-        if total_rows > _MAX_ROWS:
-            raise PartitionError('raw projection row limit exceeded')
-        rows = [part + b'\n' for part in data.split(b'\n')[:-1]]
-        proven = False
-        if resource in proofs:
-            proof = proofs[resource]
-            if proof['sha256'] != _hash(data) or proof['byte_count'] != len(data) or proof['record_count'] != len(rows):
-                raise PartitionError('raw resource proof mismatch')
-            proven = True
-        resource_platform = platform if proven else None
+        proof = proofs.get(resource)
+        resource_platform = platform if proof is not None else None
         if resource == 'commits' and resource_platform in ('gitee', 'gitlab'):
             try:
                 validate_commit_time_basis(manifest, resources.get('commits'), platform)
             except ValueError:
                 resource_platform = None
-        parts = {}
-        order = []
-        records = 0
-        for line in rows:
-            if line.strip():
-                record = _loads(line)
-                if not isinstance(record, dict):
-                    raise PartitionError('raw row must be an object')
-                records += 1
-                bucket = _bucket(resource, record, resource_platform, basis)
-            else:
-                bucket = 'snapshot' if proven and resource == 'contributors' else 'unassigned'
-            parts.setdefault(bucket, bytearray()).extend(line)
-            order.append([bucket, len(line)])
+        entry, records = _project_resource(path, destination, resource, resource_platform, basis,
+                                           _MAX_ROWS - total_rows)
+        row_count = len(entry['order'])
+        total_rows += row_count
+        if proof is not None and (proof['sha256'] != entry['sha256'] or proof['byte_count'] != entry['bytes']
+                                  or proof['record_count'] != row_count):
+            raise PartitionError('raw resource proof mismatch')
         stats = resources.get(resource)
         if isinstance(stats, dict) and type(stats.get('written')) is int and stats['written'] != records:
             raise PartitionError('raw resource count mismatch')
-        files = {}
-        for bucket, content in parts.items():
-            relative = f'{bucket}/{resource}.jsonl'
-            target = destination / relative
-            _check_path(target)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with target.open('xb') as handle:
-                handle.write(content)
-            files[bucket] = {'sha256': _hash(content), 'bytes': len(content)}
-        index['resources'][resource] = {'sha256': _hash(data), 'bytes': len(data), 'proof_validated': proven, 'order': order, 'files': files}
-        if parts:
-            del content
-        del data, rows, parts
+        index['resources'][resource] = {'sha256': entry['sha256'], 'bytes': entry['bytes'],
+                                        'proof_validated': proof is not None, 'order': entry['order'],
+                                        'files': entry['files']}
     index_bytes = (json.dumps(index, ensure_ascii=False, separators=(',', ':')) + '\n').encode('utf-8')
     if len(index_bytes) > _INDEX_LIMIT:
         raise PartitionError('raw projection index limit exceeded')
@@ -261,12 +307,9 @@ def create_raw_monthly_projection(
     return final_destination
 
 
-def _validated(projection: Path, resource: str):
-    projection = Path(projection)
-    return _validate_raw_contents(lambda name, limit: _read(projection / name, limit), resource)
-
-
-def _validate_raw_contents(read_file: Callable[[str, int], bytes], resource: str):
+def _validate_raw_contents(read_file: Callable[[str, int], bytes], resource: str, *,
+                           reconstruct: bool = False, selected_bucket: str | None = None
+                           ) -> tuple[bytes | None, list[tuple[int, bytes]]]:
     index = _loads(read_file('projection.json', _INDEX_LIMIT))
     if not isinstance(index, dict) or type(index.get('version')) is not int or index['version'] != 1 or index.get('kind') != 'raw' or index.get('origin_authenticated') is not False or index.get('coverage') != 'unknown':
         raise PartitionError('invalid raw projection')
@@ -290,17 +333,38 @@ def _validate_raw_contents(read_file: Callable[[str, int], bytes], resource: str
         if not isinstance(files, dict) or not isinstance(order, list) or len(order) > _MAX_ROWS or len(files) > len(order):
             raise ValueError()
         declared_bytes = entry['bytes']
-        if type(declared_bytes) is not int or not 0 <= declared_bytes <= _LIMIT:
+        if type(declared_bytes) is not int or not 0 <= declared_bytes <= _RESOURCE_LIMIT:
             raise ValueError()
         total_bytes = 0
         for evidence in files.values():
-            if not isinstance(evidence, dict) or type(evidence.get('bytes')) is not int or evidence['bytes'] <= 0:
+            if (not isinstance(evidence, dict) or type(evidence.get('bytes')) is not int
+                    or not 0 < evidence['bytes'] <= _LIMIT):
                 raise ValueError()
             total_bytes += evidence['bytes']
             if total_bytes > declared_bytes:
                 raise ValueError()
         if total_bytes != declared_bytes:
             raise ValueError()
+        contract = manifest_obj.get('resource_reuse')
+        proof = None
+        if contract is not None:
+            if not isinstance(contract, dict) or set(contract) != {'schema_version', 'request', 'resources'} or type(contract.get('schema_version')) is not int or contract['schema_version'] != 1:
+                raise ValueError()
+            checked = build_resource_reuse_contract(contract['request'], contract['resources'])
+            if checked != contract or (checked['resources'] and platform is None):
+                raise ValueError()
+            proof = checked['resources'].get(resource)
+            if proof is not None and (proof['sha256'] != entry['sha256'] or proof['byte_count'] != declared_bytes
+                                      or proof['record_count'] != len(order)):
+                raise ValueError()
+        if type(entry.get('proof_validated')) is not bool or entry['proof_validated'] != (proof is not None):
+            raise ValueError()
+        resource_platform = platform if proof is not None else None
+        if resource == 'commits' and resource_platform in ('gitee', 'gitlab'):
+            try:
+                validate_commit_time_basis(manifest_obj, manifest_obj.get('resources', {}).get('commits'), platform)
+            except (ValueError, AttributeError):
+                resource_platform = None
         contents = {}
         for bucket, evidence in files.items():
             if bucket not in ('snapshot', 'unassigned'):
@@ -311,7 +375,8 @@ def _validate_raw_contents(read_file: Callable[[str, int], bytes], resource: str
                 raise ValueError()
             contents[bucket] = content
         offsets = {key: 0 for key in contents}
-        result = bytearray()
+        digest = hashlib.sha256()
+        result = BytesIO() if reconstruct else None
         lines = []
         for number, item in enumerate(order, 1):
             bucket, length = item
@@ -322,30 +387,6 @@ def _validate_raw_contents(read_file: Callable[[str, int], bytes], resource: str
             if len(line) != length or not line.endswith(b'\n') or b'\n' in line[:-1]:
                 raise ValueError()
             offsets[bucket] += length
-            result.extend(line)
-            lines.append((number, bucket, line))
-        if any(offsets[k] != len(v) for k, v in contents.items()) or len(result) != entry['bytes'] or _hash(result) != entry['sha256']:
-            raise ValueError()
-        contract = manifest_obj.get('resource_reuse')
-        proof = None
-        if contract is not None:
-            if not isinstance(contract, dict) or set(contract) != {'schema_version', 'request', 'resources'} or type(contract.get('schema_version')) is not int or contract['schema_version'] != 1:
-                raise ValueError()
-            checked = build_resource_reuse_contract(contract['request'], contract['resources'])
-            if checked != contract or (checked['resources'] and _semantics(manifest_obj)[0] is None):
-                raise ValueError()
-            proof = checked['resources'].get(resource)
-            if proof is not None and (proof['sha256'] != _hash(result) or proof['byte_count'] != len(result) or proof['record_count'] != len(lines)):
-                raise ValueError()
-        if type(entry.get('proof_validated')) is not bool or entry['proof_validated'] != (proof is not None):
-            raise ValueError()
-        resource_platform = platform if proof is not None else None
-        if resource == 'commits' and resource_platform in ('gitee', 'gitlab'):
-            try:
-                validate_commit_time_basis(manifest_obj, manifest_obj.get('resources', {}).get('commits'), platform)
-            except (ValueError, AttributeError):
-                resource_platform = None
-        for _, bucket, line in lines:
             if line.strip():
                 record = _loads(line)
                 if not isinstance(record, dict):
@@ -355,19 +396,34 @@ def _validate_raw_contents(read_file: Callable[[str, int], bytes], resource: str
                 expected_bucket = 'snapshot' if resource_platform and resource == 'contributors' else 'unassigned'
             if bucket != expected_bucket:
                 raise ValueError()
-        return bytes(result), lines
+            digest.update(line)
+            if result is not None:
+                result.write(line)
+            if bucket == selected_bucket:
+                lines.append((number, line))
+        if any(offsets[key] != len(content) for key, content in contents.items()) or digest.hexdigest() != entry['sha256']:
+            raise ValueError()
+        return result.getvalue() if result is not None else None, lines
     except (KeyError, TypeError, ValueError, IndexError) as exc:
         raise PartitionError('invalid or altered raw projection') from exc
 
 
 def reconstruct_raw_file(projection: Path, resource: str) -> bytes:
     """Return the original verified bytes; resource 'manifest' returns manifest bytes."""
-    return _validated(projection, resource)[0]
+    projection = Path(projection)
+    return reconstruct_raw_from_reader(lambda name, limit: _read(projection / name, limit), resource)
 
 
 def reconstruct_raw_from_reader(read_file: Callable[[str, int], bytes], resource: str) -> bytes:
     """Reconstruct from a reader that supplies bytes for a relative key and limit."""
-    return _validate_raw_contents(read_file, resource)[0]
+    content, _ = _validate_raw_contents(read_file, resource, reconstruct=True)
+    assert content is not None
+    return content
+
+
+def verify_raw_from_reader(read_file: Callable[[str, int], bytes], resource: str) -> None:
+    """Check the same projection and source digest without rebuilding the full file."""
+    _validate_raw_contents(read_file, resource)
 
 
 def read_raw_partition(projection: Path, resource: str, *, month: str | None = None, group: str = 'month') -> list[dict]:
@@ -385,9 +441,11 @@ def read_raw_partition(projection: Path, resource: str, *, month: str | None = N
         raise PartitionError('invalid raw partition selection')
     if resource == 'manifest':
         raise PartitionError('manifest has no partitions')
-    _, lines = _validated(projection, resource)
-    selected = Path(projection) / bucket / (resource + '.jsonl')
+    projection = Path(projection)
+    _, lines = _validate_raw_contents(lambda name, limit: _read(projection / name, limit), resource,
+                                      selected_bucket=bucket)
+    selected = projection / bucket / (resource + '.jsonl')
     _check_path(selected)
-    if selected.exists() and not any(part == bucket for _, part, _ in lines):
+    if selected.exists() and not lines:
         raise PartitionError('undeclared raw partition')
-    return [{'line': number, 'base64': base64.b64encode(line).decode('ascii')} for number, part, line in lines if part == bucket]
+    return [{'line': number, 'base64': base64.b64encode(line).decode('ascii')} for number, line in lines]
