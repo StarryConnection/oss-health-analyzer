@@ -32,6 +32,8 @@
 
 采样内存峰值为 306,049,024 字节，采样间隔 100 毫秒。本机 16 个逻辑处理器和约 32 GiB 内存，计时对应此次单进程运行。正式在线全量耗时和每月增量仍需在真实目标规模实测。[运行环境](../../build/acceptance/hv23-1645/environment.json)
 
+修复后用 `2cf8ad5` 复跑同一批 176,000 条合成记录，原始字节总量一致。480 个月和 1,920 项独立月度计数通过。处理及投影 103.362 秒，含模拟采集和复核合计 121.074 秒。采样内存峰值 290,959,360 字节。复跑时有后台采集与浏览器活动，系统负载未控制。[复跑回执](../../build/acceptance/hv23-1645/payload-candidate/formal/evidence.json) · [独立月度核对](../../build/acceptance/hv23-1645/payload-candidate/formal/independent-month-check.json)
+
 ## 集中负载及修复
 
 按公开归档的 LLVM PR 打开事件量级和此前 12 仓的 PR 平均原文尺寸，构造一个仓库 35,256 条合成 PR。原始 PR 文件为 **585,179,088 字节**，分布在 24 个月。使用基线正式批处理运行，清洗、指标、评分及处理层和指标的月投影成功。原始层投影与 MySQL 入库准备均在源文件边界处失败，总结果为 `partial_failure`。[基线复现](../../build/acceptance/hv23-1645/large-baseline/receipt.json)
@@ -40,10 +42,14 @@
 
 相同合成压力样本用修复后源码成功完成 24 个月的分析和分月，完整采集模拟、处理与本地投影共 22.346 秒。准备 MySQL 资料用时 27.286 秒，进程记录峰值工作集为 634,413,056 字节。实际 MySQL 8.4.11 导入、原文摘要核对、24 个月逐月读回和相同运行重复导入通过。临时容器已移除，端口可再次绑定。数据库环节合计 108.437 秒，包含读回和重复导入。[修复后复验](../../build/acceptance/hv23-1645/large-candidate/receipt.json) · [实库复验](../../build/acceptance/hv23-1645/mysql-large/result.json)
 
+## 在线实采及原行尺寸
+
+FastAPI 第一轮剩余额度只允许访问 23 页提交。匿名额度刷新后，第二轮完成 30 页、**2,947 条提交**，按 UTC 提交者时间覆盖 24 个月。独立核对了每页存档摘要、窗口筛选、提交编号和正式原文。第二轮在第 25 页 Issue 响应后触达请求预算，已扫描 2,500 条结果，其中 2,411 条排除，匹配 89 条 Issue。完整提交文件通过复用条件检查，后续任务需要再次确认仓库公开身份。未采完的 Issue 文件未发布，整仓仍待验。已完成长窗的正式台账保持 12 仓。[首轮](../../build/acceptance/hv23-1645/fastapi-start/result.json) · [第二轮](../../build/acceptance/hv23-1645/fastapi-fresh/result.json) · [独立核对](../../build/acceptance/hv23-1645/fastapi-partial-checked.json)
+
+LLVM 第 105 页的 100 条真实 PR 均为 2026-10-14 创建，按采集器同一 JSONL 编码测得每行平均 18,444.81 字节，中位数 18,119 字节。用这一页均值和归档打开事件数估算约 650 MB，实际完整 REST 文件和单月大小待测。前两页探针所取记录在目标窗外；最后一个有效响应显示匿名余额 1。[目标窗内真实响应抽查](../../build/acceptance/hv23-1645/llvm-late-width.json) · [前次抽查](../../build/acceptance/hv23-1645/llvm-pr-width.json)
+
 ## 验收范围
 
-定向回归 93 项通过，覆盖分月、入库、任务、旧格式及限制边界。首轮执行卡在本地测试客户端，结束该轮后在独立目录复跑。
+`2cf8ad5` 已纳入 `master`。定向回归 93 项通过。完整套件在补齐项目脚本和测试子进程的模块导入路径后，**2,179 项通过、12 项因环境条件跳过**。首轮执行卡在本地测试客户端，另一次完整运行只剩测试子进程的导入错误，最终已复验通过。[定向回归](../../build/acceptance/hv23-1645/targeted-2.log) · [完整回归](../../build/acceptance/hv23-1645/full-final.log)
 
-`2cf8ad5` 已快进合入 `master`。主线在独立目录完整回归，`PYTHONPATH` 含 `src`、仓库根和 `tests`：沙箱内 1,962 项通过、25 项按环境条件跳过、204 项失败，失败均为目录 ACL、联接点和本机 PowerShell 7 访问被拒。同一 204 项在沙箱外复跑全部通过，合计 2,166 项通过。此前候选完整回归唯一失败的子进程用例因未把 `tests` 加入导入路径，本次已通过。[沙箱内全量](../../build/acceptance/hv23-1920/full.log) · [沙箱外复跑](../../build/acceptance/hv23-1920/rerun-unsandboxed.log)
-
-同源干净构建的 Windows 候选 `0.10.1`、build `plan61-20261123T090938Z-e88c9e1f`，EXE SHA-256 `2014503655a8b210c5c0e1df8340d7d9d7263a7b4a8246eb11536aefe21fbb65`，包内修复函数和前端资源已静态核对。包内页面的后台浏览器检查超时，未取得结果，原生窗口未操作。[构建日志](../../build/acceptance/hv23-1645/desktop-package.log) · [包核对](../../build/acceptance/hv23-1645/package-verified.json)当前 Windows 候选的原生保存与重启后重开、独立盲评和完整真实在线规模均继续按修订稿对齐计划验收。[定向回归](../../build/acceptance/hv23-1645/targeted-2.log) · [对齐计划](../plans/proposal_remaining_alignment_2026-11-06.md)
+同源干净构建的 Windows 候选为 `0.10.1`，编号 `plan61-20261123T090938Z-e88c9e1f`，EXE SHA-256 `2014503655a8b210c5c0e1df8340d7d9d7263a7b4a8246eb11536aefe21fbb65`。交付文件与构建副本逐字节一致，包内修复函数与三个前端文件已核对。Chrome 与 Edge 均在建立隔离后台会话时未能连接，浏览器显示和导出仍待复验。四次本地服务均结束，测试端口可重新绑定。Windows 原生保存与重启后重开、独立盲评和完整真实在线规模继续按总计划验收。[Windows 候选包](../../dist/windows-proposal-20261123-2cf8ad5/ProjectHealthStudio.exe) · [包核对](../../build/acceptance/hv23-1645/package-verified.json) · [浏览器回执](../../build/acceptance/hv23-1645/dashboard-edge/result.json) · [端口复核](../../build/acceptance/hv23-1645/browser-listeners-checked.json) · [对齐计划](../plans/proposal_remaining_alignment_2026-11-06.md)

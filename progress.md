@@ -1,7 +1,8 @@
 # 2026-11-23 大型原始资源分月修复合入
 
 - 20 仓 24 月、176,000 条及约 1.03 GB 原始文件的合成全流程 117.949 秒。单仓 35,256 条合成 PR 在基线 `9af87a0` 上 `partial_failure`，`2cf8ad5` 修复后分析、分月、MySQL 8.4.11 导入与逐月读回通过。[记录](docs/experiments/proposal_realistic_storage_capacity_2026-11-23.md)
-- `2cf8ad5` 快进合入 `master`。完整回归沙箱内 1,962 通过、25 跳过、204 项因目录权限失败，沙箱外复跑这 204 项全部通过。候选 EXE 已构建并静态核对，包内页面浏览器检查超时、原生未验。[验收范围](docs/experiments/proposal_realistic_storage_capacity_2026-11-23.md#验收范围)
+- `2cf8ad5` 已合入 `master`，完整后端回归 2,179 项通过、12 项按环境跳过。已独立构建并交付候选 EXE。Chrome 与 Edge 的后台会话未接通，页面显示、导出和原生保存及重开待验。[验收范围](docs/experiments/proposal_realistic_storage_capacity_2026-11-23.md#验收范围)
+- FastAPI 的公开 24 月提交收齐，30 页、2,947 条经独立复算与存档一致。其余资源待接续。LLVM 的目标窗实抽 100 条 PR，原始 JSONL 平均每条 18,444.81 字节。[实采与尺寸](docs/experiments/proposal_realistic_storage_capacity_2026-11-23.md#在线实采及原行尺寸)
 
 # 2026-11-23 匿名额度刷新及十二仓回溯
 

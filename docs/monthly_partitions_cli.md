@@ -19,7 +19,7 @@ python -m project_health.storage.monthly_partitions_cli read-snapshot --projecti
 
 `processed` 支持 `commits`、`issues`、`pull_requests` 和 `releases`，按事件时间的 UTC 月分区；Contributor 使用单独的快照读取，不制造事件月份。`metrics` 读取现有汇总指标，月资源名为 `metrics`。结果写至标准输出的 JSON，失败返回非零并将错误写至标准错误；空分区返回空数组。来源摘要和分区摘要保存在 `projection.json`。
 
-`raw` 投影保留每行原始字节及顺序（含空行和换行），按经过来源证据核对的采集时间归月；缺证明或时间口径不明的记录放在 `unassigned`。Contributor 原始记录是采集快照。`read-raw` 返回行号与每行 Base64 字节并始终标明覆盖未知，`reconstruct-raw` 返回某个原始资源或 manifest 的 Base64 字节；结果可用于逐字节恢复，不代表数据来源已认证或覆盖完整。原始文件当前需按换行结束；最大 50 万行、单文件 256 MiB、索引 32 MiB，处理单个文件时仍可能占用多份内存，并不适用于未经验证的大规模数据。
+`raw` 投影保留每行原始字节及顺序（含空行和换行），按经过来源证据核对的采集时间归月。缺证明或时间口径不明的记录放在 `unassigned`。Contributor 原始记录是采集快照。`read-raw` 返回行号与每行 Base64 字节，覆盖标记为未知。`reconstruct-raw` 返回指定资源或 manifest 的 Base64 字节，可逐字节恢复原文。原始文件须以换行结束，每个原始资源最多 1 GiB，每个输出分区最多 256 MiB，运行合计最多 50 万行，索引最多 32 MiB。分月投影按行写入，读回会验证分区和顺序，整份重建需要在内存中生成完整副本。[分月容量复验](experiments/proposal_realistic_storage_capacity_2026-11-23.md)
 
 原始投影先写入目标旁的独立暂存目录，写入失败后保留暂存副本，可能含敏感数据；目标不发布，重试前应注意空间与访问权限。其他两种投影失败可能留下不完整的目标目录，未生成完整 `projection.json` 时读取会失败。命令不会自动删除、覆盖或自动重试。摘要不是防止索引和数据一起被篡改的认证；现有实现也无法完全消除检查路径与文件操作之间的并发替换，使用受控目录。
 
