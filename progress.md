@@ -1,3 +1,9 @@
+# 2026-11-24 十三仓同月对照及前瞻口径
+
+- 用正式敏感性命令和独立复算核对 1,872 项方案结果。130 个仓库月可评分，76 个标记补零；26 个保留未知。[同月汇总](build/acceptance/ia24-0743/weight-comparison-r2/result.json)
+- 另行冻结现行提交者时间口径的五仓基期，105 个历史项目月、七个指标，两个相同正式命令的结果一致。完整目标月尚未发生。[冻结报告](build/acceptance/ia24-0743/prospective-committed/result.json)
+- Django 21 页提交及 33 页 Issue 从保存归档恢复检查点。正式采集器离线预检指向 Issue 第 34 页。FastAPI 整窗实库写入与单月读取计时已留存，临时容器及端口已释放。[续采预检](build/acceptance/ia24-0743/django-preflight-r2/result.json) · [数据库计时](build/acceptance/ia24-0743/fastapi-month/r2/result.json)
+
 # 2026-11-23 大型原始资源分月修复合入
 
 - 20 仓 24 月、176,000 条及约 1.03 GB 原始文件的合成全流程 117.949 秒。单仓 35,256 条合成 PR 在基线 `9af87a0` 上 `partial_failure`，`2cf8ad5` 修复后分析、分月、MySQL 8.4.11 导入与逐月读回通过。[记录](docs/experiments/proposal_realistic_storage_capacity_2026-11-23.md)
