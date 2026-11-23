@@ -1,3 +1,7 @@
+# 2026-11-23 普通 GitHub 提交时间对齐
+
+已补活跃贡献者的混口径校验。普通公开 GitHub 按 UTC 提交者时间采集、清洗、归月并标明来源。`fzf` 在已保存长窗和两次独立单月重放一致，实时请求也核对了相邻窗的 9 月结果。`ripgrep` 实时 24 月重新采集补回 21 条旧窗口漏计的提交。更大真实规模、当前候选原生窗口和独立评价继续验收。[提交归月复验](docs/experiments/proposal_monthly_increment_2026-11-23.md#普通-github-提交时间复验)
+
 # 2026-11-23 多仓月度增量复验
 
 两仓真实 2026-09 基线与 2026-10 追加、20 仓合成容量的两轮追加均在后台验证通过。另补测 `jqlang/jq` 的 24 月长窗。单月与长窗共 20 项指标质量组合核对，真实 `fzf` 9 月因作者时间与提交者时间跨月出现两个提交的差异，记录为窗口可比性限制。修订稿估算规模下的真实在线全流程耗时、Windows 原生操作和独立人评继续验收。[月度增量与窗口对照](docs/experiments/proposal_monthly_increment_2026-11-23.md)
@@ -825,5 +829,6 @@ Plan 35 窄屏初始基线页面右侧越界 `40.796875px`；应用窄屏 CSS �
 - [x] 扩为五个公开仓库，独立复算 10 个同月批次、2 个月的有效同批比较及固定基期的 50 个目标分数。该组基期为截止后回溯。[真实样本](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#五仓扩展复验)
 - [x] 复验同一五维分数精确归并及三组件近似权重。另以 105 个历史仓库月提前冻结 2026-11 截止的下一份基期，目标月继续验收。[五仓对照](docs/experiments/proposal_real_cohort_pilot_2026-11-21.md#三组件权重的五仓核验)
 - [x] 本地五维批次按月留存、查询、重开和来源复核，使用五个公开仓库通过实际浏览器与结果落盘核对。[复验记录](docs/experiments/proposal_batch_ui_2026-11-06.md#按月留存复验)
-- [ ] 单月五维批次 MySQL 按月读写、旧表兼容和完成后的原生新包验收。[当前计划](docs/plans/proposal_remaining_alignment_2026-11-06.md#单月五维评分的保存与查询)
+- [x] 单月五维批次 MySQL 按月读写和旧库兼容。[实库复验](docs/experiments/proposal_batch_ui_2026-11-06.md#mysql-月度批次实库复验)
+- [ ] 当前 Windows 候选原生保存、重启后重开和从首轮开始的中断恢复。[当前计划](docs/plans/proposal_remaining_alignment_2026-11-06.md)
 - [ ] 真实混合规模、代表性实际增量读写、五维评分的独立评价，以及原生从首轮开始执行及中断后续传。记录基期采集时点及其对研究设计的限制。[总计划](docs/plans/proposal_remaining_alignment_2026-11-06.md)

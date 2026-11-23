@@ -12,7 +12,7 @@
 
 49 次请求均成功，含两个公开仓库身份核对。五类资源响应返回 4,323 条记录，应用按窗口和种类写入 3,126 条。其中 2,366 条是四类时间记录，760 条贡献者记录是采集时快照。每页记录的标识和日期摘要与实际落盘队列的独立筛选一致。最后一页没有后续链接，或已验证确实沿排序越过请求的 UTC 边界。未观察到重复的资源编号。单页证据仅留标识、时间和类型，保留普通 Issue/PR 的创建队列语义以及采集可见范围。[ripgrep 请求](../../build/acceptance/scale22/history/burntsushi__ripgrep-requests.json) · [fzf 请求](../../build/acceptance/scale22/history/junegunn__fzf-requests.json) · [独立核对](../../build/acceptance/scale22/history-verified.json)
 
-现行普通 GitHub 采集按作者时间优先划分提交月份。`ripgrep` 的响应中有 84 条提交的作者月和提交者月不同，21 条的提交者时间在窗口内但作者时间在窗口外，正好对应原始采集筛除的 21 条。保守的扩展指标将该仓 24 个月的平均提交间隔和作者留存标为覆盖不足。`fzf` 有 27 条提交归月不同，两种时间均落在采集窗口。两仓的基础月份覆盖均得到 `full`，提交的扩展指标仍各自核对可用状态。[日期对照](../../build/acceptance/scale22/scoring/result.json) · [基础覆盖及来源](../../build/acceptance/scale22/history-verified.json)
+本次实验按作者时间优先划分提交月份。`ripgrep` 的响应中有 84 条提交的作者月和提交者月不同，21 条的提交者时间在窗口内但作者时间在窗口外，正好对应原始采集筛除的 21 条。保守的扩展指标将该仓 24 个月的平均提交间隔和作者留存标为覆盖不足。`fzf` 有 27 条提交归月不同，两种时间均落在采集窗口。两仓的基础月份覆盖均得到 `full`，提交的扩展指标仍各自核对可用状态。[日期对照](../../build/acceptance/scale22/scoring/result.json) · [基础覆盖及来源](../../build/acceptance/scale22/history-verified.json) · [后续提交时间复验](proposal_monthly_increment_2026-11-23.md#普通-github-提交时间复验)
 
 ## 分段耗时与按月读回
 

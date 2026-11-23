@@ -1,5 +1,13 @@
 # 修订版 Windows 候选包 · 2026-11-20
 
+## 5121ef9 提交时间口径候选
+
+2026-11-23 从干净源码 `5121ef99b47aa12223fa41b51ca6ab1d3c4e3418` 构建，构建编号 `plan61-20261123T000936Z-cc1e7cec`。EXE SHA-256 为 `b8754e0feec7253c569a5f6f0508eaca4a2002bb0db7bcb3ea0c277390043aa5`。前端构建和打包均退出 0。对照同一源码核对包内提交时间字段、采集、清洗和固定基期函数及三个网页资源。[Windows 候选程序](../../dist/windows-proposal-20261123-5121ef9/ProjectHealthStudio.exe) · [构建身份](../../build/acceptance/ct23/package-verified.json)
+
+以包内网页和同源后端在后台 Chrome 检查真实响应重放成果。两种口径同时选择时提示差异、比较表隐藏、导出禁用。改为同口径后月度表出现、导出可用，并通过 390 像素宽度检查。旧成果未生成的可选贡献者结构按预期返回 404，其余本次流程无页面或接口错误。浏览器退出 0，测试服务退出并释放端口。Windows 原生实际保存、重启重开、中断续传待验。[浏览器回执](../../build/acceptance/ct23/browser-pack/result.json) · [混选截图](../../build/acceptance/ct23/browser-pack/mixed.png) · [窄屏截图](../../build/acceptance/ct23/browser-pack/matched-narrow.png)
+
+最终回归在干净 `fa25821` 执行。该提交更新两份回归测试，与构建提交的生产源码一致。后端 2,172 项通过、12 项因 Windows 权限或平台条件跳过，前端 574 项通过，均退出 0。两份已有计划、一份未提交测试及两个旧程序的摘要前后相同。[后端结果](../../build/acceptance/ct23/full5.txt) · [前端结果](../../build/acceptance/ct23/frontend-pack.txt) · [保护核对](../../build/acceptance/ct23/protection.json)
+
 ## 571bcc3 Issue 关闭时间核对候选
 
 2026-11-22 从干净源码 `571bcc396657cdf6e54a3b4a22a5a98f7f610c4d` 构建。产品版本 `0.10.1`，构建编号 `plan61-20261122T145955Z-c5fee3a3`，EXE SHA-256 为 `ee9eabb027166565f8d800027d85d3fecbed3bfc4dfa715527a469817402ec75`。前端与打包各退出 `0`。包内的关闭时间校验函数与同一提交编译结果一致，评论分页路径得到核对，三个前端资源逐字节比对。构建保留既有 `pycparser.lextab` 和 `pycparser.yacctab` 隐藏导入提示。[候选程序](../../dist/windows-proposal-20261122-571bcc3/ProjectHealthStudio.exe) · [构建回执](../../build/acceptance/it22/package2-verified.json) · [完整日志](../../build/acceptance/it22/package2.log)

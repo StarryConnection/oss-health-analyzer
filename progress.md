@@ -1,3 +1,10 @@
+# 2026-11-23 普通 GitHub 提交时间对齐
+
+- `6472592` 为活跃贡献者数补齐五维批次、历史基期和多仓趋势的时间口径门禁。同口径旧快照按原摘要重开。[首轮回归](build/acceptance/ct23/contributor/verified.txt)
+- `5121ef9` 修正了普通公开 GitHub 的采集、清洗和归月。`fzf` 的单月与 24 月重放逐条一致。实时采集两种窗口的 9 月也一致。`ripgrep` 实时 24 月重采确认 254 条，补回旧版漏计的 21 条。[提交归月复验](docs/experiments/proposal_monthly_increment_2026-11-23.md#普通-github-提交时间复验)
+- 三份新结果和一份旧成果在临时 MySQL 同库读回。三份新成果 ZIP 恢复后逐字节一致。Windows 候选的包内网页通过后台 Chrome 比较与导出门禁。原生保存、实际重开和完整中断恢复待验。[实库回执](build/acceptance/ct23/mysql-final/result.json) · [Windows 构建及浏览器](docs/experiments/proposal_desktop_candidate_2026-11-20.md#5121ef9-提交时间口径候选)
+- 后端完整回归 2,172 项通过、12 项按环境跳过，前端 574 项通过。本地分支纳入核验后的两个后续提交。Windows 候选从 `5121ef9` 构建，测试提交 `fa25821` 保持同一生产源码。[后端](build/acceptance/ct23/full5.txt) · [前端](build/acceptance/ct23/frontend-pack.txt)
+
 # 2026-11-23 月度增量与长窗补样
 
 - `ripgrep`、`fzf` 先真实取得 9 月资料再追加 10 月，MySQL 4 个仓库月、五类原始字节、两次重复导入和旧月稳定核对通过。20 仓合成两轮各增 20 月，历史 480 月保持一致。各阶段用时的合计分别为 46.820、50.315 秒。[实测记录](docs/experiments/proposal_monthly_increment_2026-11-23.md)
