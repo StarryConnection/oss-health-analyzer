@@ -99,3 +99,13 @@ EXE 为 19,118,134 字节，SHA-256 为 `85fd3c3180764ca8ab5d412ee30ad53c2b586ef
 生产前端与打包程序均退出 0。构建记录保留既有两个 `pycparser` 隐藏导入提示。使用包内一致的前端文件及同一提交的本地服务再次运行 Edge 和临时 MySQL。五仓评分保存、故障回退、重试、仅数据库重开、两个月查询及工作区隔离均通过。已审阅评分和 390 像素查询截图。测试结束时数据库和应用端口均释放。当前候选的 Windows 实际窗口及数据库配置操作待验。[构建日志](../../build/acceptance/pb22/desktop-build.log) · [包内页面实库复验](../../build/acceptance/pb22/mysql-package/result.json) · [评分截图](../../build/acceptance/pb22/mysql-package/03-mysql-reopened-score.png) · [窄屏截图](../../build/acceptance/pb22/mysql-package/04-mysql-history-mobile.png)
 
 从该候选的干净源码再次跑完整后端回归，显式向子进程传入包括测试辅助模块在内的路径及 UTF-8 设置。单次全量运行 2117 项通过、12 项因系统权限或平台跳过，退出 0，两个依赖弃用警告仍有记录。[本轮完整回归](../../build/acceptance/mi22/core/results.log)
+
+## 903f5e5 匿名页续传候选
+
+版本 `0.10.1`，编号 `plan61-20261123T152641Z-32515c8a`。从干净源码 `903f5e51764830364c7d6978b18bb7f4d930d7a1` 构建，前端和 PyInstaller 均退出 0。交付文件与构建文件的 SHA-256 均为 `938a73cf583b9164f36b86a5f5cab7ba0a17d95c1421226355f11567c9107d1f`。已核对包内的提交时间校验、页重放、处理和统计模块及全部三个前端资源。[应用程序](../../dist/windows-proposal-20261123-903f5e5/ProjectHealthStudio.exe) · [构建信息](../../dist/windows-proposal-20261123-903f5e5/ProjectHealthStudio.build-info.json) · [包内核对](../../build/acceptance/pr24-2304/package-verified.json)
+
+使用同一源码和包内提取的资源启动后台测试服务。旧、新两种匿名页成果与一个 24 月大样本均实际读取接口并通过后台 CSV 生成检查。相关端口释放，已有候选和共享改动按记录核对。当前候选的浏览器页面、Windows 交互、原生保存和重启后重开待验。[导出回执](../../build/acceptance/pr24-2304/dashboard-package/result.json) · [保护核对](../../build/acceptance/pr24-2304/protection-after.json)
+
+## 8c67849 合并输出校验候选
+
+版本 `0.10.1`，构建编号 `plan61-20261123T153953Z-42871494`。前端及 PyInstaller 均退出 0，EXE 和交付副本的 SHA-256 均为 `b0980d480fe4149831d8d3ef1b0c30591cda5712f3aecf854d31608044c317a6`。对照干净源码 `8c6784943e89dbad594e9d5c7e143170b1d9b94c` 复核合并输出校验函数及三个前端资源。使用同源服务和包内资源重跑三份 CSV，测试服务正常关闭并释放端口。后端完整回归 2,184 项通过、12 项因环境条件跳过；该次源码的前端树与 576 项已通过的前端树一致。当前候选原生保存、重开以及浏览器操作待验。[应用程序](../../dist/windows-proposal-20261123-8c67849/ProjectHealthStudio.exe) · [构建信息](../../dist/windows-proposal-20261123-8c67849/ProjectHealthStudio.build-info.json) · [包内核对](../../build/acceptance/pr24-2304/bounded-package-verified.json) · [后台导出](../../build/acceptance/pr24-2304/dashboard-bounded-package/result.json)
