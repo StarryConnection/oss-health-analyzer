@@ -6,10 +6,11 @@ and retain the pages. Locally recorded pages cannot prove remote completeness.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Iterable, Iterator
 
 from project_health.commit_time import COMMITTED_TIME, github_committer_timestamp
 
@@ -17,52 +18,12 @@ from project_health.commit_time import COMMITTED_TIME, github_committer_timestam
 def rebuild_commit_pages(state: dict[str, Any], *, window_start: datetime, window_end: datetime,
                          commit_time_basis: str | None = None) -> bytes:
     """Produce RunStorage-compatible JSONL in page order or reject conflicts."""
-    # Reuse the author-first parser for legacy checkpoints without an import cycle.
-    from .collector import _parse_timestamp, _record_timestamp
-
-    if commit_time_basis not in (None, COMMITTED_TIME):
-        raise ValueError("unsupported commit time basis")
-    if (not isinstance(state, dict) or state.get("version") != 4 or state.get("resource") != "commits"
-            or state.get("termination") != "exhausted" or state.get("next_url") is not None):
+    if not isinstance(state, dict) or state.get("resource") != "commits":
         raise ValueError("a complete v4 commits checkpoint is required")
-    if (not isinstance(window_start, datetime) or not isinstance(window_end, datetime)
-            or window_start.tzinfo is None or window_end.tzinfo is None
-            or window_start.utcoffset() is None or window_end.utcoffset() is None
-            or window_start >= window_end):
-        raise ValueError("an explicit ordered time window is required")
-    start, end = window_start.astimezone(timezone.utc), window_end.astimezone(timezone.utc)
-    pages = state.get("pages")
-    if not isinstance(pages, list) or not pages:
-        raise ValueError("checkpoint has no pages")
-    seen: dict[str, str] = {}
-    lines: list[bytes] = []
-    for page in pages:
-        if not isinstance(page, dict) or not isinstance(page.get("records"), list):
-            raise ValueError("invalid page")
-        records = page["records"]
-        if page.get("termination") != "complete" or type(page.get("consumed")) is not int or page["consumed"] != len(records):
-            raise ValueError("checkpoint page is not fully consumed")
-        for record in records:
-            if not isinstance(record, dict) or not isinstance(record.get("sha"), str) or not re.fullmatch(r"[0-9a-fA-F]{40}", record["sha"]):
-                raise ValueError("commit identity is invalid")
-            try:
-                canonical = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
-                line = json.dumps(record, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8") + b"\n"
-            except (ValueError, TypeError, UnicodeError, RecursionError) as exc:
-                raise ValueError("commit record is invalid") from exc
-            sha = record["sha"].lower()
-            if sha in seen:
-                if seen[sha] != canonical:
-                    raise ValueError("conflicting duplicate commit")
-                continue
-            seen[sha] = canonical
-            stamp = (github_committer_timestamp(record) if commit_time_basis == COMMITTED_TIME
-                     else _parse_timestamp(_record_timestamp("commits", record)))
-            if commit_time_basis == COMMITTED_TIME and stamp is None:
-                raise ValueError("commit has no valid committer timestamp")
-            if stamp is not None and start <= stamp < end:
-                lines.append(line)
-    return b"".join(lines)
+    return b"".join(iter_rebuilt_resource_lines(
+        state, window_start=window_start, window_end=window_end,
+        commit_time_basis=commit_time_basis,
+    ))
 
 
 def build_public_commit_request(*, repo_id: int | str, repo: str, window_start: datetime,
@@ -145,59 +106,103 @@ def public_page_crosses_window(resource: str, records: list[dict[str, Any]], *,
 def rebuild_resource_pages(state: dict[str, Any], *, window_start: datetime, window_end: datetime,
                            commit_time_basis: str | None = None) -> bytes:
     """Rebuild deterministic JSONL from a fully consumed resource checkpoint."""
+    return b"".join(iter_rebuilt_resource_lines(
+        state, window_start=window_start, window_end=window_end,
+        commit_time_basis=commit_time_basis,
+    ))
+
+
+def iter_rebuilt_resource_lines(state: dict[str, Any], *, window_start: datetime,
+                                window_end: datetime, commit_time_basis: str | None = None,
+                                pages: Iterable[dict[str, Any]] | None = None) -> Iterator[bytes]:
+    """Yield JSONL from ordered, already verified pages; exhaust to validate all pages."""
     from .collector import _parse_timestamp, _record_timestamp
     from .github_page_checkpoint import PUBLIC_PAGE_ENDPOINTS
 
-    if isinstance(state, dict) and state.get("resource") == "commits":
-        return rebuild_commit_pages(state, window_start=window_start, window_end=window_end,
-                                    commit_time_basis=commit_time_basis)
+    if commit_time_basis not in (None, COMMITTED_TIME):
+        raise ValueError("unsupported commit time basis")
     start, end = _window(window_start, window_end)
-    if not isinstance(state, dict) or state.get("version") != 4:
+    if not isinstance(state, dict) or type(state.get("version")) is not int or state["version"] != 4:
         raise ValueError("a complete v4 checkpoint is required")
     resource = state.get("resource")
-    if resource not in PUBLIC_PAGE_ENDPOINTS or resource == "commits":
+    if resource not in PUBLIC_PAGE_ENDPOINTS:
         raise ValueError("unsupported resource")
-    pages = state.get("pages")
-    if not isinstance(pages, list) or not pages:
+    refs = state.get("pages")
+    if not isinstance(refs, list) or not refs:
         raise ValueError("checkpoint has no pages")
     boundary = state.get("termination") == "window_boundary"
     if boundary:
-        if (resource not in {"issues", "pull_requests"} or not isinstance(state.get("next_url"), str)
-                or not state["next_url"] or not isinstance(pages[-1], dict)
-                or pages[-1].get("next_url") != state["next_url"]
-                or not public_page_crosses_window(resource, pages[-1].get("records"),
-                                                   window_start=start, window_end=end)):
+        if resource not in {"issues", "pull_requests"} or not isinstance(state.get("next_url"), str) or not state["next_url"]:
             raise ValueError("invalid window boundary")
     elif state.get("termination") != "exhausted" or state.get("next_url") is not None:
         raise ValueError("a complete v4 checkpoint is required")
-    seen: dict[int, str] = {}
-    lines: list[bytes] = []
-    for index, page in enumerate(pages):
+
+    iterator = iter(refs if pages is None else pages)
+    seen: dict[str | int, bytes] = {}
+    previous_next = None
+    for index, ref in enumerate(refs):
+        try:
+            page = next(iterator)
+        except StopIteration as exc:
+            raise ValueError("checkpoint page count mismatch") from exc
         if not isinstance(page, dict) or not isinstance(page.get("records"), list):
             raise ValueError("invalid page")
         records = page["records"]
-        expected = "window_boundary" if boundary and index == len(pages) - 1 else "complete"
+        expected = "window_boundary" if boundary and index == len(refs) - 1 else "complete"
         if page.get("termination") != expected or type(page.get("consumed")) is not int or page["consumed"] != len(records):
             raise ValueError("checkpoint page is not fully consumed")
+        if pages is not None and isinstance(ref, dict):
+            for key in ("consumed", "termination", "stats"):
+                if key in ref and ref[key] != page.get(key):
+                    raise ValueError("checkpoint page does not match reference")
+        if index == 0 and "initial_url" in state and page.get("url") != state["initial_url"]:
+            raise ValueError("checkpoint page order mismatch")
+        if index and previous_next is not None and page.get("url") != previous_next:
+            raise ValueError("checkpoint page order mismatch")
+        previous_next = page.get("next_url")
+        if index < len(refs) - 1 and (pages is not None or "next_url" in page) and not previous_next:
+            raise ValueError("checkpoint page order mismatch")
+        if boundary and index == len(refs) - 1:
+            if (previous_next != state["next_url"] or not public_page_crosses_window(
+                    resource, records, window_start=start, window_end=end)):
+                raise ValueError("invalid window boundary")
+        elif index == len(refs) - 1 and "next_url" in page and previous_next is not None:
+            raise ValueError("invalid terminal page")
         for record in records:
-            if not isinstance(record, dict) or type(record.get("id")) is not int or record["id"] <= 0:
-                raise ValueError("record identity is invalid")
+            if resource == "commits":
+                if not isinstance(record, dict) or not isinstance(record.get("sha"), str) or not re.fullmatch(r"[0-9a-fA-F]{40}", record["sha"]):
+                    raise ValueError("commit identity is invalid")
+                identity: str | int = record["sha"].lower()
+            else:
+                if not isinstance(record, dict) or type(record.get("id")) is not int or record["id"] <= 0:
+                    raise ValueError("record identity is invalid")
+                identity = record["id"]
             try:
-                canonical = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+                canonical = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
                 line = json.dumps(record, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8") + b"\n"
             except (ValueError, TypeError, UnicodeError, RecursionError) as exc:
                 raise ValueError("record is invalid") from exc
-            identity = record["id"]
+            digest = hashlib.sha256(canonical).digest()
             if identity in seen:
-                if seen[identity] != canonical:
+                if seen[identity] != digest:
                     raise ValueError("conflicting duplicate record")
                 continue
-            seen[identity] = canonical
+            seen[identity] = digest
             if resource == "issues" and "pull_request" in record:
                 continue
-            if resource != "contributors":
+            if resource == "commits" and commit_time_basis == COMMITTED_TIME:
+                stamp = github_committer_timestamp(record)
+                if stamp is None:
+                    raise ValueError("commit has no valid committer timestamp")
+            elif resource != "contributors":
                 stamp = _parse_timestamp(_record_timestamp(resource, record))
-                if stamp is None or not start <= stamp < end:
-                    continue
-            lines.append(line)
-    return b"".join(lines)
+            else:
+                stamp = None
+            if resource != "contributors" and (stamp is None or not start <= stamp < end):
+                continue
+            yield line
+    try:
+        next(iterator)
+    except StopIteration:
+        return
+    raise ValueError("checkpoint page count mismatch")

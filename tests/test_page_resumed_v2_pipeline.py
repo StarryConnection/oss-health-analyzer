@@ -1,6 +1,7 @@
 """Consumer boundaries for page-resumed v2 source data."""
 
 import json
+from contextlib import contextmanager
 from datetime import datetime, timezone
 
 import pytest
@@ -40,7 +41,7 @@ def _metadata(**overrides):
 def test_page_consumer_rejects_unsafe_metadata(tmp_path, monkeypatch, overrides):
     source = tmp_path / "raw"
     source.mkdir()
-    monkeypatch.setattr(normalizer, "_read_source_metadata", lambda _: _metadata(**overrides))
+    monkeypatch.setattr(normalizer, "_read_source_metadata", lambda _source, _snapshots: _metadata(**overrides))
     with pytest.raises(normalizer.ProcessingError, match="pending partial-metrics"):
         normalizer.process_run(source, tmp_path / "processed")
 
@@ -51,7 +52,7 @@ def test_page_consumer_uses_verified_bytes(tmp_path, monkeypatch):
     for filename in normalizer.RESOURCE_FILES.values():
         (source / filename).write_text("", encoding="utf-8")
     (source / "commits.jsonl").write_text('{"sha":"unverified"}\n', encoding="utf-8")
-    monkeypatch.setattr(normalizer, "_read_source_metadata", lambda _: _metadata())
+    monkeypatch.setattr(normalizer, "_read_source_metadata", lambda _source, _snapshots: _metadata())
     output = normalizer.process_run(source, tmp_path / "processed")
     rows = [json.loads(line) for line in (output / "commits.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [row["sha"] for row in rows] == ["verified"]
@@ -61,7 +62,7 @@ def test_page_layout_requires_page_provenance_before_writing(tmp_path, monkeypat
     source = tmp_path / 'raw'
     source.mkdir()
     metadata = _metadata(resource_provenance=None, verified_commits_bytes=None)
-    monkeypatch.setattr(normalizer, '_read_source_metadata', lambda _: metadata)
+    monkeypatch.setattr(normalizer, '_read_source_metadata', lambda _source, _snapshots: metadata)
     with pytest.raises(normalizer.ProcessingError, match='not a verified page-resumed'):
         normalizer.process_run(source, tmp_path / 'processed',
                                expected_identity=metadata.repository_identity,
@@ -130,14 +131,15 @@ def test_page_resumed_raw_layout_runs_through_batch_pipeline(tmp_path):
 
 def test_real_verified_snapshot_is_consumed_if_raw_file_changes(tmp_path, monkeypatch):
     raw = _real_resumed_run(tmp_path)
-    validate = normalizer.validate_raw_resource_provenance_with_pages
+    validate = normalizer.verified_resource_page_snapshots
 
+    @contextmanager
     def validate_then_replace(manifest, directory, *, source_run_id):
-        result = validate(manifest, directory, source_run_id=source_run_id)
-        (directory / "commits.jsonl").write_text('{}\n', encoding="utf-8")
-        return result
+        with validate(manifest, directory, source_run_id=source_run_id) as result:
+            (directory / "commits.jsonl").write_text('{}\n', encoding="utf-8")
+            yield result
 
-    monkeypatch.setattr(normalizer, "validate_raw_resource_provenance_with_pages", validate_then_replace)
+    monkeypatch.setattr(normalizer, "verified_resource_page_snapshots", validate_then_replace)
     processed = normalizer.process_run(raw, tmp_path / "processed")
     rows = [json.loads(line) for line in (processed / "commits.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [row["sha"] for row in rows] == [commit(1)["sha"], commit(2)["sha"]]

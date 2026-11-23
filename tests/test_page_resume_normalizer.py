@@ -21,7 +21,7 @@ def test_normalizer_consumes_verified_page_snapshot_even_if_path_changes(tmp_pat
     metadata = normalizer.SourceMetadata(repo="owner/repo", source_run_id="run-1",
         window_start=datetime(2025, 1, 1, tzinfo=timezone.utc), window_end=datetime(2025, 2, 1, tzinfo=timezone.utc),
         collected_at="2025-02-01T00:00:00Z", verified_commits_bytes=snapshot)
-    def validated_then_mutated(path):
+    def validated_then_mutated(path, _snapshots):
         (path / "commits.jsonl").write_text(json.dumps(replacement) + "\n", encoding="utf-8")
         return metadata
     monkeypatch.setattr(normalizer, "_read_source_metadata", validated_then_mutated)
@@ -38,7 +38,7 @@ def test_verified_page_source_fails_closed_until_metrics_can_represent_partial(t
         window_start=datetime(2025, 1, 1, tzinfo=timezone.utc), window_end=datetime(2025, 2, 1, tzinfo=timezone.utc),
         collected_at="2025-02-01T00:00:00Z", verified_commits_bytes=b"",
         resource_provenance={"resources": {"commits": {"source": "page_resumed"}}})
-    monkeypatch.setattr(normalizer, "_read_source_metadata", lambda _: metadata)
+    monkeypatch.setattr(normalizer, "_read_source_metadata", lambda _source, _snapshots: metadata)
     with pytest.raises(normalizer.ProcessingError, match="pending partial-metrics"):
         normalizer.process_run(source, tmp_path / "processed")
     assert not (tmp_path / "processed").exists()

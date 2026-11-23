@@ -24,15 +24,20 @@ class RunStorage:
 
     def write_jsonl(self, filename: str, records: Iterable[dict[str, Any]]) -> int:
         """Write records atomically; leave ``.partial`` for failed runs."""
+        return self.write_jsonl_lines(
+            filename,
+            (json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n" for record in records),
+        )
 
+    def write_jsonl_lines(self, filename: str, lines: Iterable[bytes]) -> int:
+        """Atomically write complete, encoded JSONL records."""
         target = self.run_dir / filename
         partial = target.with_suffix(f"{target.suffix}.partial")
         count = 0
 
-        with partial.open("w", encoding="utf-8", newline="\n") as handle:
-            for record in records:
-                handle.write(json.dumps(record, ensure_ascii=False, separators=(",", ":")))
-                handle.write("\n")
+        with partial.open("wb") as handle:
+            for line in lines:
+                handle.write(line)
                 count += 1
 
         partial.replace(target)

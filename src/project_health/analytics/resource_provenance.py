@@ -7,6 +7,8 @@ schema. Historical manifests without it remain unknown and are left unchanged.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import contextmanager, ExitStack
+import tempfile
 from datetime import date, datetime, time, timedelta, timezone
 import hashlib
 import json
@@ -14,11 +16,11 @@ import os
 from pathlib import Path
 import re
 import stat
-from typing import Any
+from typing import Any, BinaryIO, Iterator
 from urllib.parse import urlsplit
 
 from project_health.commit_time import COMMITTED_TIME, validate_commit_time_basis
-from project_health.ingestion.github_commit_page_rebuild import build_public_page_request, rebuild_resource_pages
+from project_health.ingestion.github_commit_page_rebuild import build_public_page_request, iter_rebuilt_resource_lines
 from project_health.ingestion.github_page_checkpoint import GitHubPageCheckpointV4, PAGE_RESUME_COPY_MARKER, PageCheckpointError
 from project_health.ingestion.resource_reuse import (
     RESOURCE_FILENAMES,
@@ -276,7 +278,8 @@ def validate_raw_resource_provenance(
     raw_run_dir: Path,
     *,
     source_run_id: str,
-    _page_output: dict[str, bytes] | None = None,
+    _page_output: dict[str, BinaryIO] | None = None,
+    _snapshot_stack: ExitStack | None = None,
 ) -> dict[str, Any] | None:
     """Validate collector provenance against its request, proof, and raw files.
 
@@ -401,9 +404,9 @@ def validate_raw_resource_provenance(
         if provenance["source"] == "page_resumed":
             if proof is not None:
                 raise ResourceProvenanceError("page provenance cannot use resource reuse proof")
-            if _page_output is None:
+            if _page_output is None or _snapshot_stack is None:
                 raise ResourceProvenanceError("page provenance requires verified byte consumption")
-            _page_output[name] = _validate_page_provenance(manifest, Path(raw_run_dir), name, provenance, stats, source_run_id)
+            _page_output[name] = _validate_page_provenance(manifest, Path(raw_run_dir), name, provenance, stats, source_run_id, snapshot_stack=_snapshot_stack)
         if proof is not None:
             _require_complete_resource(stats, raw_schema, name)
             expected_snapshot = stats.get("snapshot_at")
@@ -423,9 +426,8 @@ def validate_raw_resource_provenance(
 
 def validate_raw_resource_provenance_with_resource_pages(manifest: Mapping[str, Any], raw_run_dir: Path, *, source_run_id: str) -> tuple[dict[str, Any] | None, dict[str, bytes]]:
     """Return the exact verified bytes for each page-resumed resource."""
-    output: dict[str, bytes] = {}
-    extension = validate_raw_resource_provenance(manifest, raw_run_dir, source_run_id=source_run_id, _page_output=output)
-    return extension, output
+    with verified_resource_page_snapshots(manifest, raw_run_dir, source_run_id=source_run_id) as (extension, output):
+        return extension, {name: handle.read() for name, handle in output.items()}
 
 
 def validate_raw_resource_provenance_with_pages(manifest: Mapping[str, Any], raw_run_dir: Path, *, source_run_id: str) -> tuple[dict[str, Any] | None, bytes | None]:
@@ -434,7 +436,19 @@ def validate_raw_resource_provenance_with_pages(manifest: Mapping[str, Any], raw
     return extension, output.get("commits")
 
 
-def _validate_page_provenance(manifest: Mapping[str, Any], directory: Path, resource: str, entry: Mapping[str, Any], stats: Mapping[str, Any], current_run_id: str) -> bytes:
+@contextmanager
+def verified_resource_page_snapshots(manifest: Mapping[str, Any], raw_run_dir: Path, *, source_run_id: str) -> Iterator[tuple[dict[str, Any] | None, dict[str, BinaryIO]]]:
+    """Keep private verified file snapshots open until processing completes."""
+    with ExitStack() as stack:
+        output: dict[str, BinaryIO] = {}
+        extension = validate_raw_resource_provenance(
+            manifest, raw_run_dir, source_run_id=source_run_id,
+            _page_output=output, _snapshot_stack=stack,
+        )
+        yield extension, output
+
+
+def _validate_page_provenance(manifest: Mapping[str, Any], directory: Path, resource: str, entry: Mapping[str, Any], stats: Mapping[str, Any], current_run_id: str, *, snapshot_stack: ExitStack) -> BinaryIO:
     schema = manifest.get("schema_version", 1)
     if schema not in (1, 2) or type(schema) is not int:
         raise ResourceProvenanceError("unsupported page manifest")
@@ -486,43 +500,62 @@ def _validate_page_provenance(manifest: Mapping[str, Any], directory: Path, reso
             repository_id=expected["repository_id"],
         )
         index_before = checkpoint._read_file(checkpoint.filename)
-        state = checkpoint.load()
-        if state["version"] != 4 or state["termination"] not in ({"exhausted", "window_boundary"} if resource in {"issues", "pull_requests"} else {"exhausted"}) or len(state["pages"]) != entry["page_count"]:
+        state, page_iter = checkpoint.read_pages()
+        page_count = len(state["pages"])
+        if state["version"] != 4 or state["termination"] not in ({"exhausted", "window_boundary"} if resource in {"issues", "pull_requests"} else {"exhausted"}) or page_count != entry["page_count"]:
             raise ValueError("invalid checkpoint")
-        pages = state["pages"]
-        origins = list(dict.fromkeys(page["origin_run_id"] for page in pages))
-        if (hashlib.sha256(index_before).hexdigest() != entry["checkpoint_index_sha256"]
-                or origins != entry["origin_run_ids"] or pages[0]["first_observed_at"] != entry["first_observed_at"]
-                or pages[-1]["first_observed_at"] != entry["last_observed_at"]):
-            raise ValueError("page evidence mismatch")
         if _validate_timestamp(entry["last_observed_at"], "last observation") > _validate_timestamp(manifest.get("completed_at"), "completion"):
             raise ValueError("observation after completion")
+        snapshot = snapshot_stack.enter_context(tempfile.TemporaryFile(mode="w+b"))
+        observations: list[str] = []
+        origin_ids: dict[str, None] = {}
+
+        def capture_pages() -> Iterator[dict[str, Any]]:
+            for page in page_iter:
+                observations.append(page["first_observed_at"])
+                origin_ids[page["origin_run_id"]] = None
+                yield page
+
+        digest = hashlib.sha256()
+        byte_count = written = 0
+        for line in iter_rebuilt_resource_lines(state, window_start=start, window_end=end,
+                                                 commit_time_basis=commit_time_basis, pages=capture_pages()):
+            snapshot.write(line)
+            digest.update(line)
+            byte_count += len(line)
+            written += 1
+        snapshot.flush()
+        output = {"sha256": digest.hexdigest(), "byte_count": byte_count, "record_count": written}
+        origins = list(origin_ids)
+        if (hashlib.sha256(index_before).hexdigest() != entry["checkpoint_index_sha256"]
+                or origins != entry["origin_run_ids"] or observations[0] != entry["first_observed_at"]
+                or observations[-1] != entry["last_observed_at"]):
+            raise ValueError("page evidence mismatch")
         source_id = entry["source_run_id"]
         current_origin = hashlib.sha256(("github-page-origin-v1\n" + identity + "\n" + current_run_id).encode("utf-8")).hexdigest()
         if (source_id is None and origins != [current_origin]) or (source_id is not None and (source_id == current_run_id or all(x == current_origin for x in origins))):
             raise ValueError("invalid origin declaration")
-        rebuilt = rebuild_resource_pages(state, window_start=start, window_end=end, commit_time_basis=commit_time_basis)
-        written = rebuilt.count(b"\n")
-        output = {"sha256": hashlib.sha256(rebuilt).hexdigest(), "byte_count": len(rebuilt), "record_count": written}
         if (output["sha256"] != entry["output_sha256"]
-                or written != stats.get("written") or stats.get("requests") != len(pages)
+                or written != stats.get("written") or stats.get("requests") != page_count
                 or stats.get("fetched") != state["stats"]["fetched"]
                 or stats.get("skipped") != state["stats"]["fetched"] - written
                 or any(type(stats.get(key)) is not int for key in ("written", "requests", "fetched", "skipped"))):
             raise ValueError("page output mismatch")
-        # The combined JSONL can exceed the limit for one immutable page.
-        # Check it in chunks and supply the verified reconstruction to processing.
         output_path = directory / RESOURCE_FILENAMES[resource]
-        if _measure_resource_file(output_path, max_bytes=len(rebuilt)) != output:
+        if _measure_resource_file(output_path, max_bytes=output["byte_count"]) != output:
             raise ValueError("page output mismatch")
         if schema == 1:
             _require_complete_resource(stats, 1, "commits")
-        elif stats.get("status") != "incomplete" or stats.get("end_reached") is not False or stats.get("reason") != "pagination_drift_unknown" or stats.get("pages") != len(pages):
+        elif stats.get("status") != "incomplete" or stats.get("end_reached") is not False or stats.get("reason") != "pagination_drift_unknown" or stats.get("pages") != page_count:
             raise ValueError("invalid partial page status")
-        if (checkpoint._read_file(checkpoint.filename) != index_before or checkpoint.load() != state
-                or _measure_resource_file(output_path, max_bytes=len(rebuilt)) != output):
+        second_state, second_pages = checkpoint.read_pages()
+        for _ in second_pages:
+            pass
+        if (checkpoint._read_file(checkpoint.filename) != index_before or second_state != state
+                or _measure_resource_file(output_path, max_bytes=output["byte_count"]) != output):
             raise ValueError("page evidence changed")
-        return rebuilt
+        snapshot.seek(0)
+        return snapshot
     except (PageCheckpointError, OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError) as exc:
         raise ResourceProvenanceError("page provenance cannot be verified") from exc
 

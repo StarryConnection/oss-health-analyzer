@@ -6,6 +6,7 @@ import json
 import hashlib
 import io
 import re
+from contextlib import ExitStack
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -16,6 +17,7 @@ from project_health.analytics.resource_provenance import (
     ResourceProvenanceError,
     validate_raw_resource_provenance_with_pages,
     validate_raw_resource_provenance_with_resource_pages,
+    verified_resource_page_snapshots,
 )
 from project_health.platforms import validate_repository_identity
 from project_health.ingestion.release_history import validate_release_history
@@ -65,8 +67,8 @@ class SourceMetadata:
     source_status: str = "success"
     resource_provenance: dict[str, Any] | None = None
     commit_time_basis: str | None = None
-    verified_commits_bytes: bytes | None = None
-    verified_resource_pages: dict[str, bytes] | None = None
+    verified_commits_bytes: Any = None
+    verified_resource_pages: dict[str, Any] | None = None
     release_history: dict[str, Any] | None = None
     verified_releases_bytes: bytes | None = None
     issue_history: dict[str, Any] | None = None
@@ -84,10 +86,17 @@ def process_run(
     require_page_resumed: bool = False,
 ) -> Path:
     """Normalize one successful raw collection run and return its output path."""
+    with ExitStack() as snapshots:
+        return _process_run(input_dir, output_root, expected_identity=expected_identity,
+                            expected_source_status=expected_source_status,
+                            require_page_resumed=require_page_resumed, snapshots=snapshots)
 
+
+def _process_run(input_dir: Path, output_root: Path, *, expected_identity: Mapping[str, str] | None,
+                 expected_source_status: str | None, require_page_resumed: bool, snapshots: ExitStack) -> Path:
     source_dir = Path(input_dir)
     destination_root = Path(output_root)
-    metadata = _read_source_metadata(source_dir)
+    metadata = _read_source_metadata(source_dir, snapshots)
 
     # Bind batch claims to the same metadata snapshot that drives output paths.
     if expected_identity is not None and metadata.repository_identity != expected_identity:
@@ -111,7 +120,7 @@ def process_run(
                 )
                 for name in RESOURCE_FILES
             )
-            and type(metadata.verified_commits_bytes) is bytes
+            and metadata.verified_commits_bytes is not None
         ):
             raise ProcessingError("page-resumed commits are pending partial-metrics support")
 
@@ -306,7 +315,7 @@ def validate_raw_pr_merge_history(
         raise ProcessingError("source PR merge history is invalid") from exc
 
 
-def _read_source_metadata(source_dir: Path) -> SourceMetadata:
+def _read_source_metadata(source_dir: Path, snapshots: ExitStack) -> SourceMetadata:
     if not source_dir.is_dir():
         raise ProcessingError(f"input directory does not exist: {source_dir}")
 
@@ -379,24 +388,18 @@ def _read_source_metadata(source_dir: Path) -> SourceMetadata:
     if not source_run_id or source_run_id in {".", ".."}:
         raise ProcessingError("source run directory name is invalid")
     try:
-        verified_resource_pages = {}
-        raw_provenance = manifest.get("resource_provenance")
-        if isinstance(raw_provenance, Mapping) and raw_provenance.get("schema_version") == 2:
-            resource_provenance, verified_resource_pages = validate_raw_resource_provenance_with_resource_pages(
-                manifest, source_dir, source_run_id=source_run_id,
-            )
-            if set(verified_resource_pages) != set(RESOURCE_FILES) or any(type(data) is not bytes for data in verified_resource_pages.values()):
+        resource_provenance, verified_resource_pages = snapshots.enter_context(
+            verified_resource_page_snapshots(manifest, source_dir, source_run_id=source_run_id)
+        )
+        if isinstance(raw_provenance := manifest.get("resource_provenance"), Mapping) and raw_provenance.get("schema_version") == 2:
+            if set(verified_resource_pages) != set(RESOURCE_FILES):
                 raise ProcessingError("page resume validation did not provide all resource snapshots")
-            verified_commits_bytes = verified_resource_pages["commits"]
-        else:
-            resource_provenance, verified_commits_bytes = validate_raw_resource_provenance_with_pages(
-                manifest, source_dir, source_run_id=source_run_id,
-            )
+        verified_commits_bytes = verified_resource_pages.get("commits")
     except ResourceProvenanceError as exc:
         raise ProcessingError("source resource provenance is invalid") from exc
 
     page_resumed = (resource_provenance or {}).get("resources", {}).get("commits", {}).get("source") == "page_resumed"
-    if page_resumed != (type(verified_commits_bytes) is bytes):
+    if page_resumed != (verified_commits_bytes is not None):
         raise ProcessingError("page resume validation did not provide a valid snapshot")
     release_history = None
     verified_releases_bytes = None
@@ -675,12 +678,12 @@ def _normalized_records(
     metadata: SourceMetadata,
     stats: dict[str, Any],
     *,
-    verified_bytes: bytes | None = None,
+    verified_bytes: Any = None,
 ) -> Iterator[dict[str, Any]]:
     seen: set[str] = set()
 
     try:
-        handle = (io.TextIOWrapper(io.BytesIO(verified_bytes), encoding="utf-8")
+        handle = (io.TextIOWrapper(io.BytesIO(verified_bytes) if isinstance(verified_bytes, bytes) else verified_bytes, encoding="utf-8")
                   if verified_bytes is not None else input_path.open("r", encoding="utf-8"))
     except OSError:
         raise

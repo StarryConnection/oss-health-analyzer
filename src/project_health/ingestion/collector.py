@@ -22,8 +22,8 @@ from .github_page_checkpoint import (
 )
 from .github_commit_page_rebuild import (
     build_public_page_request,
+    iter_rebuilt_resource_lines,
     public_page_crosses_window,
-    rebuild_resource_pages,
 )
 from .platform_collector import (
     _ResourceReuseCancelled,
@@ -322,10 +322,12 @@ class RepositoryCollector:
                 try:
                     if resource in page_checkpoints:
                         descriptor, checkpoint, source_name = page_checkpoints[resource]
-                        raw, evidence = self._collect_public_pages(request, descriptor, checkpoint, source_name, cancel_requested)
+                        evidence = self._collect_public_pages(
+                            request, descriptor, checkpoint, source_name, cancel_requested,
+                            storage=storage, filename=filename,
+                        )
                         stats.update(requests=evidence["page_count"], fetched=evidence["fetched"],
-                                     skipped=evidence["fetched"] - evidence["written"])
-                        filtered_records = (json.loads(line) for line in raw.splitlines())
+                                     written=evidence["written"], skipped=evidence["fetched"] - evidence["written"])
                         manifest["resource_provenance"]["resources"][resource] = evidence["provenance"]
                     else:
                         raw_records = self._records_for(resource, request, on_page)
@@ -335,7 +337,7 @@ class RepositoryCollector:
                             resource, raw_records, request, stats, release_exhaust=release_exhaust,
                             committed_time=committed_time,
                         )
-                    stats["written"] = storage.write_jsonl(filename, filtered_records)
+                        stats["written"] = storage.write_jsonl(filename, filtered_records)
                 except Exception:
                     stats["written"] = stats.get("accepted", 0)
                     stats["status"] = "failed"
@@ -400,12 +402,12 @@ class RepositoryCollector:
             if public_commit_pages:
                 # Publish success only after the same validator used by the
                 # normalizer verifies every page and the exact output bytes.
-                from project_health.analytics.resource_provenance import validate_raw_resource_provenance_with_resource_pages
-                _validated, verified = validate_raw_resource_provenance_with_resource_pages(
+                from project_health.analytics.resource_provenance import verified_resource_page_snapshots
+                with verified_resource_page_snapshots(
                     manifest, storage.run_dir, source_run_id=storage.run_dir.name
-                )
-                if set(verified) != set(page_checkpoints):
-                    raise GitHubApiError("page provenance validation failed")
+                ) as (_, verified):
+                    if set(verified) != set(page_checkpoints):
+                        raise GitHubApiError("page provenance validation failed")
             manifest["status"] = "partial_failure" if page_resume_v2 else "page_resume_pending_provenance" if public_commit_pages else "success"
             storage.write_manifest(manifest)
             return storage.run_dir
@@ -485,7 +487,7 @@ class RepositoryCollector:
             source_name = None
             if source is not None:
                 old = GitHubPageCheckpointV4(source, **kwargs)
-                saved = old.load()
+                saved, pages = old.read_pages()
                 if saved["pages"]:
                     terminal_states = {"ready", "exhausted"}
                     if resource in {"issues", "pull_requests"}:
@@ -497,61 +499,88 @@ class RepositoryCollector:
                     source_name = source.name
                 elif resource == "commits":
                     raise PageCheckpointError("source has no committed pages")
+                else:
+                    for _ in pages:
+                        pass
                 reached_unfinished_resource = not saved["pages"] or saved["termination"] == "ready"
             checkpoints[resource] = (descriptor, target, source_name)
         return checkpoints
 
     def _collect_public_pages(
         self, request: CollectionRequest, descriptor: Mapping[str, Any], target: GitHubPageCheckpointV4,
-        source_name: str | None, cancel_requested: Callable[[], bool] | None,
-    ) -> tuple[bytes, dict[str, Any]]:
+        source_name: str | None, cancel_requested: Callable[[], bool] | None, *,
+        storage: RunStorage, filename: str,
+    ) -> dict[str, Any]:
         resource = target.resource
-        state = target.load()
         origin = hashlib.sha256(("github-page-origin-v1\n" + target.identity + "\n" + target.run_dir.name).encode()).hexdigest()
-        if state["termination"] == "ready":
-            initial = urlsplit(target.initial_url)
-            endpoint = PUBLIC_PAGE_ENDPOINTS[resource]
-            repository_id = descriptor["repository_id"]
-            iterator = iter(self.client.stream_pages(
-                initial.path, params=dict(parse_qsl(initial.query)), max_pages=request.max_pages,
-                resume_url=state["next_url"], pagination_alias=f"/repositories/{repository_id}/{endpoint}",
-            ))
-            prior = state["stats"]
-            while True:
+        with target.append_session() as state:
+            if state["termination"] == "ready":
+                initial = urlsplit(target.initial_url)
+                endpoint = PUBLIC_PAGE_ENDPOINTS[resource]
+                repository_id = descriptor["repository_id"]
+                iterator = iter(self.client.stream_pages(
+                    initial.path, params=dict(parse_qsl(initial.query)), max_pages=request.max_pages,
+                    resume_url=state["next_url"], pagination_alias=f"/repositories/{repository_id}/{endpoint}",
+                ))
+                prior = state["stats"]
+                while True:
+                    if cancel_requested is not None and cancel_requested():
+                        raise GitHubApiError("GitHub collection cancelled")
+                    try:
+                        page = next(iterator)
+                    except StopIteration:
+                        break
+                    count = len(page["records"])
+                    page_stats = {"requests": prior["requests"] + 1, "fetched": prior["fetched"] + count,
+                                  "consumed": prior["consumed"] + count, "written": prior["written"] + count,
+                                  "skipped": prior["skipped"]}
+                    stop = page["next_url"] is not None and public_page_crosses_window(
+                        resource, page["records"], window_start=request.window_start, window_end=request.window_end,
+                    )
+                    target.commit_page(
+                        url=page["url"], records=page["records"], next_url=page["next_url"],
+                        stats=page_stats, first_observed_at=_format_timestamp(datetime.now(timezone.utc)),
+                        origin_run_id=origin, termination="window_boundary" if stop else "complete",
+                    )
+                    prior = page_stats
+                    if stop:
+                        break
+
+        index_before = target._read_file(target.filename)
+        state, pages = target.read_pages()
+        observations: dict[str, str] = {}
+        origins: dict[str, None] = {}
+        digest = hashlib.sha256()
+
+        def observed_pages() -> Iterator[dict[str, Any]]:
+            for page in pages:
                 if cancel_requested is not None and cancel_requested():
                     raise GitHubApiError("GitHub collection cancelled")
-                try:
-                    page = next(iterator)
-                except StopIteration:
-                    break
-                count = len(page["records"])
-                page_stats = {"requests": prior["requests"] + 1, "fetched": prior["fetched"] + count,
-                              "consumed": prior["consumed"] + count, "written": prior["written"] + count,
-                              "skipped": prior["skipped"]}
-                stop = page["next_url"] is not None and public_page_crosses_window(
-                    resource, page["records"], window_start=request.window_start, window_end=request.window_end,
-                )
-                target.commit_page(
-                    url=page["url"], records=page["records"], next_url=page["next_url"],
-                    stats=page_stats, first_observed_at=_format_timestamp(datetime.now(timezone.utc)),
-                    origin_run_id=origin, termination="window_boundary" if stop else "complete",
-                )
-                prior = page_stats
-                if stop:
-                    break
-        state = target.load()
-        raw = rebuild_resource_pages(state, window_start=request.window_start, window_end=request.window_end,
-                                     commit_time_basis=descriptor.get("commit_time_basis"))
-        pages = state["pages"]
+                observations.setdefault("first", page["first_observed_at"])
+                observations["last"] = page["first_observed_at"]
+                origins[page["origin_run_id"]] = None
+                yield page
+
+        def encoded_lines() -> Iterator[bytes]:
+            for line in iter_rebuilt_resource_lines(
+                state, window_start=request.window_start, window_end=request.window_end,
+                commit_time_basis=descriptor.get("commit_time_basis"), pages=observed_pages(),
+            ):
+                digest.update(line)
+                yield line
+            if target._read_file(target.filename) != index_before:
+                raise PageCheckpointError("checkpoint index changed before output publication")
+
+        written = storage.write_jsonl_lines(filename, encoded_lines())
+        count = len(state["pages"])
         provenance = {"source": "page_resumed", "schema_version": 1, "request": descriptor,
                       "request_sha256": target.identity,
-                      "checkpoint_index_sha256": hashlib.sha256(target._read_file(target.filename)).hexdigest(),
-                      "output_sha256": hashlib.sha256(raw).hexdigest(), "page_count": len(pages),
-                      "first_observed_at": pages[0]["first_observed_at"], "last_observed_at": pages[-1]["first_observed_at"],
-                      "origin_run_ids": list(dict.fromkeys(page["origin_run_id"] for page in pages)),
+                      "checkpoint_index_sha256": hashlib.sha256(index_before).hexdigest(),
+                      "output_sha256": digest.hexdigest(), "page_count": count,
+                      "first_observed_at": observations["first"], "last_observed_at": observations["last"],
+                      "origin_run_ids": list(origins),
                       "source_run_id": source_name, "limitation": "pagination_drift_unknown"}
-        return raw, {"page_count": len(pages), "fetched": state["stats"]["fetched"],
-                     "written": raw.count(b"\n"), "provenance": provenance}
+        return {"page_count": count, "fetched": state["stats"]["fetched"], "written": written, "provenance": provenance}
 
     def _reuse_descriptor(
         self,

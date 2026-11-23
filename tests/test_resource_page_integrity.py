@@ -1,6 +1,7 @@
 import copy
 import hashlib
 import json
+from contextlib import contextmanager
 from datetime import date
 from urllib.parse import parse_qs, urlsplit
 
@@ -57,14 +58,15 @@ def test_combined_resource_may_exceed_one_page_limit(tmp_path, monkeypatch):
 
 def test_every_resource_snapshot_is_consumed_even_if_file_changes(tmp_path, monkeypatch):
     run, manifest = make_run(tmp_path)
-    validate = normalizer.validate_raw_resource_provenance_with_resource_pages
+    validate = normalizer.verified_resource_page_snapshots
+    @contextmanager
     def replace_after_validation(*args, **kwargs):
-        extension, data = validate(*args, **kwargs)
-        assert set(data) == set(RESOURCES)
-        for name in RESOURCES:
-            (run / f'{name}.jsonl').write_bytes(b'not json\n')
-        return extension, data
-    monkeypatch.setattr(normalizer, 'validate_raw_resource_provenance_with_resource_pages', replace_after_validation)
+        with validate(*args, **kwargs) as (extension, data):
+            assert set(data) == set(RESOURCES)
+            for name in RESOURCES:
+                (run / f'{name}.jsonl').write_bytes(b'not json\n')
+            yield extension, data
+    monkeypatch.setattr(normalizer, 'verified_resource_page_snapshots', replace_after_validation)
     output = normalizer.process_run(run, tmp_path / 'processed')
     processed = json.loads((output / 'manifest.json').read_text(encoding='utf-8'))
     for name in RESOURCES:
@@ -115,3 +117,37 @@ def test_projected_provenance_checks_request_filters_even_with_a_matching_digest
     issues['request_sha256'] = hashlib.sha256(encoded).hexdigest()
     with pytest.raises(ResourceProvenanceError, match='request filters or endpoint'):
         validate_resource_provenance_extension(extension)
+
+
+def test_snapshots_close_when_normalization_fails(tmp_path, monkeypatch):
+    from project_health.analytics import resource_provenance
+
+    run, _ = make_run(tmp_path)
+    original = resource_provenance.tempfile.TemporaryFile
+    opened = []
+    def track(*args, **kwargs):
+        handle = original(*args, **kwargs)
+        opened.append(handle)
+        return handle
+    monkeypatch.setattr(resource_provenance.tempfile, "TemporaryFile", track)
+    def fail(*args, **kwargs):
+        raise RuntimeError("injected processing failure")
+    monkeypatch.setattr(normalizer, "_normalized_records", fail)
+    with pytest.raises(RuntimeError, match="injected processing failure"):
+        normalizer.process_run(run, tmp_path / "processed")
+    assert len(opened) == len(RESOURCES)
+    assert all(handle.closed for handle in opened)
+
+
+def test_private_snapshots_match_public_byte_contract_and_close(tmp_path):
+    from project_health.analytics.resource_provenance import verified_resource_page_snapshots
+
+    run, manifest = make_run(tmp_path)
+    expected_extension, expected = validate_raw_resource_provenance_with_resource_pages(
+        manifest, run, source_run_id=run.name
+    )
+    with verified_resource_page_snapshots(manifest, run, source_run_id=run.name) as (extension, snapshots):
+        handles = list(snapshots.values())
+        assert extension == expected_extension
+        assert {name: handle.read() for name, handle in snapshots.items()} == expected
+    assert handles and all(handle.closed for handle in handles)

@@ -63,3 +63,49 @@ def test_rebuild_from_verified_v4_pages_after_copy(tmp_path):
     raw = rebuild_commit_pages(loaded, window_start=START, window_end=END)
     assert [json.loads(line)["sha"] for line in raw.splitlines()] == [one["sha"], two["sha"]]
     assert loaded["pages"][0]["first_observed_at"] == "2025-01-12T00:00:00Z"
+
+
+def test_streamed_pages_match_legacy_bytes_and_require_exact_page_count():
+    from project_health.ingestion.github_commit_page_rebuild import iter_rebuilt_resource_lines
+
+    one = record("a", "2025-01-10T00:00:00Z")
+    two = record("b", "2025-01-11T00:00:00Z")
+    full = state([one], [two])
+    full["pages"][0].update(url="first", next_url="second")
+    full["pages"][1].update(url="second", next_url=None)
+    indexed = {**full, "initial_url": "first", "pages": [{"consumed": 1, "termination": "complete"} for _ in range(2)]}
+    expected = rebuild_commit_pages(full, window_start=START, window_end=END)
+    assert b"".join(iter_rebuilt_resource_lines(indexed, window_start=START, window_end=END, pages=iter(full["pages"]))) == expected
+    for supplied in (full["pages"][:1], [*full["pages"], full["pages"][0]]):
+        with pytest.raises(ValueError, match="count mismatch"):
+            list(iter_rebuilt_resource_lines(indexed, window_start=START, window_end=END, pages=iter(supplied)))
+
+
+def test_streamed_page_chain_and_boundary_are_checked():
+    from project_health.ingestion.github_commit_page_rebuild import iter_rebuilt_resource_lines
+
+    pages = [{"url": "first", "next_url": "second", "records": [{"id": 1, "created_at": "2025-01-01T00:00:00Z"}], "consumed": 1, "termination": "complete"},
+             {"url": "second", "next_url": "third", "records": [{"id": 2, "created_at": "2025-02-01T00:00:00Z"}], "consumed": 1, "termination": "window_boundary"}]
+    indexed = {"version": 4, "resource": "issues", "termination": "window_boundary", "initial_url": "first", "next_url": "third", "pages": [{"consumed": 1, "termination": p["termination"]} for p in pages]}
+    assert [json.loads(line)["id"] for line in iter_rebuilt_resource_lines(indexed, window_start=START, window_end=END, pages=iter(pages))] == [1]
+    wrong = deepcopy(pages)
+    wrong[1]["url"] = "unrelated"
+    with pytest.raises(ValueError, match="order mismatch"):
+        list(iter_rebuilt_resource_lines(indexed, window_start=START, window_end=END, pages=iter(wrong)))
+    wrong = deepcopy(pages)
+    wrong[1]["records"][0]["created_at"] = "2025-01-31T00:00:00Z"
+    with pytest.raises(ValueError, match="boundary"):
+        list(iter_rebuilt_resource_lines(indexed, window_start=START, window_end=END, pages=iter(wrong)))
+
+
+def test_streamed_noncommit_duplicate_conflicts_and_missing_next():
+    from project_health.ingestion.github_commit_page_rebuild import iter_rebuilt_resource_lines
+
+    first = {"url": "first", "next_url": "second", "records": [{"id": 7, "body": "a", "created_at": "2024-12-01T00:00:00Z"}], "consumed": 1, "termination": "complete"}
+    second = {"url": "second", "next_url": None, "records": [{"id": 7, "body": "b", "created_at": "2024-12-01T00:00:00Z"}], "consumed": 1, "termination": "complete"}
+    indexed = {"version": 4, "resource": "pull_requests", "termination": "exhausted", "initial_url": "first", "next_url": None, "pages": [{"consumed": 1, "termination": "complete"}] * 2}
+    with pytest.raises(ValueError, match="conflicting"):
+        list(iter_rebuilt_resource_lines(indexed, window_start=START, window_end=END, pages=iter([first, second])))
+    first["next_url"] = None
+    with pytest.raises(ValueError, match="order mismatch"):
+        list(iter_rebuilt_resource_lines(indexed, window_start=START, window_end=END, pages=iter([first, second])))

@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 from copy import deepcopy
 
 import pytest
@@ -18,6 +19,74 @@ def cp(path, cls=GitHubPageCheckpointV4, identity=IDENTITY):
 
 def stats(n):
     return {"requests": n, "fetched": n, "consumed": n, "written": n, "skipped": 0}
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows file sharing guard")
+def test_append_reuses_a_verified_page_while_writes_are_denied(tmp_path, monkeypatch):
+    store = cp(tmp_path / "store")
+    first = dict(url=URL, records=[{"id": 1}], next_url=NEXT, stats=stats(1),
+                 first_observed_at="2025-01-01T00:00:00Z", origin_run_id=ORIGIN)
+    store.commit_page(**first)
+    index_before = json.loads((store.run_dir / store.filename).read_bytes())
+    page = store.run_dir / index_before["state"]["pages"][0]["name"]
+    raw = page.read_bytes()
+    reads = []
+    original = store._read_file
+
+    def read(name):
+        if name == page.name:
+            reads.append(name)
+        return original(name)
+
+    monkeypatch.setattr(store, "_read_file", read)
+    third = NEXT.replace("page=2", "page=3")
+    with store.append_session() as initial:
+        assert initial["next_url"] == NEXT
+        with pytest.raises(PermissionError):
+            with page.open("r+b"):
+                pass
+        store.commit_page(**dict(first, url=NEXT, next_url=third, stats=stats(2)))
+        store.commit_page(**dict(first, url=third, next_url=None, stats=stats(3)))
+        assert len(reads) == 1
+    with page.open("r+b") as reopened:
+        assert reopened.read() == raw
+    assert len(store.load()["pages"]) == 3 and len(reads) == 2
+
+
+def test_unavailable_guard_still_detects_same_length_corruption(tmp_path, monkeypatch):
+    from project_health.ingestion import github_page_checkpoint as module
+
+    def unavailable(path):
+        raise OSError("no sharing guard")
+
+    monkeypatch.setattr(module, "_open_windows_page_guard", unavailable)
+    store = cp(tmp_path / "store")
+    first = dict(url=URL, records=[{"id": 1}], next_url=NEXT, stats=stats(1),
+                 first_observed_at="2025-01-01T00:00:00Z", origin_run_id=ORIGIN)
+    store.commit_page(**first)
+    index = store.run_dir / store.filename
+    saved_index = index.read_bytes()
+    page = store.run_dir / json.loads(saved_index)["state"]["pages"][0]["name"]
+    with store.append_session():
+        payload = page.read_bytes()
+        changed = payload.replace(b'"id":1', b'"id":2')
+        assert changed != payload and len(changed) == len(payload)
+        page.write_bytes(changed)
+        with pytest.raises(PageCheckpointError, match="page digest mismatch"):
+            store.commit_page(**dict(first, url=NEXT, next_url=None, stats=stats(2)))
+    assert index.read_bytes() == saved_index
+
+
+def test_page_reader_checks_the_index_again_when_exhausted(tmp_path):
+    store = cp(tmp_path / "store")
+    store.commit_page(url=URL, records=[{"id": 1}], next_url=None, stats=stats(1),
+                      first_observed_at="2025-01-01T00:00:00Z", origin_run_id=ORIGIN)
+    header, pages = store.read_pages()
+    assert len(header["pages"]) == 1 and next(pages)["records"] == [{"id": 1}]
+    index = store.run_dir / store.filename
+    index.write_bytes(index.read_bytes() + b" ")
+    with pytest.raises(PageCheckpointError, match="index changed while scanning"):
+        next(pages)
 
 
 def test_commit_alias_checkpoint_reopen_copy_and_binding(tmp_path):
