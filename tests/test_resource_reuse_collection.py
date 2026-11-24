@@ -485,7 +485,7 @@ class FakeGitHubClient:
             raise GitHubApiError(self.metadata_failure, status=403)
         return {"id": 1296269, "full_name": "octocat/Hello-World", "private": False}
 
-    def paginate(self, path, *, params, max_pages, on_page=None):
+    def paginate(self, path, *, params, max_pages, on_page=None, stop_after_page=None):
         self.calls.append((path, dict(params)))
         if on_page:
             on_page(1)

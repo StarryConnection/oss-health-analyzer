@@ -130,8 +130,9 @@ class GitHubClient:
         params: Mapping[str, str | int],
         max_pages: int = 100,
         on_page: Callable[[int], None] | None = None,
+        stop_after_page: Callable[[list[dict[str, Any]]], bool] | None = None,
     ) -> Iterator[dict[str, Any]]:
-        """Yield records while following GitHub's ``rel=next`` links."""
+        """Follow ``rel=next`` links, allowing a stop after a validated page."""
 
         if max_pages <= 0:
             raise ValueError("max_pages must be greater than 0")
@@ -165,6 +166,8 @@ class GitHubClient:
                     )
                 yield item
 
+            if stop_after_page is not None and stop_after_page(payload):
+                return
             url = self._next_url(headers.get("Link"), url)
 
     def stream_pages(

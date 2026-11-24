@@ -330,12 +330,17 @@ class RepositoryCollector:
                                      written=evidence["written"], skipped=evidence["fetched"] - evidence["written"])
                         manifest["resource_provenance"]["resources"][resource] = evidence["provenance"]
                     else:
-                        raw_records = self._records_for(resource, request, on_page)
+                        # The public Issues and Pulls requests specify creation
+                        # order. Use that boundary only after checking whole pages.
+                        check_creation_order = committed_time and resource in {"issues", "pull_requests"}
+                        raw_records = self._records_for(
+                            resource, request, on_page, check_creation_order=check_creation_order,
+                        )
                         if history is not None:
                             raw_records = _observe_releases(raw_records, history)
                         filtered_records = self._filter_records(
                             resource, raw_records, request, stats, release_exhaust=release_exhaust,
-                            committed_time=committed_time,
+                            committed_time=committed_time, check_creation_order=check_creation_order,
                         )
                         stats["written"] = storage.write_jsonl(filename, filtered_records)
                 except Exception:
@@ -639,6 +644,8 @@ class RepositoryCollector:
         resource: str,
         request: CollectionRequest,
         on_page: Any,
+        *,
+        check_creation_order: bool = False,
     ) -> Iterator[dict[str, Any]]:
         owner = quote(request.owner, safe="")
         repo = quote(request.repository_name, safe="")
@@ -680,11 +687,11 @@ class RepositoryCollector:
         else:
             raise ValueError(f"unsupported resource: {resource}")
 
+        page_options = {}
+        if check_creation_order:
+            page_options["stop_after_page"] = _creation_window_boundary(resource, request)
         yield from self.client.paginate(
-            path,
-            params=params,
-            max_pages=request.max_pages,
-            on_page=on_page,
+            path, params=params, max_pages=request.max_pages, on_page=on_page, **page_options,
         )
 
     @staticmethod
@@ -696,6 +703,7 @@ class RepositoryCollector:
         *,
         release_exhaust: bool = False,
         committed_time: bool = False,
+        check_creation_order: bool = False,
     ) -> Iterator[dict[str, Any]]:
         for record in records:
             stats["fetched"] += 1
@@ -721,7 +729,7 @@ class RepositoryCollector:
                 stats["skipped"] += 1
                 if timestamp is None and "undated_skipped" in stats:
                     stats["undated_skipped"] += 1
-                if timestamp is not None:
+                if timestamp is not None and not check_creation_order:
                     if resource == "issues":
                         # Ascending pages: everything after the window end is newer.
                         if timestamp >= request.window_end:
@@ -735,6 +743,32 @@ class RepositoryCollector:
 
             stats["accepted"] = stats.get("accepted", 0) + 1
             yield record
+
+
+def _creation_window_boundary(
+    resource: str, request: CollectionRequest,
+) -> Callable[[list[dict[str, Any]]], bool]:
+    """Stop at a window edge only while every observed page follows the requested order."""
+    ascending = resource == "issues"
+    window_edge = request.window_end if ascending else request.window_start
+    last: datetime | None = None
+    ordered = True
+
+    def reached_edge(records: list[dict[str, Any]]) -> bool:
+        nonlocal last, ordered
+        if not ordered or not records:
+            return False
+        # The Issues endpoint includes PRs. They belong to the same ordered
+        # page even though the writer will exclude them from Issue counts.
+        for record in records:
+            stamp = github_timestamp(record.get("created_at"))
+            if stamp is None or (last is not None and (stamp < last if ascending else stamp > last)):
+                ordered = False
+                return False
+            last = stamp
+        return last >= window_edge if ascending else last < window_edge
+
+    return reached_edge
 
 
 def _observe_releases(records, history):

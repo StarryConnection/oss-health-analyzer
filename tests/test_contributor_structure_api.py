@@ -173,7 +173,7 @@ def test_v1_collector_pipeline_three_month_fact_and_sparse_unknown_boundaries(
         def get_json(self, path):
             return {"id": 42, "full_name": "acceptance/three-month", "private": False}
 
-        def paginate(self, path, *, params, max_pages, on_page=None):
+        def paginate(self, path, *, params, max_pages, on_page=None, stop_after_page=None):
             if on_page:
                 on_page(1)
             if not path.endswith("/commits"):

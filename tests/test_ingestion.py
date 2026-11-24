@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request
 
 import pytest
@@ -272,11 +273,15 @@ class FakeClient:
         params: dict[str, str | int],
         max_pages: int,
         on_page: Any,
+        stop_after_page: Any = None,
     ) -> Any:
         resource = path.rsplit("/", maxsplit=1)[-1]
         self.calls.append((path, params))
         on_page(1)
-        yield from self.payloads[resource]
+        records = self.payloads[resource]
+        yield from records
+        if stop_after_page is not None:
+            stop_after_page(records)
 
 
 def test_collector_filters_resources_and_writes_manifest(tmp_path: Path) -> None:
@@ -335,6 +340,62 @@ def test_collector_filters_resources_and_writes_manifest(tmp_path: Path) -> None
     ]
 
 
+@pytest.mark.parametrize(
+    ("resource", "pages", "expected_ids", "expected_requests"),
+    [
+        ("issues", [[(1, "2026-01-03", False), (2, "2026-02-01", True)], None], [1], 1),
+        ("issues", [[(1, "2026-02-01", False), (2, "2026-01-03", False)],
+                    [(3, "2026-01-10", False)]], [2, 3], 2),
+        ("issues", [[(1, "2026-01-10", False)], [(2, "2026-01-03", False), (3, "2026-02-01", True)],
+                    [(4, "2026-01-09", False)]], [1, 2, 4], 3),
+        ("issues", [[(1, None, True), (2, "2026-02-01", True)], [(3, "2026-01-10", False)]], [3], 2),
+        ("pulls", [[(1, "2026-01-25", False), (2, "2025-12-30", False)], None], [1], 1),
+        ("pulls", [[(1, "2025-12-30", False), (2, "2026-01-25", False)],
+                   [(3, "2026-01-09", False)]], [2, 3], 2),
+    ],
+)
+def test_public_collection_checks_creation_order_before_stopping(
+    tmp_path, resource, pages, expected_ids, expected_requests,
+):
+    client = GitHubClient()
+    repo_path = "/repos/octocat/Hello-World"
+    requested_pages = []
+
+    def open_page(request, timeout):
+        url = urlsplit(request.full_url)
+        if url.path == repo_path:
+            return FakeResponse({"id": 1296269, "full_name": "octocat/Hello-World", "private": False,
+                                 "created_at": "2024-12-01T00:00:00Z"})
+        if url.path != f"{repo_path}/{resource}":
+            return FakeResponse([])
+        args = parse_qs(url.query)
+        assert args["sort"] == ["created"]
+        assert args["direction"] == ["asc" if resource == "issues" else "desc"]
+        number = int(args.get("page", ["1"])[0])
+        requested_pages.append(number)
+        records = pages[number - 1]
+        assert records is not None, "collector fetched a page beyond a verified boundary"
+        payload = [
+            {"id": identifier, "created_at": f"{day}T00:00:00Z" if day else None,
+             **({"pull_request": {}} if is_pr else {})}
+            for identifier, day, is_pr in records
+        ]
+        next_query = urlencode({**args, "page": [number + 1]}, doseq=True)
+        next_page = f"<https://api.github.com{url.path}?{next_query}>; rel=\"next\""
+        return FakeResponse(payload, headers={"Link": next_page} if number < len(pages) else {})
+
+    request = CollectionRequest.from_strings(repo="octocat/Hello-World", since="2026-01-01",
+                                             until="2026-01-31", output_dir=tmp_path)
+    with patch.object(client._opener, "open", open_page):
+        run = RepositoryCollector(client).collect(request)
+    name = "pull_requests" if resource == "pulls" else "issues"
+    rows = [json.loads(line) for line in (run / f"{name}.jsonl").read_bytes().splitlines()]
+    stats = json.loads((run / "manifest.json").read_bytes())["resources"][name]
+    assert [row["id"] for row in rows] == expected_ids
+    assert requested_pages == list(range(1, expected_requests + 1))
+    assert stats["status"] == "success" and stats["requests"] == expected_requests
+
+
 class FailingClient(FakeClient):
     def paginate(
         self,
@@ -343,10 +404,12 @@ class FailingClient(FakeClient):
         params: dict[str, str | int],
         max_pages: int,
         on_page: Any,
+        stop_after_page: Any = None,
     ) -> Any:
         if path.endswith("/pulls"):
             raise GitHubApiError("temporary API failure", status=503, url=path)
-        yield from super().paginate(path, params=params, max_pages=max_pages, on_page=on_page)
+        yield from super().paginate(path, params=params, max_pages=max_pages, on_page=on_page,
+                                    stop_after_page=stop_after_page)
 
 
 def test_collector_stops_and_writes_failed_manifest(tmp_path: Path) -> None:

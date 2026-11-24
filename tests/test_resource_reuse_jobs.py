@@ -28,7 +28,7 @@ class SyntheticClient:
         self.metadata_calls.append(path)
         return {"id": 1296269, "full_name": "octocat/Hello-World", "private": False}
 
-    def paginate(self, path, *, params, max_pages, on_page=None):
+    def paginate(self, path, *, params, max_pages, on_page=None, stop_after_page=None):
         self.calls.append(path)
         if on_page:
             on_page(1)
