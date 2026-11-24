@@ -121,3 +121,11 @@ EXE 为 19,118,134 字节，SHA-256 为 `85fd3c3180764ca8ab5d412ee30ad53c2b586ef
 后台从干净源码 `3ba09150998adb0c52ef5f249ba3d86e02793687` 构建，产品版本 `0.10.1`，构建编号 `plan61-20261124T004642Z-8366f323`，EXE 大小 19,210,353 字节，SHA-256 为 `644aa0094423272d6dd590506ada8b786c36c4d52a156021e12c23fa08063cfb`。前端生产构建及打包均退出 0。核对包内六个采集函数和三个前端文件，与干净源码及对应构建副本一致。交付目录的 EXE 和构建清单逐文件核对摘要。[当前 EXE](../../dist/windows-proposal-20261124-3ba0915/ProjectHealthStudio.exe) · [构建日志](../../build/acceptance/cr24-0840/desktop-build.log) · [包内核对](../../build/acceptance/cr24-0840/package-verified.json)
 
 采集定向 131 项通过。完整回归为后端 2,198 项通过、12 项按符号链接权限和系统条件跳过，前端 576 项通过。首轮定向有一条测试构造的下一页链接带两个页码参数，修正测试输入后重跑通过。当前按后台验收范围执行，桌面窗口及交互待实机复验。[定向记录](../../build/acceptance/cr24-0840/focused-r2.log) · [完整后端](../../build/acceptance/cr24-0840/backend-full.log) · [前端自动测试](../../build/acceptance/cr24-0840/frontend-full.log)
+
+### 2026-11-24 实际看板和离线报告
+
+以交付 EXE 提取的三个前端资源和同提交的后台应用，使用本机无界面 Chrome 及隔离的 Django、FastAPI 数据副本。浏览器实际加载的 JS、CSS 摘要与包内一致。1440 像素看板及 390 像素看板无整页横向溢出。窄屏月表可向右滚动查看末列，截图已查阅。[宽屏](../../build/acceptance/cp24-1515/dashboard-browser-6/dashboard-wide.png) · [窄屏](../../build/acceptance/cp24-1515/dashboard-browser-6/dashboard-narrow.png) · [窄屏月表末列](../../build/acceptance/cp24-1515/dashboard-browser-6/monthly-narrow-last-columns.png)
+
+两仓分别在看板点击下载 CSV 和 HTML，逐仓核对 24 个月、仓库、运行编号、提交时间口径和五项统计值。断开页面网络后，用本地文件打开两份 HTML 并逐项核对月份。仅两个可选贡献者结构接口返回预期 404，其余受检请求无错误，页面无外部请求、无控制台异常。Chrome 和测试脚本退出 0，服务关闭及回环端口释放，数据源摘要一致。[实际下载与离线回执](../../build/acceptance/cp24-1515/dashboard-browser-6/result.json) · [浏览器关闭记录](../../build/acceptance/cp24-1515/dashboard-browser-6/browser.log)
+
+首次浏览器启动超时，核对其专用进程和端口已释放后，改用独立临时浏览器配置。后续按页面实际运行标签、数据行加载完成及报告不同章节复用月份标题的行为修订验收脚本。Windows 实机保存、关闭重启及重开结果继续待验。[首次超时](../../build/acceptance/cp24-1515/dashboard-browser-1.log) · [脚本复验](../../build/acceptance/cp24-1515/dashboard-browser-6.exit)

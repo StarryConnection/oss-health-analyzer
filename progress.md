@@ -1,3 +1,9 @@
+# 2026-11-24 看板下载与固定提交参考
+
+- `3ba0915` 用当前交付包内的资源完成后台 Chrome 验收。两仓各 24 个月的 CSV、HTML 下载通过，两个报告离线打开并核对月份。390 像素表格可滚动到末列。服务关闭、端口释放，来源摘要一致。[看板与下载回执](docs/experiments/proposal_desktop_candidate_2026-11-20.md#2026-11-24-实际看板和离线报告)
+- pandas 的 41 个提交页与独立 Git 父链匹配 4,029 条提交，正式清洗函数复算一致。另复核 16 条目标窗 Release 与 414 条 Contributor 快照，已验五类中的三类，仓库台账保持 14 仓。[固定提交窗口及补采](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-固定提交窗口核对)
+- 14 仓固定基期的 168 个目标分及 1,680 个子指标复算通过。106 个目标月有补零标记。[实样本复算](build/acceptance/cp24-1515/trend-14-cohort-extension-r2/result.json)
+
 # 2026-11-24 大仓完整窗口与真实增量计时
 
 - `3ba0915` 按 Issue 与 PR 的创建时间排序复核整页边界。131 项定向、2,198 项后端和 576 项前端自动测试通过，12 项后端按环境条件跳过。独立 Windows 候选构建及包内核对通过。[构建与验证](docs/experiments/proposal_desktop_candidate_2026-11-20.md#3ba0915-分页窗口候选)

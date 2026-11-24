@@ -1,3 +1,7 @@
+# 2026-11-24 后台看板验收及大仓提交核对
+
+复用当前候选 `3ba0915` 完成宽窄看板、CSV 和 HTML 下载及离线打开。固定六仓继续按完整五类资料推进，pandas 的提交已与 Git 父链逐条核对，Release 与 Contributor 页链已复验，继续补 Issue、PR 和整仓分月读回。真实新月的公开请求占主要耗时，继续以完整采集及入库的同次计时确认 1 分钟目标。人工评价、前瞻首月及 Windows 原生验收按各自计划执行。[现行差距与验收条件](docs/plans/proposal_remaining_alignment_2026-11-06.md)
+
 # 2026-11-24 完整资源重建及真实新增月
 
 固定名单的 14 仓、336 个仓库月、20,695 条真实记录已核对。Django 在新目录以各自连续实采的五类资源组重建完整窗。FastAPI 9 月基线后新采 10 月并写入临时库，耗时 62.218 秒，超过 1 分钟目标。继续补剩余六仓的完整来源及代表性增量时效。当前后台验证保留，Windows 实机与真人评价继续按原验收条件推进。[十四仓台账](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-django-完整资源重建及十四仓台账) · [实时新增月](docs/experiments/proposal_monthly_increment_2026-11-23.md#2026-11-24-fastapi-实时新增月)

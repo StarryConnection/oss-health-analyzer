@@ -118,3 +118,23 @@ Django 的普通采集随后在一次连续的公开 Issue 页链中完成目标
 组合结果的 5,904 条原始记录来自公开响应。试验按产品普通采集覆盖口径通过 24 个月和 216 个指标值的复算，临时 MySQL 8.4.11 逐月读回、五类原始文件重建及重复导入通过。临时库已移除，端口已释放。台账增至 **14 仓、336 个仓库月、20,695 条**，其中 Django 标明以实采资料离线重建。这项证据用于样本覆盖与本地处理，整批实际在线时效另测。[实库回执](../../build/acceptance/cr24-0840/mysql-complete/result.json) · [十四仓台账](../../build/acceptance/cr24-0840/ledger-14/result.json)
 
 用相同干净源码读取这 14 仓的五类已存原始文件，合计 184,223,515 字节，输出到独立目录。完整的本地清洗、聚合及 12 个同月五维批次共 9.578 秒，其中评分及落盘 3.187 秒。12 个批次共 140 个可计算分数，另 28 处保持未知。336 个重算月与各自留存指标文件逐字节一致，84 个原始输入文件摘要一致。分月投影及其完整性复核另用 118.079 秒。计时范围为目前实际完成的 20,695 条及本地文件准备。[真实批量本地计时](../../build/acceptance/cr24-0840/time-real-14/result.json)
+
+## 2026-11-24 十四仓历史基期敏感性验证
+
+在原有 13 仓基期加入 Django 的 12 个月，基期从 156 扩至 168 个仓库月，仍覆盖 2024-11 至 2025-10。指标、AHP 权重、阈值和目标月保持相同。按新基期对 14 仓的 168 个目标月出分，独立核对 1,680 个子指标及各维与综合分。106 个综合分标记补零，其中 Django 的 12 个月均带标记。77 个原有输入文件摘要一致。[基期配置](../../build/acceptance/cp24-1515/trend-14-cohort-extension-r2/configuration.json) · [复算结果](../../build/acceptance/cp24-1515/trend-14-cohort-extension-r2/result.json)
+
+对同一批 156 个既有目标月，9 项指标的截断或归一化边界发生变化。144 个综合分变化，绝对变化中位数为 0.896 分。7 个月发生等级变化，4 个月发生趋势分类变化，1 个月发生风险状态变化。最大绝对变化出现在 `jqlang/jq` 的 2026-07，综合分由 58.777 变为 52.412。两组基期摘要和配对分数分别留存，用于量化回溯基期样本选择的影响。[配对分数](../../build/acceptance/cp24-1515/trend-14-cohort-extension-r2/paired-score-changes.json)
+
+## 2026-11-24 pandas 固定提交窗口核对
+
+匿名公开接口确认 `pandas-dev/pandas` 的仓库编号为 `858127`，当时默认分支为 `main`。固定提交号 `8c7cd24e9e03ba800d1eafcf5da21c9f3ac2861d`。首轮提交页读取超时，保存身份与分支回执。后续分页按固定提交号、同一仓库及固定 UTC 窗口追踪。原始页的链接、行数、摘要、SHA 和提交者时间按页单独核对。[身份与分支回执](../../build/acceptance/cp24-1515/pandas-rest-1/result.json) · [GitHub 提交接口](https://docs.github.com/en/rest/commits/commits#list-commits)
+
+独立 Git 下载两次遇传输中断，改为从已核对的小段逐次加深，到达完整父链后结束。固定提交可达 **39,935** 条，所有父提交都在本地图中。以提交者时间筛选 `2024-11-01T00:00:00Z` 至 `2026-11-01T00:00:00Z` 左闭右开窗，24 个月共 **4,029 条**，涉及 615 个 UTC 日期。[Git 参考回执](../../build/acceptance/cp24-1515/pandas-git-5/result.json) · [Git 提交遍历文档](https://git-scm.com/docs/git-rev-list)
+
+匿名额度刷新后，从固定提交号的第一页重试，1 次仓库身份核对及 **41 个提交页**均成功。从额度查询到提交采集结束用 114.653 秒。窗口内 4,029 个 SHA 与 Git 父链逐条匹配，提交者时间零差异，页间零重复。用候选 `3ba0915` 的提交清洗函数再复算，24 个月的条数、SHA 和时点一致，4,004 条有 GitHub 作者登录名记录。[REST 采集回执](../../build/acceptance/cp24-1515/pandas-rest-2/result.json) · [两份来源逐条对比](../../build/acceptance/cp24-1515/check-3/result.json) · [正式清洗函数复算](../../build/acceptance/cp24-1515/pandas-commit-processing.json)
+
+同一公开仓库的 Release 读完 2 页共 126 条，其中 16 条落在目标窗。Contributor 读完 5 页，共 414 条观察时点的快照记录。两项均核对响应摘要、续页、结束页、去重和输出。至此取得五类中的三类资料。Issue、PR 和整体分月入库待完成，完整仓库台账仍为 14。[补采回执](../../build/acceptance/cp24-1515/pandas-side-1/result.json) · [两类资源独立复核](../../build/acceptance/cp24-1515/pandas-side-1/independent-check.json)
+
+用公开搜索接口按创建时间分别查询整窗和两个不重叠的年度分段。六次结果均无超时截断标记。整窗索引计数为 1,726 条 Issue 和 6,570 条 PR，两段之和各自与整窗一致。以当前索引估算，PR 的 6,570 条需要至少 66 个百条页，超过本轮观察到的一次匿名核心额度 60 次。搜索索引用于估算和后续身份核对，完整资源验收继续基于正式分页及独立证据。[索引查询回执](../../build/acceptance/cp24-1515/pandas-index-1/result.json) · [GitHub 搜索接口](https://docs.github.com/en/rest/search/search) · [按创建时间查询](https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests#search-by-when-an-issue-or-pull-request-was-created-or-last-updated)
+
+用剩余额度开始正式 PR 列表，前两页的 200 个不同编号均晚于目标窗。独立核对创建顺序、请求参数、摘要和第 3 页链接。保留 3 次匿名额度，服务端记录的重置时点为 2026-11-24 16:56:46（北京时间）。下一轮复核首页与边界是否因新 PR 移动，以月度身份清单和正式响应逐条核对，之后判断长窗完整性。[PR 前缀与续页](../../build/acceptance/cp24-1515/pandas-pulls-1/independent-check.json)

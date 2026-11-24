@@ -1,3 +1,8 @@
+# 2026-11-24 历史基期样本与公开接口对照
+
+- 基期加入 Django 后，原有 156 个目标月有 7 个等级变化，分数绝对变化中位数 0.896。两组均以固定历史窗口回溯，保留独立基期摘要及 106 个当前补零标记。[基期敏感性](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-十四仓历史基期敏感性验证)
+- FastAPI 新月 19 次仓库请求及解码累计 56.877 秒。Django 观察时点不同的两类端点有一条仅在 PR 响应中的记录，相关月统计有差异，完整采集继续保留两类端点。[逐接口计时和字段对照](docs/experiments/proposal_monthly_increment_2026-11-23.md#2026-11-24-新增月逐接口耗时)
+
 # 2026-11-24 普通采集边界与实际耗时
 
 - 公开 Issue 页整理 PR 与 Issue 时，创建时间共同用于页边界。无法核对排序时继续翻页。Django 在连续普通请求中收齐 39 页 Issue，窗口内空文件有正式来源凭证。[采集复算](build/acceptance/cr24-0840/django-issue-r1/independent-check.json)
