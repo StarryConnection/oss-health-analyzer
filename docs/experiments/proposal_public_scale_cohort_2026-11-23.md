@@ -81,11 +81,17 @@ Flask 首次用 10 次仓库请求采完提交和 Issue，PR 停在首个响应�
 
 2025-12 和 2026-01 的提交作者留存率经过当月截断后上下界均为零，导致两个整批各 13 个项目无法评分。允许补零仍会保留该不可评分状态。名次和等级变化衡量权重取值的影响。独立人评的有效答复仍为 0，模型准确率待测。
 
+2026-10 的 13 仓评分另走隔离工作区的正式受保护接口。未认证请求被拒，评分及来源与敏感性实验的对应批次一致。保存约 0.489 秒，重复请求返回 `unchanged`，留存文件摘要一致。关闭初次 Python 测试进程后，新进程按月列表并读回同一批次。61 个输入文件摘要一致。本项覆盖后台文件存储与接口重开，当前桌面候选的窗口保存和重开仍待实机验收。[批次保存与读回](../../build/acceptance/ia24-0743/batch-save-13/r7/result.json)
+
 ## 2026-11-24 前瞻基期提交日期口径
 
 此前 105 个项目月的冻结基期使用作者日期优先，现行普通公开 GitHub 采集使用提交者日期。评分入口会拒绝两种口径混用。本轮在 UTC 2026-11-23 23:51:26 另行冻结现行口径基期。汇集同五仓的 2025-02 至 2026-10、共 105 个有完整覆盖的项目月，沿用七项指标。两次正式命令复算一致，七个指标均有可区分的参考边界。41 个输入文件摘要一致。原作者日期方案及其回执另存。现行口径基期摘要为 `c3d199f90e3183e8a2bb76f5179ea270ce34f97dd1e0cdd636d7ead3c11cf186`。[冻结回执](../../build/acceptance/ia24-0743/prospective-committed/result.json) · [历史配置](../../build/acceptance/ia24-0743/prospective-committed/history.json)
 
+使用十进制高精度算法对 735 个留存观测分别复核截断、计数变换和 P5/P95 边界，结果一致。五仓原始运行所记最晚完成时间为 UTC 2026-11-23 07:36:26，早于冻结。时间来自本地留存清单与结果。[独立数值复算](../../build/acceptance/ia24-0743/prospective-independent/result.json) · [共同采集起点与时间](../../build/acceptance/ia24-0743/prospective-independent/source-time-check.json)
+
 首个目标月仍为 2026-12，完整月须在 UTC 2027-01-01 后采集。已固定五个仓库编号及目标参数。采集起点保留 UTC 2024-11-01，使创建队列的 PR 合并指标使用同一起点。先通过当月全覆盖门禁，再用冻结摘要复算。首个目标月可以产生分数，趋势分类须有同序列后续月份。另为目标月制作盲评资料并建立对应的接收清单，既有 50 张卡仅用于此前 2026-01 至 2026-10 的研究。本轮校验其 ZIP 内 50 张卡与一份说明的全部字节。目标月结果与独立评价均为 0。[目标范围](../../build/acceptance/ia24-0743/prospective-committed/target-scope.json) · [目标配置](../../build/acceptance/ia24-0743/prospective-committed/target.json) · [旧盲评包核对](../../build/acceptance/ia24-0743/blind-zip-audit.json)
+
+正式批量命令的离线预检已接收五仓名单及 UTC 2024-11-01 至 2026-12-31 的请求区间。[待执行输入](../../build/acceptance/ia24-0743/prospective-committed/target-collection.json) · [离线预检](../../build/acceptance/ia24-0743/prospective-committed/target-collection-preflight.json)
 
 ## 2026-11-24 FastAPI 单月读取计时
 
