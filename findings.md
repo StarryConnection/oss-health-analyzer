@@ -1,3 +1,8 @@
+# 2026-11-24 普通采集边界与实际耗时
+
+- 公开 Issue 页整理 PR 与 Issue 时，创建时间共同用于页边界。无法核对排序时继续翻页。Django 在连续普通请求中收齐 39 页 Issue，窗口内空文件有正式来源凭证。[采集复算](build/acceptance/cr24-0840/django-issue-r1/independent-check.json)
+- FastAPI 新月的 62.218 秒中，实际公开采集与写原始文件用 57.578 秒。小页压缩请求收到未压缩内容，后续以真实重复计时确认增量耗时。[全流程](build/acceptance/cr24-0840/mysql-fastapi-adjacent-live/result.json) · [传输回执](build/acceptance/cr24-0840/http-encoding-probe-small/result.json)
+
 # 2026-11-24 同月评分边界及原始分页
 
 - 2025-12 及 2026-01 的当月作者留存率在截断后没有可用区分度。各月 13 项综合分保持未知。其余 130 个综合分中，等权使 66 个名次、19 个等级变化。[权重分析](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-十三仓同月权重对照)

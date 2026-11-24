@@ -115,3 +115,9 @@ EXE 为 19,118,134 字节，SHA-256 为 `85fd3c3180764ca8ab5d412ee30ad53c2b586ef
 版本 `0.10.1`，构建编号 `plan61-20261123T233716Z-427e9544`。源自干净提交 `baa207d8d5398a16828fe6aecbf569d4a5c5d6de`，前端及 PyInstaller 均退出 0。发布副本 SHA-256 为 `27988c442505a9a84f517d3c09fdf1f21b48e2df0a1ccfe01e1281b7a8b7d693`。逐页读取、Windows 文件共享保护、续传、快照和清洗函数及三个前端资源均已和构建源核对。[应用程序](../../dist/windows-proposal-20261124-baa207d/ProjectHealthStudio.exe) · [构建信息](../../dist/windows-proposal-20261124-baa207d/ProjectHealthStudio.build-info.json) · [包内核对](../../build/acceptance/pc24-0000/package-verified.json)
 
 用同源后台应用和包内提取的前端资源，实读四份看板结果并调用正式 CSV 生成函数。两份 22 个月的旧、新续传结果分别显示各自口径和空的部分覆盖计数。24 个月的大样本和真实 FastAPI 的逐月 CSV 与服务结果一致。原始输入摘要一致，后台服务关闭并释放端口。前端测试 576 项通过，最新版的浏览器交互及 Windows 原生保存和重开继续验收。[后台导出](../../build/acceptance/pc24-0000/dashboard-package/result.json) · [前端回归](../../build/acceptance/pc24-0000/frontend-full.log) · [保护核对](../../build/acceptance/pc24-0000/protection-after.json)
+
+## 3ba0915 分页窗口候选
+
+后台从干净源码 `3ba09150998adb0c52ef5f249ba3d86e02793687` 构建，产品版本 `0.10.1`，构建编号 `plan61-20261124T004642Z-8366f323`，EXE 大小 19,210,353 字节，SHA-256 为 `644aa0094423272d6dd590506ada8b786c36c4d52a156021e12c23fa08063cfb`。前端生产构建及打包均退出 0。核对包内六个采集函数和三个前端文件，与干净源码及对应构建副本一致。交付目录的 EXE 和构建清单逐文件核对摘要。[当前 EXE](../../dist/windows-proposal-20261124-3ba0915/ProjectHealthStudio.exe) · [构建日志](../../build/acceptance/cr24-0840/desktop-build.log) · [包内核对](../../build/acceptance/cr24-0840/package-verified.json)
+
+采集定向 131 项通过。完整回归为后端 2,198 项通过、12 项按符号链接权限和系统条件跳过，前端 576 项通过。首轮定向有一条测试构造的下一页链接带两个页码参数，修正测试输入后重跑通过。当前按后台验收范围执行，桌面窗口及交互待实机复验。[定向记录](../../build/acceptance/cr24-0840/focused-r2.log) · [完整后端](../../build/acceptance/cr24-0840/backend-full.log) · [前端自动测试](../../build/acceptance/cr24-0840/frontend-full.log)

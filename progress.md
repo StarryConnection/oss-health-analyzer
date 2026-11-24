@@ -1,3 +1,9 @@
+# 2026-11-24 大仓完整窗口与真实增量计时
+
+- `3ba0915` 按 Issue 与 PR 的创建时间排序复核整页边界。131 项定向、2,198 项后端和 576 项前端自动测试通过，12 项后端按环境条件跳过。独立 Windows 候选构建及包内核对通过。[构建与验证](docs/experiments/proposal_desktop_candidate_2026-11-20.md#3ba0915-分页窗口候选)
+- Django 完整 Issue 单轮取得后，与源完整提交及分别连续实采的 PR、贡献者、Release 离线重建。216 个指标、24 月和五类文件实库核对通过。台账增至 14 仓、336 月和 20,695 条。[样本台账](build/acceptance/cr24-0840/ledger-14/result.json)
+- FastAPI 从独立 9 月基线实际补 10 月，完整耗时 62.218 秒。本地复算 14 仓清洗、统计及评分用 9.578 秒，另测月度投影 118.079 秒。各临时库已清理。[新月实测](build/acceptance/cr24-0840/mysql-fastapi-adjacent-live/result.json) · [本地批量计时](build/acceptance/cr24-0840/time-real-14/result.json)
+
 # 2026-11-24 十三仓同月对照及前瞻口径
 
 - 用正式敏感性命令和独立复算核对 1,872 项方案结果。130 个仓库月可评分，76 个标记补零；26 个保留未知。[同月汇总](build/acceptance/ia24-0743/weight-comparison-r2/result.json)

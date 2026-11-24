@@ -8,7 +8,7 @@
 
 ## 当前状态
 
-2026-11-24 **当前 Windows 候选为 `baa207d`**。版本 `0.10.1`，支持逐页重建及清洗大仓匿名续采成果。构建资源、后台接口与 CSV 已核对，当前包的原生操作待验。[ProjectHealthStudio.exe](dist/windows-proposal-20261124-baa207d/ProjectHealthStudio.exe) · [构建与后台验收](docs/experiments/proposal_desktop_candidate_2026-11-20.md#baa207d-逐页处理候选)
+2026-11-24 **当前 Windows 候选为 `3ba0915`**。版本 `0.10.1`。普通公开 GitHub 的 Issue 与 PR 采集检查创建时间排序及整页窗口边界。后台回归与构建内容已核对，当前包的原生操作待验。[ProjectHealthStudio.exe](dist/windows-proposal-20261124-3ba0915/ProjectHealthStudio.exe) · [构建及核验记录](docs/experiments/proposal_desktop_candidate_2026-11-20.md#3ba0915-分页窗口候选)
 
 2026-11-22，`2b9a401` 在 Windows 用两个公开仓库的成果完成 ZIP 恢复、趋势快照迁移、HTML 保存和重启后按原编号打开。离线报告保存前会重新核对来源。[该候选的构建核对](docs/experiments/proposal_desktop_candidate_2026-11-20.md#2b9a401-候选) · [真实资料迁移](docs/experiments/proposal_trend_transfer_2026-11-20.md#2026-11-22-公开仓库资料原生迁移)
 
