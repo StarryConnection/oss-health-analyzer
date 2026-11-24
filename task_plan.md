@@ -1,3 +1,7 @@
+# 2026-11-24 分月索引与大仓固定提交核对
+
+pandas 的 24 个月 Issue 和 PR 身份清单和 Issue 月度指标已核对，6,580 条普通 PR 按跨轮页边界及详情复验。四类原始资料已备齐，继续实采普通 Issue 至窗口下界和整仓分月读回。Kubernetes 月度索引与余下六仓的 Git 固定提交参考已复核。继续按修订稿验收 20 仓五类覆盖和真实端到端时效，保持后台执行。[现行验收计划](docs/plans/proposal_remaining_alignment_2026-11-06.md)
+
 # 2026-11-24 后台看板验收及大仓提交核对
 
 复用当前候选 `3ba0915` 完成宽窄看板、CSV 和 HTML 下载及离线打开。固定六仓继续按完整五类资料推进，pandas 的提交已与 Git 父链逐条核对，Release 与 Contributor 页链已复验，继续补 Issue、PR 和整仓分月读回。真实新月的公开请求占主要耗时，继续以完整采集及入库的同次计时确认 1 分钟目标。人工评价、前瞻首月及 Windows 原生验收按各自计划执行。[现行差距与验收条件](docs/plans/proposal_remaining_alignment_2026-11-06.md)

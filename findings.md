@@ -1,3 +1,9 @@
+# 2026-11-24 普通来源对照与连接复用
+
+- pandas 的 48 个索引分项共核对 1,726 条 Issue 和 6,570 条 PR。已验收 FastAPI 的 121 条普通 Issue 与搜索响应逐条相配，清洗字段相同。[索引与字段对照](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-的-24-月-issue-与-pr-身份清单)
+- pandas 普通 PR 列表比索引多 10 条；公开详情全部确认。普通 Issue 升序先返回了 16 页窗外旧资料，倒序首屏取得近期新资料。后续直接走普通分页核对目标窗口。[普通资源实测](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-普通-pr-跨轮覆盖)
+- 两组连接复用均观察到第二个请求使用同一连接，响应内容相同。两页用时的变化程度不同，继续保留 FastAPI 完整增量 62.218 秒的证据。[连接复用实测](docs/experiments/proposal_monthly_increment_2026-11-23.md#2026-11-24-公开读取连接复用实测)
+
 # 2026-11-24 历史基期样本与公开接口对照
 
 - 基期加入 Django 后，原有 156 个目标月有 7 个等级变化，分数绝对变化中位数 0.896。两组均以固定历史窗口回溯，保留独立基期摘要及 106 个当前补零标记。[基期敏感性](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-十四仓历史基期敏感性验证)

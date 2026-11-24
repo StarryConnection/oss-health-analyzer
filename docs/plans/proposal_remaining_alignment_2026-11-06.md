@@ -25,7 +25,7 @@ GH Archive 完整月份、三层 Parquet、Spark local/DuckDB 属修订稿中的
 
 2026-11-24 Django 从保存的公开响应重建检查点并续采 Issue 第 34 页。该次来源跨时段，续传结果按部分覆盖留存。随后从每类各自连续取得的实际响应重建并读回复验，已纳入完整五类台账。规模与时效验收继续使用固定名单与完整覆盖口径。[续采和实库回执](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-django-公开分页归档重放) · [完整资源重建](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-django-完整资源重建及十四仓台账)
 
-pandas 的 24 个月提交、Release 和 Contributor 共三类资料已分别核对。41 个提交页与独立 Git 父链逐条匹配，4,029 条提交全部通过正式清洗函数。PR 已归档前两页，进入目标窗前须复核跨轮的排序及页交界，随后逐月核对身份。余下 Issue、PR 及整仓分月入库验收。公开名单仍余六仓完整验收。[固定提交窗口及两类补采](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-固定提交窗口核对)
+pandas 的 24 个月 Commit、PR、Contributor 和 Release 共四类资料已核对。普通 PR 达到两端窗口边界，6,580 条复算通过，索引外 10 条逐个通过详情确认。Issue 月度索引已复算，普通升序页仍处于窗口之前，后续比较倒序实际采集至下界并完成整仓分月入库。Kubernetes 另有 24 月 Issue 和 PR 的索引清单。剩余六仓的固定分支 Git 提交参考已全部建立，共 259,232 条。公开名单仍余六仓完整验收。[pandas 正式 PR](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-普通-pr-跨轮覆盖) · [Kubernetes 月度索引](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-kubernetes-月度身份清单) · [六仓提交参考](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-大仓-git-提交参考与局部处理)
 
 ## 本轮顺序与职责
 

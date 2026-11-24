@@ -138,3 +138,39 @@ Django 的普通采集随后在一次连续的公开 Issue 页链中完成目标
 用公开搜索接口按创建时间分别查询整窗和两个不重叠的年度分段。六次结果均无超时截断标记。整窗索引计数为 1,726 条 Issue 和 6,570 条 PR，两段之和各自与整窗一致。以当前索引估算，PR 的 6,570 条需要至少 66 个百条页，超过本轮观察到的一次匿名核心额度 60 次。搜索索引用于估算和后续身份核对，完整资源验收继续基于正式分页及独立证据。[索引查询回执](../../build/acceptance/cp24-1515/pandas-index-1/result.json) · [GitHub 搜索接口](https://docs.github.com/en/rest/search/search) · [按创建时间查询](https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests#search-by-when-an-issue-or-pull-request-was-created-or-last-updated)
 
 用剩余额度开始正式 PR 列表，前两页的 200 个不同编号均晚于目标窗。独立核对创建顺序、请求参数、摘要和第 3 页链接。保留 3 次匿名额度，服务端记录的重置时点为 2026-11-24 16:56:46（北京时间）。下一轮复核首页与边界是否因新 PR 移动，以月度身份清单和正式响应逐条核对，之后判断长窗完整性。[PR 前缀与续页](../../build/acceptance/cp24-1515/pandas-pulls-1/independent-check.json)
+
+## 2026-11-24 pandas 的 24 月 Issue 与 PR 身份清单
+
+使用 GitHub 独立的公开搜索额度，串行获取每个 UTC 月两种资源的索引。103 次查询中 102 次成功、一次读取中断后同页重试，覆盖 48 个分项。经过 11 次搜索额度等待，总用时 745.817 秒。按原始响应摘要、链接、创建日期、仓库和节点编号独立重读，得到 1,726 条 Issue 和 6,570 条 PR。两类资源的月度加总均与之前两个年度分段和整窗计数相符。逐条编号和节点清单用于核对普通 PR 页。[原始采集回执](../../build/acceptance/ps24-1610/index-1/result.json) · [独立逐页校验](../../build/acceptance/ps24-1610/index-check-1/result.json) · [GitHub 额度分类](https://docs.github.com/en/rest/rate-limit/rate-limit)
+
+用候选 `3ba0915` 的实际清洗和统计函数重算索引中的 1,726 条 Issue。其中 1,391 条的关闭时间落在目标窗。24 个月的新建数、关闭数、关闭时长中位数和样本数共 96 个指标值均与独立计算一致。此次分资源计算将未输入的资源指标保持为未知。另用已验收的 FastAPI 长窗做字段对照，普通 Issue 数据与本次两页索引的 121 个编号、节点及清洗字段完全一致。该对照记录支持核查真实来源字段，pandas 原始资源的整体分月入库继续验收。[pandas 指标复算](../../build/acceptance/ps24-1610/issue-processing-1/result.json) · [FastAPI 字段对照](../../build/acceptance/ps24-1610/fastapi-issue-index-1/result.json)
+
+## 2026-11-24 pandas 普通 PR 跨轮覆盖
+
+额度刷新后独立从第一页读取 50 个普通 PR 页，后续在原第 49 页重新接入并读取 22 页。两轮 200 条重叠 PR 的仓库、编号、节点、创建时间及其状态字段一致，重新看到上一轮末条，随后到达目标窗口下界。原始页保留各自观察时间。普通列表共 6,580 条窗口记录，包含索引中的全部 6,570 条。额外 10 条均通过各自的公开 PR 详情确认，另有 89 条的创建秒数在两种接口间不同，编号、节点和归属 UTC 月一致。使用普通列表的时点和字段，逐月核对新建、关闭、合并、合并率、合并样本和中位天数六项共 144 个值。验证范围覆盖本次跨轮保存的普通 PR 资料。[第一轮页回执](../../build/acceptance/ps24-1610/pulls-check-2/result.json) · [接续和详情](../../build/acceptance/ps24-1610/pulls-tail-1/result.json) · [原始文件及指标复核](../../build/acceptance/ps24-1610/pulls-joined-check-1/result.json)
+
+三条分布于窗口早、中、晚期的 pandas 普通 Issue 详情与索引的清洗字段一致。应用现行创建时间升序的普通 Issue 前 16 页共 1,600 条，全部创建于窗口之前，最晚一条为 UTC 2021-07-03。按创建时间倒序的实际首个探针页有 100 条，创建日期为 UTC 2026-11-17 至 2026-11-24，晚于窗口上界。两种读取均已保存服务端续页链接。后续用倒序实际读取到窗口下界，继续检查 Issue 身份及覆盖。pandas 已复核 Commit、PR、Contributor 和 Release 四类，剩余普通 Issue 和整仓分月入库，固定长窗台账仍为 14 仓。[抽查记录](../../build/acceptance/ps24-1610/pulls-long-1/result.json) · [升序前缀独立核对](../../build/acceptance/ps24-1610/issues-check-1/result.json) · [倒序探针独立核对](../../build/acceptance/ps24-1610/issues-desc-check-1/result.json)
+
+四类原始来源的 11,039 条数据已通过文件摘要及行数核对，并按当前窗口形成可复用的来源清单。保留普通 Issue 待补状态，待第五类资料完成后再启动整仓读回。[四类资料清单](../../build/acceptance/ps24-1610/pandas-evidence-bundle-1/result.json)
+
+## 2026-11-24 Kubernetes 月度身份清单
+
+同一固定窗口完成 24 个月 Issue 和 PR 的独立索引清单。第一轮在 160 次请求后保留完整的 40 个分项，第二轮用 25 次请求补齐余下八个分项。逐页核对得到 3,841 条 Issue 和 11,057 条 PR。完整月度加总与单独的两个年度计数以及整窗查询一致。普通资源的原始资料继续采集。[首轮回执](../../build/acceptance/ps24-1610/kubernetes-index/index-1/result.json) · [接续回执](../../build/acceptance/ps24-1610/kubernetes-index/index-2/result.json) · [独立分月核对](../../build/acceptance/ps24-1610/kubernetes-index/index-check-2/result.json)
+
+## 2026-11-24 大仓 Git 提交参考与局部处理
+
+用各公开仓库当时的默认分支精确提交号读取提交对象。独立从该提交走完整个父链，按提交者时间筛选相同的 UTC 窗口，并逐项比对时间清单与图摘要。此表记录固定分支的 Git 参考规模，完整仓库台账仍按五类资源、成绩与分月读回复核。
+
+| 仓库 | 固定提交可达历史 | 目标 24 个月的提交 | 核对回执 |
+| --- | ---: | ---: | --- |
+| `home-assistant/core` | 125,316 | 37,564 | [回执](../../build/acceptance/ps24-1610/home-reference-check/result.json) |
+| `microsoft/vscode` | 172,430 | 43,356 | [回执](../../build/acceptance/ps24-1610/vscode-reference-check/result.json) |
+| `kubernetes/kubernetes` | 144,080 | 16,485 | [回执](../../build/acceptance/ps24-1610/kubernetes-reference-check/result.json) |
+| `rust-lang/rust` | 349,727 | 68,865 | [回执](../../build/acceptance/ps24-1610/rust-reference-check/result.json) |
+| `llvm/llvm-project` | 610,447 | 88,933 | [回执](../../build/acceptance/ps24-1610/llvm-reference-3-check/result.json) |
+
+LLVM 的远端查询首次包含另一个以 `HEAD` 结尾的引用，脚本停止识别。修正为按返回的准确引用名读取后开始采集。从经核对的 159,744 条浅历史续取同一提交，最终完成全部可达父链。[首次回执](../../build/acceptance/ps24-1610/llvm-reference-1/result.json) · [同一提交续取](../../build/acceptance/ps24-1610/llvm-reference-3/result.json)
+
+先用 Home Assistant、VS Code、Kubernetes、Rust 和 pandas 的 170,299 条真实 Git 时间记录试验，120 个仓库月的提交数及活跃开发天数均复算一致，用时 2.219 秒。加入 LLVM 后重新核对六仓完整数据，**259,232 条、144 个仓库月**的同项复算通过。读取清单、提交时间清洗及月聚合用 **3.391 秒**。工作负载仅含 Git 提交标识及时间，账号身份与其余资源保持未知。[五仓计时](../../build/acceptance/ps24-1610/git-commit-clock-bench-1/result.json) · [六仓计时](../../build/acceptance/ps24-1610/git-commit-clock-bench-2/result.json)
+
+按本计划的百条分页，若六仓的这些提交全部从公开 REST 列表新采，逐仓向上取整至少需要 2,595 个提交数据页。仅这些页就相当于 44 个匿名核心额度窗口，整批在线性能继续按修订稿条件另行验证。[六仓页数计算](../../build/acceptance/ps24-1610/git-commit-clock-bench-2/result.json) · [GitHub 提交列表参数](https://docs.github.com/en/rest/commits/commits#list-commits)

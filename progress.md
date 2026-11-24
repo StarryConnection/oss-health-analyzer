@@ -1,3 +1,9 @@
+# 2026-11-24 分月索引与提交字段实测
+
+- pandas 的公开 Issue 和 PR 索引完成 48 个分项，月、年与整窗计数一致。1,726 条 Issue 使用现有清洗和统计复算了 96 个指标值。[月度核对](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-的-24-月-issue-与-pr-身份清单)
+- pandas 普通 PR 接续复核 200 条重叠记录，窗口 6,580 条和 144 个逐月指标值通过。普通 Issue 的升序前缀以及倒序探针已分开归档，整仓入库待验。Kubernetes 的 48 个索引分项也完成独立验收。[普通 PR 与 Issue 探针](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-普通-pr-跨轮覆盖) · [Kubernetes 月度清单](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-kubernetes-月度身份清单)
+- 剩余六仓的完整 Git 父链均通过独立核对。259,232 条真实 Git 时间记录通过提交字段和 144 个仓库月的聚合复算。完整五类数据台账保持 14 仓。[提交参考与计时](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-大仓-git-提交参考与局部处理)
+
 # 2026-11-24 看板下载与固定提交参考
 
 - `3ba0915` 用当前交付包内的资源完成后台 Chrome 验收。两仓各 24 个月的 CSV、HTML 下载通过，两个报告离线打开并核对月份。390 像素表格可滚动到末列。服务关闭、端口释放，来源摘要一致。[看板与下载回执](docs/experiments/proposal_desktop_candidate_2026-11-20.md#2026-11-24-实际看板和离线报告)
