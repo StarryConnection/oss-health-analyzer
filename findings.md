@@ -1,3 +1,8 @@
+# 2026-11-24 分页重叠与续采资料分区
+
+- pandas 普通 Issue 第 54、55 页重叠 200 条无变化，接续第 56 页保存 23 条新窗口 Issue。当前 716 条窗口 Issue 与索引匹配，末条为 UTC 2025-12-11。[倒序实采](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-普通-issue-倒序实采)
+- 现行原始投影将未识别的续采资料聚入一个分区。35,256 条合成 PR 的普通资料成功分月，续采资料触达 256 MiB。隔离候选把已核验的该类资料分为 24 个月，实库读回保留部分覆盖。[分区与实库复核](docs/experiments/proposal_realistic_storage_capacity_2026-11-23.md#2026-11-24-续采来源分区边界与隔离候选)
+
 # 2026-11-24 部分覆盖和同月评分
 
 - 应用分页入口支持对 pandas 的保存资料做隔离离线重放。四类窗口数据逐条匹配，五类覆盖标记均保留为部分，24 个空 Issue 月读为未知。完整五类台账仍为 14 仓。[重放和实库复验](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-部分资料分层读回)

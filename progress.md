@@ -1,3 +1,8 @@
+# 2026-11-24 pandas 续页确认及大仓入库复验
+
+- pandas 两页 200 条重叠记录一致，第 56 页新增 23 条窗口 Issue。原始页链与 716 条窗口 Issue 已独立复核，续采入口为第 55 页。[倒序实采](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-普通-issue-倒序实采)
+- 现行程序的 585 MB 合成续采样本在原始分区处失败。隔离候选通过 74 项定向测试、24 个原始及清洗 PR 月和 24 个指标月的临时 MySQL 读回。重复导入一致，临时实例和监听已清理。[容量复验](docs/experiments/proposal_realistic_storage_capacity_2026-11-23.md#2026-11-24-续采来源分区边界与隔离候选)
+
 # 2026-11-24 pandas 部分资料读回与十四仓同月对照
 
 - pandas 的 11,039 条四类窗口记录完成离线重放。临时 MySQL 逐字节重建五份原始文件，读回 96 个清洗层资源月分区、贡献者快照和 24 个指标月；空 Issue 分区保持未知。临时库与回环监听已清理。[三层读回](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-部分资料分层读回)

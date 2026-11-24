@@ -27,7 +27,9 @@ GH Archive 完整月份、三层 Parquet、Spark local/DuckDB 属修订稿中的
 
 pandas 的 24 个月 Commit、PR、Contributor 和 Release 共四类资料已核对。普通 PR 达到两端窗口边界，6,580 条复算通过，索引外 10 条逐个通过详情确认。Kubernetes 另有 24 月 Issue 和 PR 的索引清单。剩余六仓的固定分支 Git 提交参考已全部建立，共 259,232 条。公开名单仍余六仓完整验收。[pandas 正式 PR](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-普通-pr-跨轮覆盖) · [Kubernetes 月度索引](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-kubernetes-月度身份清单) · [六仓提交参考](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-大仓-git-提交参考与局部处理)
 
-pandas 已在临时 MySQL 核对四类窗口资料的落盘和读回。24 个月均保留部分覆盖，空 Issue 分区读为未知。普通 Issue 再向前实采 55 个倒序页，覆盖并比对 2026-01 至 2026-10 的十个整月，窗口内 693 条全部匹配索引。当前停在 UTC 2025-12-19。下一轮从实际第 54 页开始复核两页重叠，继续读取第 56 页及后续服务端链接至窗口下界，再验收整仓五类资料。[部分资料读回](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-部分资料分层读回) · [倒序实采与续页](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-普通-issue-倒序实采)
+pandas 已在临时 MySQL 核对四类窗口资料的落盘和读回。24 个月均保留部分覆盖，空 Issue 分区读为未知。普通 Issue 经过两页重叠验证，实采扩至 56 个倒序页，覆盖并比对 2026-01 至 2026-10 的十个整月，716 条窗口 Issue 全部匹配索引。当前停在 UTC 2025-12-11。额度刷新后从实际第 55 页核对两个重叠页，继续读取第 57 页及后续服务端链接至窗口下界，再验收整仓五类资料。[部分资料读回](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-部分资料分层读回) · [倒序实采与续页](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-普通-issue-倒序实采)
+
+当前交付版本的续采原始数据走未分配分区，单资源聚集超过 256 MiB 时入库准备失败。独立候选使用核验通过的分页凭证按月分配，585 MB 合成样本的 24 个原始、清洗和指标月通过临时库读回。继续完成候选代码纳入正式程序的验证及真实大仓复验。[续采分区复验](../experiments/proposal_realistic_storage_capacity_2026-11-23.md#2026-11-24-续采来源分区边界与隔离候选)
 
 ## 本轮顺序与职责
 
