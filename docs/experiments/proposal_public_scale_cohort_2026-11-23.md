@@ -59,11 +59,17 @@ Flask 首次用 10 次仓库请求采完提交和 Issue，PR 停在首个响应�
 
 刷新匿名额度后，55 次任务内请求成功，另有一次公开身份确认。21 页提交的 2,050 条记录全部与保存响应匹配，各月都有提交。Issue 接口读到第 33 页，共 3,300 条返回记录，当前扫描范围内零条匹配目标窗的独立 Issue，仍有续页，最终 Issue 文件待生成。Django 的公开元数据显示 GitHub Issue 功能关闭。完整提交通过复用检查，其余资源待采，该仓尚处于台账的待完成范围。最后响应的匿名余额为 4，额度重置时间为北京时间 2026-11-24 08:31:09。[真实采集](../../build/acceptance/pc24-0000/django-ordinary/result.json) · [独立核对](../../build/acceptance/pc24-0000/django-ordinary/independent-check.json) · [下一轮输入核对](../../build/acceptance/pc24-0000/django-recovery-prepared.json)
 
-## 2026-11-24 Django 已付费分页的重放
+## 2026-11-24 Django 公开分页归档重放
 
 在隔离目录校验 55 个已保存公开响应的摘要、仓库编号、原始请求时间、URL 及分页链接。使用正式页校验和写入机制恢复 21 页 Commit、33 页 Issue。按原请求发起的 UTC 秒记录观察下界，并保留提供方 Date 与请求耗时。2,050 条提交按顺序逐条比对一致，页格式对 JSON 键排序，重建文件和原文件分别保存摘要。正式采集器离线预检跳过已核对的两个分页前缀，首个待请求的是 Issue 第 34 页。进入下一页前仍需在真实请求中核对仓库当前可见性和仓库编号。[归档重放](../../build/acceptance/ia24-0743/django-seed-r2/result.json) · [正式续采入口预检](../../build/acceptance/ia24-0743/django-preflight-r2/result.json)
 
 跨时间获取的分页保留 `pagination_drift_unknown`。即使读到末页，现有机制仍将相应资源列为覆盖不完整。13 仓完整长窗台账与该隔离续采分开计算。
+
+北京时间 08:31 额度刷新后，正式采集从 Issue 第 34 页进入，完成 48 次仓库请求，含一次身份复核，另做一次额度查询。实际接收并核对 47 个新数据页，分别为 6 页 Issue、36 页 PR、4 页贡献者及 1 页 Release。逐页比对原始响应与分页链接，五类资源无遗漏的成功响应。采集与写出 132.954 秒，另经清洗、月度汇总至 138.454 秒。最后响应的匿名额度为 12。[实际续采](../../build/acceptance/ia24-0743/django-live-r1/result.json) · [逐页对照](../../build/acceptance/ia24-0743/django-live-r1-audit/result.json)
+
+五个原始文件内共有 5,904 条，包含提交 2,050 条、PR 3,459 条、贡献者快照 395 条。Issue 和 Release 文件无目标窗记录，覆盖仍标记为不完整。24 个自然月已建行，涉及覆盖的指标汇总保持未知。Django 继续留在七个待证实完整的仓库中。[落盘行数和覆盖核对](../../build/acceptance/ia24-0743/django-live-r1-audit/row-check.json)
+
+临时 MySQL 8.4.11 导入该运行后，逐月读回 24 个指标月及覆盖状态，并逐字节重建五份原始文件。重复导入返回 `unchanged`。121 个输入文件摘要一致，容器已移除且回环端口释放。[临时库回执](../../build/acceptance/ia24-0743/django-mysql/result.json)
 
 ## 2026-11-24 十三仓同月权重对照
 

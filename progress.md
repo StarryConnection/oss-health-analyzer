@@ -3,6 +3,7 @@
 - 用正式敏感性命令和独立复算核对 1,872 项方案结果。130 个仓库月可评分，76 个标记补零；26 个保留未知。[同月汇总](build/acceptance/ia24-0743/weight-comparison-r2/result.json)
 - 另行冻结现行提交者时间口径的五仓基期，105 个历史项目月、七个指标，两个相同正式命令的结果一致。完整目标月尚未发生。[冻结报告](build/acceptance/ia24-0743/prospective-committed/result.json)
 - Django 21 页提交及 33 页 Issue 从保存归档恢复检查点。正式采集器离线预检指向 Issue 第 34 页。FastAPI 整窗实库写入与单月读取计时已留存，临时容器及端口已释放。[续采预检](build/acceptance/ia24-0743/django-preflight-r2/result.json) · [数据库计时](build/acceptance/ia24-0743/fastapi-month/r2/result.json)
+- 刷新匿名额度后实际从 Issue 第 34 页接续，新取并核对 47 个数据页。Django 五类输出 5,904 条，部分覆盖与 24 个月的指标在临时 MySQL 读回一致。数据库容器已移除，端口已释放。完整长窗台账仍为 13 仓。[线上核验](build/acceptance/ia24-0743/django-live-r1-audit/result.json) · [实库核验](build/acceptance/ia24-0743/django-mysql/result.json)
 
 # 2026-11-23 大型原始资源分月修复合入
 
