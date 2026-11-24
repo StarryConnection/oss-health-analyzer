@@ -1,3 +1,9 @@
+# 2026-11-24 部分覆盖和同月评分
+
+- 应用分页入口支持对 pandas 的保存资料做隔离离线重放。四类窗口数据逐条匹配，五类覆盖标记均保留为部分，24 个空 Issue 月读为未知。完整五类台账仍为 14 仓。[重放和实库复验](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-部分资料分层读回)
+- 普通 Issue 的 693 条窗口记录与索引的编号、节点及归属月一致，十项清洗字段中仅一条记录的更新时间有变化。窗口内 4,359 条 PR 简要记录与独立普通 PR 列表身份匹配。实际页链跨过十个整月，仍未到达长窗下界。[普通页核对](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-普通-issue-倒序实采)
+- 14 仓的四个月因提交作者留存率的当月参考边界重合，相应 56 个综合分保留未知。280 个可评分仓库月中，等权使 138 个排名和 48 个等级发生变化。[评分复算](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-十四仓二十四月同月权重对照)
+
 # 2026-11-24 普通来源对照与连接复用
 
 - pandas 的 48 个索引分项共核对 1,726 条 Issue 和 6,570 条 PR。已验收 FastAPI 的 121 条普通 Issue 与搜索响应逐条相配，清洗字段相同。[索引与字段对照](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-的-24-月-issue-与-pr-身份清单)

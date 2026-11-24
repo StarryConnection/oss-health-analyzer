@@ -19,13 +19,15 @@ GH Archive 完整月份、三层 Parquet、Spark local/DuckDB 属修订稿中的
 
 2026-11-15 已逐项整理[修订版开题指标与现有成果对照](../proposal_metric_inventory.md)，列出可用字段、创建队列等语义限制及仍需数据来源的指标；该清单不代表缺失指标已实现，也不替代研究验证。
 
-修订稿规定同一批次的等权与单维 ±0.05 比较。13 仓的 12 个同月批次已完成权重对照，130 个仓库月可评分，26 个因同月参考边界退化保留未知。独立参照的类型、数量及截止时点留存方式由本计划的研究设计明确。旧 AI 参考与本次公开工具仓库数据按各自范围使用。同仓同月配对前要核对样本身份、指标及等级口径。[同月权重对照](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-十三仓同月权重对照)
+修订稿规定同一批次的等权与单维 ±0.05 比较。已扩展至 14 仓的 24 个同月批次，280 个仓库月可评分，56 个因同月参考边界退化保留未知。等权使 138 个仓库月的排名发生变化，48 个改变等级。独立参照的类型、数量及截止时点留存方式由本计划的研究设计明确。旧 AI 参考与本次公开工具仓库数据按各自范围使用。同仓同月配对前要核对样本身份、指标及等级口径。[同月权重对照](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-十四仓二十四月同月权重对照)
 
 2026-11-24 已用现行普通采集的提交者日期，另冻结前瞻五仓的 105 个历史月，沿用七项指标。首个目标月仍为 2026-12。待完整月结束后按同采集起点和仓库编号补采，用已固定摘要复算。新目标月需另立盲评接收清单并取得真实独立答复。[前瞻基期与目标](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-前瞻基期提交日期口径)
 
 2026-11-24 Django 从保存的公开响应重建检查点并续采 Issue 第 34 页。该次来源跨时段，续传结果按部分覆盖留存。随后从每类各自连续取得的实际响应重建并读回复验，已纳入完整五类台账。规模与时效验收继续使用固定名单与完整覆盖口径。[续采和实库回执](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-django-公开分页归档重放) · [完整资源重建](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-django-完整资源重建及十四仓台账)
 
-pandas 的 24 个月 Commit、PR、Contributor 和 Release 共四类资料已核对。普通 PR 达到两端窗口边界，6,580 条复算通过，索引外 10 条逐个通过详情确认。Issue 月度索引已复算，普通升序页仍处于窗口之前，后续比较倒序实际采集至下界并完成整仓分月入库。Kubernetes 另有 24 月 Issue 和 PR 的索引清单。剩余六仓的固定分支 Git 提交参考已全部建立，共 259,232 条。公开名单仍余六仓完整验收。[pandas 正式 PR](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-普通-pr-跨轮覆盖) · [Kubernetes 月度索引](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-kubernetes-月度身份清单) · [六仓提交参考](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-大仓-git-提交参考与局部处理)
+pandas 的 24 个月 Commit、PR、Contributor 和 Release 共四类资料已核对。普通 PR 达到两端窗口边界，6,580 条复算通过，索引外 10 条逐个通过详情确认。Kubernetes 另有 24 月 Issue 和 PR 的索引清单。剩余六仓的固定分支 Git 提交参考已全部建立，共 259,232 条。公开名单仍余六仓完整验收。[pandas 正式 PR](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-普通-pr-跨轮覆盖) · [Kubernetes 月度索引](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-kubernetes-月度身份清单) · [六仓提交参考](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-大仓-git-提交参考与局部处理)
+
+pandas 已在临时 MySQL 核对四类窗口资料的落盘和读回。24 个月均保留部分覆盖，空 Issue 分区读为未知。普通 Issue 再向前实采 55 个倒序页，覆盖并比对 2026-01 至 2026-10 的十个整月，窗口内 693 条全部匹配索引。当前停在 UTC 2025-12-19。下一轮从实际第 54 页开始复核两页重叠，继续读取第 56 页及后续服务端链接至窗口下界，再验收整仓五类资料。[部分资料读回](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-部分资料分层读回) · [倒序实采与续页](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-普通-issue-倒序实采)
 
 ## 本轮顺序与职责
 

@@ -1,3 +1,9 @@
+# 2026-11-24 pandas 部分资料读回与十四仓同月对照
+
+- pandas 的 11,039 条四类窗口记录完成离线重放。临时 MySQL 逐字节重建五份原始文件，读回 96 个清洗层资源月分区、贡献者快照和 24 个指标月；空 Issue 分区保持未知。临时库与回环监听已清理。[三层读回](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-部分资料分层读回)
+- pandas 普通 Issue 的 55 页共有 5,500 条原始记录，窗口内 693 条全部匹配索引。已核对 2026 年 1 至 10 月，仍待读取窗口前段。验收台账继续为 14 仓、336 个仓库月及 20,695 条。[倒序实采和续页](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-普通-issue-倒序实采)
+- 同月权重对照已扩展到固定 14 仓的全部 24 个月，复核 3,360 个子指标及 4,032 个方案结果。280 个仓库月可评分、56 个保留未知。[权重对照](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-十四仓二十四月同月权重对照)
+
 # 2026-11-24 分月索引与提交字段实测
 
 - pandas 的公开 Issue 和 PR 索引完成 48 个分项，月、年与整窗计数一致。1,726 条 Issue 使用现有清洗和统计复算了 96 个指标值。[月度核对](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-的-24-月-issue-与-pr-身份清单)
