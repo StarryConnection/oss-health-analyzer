@@ -1,3 +1,8 @@
+# 2026-11-25 Home Assistant 续采和隔离入库复验
+
+- 两轮使用实际匿名额度，分别复核 3 月和 6 月的重叠页。2026-03 至 08 补齐六个月，新增 10,471 条经独立核验的完整月份提交。13 个完整月合计 19,067 条。[两批归档复验](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-home-assistant-两轮续采与分段入库复验)
+- 隔离候选验证 202 个普通数据页、13 个月的三层 MySQL 读回及后台归档恢复，含 8 个拒绝条件，206 项回归通过、1 项环境跳过。现行正式采集入口与 Windows 原生仍待对应验证。[候选读取及实库](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-home-assistant-两轮续采与分段入库复验)
+
 # 2026-11-25 十五仓后台验收
 
 - Home Assistant 保存并独立核对了 176 个发布网页，与已保存的 1,000 个普通发布标签匹配。两处的 318 个窗口发布及 24 月的版本维护指标一致。[发布证据](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-发布可见范围及分段数据入库)
