@@ -34,6 +34,10 @@
 
 修复后用 `2cf8ad5` 复跑同一批 176,000 条合成记录，原始字节总量一致。480 个月和 1,920 项独立月度计数通过。处理及投影 103.362 秒，含模拟采集和复核合计 121.074 秒。采样内存峰值 290,959,360 字节。复跑时有后台采集与浏览器活动，系统负载未控制。[复跑回执](../../build/acceptance/hv23-1645/payload-candidate/formal/evidence.json) · [独立月度核对](../../build/acceptance/hv23-1645/payload-candidate/formal/independent-month-check.json)
 
+### 四个逻辑处理器的本地复验
+
+核对修订稿的单机性能估算后，在 `3ba0915` 上将独立测试进程限制为四个逻辑处理器。使用原来 20 仓各 24 月、176,000 条合成记录，原始资料为 1,031,464,000 字节。清洗、指标、评分和分层投影合计 95.483 秒，采样工作集峰值为 293,027,840 字节。独立从原始数据复核 480 个仓库月、1,920 个指标值。宿主机为 16 个逻辑处理器、约 31 GiB 内存，该次计时范围为限制处理器后的本地合成流程。真实采集和入库时效继续使用各自回执。[四处理器实测](../../build/acceptance/ta24-2114/affinity-probe/formal/evidence.json) · [独立复算](../../build/acceptance/ta24-2114/affinity-probe/formal/independent-month-check.json)
+
 ## 集中负载及修复
 
 按公开归档的 LLVM PR 打开事件量级和此前 12 仓的 PR 平均原文尺寸，构造一个仓库 35,256 条合成 PR。原始 PR 文件为 **585,179,088 字节**，分布在 24 个月。使用基线正式批处理运行，清洗、指标、评分及处理层和指标的月投影成功。原始层投影与 MySQL 入库准备均在源文件边界处失败，总结果为 `partial_failure`。[基线复现](../../build/acceptance/hv23-1645/large-baseline/receipt.json)

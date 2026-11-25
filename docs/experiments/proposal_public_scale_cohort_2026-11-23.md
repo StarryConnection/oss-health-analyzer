@@ -204,3 +204,25 @@ LLVM 的远端查询首次包含另一个以 `HEAD` 结尾的引用，脚本停�
 | 单维扰动的等级变化范围 | 每方案 6–20 个仓库月 |
 
 2024-11、2025-01、2025-12 和 2026-01 四个月的提交作者留存率，经当月截断后参考上下界均为零。这四个批次的贡献者维度和综合分保留未知。该结果用于论文中解释标准化边界和权重影响，独立评价仍待收集。[逐月原始结果示例](../../build/acceptance/pw24-2045/weight-comparison-14-24-1/2025-12-evaluation.json)
+
+## 2026-11-24 Home Assistant 公开索引规模
+
+对 `home-assistant/core` 的相同 24 个月分别查询整窗和两个不重叠年度。六份独立公开响应的查询参数、仓库、摘要及窗口均核对。整窗为 22,345 条 Issue 和 37,565 条 PR，两年度合计分别一致。观察值用于估算采集量及为普通分页准备身份对照，普通原始来源及整仓读回继续实测。[独立计数复核](../../build/acceptance/ta24-2114/home-index/overview-check.json)
+
+本轮公开搜索共 241 次请求，在普通额度刷新前停止发起新查询。独立逐页重读 2026-05 至 2026-10 的 12 个已完成分项，核对页序、编号、节点、分段和归属 UTC 月，得到 5,921 条 Issue 和 14,188 条 PR 身份。其余 18 个月的月度身份清单和五类普通资料继续按计划采集。[采集回执](../../build/acceptance/ta24-2114/home-index/index-1/result.json) · [分月身份核对](../../build/acceptance/ta24-2114/home-index/index-check-1/result.json)
+
+## 2026-11-24 pandas 完整窗口与整仓读回
+
+次轮从服务端第 55 页重进，复核第 55、56 页的 200 条重叠记录及状态，再获取第 57 至 88 页。此次共 34 个普通 Issue 页，新增 1,010 条目标窗 Issue，跨过 2024-11-01 下界。独立重读合并后的 88 页共 8,800 条原始记录。窗口内 1,726 条 Issue 的编号、节点和 UTC 月全部与索引匹配，覆盖全部 24 个目标月。已对照的 6,570 条 PR 简要记录与完整普通 PR 清单相配，其余 10 条已在此前通过各自正式详情确认。1,726 条 Issue 的同项字段比较中，仅一条的更新时间有变化。[接续请求](../../build/acceptance/ta24-2114/issues-tail-full-1/result.json) · [完整页链核对](../../build/acceptance/ta24-2114/issue-joined-full-check-1/result.json)
+
+使用 `3ba0915` 和各类已逐一核验的公开响应离线重建。共 Commit 4,029、Issue 1,726、PR 6,580、Contributor 414、Release 16，合计 12,765 条窗口资料。Release 时间历史另重放该端点的全部 126 条观察记录，保留窗口前的已发布时点。从程序重建、清洗、指标到逐月核对用时 6.719 秒，八项共 192 个值从原始数据独立复算一致。[Release 历史](../../build/acceptance/ta24-2114/pandas-release-history-check.json) · [完整窗口重建](../../build/acceptance/ta24-2114/pandas-window-rebuilt-1/result.json)
+
+临时 MySQL 8.4.11 导入五类原始数据，逐字节重建原文件，读回 96 个清洗层月分区、贡献者快照和 24 个完整覆盖的指标月。重复导入保留同一运行，临时实例已移除且端口释放，15 个来源文件摘要一致。此后固定真实样本台账达到 **15/20 仓、360 个仓库月、33,460 条**，分别记录在线取得的来源和离线重建方式。固定名单全量在线时效另测。[实库读回](../../build/acceptance/ta24-2114/mysql-pandas-complete-1/result.json) · [十五仓台账](../../build/acceptance/ta24-2114/ledger-15/result.json)
+
+## 2026-11-25 Home Assistant 普通来源实测
+
+两轮确认 `home-assistant/core` 的公开身份为 `12888993`，默认分支为 `dev`。首次五页发布资料的 500 条记录已独立核对，其中 318 条发布时点落在窗口内。第二轮从首个服务端链接连续核对十页，仍为同样的 318 条窗口记录，历史轮次的 500 条编号和主要发布字段一致。服务端提供第 11 页续页，该页两次实测均返回 422，明确限制只提供前 1,000 条。保留原始响应、共享记录核对和错误回执，发布完整性继续标记为部分。[前五页核对](../../build/acceptance/ta24-2114/home-ordinary-1/independent-check.json) · [十页原文核对](../../build/acceptance/ta24-2114/home-side-audit-1/result.json) · [服务端回执](../../build/acceptance/ta24-2114/home-side-complete-1/pagination-diagnostic.json) · [GitHub 发布接口说明](https://docs.github.com/en/rest/releases/releases#list-releases)
+
+独立访问同一公开仓库的贡献者默认列表。续页从首页到第五页耗尽，431 条记录的编号、对应响应摘要和 JSONL 逐条核对通过，保存为一次公开贡献者快照。[在线观察](../../build/acceptance/ta24-2114/home-contributors-1/result.json) · [快照核对](../../build/acceptance/ta24-2114/home-contributors-audit-1/result.json)
+
+使用先前独立核验的固定默认分支提交 `26ac8a537bc6b693c74382604a93f626c563467b` 采集提交原文。将超过 1,000 条的月份分为不重叠的 UTC 小窗，以提交者时间对齐已核验的 Git 父链。2025-08 至 2025-11 已连续完成四个月，7 个小窗共 50 个正式数据页。2025-09 末段的余额到达本次预算后，另取服务端提供的第 7 页，确认它为空且无续页。独立逐页复核与 Git 摘要相符，四个月为 991、1,200、1,314 和 1,164 条，合计 **4,669 条**，完整五类真实台账保持 15 仓。[8–9 月采集](../../build/acceptance/ta24-2114/home-commit-months-1/result.json) · [末页保存](../../build/acceptance/ta24-2114/home-commit-months-tail-1/result.json) · [10–11 月采集](../../build/acceptance/ta24-2114/home-commit-months-2/result.json) · [四个月独立核对](../../build/acceptance/ta24-2114/home-commit-months-audit-1/result.json)

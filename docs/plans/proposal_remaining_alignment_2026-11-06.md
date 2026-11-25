@@ -4,6 +4,8 @@
 
 以 [2026-11-02 开题报告修订稿](../../../文档/开题报告/38范华伟开源软件项目活跃度分析与健康度趋势评估系统设计与实现开题报告_修订稿.docx) 为准。本计划始于 `master/c0a7694`，五类续传已实现于 `d30026d`。当前继续核对真实覆盖、规模、研究有效性和桌面全链路。
 
+修订稿以采集、分层存储、指标与标准化、评分分级、趋势解释、接口、可视化和测试样例为第一版的八项必做模块，权重依据敏感性分析说明。桌面打包列在可选扩展。已实施的 Windows 包继续按交付记录验收，盲评和前瞻验证继续按项目研究方案开展。
+
 | 差距 | 当前状态 | 完成条件与验证 |
 | --- | --- | --- |
 | 五维指标与来源 | 五仓 109 个真实项目月的提交与发布六项指标已逐项复算。UTC 合并月 PR 指标通过真实单月 MySQL、ZIP 和 Edge 复验。真实 `sharkdp/hexyl` 单月四项 Issue 指标通过独立复算、ZIP、MySQL 及后台 Chrome 复验。[提交与发布](../experiments/proposal_real_cohort_pilot_2026-11-21.md#五仓提交与发布指标复算) · [PR 复验](../experiments/proposal_real_cohort_pilot_2026-11-21.md#按-utc-合并月复验公开-pr) · [Issue 复验](../experiments/proposal_issue_cohorts_2026-11-20.md#公开-github-仓库实测) | 继续核验更多仓库的上游覆盖及模型表现。 |
@@ -13,7 +15,7 @@
 | 趋势及解释 | 固定历史基期支持单运行、单项目按月指定多个运行及 2–20 个项目的比较。三仓逐月复算和 Edge 快照、HTML 已通过。五仓回溯试点得 50 个目标分，其中 10 个带补零标记。另在截止前冻结 105 个历史仓库月的前瞻基期。[逐月复验](../experiments/proposal_real_cohort_pilot_2026-11-21.md#三仓跨运行逐月趋势) · [前瞻基期](../experiments/proposal_real_cohort_pilot_2026-11-21.md#截止前冻结的后续基期) | 核验趋势和解释的研究有效性及新包原生操作。前瞻基期的首个目标月为 2026-12，目前没有目标结果。 |
 | 页面与导出 | `2b9a401` 实机通过双仓真实资料迁移、重开和 HTML 保存。`9dfc97c` 在原生窗口完成三个真实月份的快照导入和目标工作区复算。当前 `3ba0915` 的构建、前端回归和后台采集已验。看板实测 1440 与 390 像素布局，两仓 CSV 与 HTML 下载、窄屏月表滚动及 HTML 离线打开通过。[前序迁移](../experiments/proposal_trend_transfer_2026-11-20.md#2026-11-22-公开仓库资料原生迁移) · [当前看板与下载](../experiments/proposal_desktop_candidate_2026-11-20.md#2026-11-24-实际看板和离线报告) | 当前候选的原生保存和重启后重开待验。 |
 | 研究与论文证据 | 旧资料库 7 仓、15 次运行共 230 个运行月的覆盖仍未知。较活跃双仓做过 12 批次权重对照，观察到等权引起一次等级迁移。加上 Django 后，14 仓各用 12 个月拟合历史基期、12 个月做多指标回溯，168 个目标分及 1,680 个子指标复算一致，106 个目标分标记补零。对原有 156 个同仓同月分数，7 个改变等级。50 张盲评卡及离线接收校验已准备，实际有效答复为 0。[盲评材料](../experiments/proposal_real_cohort_pilot_2026-11-21.md#同仓同月独立盲评准备) · [十四仓回溯](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-十四仓历史基期敏感性验证) | 取得真实自愿且独立的评价并配对，明确等级对应规则，并按实际样本解释分歧。 |
-| 规模、性能与交付 | 合成 20 仓各 24 月、194,000 条已通过容量试验。176,000 条、约 1.03 GB 的混合样本及单仓 585 MB PR 文件另有分月和实库证据。固定真实长窗现有 14 仓、336 个仓库月和 20,695 条，已实库核对。FastAPI 在已有 9 月基线后，10 月从实采至评分及新月写入耗时 62.218 秒，采集占 92.54%。[集中负载与实测](../experiments/proposal_realistic_storage_capacity_2026-11-23.md) · [十四仓台账](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-django-完整资源重建及十四仓台账) · [逐接口时效](../experiments/proposal_monthly_increment_2026-11-23.md#2026-11-24-新增月逐接口耗时) | 修订稿估算 20 仓各 24 月、约 20 万条的全量采集为 2–4 小时，处理约 5 分钟，月度增量不超过 1 分钟。继续补六仓、测真实满规模在线端到端耗时，推进增量时效。 |
+| 规模、性能与交付 | 合成 20 仓各 24 月、194,000 条已通过容量试验。176,000 条、约 1.03 GB 的混合样本及单仓 585 MB PR 文件另有分月和实库证据。固定真实长窗现有 15 仓、360 个仓库月和 33,460 条，已实库核对。FastAPI 从 9 月基线补采 10 月的首次计时为 62.218 秒，连接复用隔离试验为 22.250 秒，逐月指标一致。[集中负载与实测](../experiments/proposal_realistic_storage_capacity_2026-11-23.md) · [十五仓台账](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-完整窗口与整仓读回) · [实际增量复测](../experiments/proposal_monthly_increment_2026-11-23.md#2026-11-24-fastapi-连接复用的实际增量验证) | 修订稿估算 20 仓各 24 月、约 20 万条的全量采集为 2–4 小时，处理约 5 分钟，月度增量不超过 1 分钟。继续补五仓、测真实满规模在线端到端耗时，并验证正式实现的月度增量时效。 |
 
 GH Archive 完整月份、三层 Parquet、Spark local/DuckDB 属修订稿中的条件扩展；不将其扩大成无条件的第一版实现要求。报告未给出的下降快慢阈值、子项聚合及历史样本来源须先研究并明确，不能虚构结论。
 
@@ -25,11 +27,13 @@ GH Archive 完整月份、三层 Parquet、Spark local/DuckDB 属修订稿中的
 
 2026-11-24 Django 从保存的公开响应重建检查点并续采 Issue 第 34 页。该次来源跨时段，续传结果按部分覆盖留存。随后从每类各自连续取得的实际响应重建并读回复验，已纳入完整五类台账。规模与时效验收继续使用固定名单与完整覆盖口径。[续采和实库回执](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-django-公开分页归档重放) · [完整资源重建](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-django-完整资源重建及十四仓台账)
 
-pandas 的 24 个月 Commit、PR、Contributor 和 Release 共四类资料已核对。普通 PR 达到两端窗口边界，6,580 条复算通过，索引外 10 条逐个通过详情确认。Kubernetes 另有 24 月 Issue 和 PR 的索引清单。剩余六仓的固定分支 Git 提交参考已全部建立，共 259,232 条。公开名单仍余六仓完整验收。[pandas 正式 PR](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-普通-pr-跨轮覆盖) · [Kubernetes 月度索引](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-kubernetes-月度身份清单) · [六仓提交参考](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-大仓-git-提交参考与局部处理)
-
-pandas 已在临时 MySQL 核对四类窗口资料的落盘和读回。24 个月均保留部分覆盖，空 Issue 分区读为未知。普通 Issue 经过两页重叠验证，实采扩至 56 个倒序页，覆盖并比对 2026-01 至 2026-10 的十个整月，716 条窗口 Issue 全部匹配索引。当前停在 UTC 2025-12-11。额度刷新后从实际第 55 页核对两个重叠页，继续读取第 57 页及后续服务端链接至窗口下界，再验收整仓五类资料。[部分资料读回](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-部分资料分层读回) · [倒序实采与续页](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-普通-issue-倒序实采)
+pandas 的普通 Issue 经 88 个倒序页读取到窗口下界，1,726 条窗口 Issue 与独立索引完全匹配。五类公开资料共 12,765 条，完成 24 个月的整仓重建和 MySQL 分层读回。Kubernetes 的 24 月 Issue 和 PR 索引清单及原六个大仓的 259,232 条固定分支 Git 提交参考可供其余来源核对。固定名单余 `home-assistant/core`、`kubernetes/kubernetes`、`llvm/llvm-project`、`microsoft/vscode` 和 `rust-lang/rust` 五仓。[pandas 整仓验收](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-完整窗口与整仓读回) · [Kubernetes 月度索引](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-kubernetes-月度身份清单) · [提交参考](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-大仓-git-提交参考与局部处理)
 
 当前交付版本的续采原始数据走未分配分区，单资源聚集超过 256 MiB 时入库准备失败。独立候选使用核验通过的分页凭证按月分配，585 MB 合成样本的 24 个原始、清洗和指标月通过临时库读回。继续完成候选代码纳入正式程序的验证及真实大仓复验。[续采分区复验](../experiments/proposal_realistic_storage_capacity_2026-11-23.md#2026-11-24-续采来源分区边界与隔离候选)
+
+现行交付代码在四个逻辑处理器限制下，完成 20 仓各 24 月、176,000 条合成资料的本地清洗、指标、评分和投影，耗时 95.483 秒。Home Assistant 的同窗公开索引为 22,345 条 Issue 和 37,565 条 PR，可用于后续真实采集量估算和身份核对。[受限制的本地计时](../experiments/proposal_realistic_storage_capacity_2026-11-23.md#四个逻辑处理器的本地复验) · [公开索引规模](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-home-assistant-公开索引规模)
+
+Home Assistant 的普通贡献者快照已完整核对 431 条，2025-08 至 2025-11 的普通提交已按固定分支独立核对 4,669 条。发布接口达到前 1,000 条的服务端限制，十页内的 318 条窗口发布记录已保存并保持部分覆盖。后续继续补提交、Issue、PR 和发布的完整来源。[普通来源实测](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-home-assistant-普通来源实测)
 
 ## 本轮顺序与职责
 
@@ -112,7 +116,7 @@ pandas 已在临时 MySQL 核对四类窗口资料的落盘和读回。24 个月
 ### 20 仓真实规模复验
 
 - 固定 2024-11 至 2026-10 的 24 个 UTC 月、20 个仓库和普通公开 GitHub 采集口径。按仓保留已响应请求、实际数据量、覆盖、失败和可复用资源。比较和复算使用可核对的同口径来源。[仓库配置](../../config/repositories.proposal-scale.json)
-- 加入 FastAPI 的阶段有 13 仓、312 个仓库月及 14,791 条。随后加入 Django 的完整重建窗，目前为 14 仓、336 个仓库月及 20,695 条。继续补名单中的 6 仓，按实际结果测量整体采集、处理与次月增量。[十四仓台账](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-django-完整资源重建及十四仓台账)
+- 加入 FastAPI 的阶段有 13 仓、312 个仓库月及 14,791 条。随后加入 Django 和 pandas 的完整重建窗，目前为 15 仓、360 个仓库月及 33,460 条。继续补名单中的 5 仓，按实际结果测量整体采集、处理与次月增量。[十五仓台账](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-完整窗口与整仓读回)
 - FastAPI 实际复用 2,947 条提交和 121 条 Issue，随后补齐 PR、贡献者及 Release。LLVM 在目标 24 个月内抽查的真实 PR 原行均值约 18.4 KB，供后续完整仓库容量实测。[在线接续记录](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-fastapi-完整窗口)
 - Django 的 2,050 条提交已独立核对，后续完成实采资源的重建和入库。旧续采状态见历史实验。[实际采集及复用依据](../experiments/proposal_public_scale_cohort_2026-11-23.md#django-待续采) · [重建回执](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-django-完整资源重建及十四仓台账)
 

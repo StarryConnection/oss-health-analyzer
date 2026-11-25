@@ -1,3 +1,13 @@
+# 2026-11-25 大仓发布分页边界
+
+- Home Assistant 的普通发布分页超过 1,000 条时，实际服务端续页两次返回同一 422。两轮在可见页内的 318 条目标窗发布记录保持一致，整体发布覆盖保留为部分。固定分支的普通提交采用独立核验的小窗，四个完整月的 4,669 条均通过。[普通来源及错误回执](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-home-assistant-普通来源实测)
+
+# 2026-11-24 完整窗口与阶段边界
+
+- pandas 的 Issue 88 个普通页已跨过窗口下界，1,726 条窗口身份完整匹配。五类 12,765 条的重建和实库读回通过，固定真实台账增至 15 仓。[整仓实测](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-完整窗口与整仓读回)
+- 修订稿第一版聚焦八项必做模块，桌面打包属于可选扩展。当前项目继续保留原生交付和研究的后续验收。已完成四个逻辑处理器下的本地合成验证，真实全量与增量计时沿现行计划推进。[现行计划](docs/plans/proposal_remaining_alignment_2026-11-06.md) · [四处理器实测](docs/experiments/proposal_realistic_storage_capacity_2026-11-23.md#四个逻辑处理器的本地复验)
+- FastAPI 隔离试验复用了 19 次公开请求中的 18 次连接，真实月增量一次达到 1 分钟目标。170 条 PR 的关键字段一致，两轮原始差异来自仓库信息快照。正式程序的重复时效仍待验。[实际增量复验](docs/experiments/proposal_monthly_increment_2026-11-23.md#2026-11-24-fastapi-连接复用的实际增量验证)
+
 # 2026-11-24 分页重叠与续采资料分区
 
 - pandas 普通 Issue 第 54、55 页重叠 200 条无变化，接续第 56 页保存 23 条新窗口 Issue。当前 716 条窗口 Issue 与索引匹配，末条为 UTC 2025-12-11。[倒序实采](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-普通-issue-倒序实采)

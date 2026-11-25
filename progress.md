@@ -1,3 +1,14 @@
+# 2026-11-25 Home Assistant 首批普通资料
+
+- 实采并逐页核对五页 431 条公开贡献者快照及 2025 年 8 至 11 月共 4,669 条提交。发布前十页的 318 条窗口记录保留部分覆盖，服务端第 11 页返回 422。[普通资源实测](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-home-assistant-普通来源实测)
+
+# 2026-11-24 十五仓台账与受限处理器计时
+
+- pandas 普通 Issue 88 页的完整窗口核验通过，1,726 条身份全匹配索引。重建五类 12,765 条，MySQL 重建五个原始文件，读回 96 个清洗层月分区和 24 个指标月。现为 15 仓、360 月、33,460 条。[十五仓验收](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-完整窗口与整仓读回)
+- Home Assistant 公开索引的 2026 年 5 至 10 月完成独立核对，合计 5,921 条 Issue、14,188 条 PR。[身份对照](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-home-assistant-公开索引规模)
+- 四个逻辑处理器下，176,000 条合成记录的 480 个月完成本地处理和投影，用时 95.483 秒。独立复算 1,920 个指标值一致。[本地处理复验](docs/experiments/proposal_realistic_storage_capacity_2026-11-23.md#四个逻辑处理器的本地复验)
+- FastAPI 的真实十月增量在连接复用隔离测试中，从采集到评分及写库用时 22.250 秒。新月及原始资料读回通过，两轮的月指标和得分一致。此前实测耗时 62.218 秒。[月度增量复验](docs/experiments/proposal_monthly_increment_2026-11-23.md#2026-11-24-fastapi-连接复用的实际增量验证)
+
 # 2026-11-24 pandas 续页确认及大仓入库复验
 
 - pandas 两页 200 条重叠记录一致，第 56 页新增 23 条窗口 Issue。原始页链与 716 条窗口 Issue 已独立复核，续采入口为第 55 页。[倒序实采](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-24-pandas-普通-issue-倒序实采)
