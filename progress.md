@@ -1,3 +1,13 @@
+# 2026-11-25 十五仓后台验收
+
+- Home Assistant 保存并独立核对了 176 个发布网页，与已保存的 1,000 个普通发布标签匹配。两处的 318 个窗口发布及 24 月的版本维护指标一致。[发布证据](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-发布可见范围及分段数据入库)
+- Home Assistant 新增 2025-12 至 2026-02 的 3,927 条完整普通提交。累计 7 个完整月、8,596 条。另已核对 2026-03 的 1,211 条，保存后半段的续采位置。[提交续采及独立核对](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-home-assistant-提交续采与搜索复核)
+- Home Assistant 的 24 个月公开搜索分项全部独立核对，22,345 条 Issue 和 37,565 条 PR 与全窗及两段年度总量一致。[逐月搜索核对](build/acceptance/ha25-1353/home-index-final-check/result.json)
+- 15 仓重新完成 24 批权重对照，含 300 个可评分仓库月。固定基期回溯独立复算 180 个目标分和 1,800 个子指标。[十五仓复算](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-十五仓权重与历史基期复算)
+- 使用四个逻辑处理器复测 33,460 条真实记录，清洗、聚合和评分用时 17.812 秒，分月投影及校验用时 165.063 秒，360 个指标月与原结果逐字节一致。[本地计时](docs/experiments/proposal_realistic_storage_capacity_2026-11-23.md#十五仓真实资料本地计时)
+- 同一临时 MySQL 完成 15 仓实库复验。核对 75 个原始文件、1,440 个清洗层月资源位置及 360 个指标月。pandas 重复导入保留同一运行，实例已清理。[读回回执](build/acceptance/ha25-1353/mysql-15-readback/result.json)
+- 四个逻辑处理器完成 20 仓各 24 月、384,000 条合成资料的本地高负载复验。清洗至分月投影用时 122.358 秒，独立复算 1,920 项核心月度计数一致。[高负载复验](docs/experiments/proposal_realistic_storage_capacity_2026-11-23.md#二十仓高负载合成复验)
+
 # 2026-11-25 Home Assistant 首批普通资料
 
 - 实采并逐页核对五页 431 条公开贡献者快照及 2025 年 8 至 11 月共 4,669 条提交。发布前十页的 318 条窗口记录保留部分覆盖，服务端第 11 页返回 422。[普通资源实测](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-home-assistant-普通来源实测)

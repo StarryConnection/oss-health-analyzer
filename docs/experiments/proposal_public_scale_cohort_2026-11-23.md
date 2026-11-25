@@ -226,3 +226,31 @@ LLVM 的远端查询首次包含另一个以 `HEAD` 结尾的引用，脚本停�
 独立访问同一公开仓库的贡献者默认列表。续页从首页到第五页耗尽，431 条记录的编号、对应响应摘要和 JSONL 逐条核对通过，保存为一次公开贡献者快照。[在线观察](../../build/acceptance/ta24-2114/home-contributors-1/result.json) · [快照核对](../../build/acceptance/ta24-2114/home-contributors-audit-1/result.json)
 
 使用先前独立核验的固定默认分支提交 `26ac8a537bc6b693c74382604a93f626c563467b` 采集提交原文。将超过 1,000 条的月份分为不重叠的 UTC 小窗，以提交者时间对齐已核验的 Git 父链。2025-08 至 2025-11 已连续完成四个月，7 个小窗共 50 个正式数据页。2025-09 末段的余额到达本次预算后，另取服务端提供的第 7 页，确认它为空且无续页。独立逐页复核与 Git 摘要相符，四个月为 991、1,200、1,314 和 1,164 条，合计 **4,669 条**，完整五类真实台账保持 15 仓。[8–9 月采集](../../build/acceptance/ta24-2114/home-commit-months-1/result.json) · [末页保存](../../build/acceptance/ta24-2114/home-commit-months-tail-1/result.json) · [10–11 月采集](../../build/acceptance/ta24-2114/home-commit-months-2/result.json) · [四个月独立核对](../../build/acceptance/ta24-2114/home-commit-months-audit-1/result.json)
+
+## 2026-11-25 发布可见范围及分段数据入库
+
+GitHub 官方发布网页按创建年份加 `draft:false` 分区，另查询 2013 年之前和 2027 年起的边界。逐个查询跟随网页续页至末页，保存 176 页 HTML。用独立解析器复核每页摘要、查询、页链和发布标签，核对到 1,670 个公开可见发布。REST 已取得的 1,000 个标签全部存在于网页观测中，发布时间逐秒一致。目标窗两处的 318 个标签完全一致，窗口前最近两次发布时间也一致。按两处观测分别复算，24 个月的发布数、月末距最近发布天数、最近两次发布间隔一致。产品的普通发布列表仍受第 11 页边界限制，网页证据用于独立研究复核。[GitHub 发布搜索说明](https://docs.github.com/en/repositories/releasing-projects-on-github/searching-a-repositorys-releases) · [独立逐页核对](../../build/acceptance/ha25-1353/release-search-reconciliation-full.json) · [24 个月发布时间复算](../../build/acceptance/ha25-1353/release-timing-comparison.json)
+
+使用 2025-08 至 2025-11 已核验的 4,669 条真实提交、431 条贡献者快照和 47 条窗口内发布做隔离后台诊断。793 条记录的提交者日期与作者日期不同，其中 41 条落在不同月份。当前程序在生成清洗目录前拒绝带明确提交者时间的 GitHub 混合覆盖输入。临时只在测试进程中允许该字段后，4,669 条提交时间及四个月提交数逐一匹配，Issue、PR 和发布的合计指标保持未知。随后的正式分月入库准备仍拒绝这个混合来源。现行 GitHub v2 读回仅接受所有资源保持部分覆盖的页续传来源。实验止于本地入库预检。[诊断回执](../../build/acceptance/ha25-1353/home-mixed-diagnostic/result.json) · [入库拒绝原因](../../build/acceptance/ha25-1353/home-mixed-diagnostic/projection-debug/traceback.txt)
+
+## 2026-11-25 pandas 搜索与普通接口指标对照
+
+独立重读 24 个月的已核验公开搜索页与普通接口原始数据，1,726 条 Issue 和 6,570 条 PR 的仓库内编号及节点相符。普通接口另有 10 条已关闭 PR。89 条共同 PR 在搜索结果中的创建时间比普通接口晚 1 秒，均未跨月。用程序相同的舍入规则复算，24 个月的四项 Issue 指标全部一致，PR 创建数、关闭数和合并率各 19 个月一致，合并数为 20 个月一致，合并耗时中位数为 22 个月一致。分月搜索仍作为身份和数量对照，PR 原始资料及月度值沿用普通接口。[指标对照回执](../../build/acceptance/ha25-1353/search-ordinary-pandas-comparison-v2.json) · [GitHub 搜索接口](https://docs.github.com/en/rest/search/search#search-issues-and-pull-requests)
+
+## 2026-11-25 十五仓权重与历史基期复算
+
+纳入已完成长窗实库读回的 pandas 后，用 2024-11 至 2026-10 的 24 个月和 15 仓做同月权重对照。沿用五维各两项指标、维度内等权和补零标记。独立核对 3,600 个子指标值和 4,320 个「仓库月 × 方案」结果，65 个输入文件摘要一致。300 个可评分仓库月中有 187 个包含带标记的补零。其余 60 个来自四个当月参考边界相同的批次。等权使 165 个仓库月的名次变化、56 个仓库月的等级变化。十种单维扰动分别使 28–97 个仓库月名次变化、8–27 个等级变化。[同月权重清单与回执](../../build/acceptance/ha25-1353/weights-15-24/result.json)
+
+固定基期在原有 168 个历史仓库月中加入 pandas 同一训练窗的 12 个月。沿用 2024-11 至 2025-10 拟合、2025-11 至 2026-10 回溯，以及相同指标、AHP 权重和阈值。180 个目标分及 1,800 个子指标独立复算一致，115 个目标分包含带标记的补零。对 168 个原有仓库月，156 个分数变化，变化绝对值中位数为 0.745 分。10 个改变等级，5 个改变趋势分类，4 个改变风险状态。81 个输入文件摘要一致。两套权重与回溯结果用于描述历史样本内的敏感性，独立盲评仍待取得实际答复。[固定基期与复算回执](../../build/acceptance/ha25-1353/trend-15-cohort/result.json) · [168 组配对](../../build/acceptance/ha25-1353/trend-15-cohort/paired-score-changes.json)
+
+## 2026-11-25 其余四仓发布网页预检
+
+在 Kubernetes、VS Code、Rust 和 LLVM 的官方发布网页核对公开仓库编号。跟随 2024、2025 和 2026 三个创建年份的续页，分别保存 20、15、6、9 页。按发布时点截取目标窗，分别观察到 125、104、26、47 个发布。未筛选首页显示这四仓的页数均低于 Home Assistant 的 100 页边界。依次使用普通 REST 页耗尽复核实际发布完整性和版本时点，随后验证分月读回。[网页预检及仓库编号](../../build/acceptance/ha25-1353/release-preflight-four/result.json)
+
+## 2026-11-25 Home Assistant 提交续采与搜索复核
+
+普通 REST 匿名额度刷新后发出 56 次请求，其中 1 次确认公开仓库身份，55 次读取提交页。继续从同一个固定分支提交核对全部记录。2025-12、2026-01 和 2026-02 的 6 个不重叠小窗全部耗尽，分别复核 1,379、1,024、1,524 条，新增 **3,927 条**。连同前一批，2025-08 至 2026-02 的 **7 个完整月、8,596 条**普通提交均与 Git 摘要和 UTC 提交者时间逐条一致。[普通采集回执](../../build/acceptance/ha25-1353/home-commit-dec-mar/result.json) · [独立逐页复核](../../build/acceptance/ha25-1353/home-commit-dec-mar-audit/result.json)
+
+2026-03 的第一段已耗尽，核对到 811 条。后半段已取得 4 页、400 条，仍有服务端第 5 页续链。3 月累计观察 1,211 条，整月保持部分覆盖。最后响应的普通额度余额为 4，后续继续核对第 4 页重叠及第 5 页起的真实响应。[三月保存位置](../../build/acceptance/ha25-1353/home-commit-dec-mar-audit/result.json)
+
+公开搜索共四批、709 次请求。对 24 个月的 48 个分项独立重读，逐页核对摘要、边界、仓库内编号和节点。窗口内 **22,345 条 Issue、37,565 条 PR**，59,910 条身份互不重复。全窗及两个 12 个月分段的计数，与先前六次独立总量查询一致。使用该清单核对后续普通 Issue、PR 页的身份和缺项。普通资料的完整采集及整仓实库验证继续按固定范围推进。[最后两个月采集](../../build/acceptance/ta24-2114/home-index/index-4/result.json) · [全部 24 月独立复核](../../build/acceptance/ha25-1353/home-index-final-check/result.json)
