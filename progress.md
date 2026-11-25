@@ -1,3 +1,10 @@
+# 2026-11-25 Home Assistant 提交和贡献者快照联合读回
+
+- 隔离候选核对 19,067 条普通提交和 431 条贡献者快照。文件模式应用详情、13 个提交月的临时 MySQL 读回、单独快照分区、ZIP 恢复和重复导入通过。[联合后台复验](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-home-assistant-贡献者快照联合复验)
+- 13 种错误条件按预期拦截，旧实际分段运行保留原有贡献者覆盖和计数。提交的正式采集入口及数据库模式的应用详情继续对齐。[拒绝与兼容回执](build/acceptance/sc25-1930/negative3/result.json)
+- Home Assistant 补齐 2026-09 和 10 的 6,304 条普通提交。15 个月累计 25,371 条，独立核对原始响应和固定 Git 参考，并与 431 条快照再次通过离线批量入口、后台详情、实库和 ZIP 读回。[独立续采复验](build/acceptance/sg25-1459/online-fall/audit-result.json) · [十五个月实库回执](build/acceptance/sc25-1930/fall-mysql/result.json)
+- Rust 的 24 个月 Issue 和 PR 搜索清单全部通过独立核对，含 32,558 个身份，与全窗及两个年度分段查询匹配。普通接口原文继续采集。[独立核对回执](build/acceptance/sc25-1930/rust-index/final-check/result.json)
+
 # 2026-11-25 Home Assistant 续采和隔离入库复验
 
 - 两轮使用实际匿名额度，分别复核 3 月和 6 月的重叠页。2026-03 至 08 补齐六个月，新增 10,471 条经独立核验的完整月份提交。13 个完整月合计 19,067 条。[两批归档复验](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-home-assistant-两轮续采与分段入库复验)

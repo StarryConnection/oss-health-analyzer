@@ -33,9 +33,13 @@ pandas 的普通 Issue 经 88 个倒序页读取到窗口下界，1,726 条窗�
 
 Home Assistant 的同窗公开搜索已核对 24 个月全部 48 个分项，共 22,345 条 Issue 和 37,565 条 PR。总量与两个年度分段复核均一致。用该清单核对后续普通 REST 原文，继续检查字段、日期及来源独立性。[24 月搜索核对](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-home-assistant-提交续采与搜索复核)
 
-Home Assistant 的普通贡献者快照已完整核对 431 条。2025-08 至 2026-08 的 13 个完整月共 19,067 条普通提交，与固定分支逐条核对。9 月前段已完整，后段保存至第 2 页，正在补普通资料。发布接口达到前 1,000 条的服务端限制，十页内的 318 条窗口发布资料保持部分覆盖。[普通来源实测](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-home-assistant-普通来源实测) · [两轮续采复验](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-home-assistant-两轮续采与分段入库复验)
+Home Assistant 的普通贡献者快照已完整核对 431 条。2025-08 至 2026-10 的 15 个完整月共 25,371 条普通提交，与固定分支逐条核对。按同一来源计划补 2024-11 至 2025-07 的 9 个月。发布接口达到前 1,000 条的服务端限制，十页内的 318 条窗口发布资料保持部分覆盖。[普通来源实测](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-home-assistant-普通来源实测) · [九月及十月续采](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-home-assistant-九月和十月普通提交续采)
 
 GitHub 官方网页的 318 条目标窗发布和 24 月发布时间指标与 REST 已保存数据一致，正式发布完整性仍待程序支持可验证的来源。Home Assistant 的 13 个月真实分段提交已通过隔离候选的清洗、分月读回、临时 MySQL 和后台归档恢复。候选对其他资源继续采用部分或不可用覆盖，并通过既有页续采回归。后续核验正式采集入口能否产出同类证据，保留完整快照边界，正式程序读回同一真实大仓。[发布与基线入库预检](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-发布可见范围及分段数据入库) · [隔离候选读回](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-home-assistant-两轮续采与分段入库复验)
+
+同一隔离候选已保留 Home Assistant 的 431 条贡献者快照，并核对末页响应日期、15 个月提交和无快照证据的旧来源。离线批量入口、文件模式后台详情、临时 MySQL 分层读回及 ZIP 恢复均已复验。继续接入正式采集入口和数据库模式的应用详情，同时补实际普通 Issue、PR 和发布证明。Windows 当前包的原生保存重开依照用户选择待后续操作。[贡献者快照联合复验](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-home-assistant-贡献者快照联合复验) · [十五个月联合读回](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-home-assistant-九月和十月普通提交续采)
+
+Rust 已核对 24 个月的 48 个 Issue 和 PR 搜索分项，分别为 9,471 和 23,087 条，和全窗及分段年度总量一致。后续对照清单补普通资源原文及整仓验证。[Rust 全窗搜索复验](../experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-rust-月度搜索清单-24-月复验)
 
 15 仓真实资料共 337,652,899 字节。后台测试进程限制为四个逻辑处理器，本地清洗、聚合及 24 批评分用时 17.812 秒，分月投影及完整性校验用时 165.063 秒。在同一个临时 MySQL 重建 75 个原始文件，清洗层和 360 个指标月全部读回。全规模的公开采集和从采集到写库的同次计时继续验证。[本地计时及实库复验](../experiments/proposal_realistic_storage_capacity_2026-11-23.md#十五仓真实资料本地计时)
 

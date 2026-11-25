@@ -1,3 +1,9 @@
+# 2026-11-25 分段提交与贡献者快照后台复验
+
+固定长窗台账仍为 15/20 仓。Home Assistant 已核对 2025-08 至 2026-10 的 15 个完整提交月、25,371 条普通提交。隔离候选用该范围和 431 条贡献者快照完成离线批量入口、文件模式详情、临时 MySQL 和后台归档恢复。继续补较早九个月及正式采集与应用详情接入。Windows 原生保存重开及独立真人评价仍待验。[现行对齐计划](docs/plans/proposal_remaining_alignment_2026-11-06.md) · [联合后台复验](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-home-assistant-贡献者快照联合复验) · [十五个月续采和读回](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-home-assistant-九月和十月普通提交续采)
+
+Rust 的 24 个月 Issue 和 PR 搜索清单已通过独立核对，共 32,558 个身份。用该清单查漏并验证后续普通原文。Home Assistant 的下一普通批次已排队，额度刷新后先核对实际余额。[Rust 搜索复验](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-rust-月度搜索清单-24-月复验) · [后台排队回执](build/acceptance/sc25-1930/queue-early-b1.json)
+
 # 2026-11-25 十三个提交月和分段入库候选
 
 Home Assistant 从 3 月续到 8 月，普通提交的完整月增至 13 个、19,067 条。隔离候选使用这些记录完成清洗、临时 MySQL 与归档读回。继续以实际匿名额度接续 9 月后半第 3 页，先用第 2 页验证重叠。10 月已按固定 Git 参考准备五段，服务端最近报告的额度刷新为北京时间 20:12:13。同规模正式采集与入库、全仓库及客户端实际验收继续推进。[现行对齐计划](docs/plans/proposal_remaining_alignment_2026-11-06.md) · [续采及实库验收](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-home-assistant-两轮续采与分段入库复验)
