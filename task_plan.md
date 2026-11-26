@@ -1,3 +1,7 @@
+# 2026-11-26 GitHub 大仓采集后端
+
+固定 SHA 分页、来源消费、证据生成和源码采集命令均已接入。下一阶段将分段计划绑定到分析和后台任务，核对受控中断恢复，再以 Home Assistant 实际补采、MySQL 接口读回及覆盖验收收口。[本轮计划](docs/plans/github_large_repository_backend_2026-11-26.md) · [复验](docs/experiments/github_large_repository_backend_2026-11-26.md)
+
 # 2026-11-25 分段提交与贡献者快照后台复验
 
 固定长窗台账仍为 15/20 仓。Home Assistant 已核对 2025-08 至 2026-10 的 15 个完整提交月、25,371 条普通提交。隔离候选用该范围和 431 条贡献者快照完成离线批量入口、文件模式详情、临时 MySQL 和后台归档恢复。继续补较早九个月及正式采集与应用详情接入。Windows 原生保存重开及独立真人评价仍待验。[现行对齐计划](docs/plans/proposal_remaining_alignment_2026-11-06.md) · [联合后台复验](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-home-assistant-贡献者快照联合复验) · [十五个月续采和读回](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-home-assistant-九月和十月普通提交续采)

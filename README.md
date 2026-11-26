@@ -8,6 +8,8 @@
 
 ## 当前状态
 
+2026-11-26 **源码采集命令已支持 GitHub 固定 SHA 分段提交**。`--segmented-commits-plan` 用独立提交参考核对分页与提交者时间，验证后发布 v2 部分覆盖运行。Home Assistant 保存响应的 266 页、25,371 条提交及 15 个月的指标和分区已通过复验。后台任务接线与真实联网验收待完成。[命令与计划格式](docs/plans/github_large_repository_backend_2026-11-26.md#源码采集命令) · [复验记录](docs/experiments/github_large_repository_backend_2026-11-26.md)
+
 2026-11-24 **当前 Windows 候选为 `3ba0915`**。版本 `0.10.1`。普通公开 GitHub 的 Issue 与 PR 采集检查创建时间排序及整页窗口边界。后台回归与构建内容已核对，当前包的原生操作待验。[ProjectHealthStudio.exe](dist/windows-proposal-20261124-3ba0915/ProjectHealthStudio.exe) · [构建及核验记录](docs/experiments/proposal_desktop_candidate_2026-11-20.md#3ba0915-分页窗口候选)
 
 2026-11-22，`2b9a401` 在 Windows 用两个公开仓库的成果完成 ZIP 恢复、趋势快照迁移、HTML 保存和重启后按原编号打开。离线报告保存前会重新核对来源。[该候选的构建核对](docs/experiments/proposal_desktop_candidate_2026-11-20.md#2b9a401-候选) · [真实资料迁移](docs/experiments/proposal_trend_transfer_2026-11-20.md#2026-11-22-公开仓库资料原生迁移)

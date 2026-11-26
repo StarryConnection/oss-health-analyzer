@@ -1,3 +1,7 @@
+# 2026-11-26 固定 SHA 分段采集 CLI
+
+已合入 `f1a1cb5` 分页、`94bce71` 证据消费、`56937ba` 证据生成、`79b2804` CLI。Home Assistant 存档从新命令重放 266 页，25,371 条原文一致、15 个月清洗和指标复算通过。保存的 431 条贡献者快照走独立存档读回复验。固定真实资料台账仍为 15/20 仓，后台任务接线、在线补采及当前 Windows 原生验收待完成。[验收记录](docs/experiments/github_large_repository_backend_2026-11-26.md)
+
 # 2026-11-25 Home Assistant 提交和贡献者快照联合读回
 
 - 隔离候选核对 19,067 条普通提交和 431 条贡献者快照。文件模式应用详情、13 个提交月的临时 MySQL 读回、单独快照分区、ZIP 恢复和重复导入通过。[联合后台复验](docs/experiments/proposal_public_scale_cohort_2026-11-23.md#2026-11-25-home-assistant-贡献者快照联合复验)

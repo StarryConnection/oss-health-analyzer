@@ -6,6 +6,8 @@
 
 修订稿以采集、分层存储、指标与标准化、评分分级、趋势解释、接口、可视化和测试样例为第一版的八项必做模块，权重依据敏感性分析说明。桌面打包列在可选扩展。已实施的 Windows 包继续按交付记录验收，盲评和前瞻验证继续按项目研究方案开展。
 
+2026-11-26，GitHub 固定 SHA 分段提交已接入源码采集命令及按月存储，Home Assistant 的 266 页存档通过完整回放，真实资料台账仍为 15/20 仓。分析及后台任务接线、在线大仓补采和数据库模式的应用详情继续按后端计划验收。[后端计划](github_large_repository_backend_2026-11-26.md) · [复验](../experiments/github_large_repository_backend_2026-11-26.md)
+
 | 差距 | 当前状态 | 完成条件与验证 |
 | --- | --- | --- |
 | 五维指标与来源 | 五仓 109 个真实项目月的提交与发布六项指标已逐项复算。UTC 合并月 PR 指标通过真实单月 MySQL、ZIP 和 Edge 复验。真实 `sharkdp/hexyl` 单月四项 Issue 指标通过独立复算、ZIP、MySQL 及后台 Chrome 复验。[提交与发布](../experiments/proposal_real_cohort_pilot_2026-11-21.md#五仓提交与发布指标复算) · [PR 复验](../experiments/proposal_real_cohort_pilot_2026-11-21.md#按-utc-合并月复验公开-pr) · [Issue 复验](../experiments/proposal_issue_cohorts_2026-11-20.md#公开-github-仓库实测) | 继续核验更多仓库的上游覆盖及模型表现。 |
