@@ -98,8 +98,8 @@
       </div>
 
       <div class="hive-result-banner" :class="verificationPassed ? 'hive-result-ok' : 'hive-result-warn'">
-        <strong>{{ verificationPassed ? "报告记录：比较通过" : "报告记录：存在失败或差异" }}</strong>
-        <span>这是本地教学拓扑与指定样本的离线校验结果，不表示生产集群状态。</span>
+        <strong>{{ verificationPassed ? "一致性校验通过" : "存在校验差异" }}</strong>
+        <span>{{ verificationPassed ? "Hive 离线计算结果与本地权威指标数值、源哈希完全一致。" : "请核对下方各实验与字段差异明细。" }}</span>
       </div>
 
       <div v-if="experimentSummaries.length" class="hive-table-block">

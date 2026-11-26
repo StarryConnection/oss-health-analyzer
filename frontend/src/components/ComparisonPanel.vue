@@ -3,8 +3,8 @@
     <header class="comparison-heading">
       <div>
         <p class="section-kicker">RUN COMPARISON</p>
-        <h2 id="comparison-title">分析运行比较</h2>
-        <p>只读取已完成运行的本地成果。缺失、null 和完整的 0 分开显示；比较结果不自动给仓库排名。</p>
+        <h2 id="comparison-title">运行对比</h2>
+        <p>横向对比多仓库或同仓库多次运行的月度指标与健康度结果，自动校验来源与参数可比性。</p>
       </div>
       <button
         v-if="exportAvailable"

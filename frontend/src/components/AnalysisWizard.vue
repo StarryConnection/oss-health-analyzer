@@ -2,15 +2,12 @@
   <section class="analysis-workspace" aria-labelledby="analysis-wizard-title">
     <div class="analysis-hero panel">
       <div>
-        <p class="section-kicker">LOCAL ANALYSIS WORKSPACE</p>
+        <p class="section-kicker">NEW ANALYSIS</p>
         <h2 id="analysis-wizard-title">新增仓库分析</h2>
-        <p>
-          从所选代码托管平台采集活动元数据，再由本地流水线生成指标与健康度结果。
-          此流程不会执行 <code>git clone</code>，也不会下载仓库源代码。
-        </p>
+        <p>配置代码托管平台、目标仓库与时间窗口，在本地执行采集、指标计算与健康度评估。</p>
       </div>
       <button class="secondary-button" type="button" @click="emit('show-dashboard')">
-        返回数据看板
+        返回看板
       </button>
     </div>
 
@@ -21,12 +18,12 @@
     >
       <span class="analysis-mode-dot"></span>
       <div>
-        <strong>{{ controlAvailable ? "本地应用控制已连接" : "当前为只读看板模式" }}</strong>
+        <strong>{{ controlAvailable ? "本地任务服务已就绪" : "当前为只读预览模式" }}</strong>
         <p v-if="controlAvailable">
-          页面只会在你完成运行前检查并点击“创建分析任务”后请求本地后端执行。
+          填写参数并完成本地校验后，即可提交后台采集与分析任务。
         </p>
         <p v-else>
-          可以查看和填写向导，但无法提交任务。请启动 Windows 桌面程序或运行 <code>python -m project_health app</code>；普通 Uvicorn + Vite 仍保持只读。
+          当前为只读前端模式，请通过桌面程序或 <code>python -m project_health app</code> 启动后提交任务。
         </p>
       </div>
     </div>
@@ -465,10 +462,8 @@
         </div>
 
         <div class="analysis-explicit-warning">
-          <strong>即将访问 {{ currentPlatformLabel }}</strong>
-          <p>
-            点击下方按钮表示你明确要求本地应用开始采集。任务只使用当前实例，页面刷新、返回看板或切换标签都不会自动创建任务。
-          </p>
+          <strong>确认开始采集（{{ currentPlatformLabel }}）</strong>
+          <p>点击下方按钮将立即创建后台采集与计算任务，任务采用当前实例配置且不会覆盖历史运行。</p>
         </div>
 
         <div v-if="createError" class="analysis-error-summary" role="alert">

@@ -38,6 +38,8 @@ test("comparison navigation persists only in the trusted workspace scope", () =>
   const storage = createMemoryStorage();
   assert.equal(saveViewPreferences(WORKSPACE_A,{view:"comparison"},storage),true);
   assert.equal(loadViewPreferences(WORKSPACE_A,storage).view,"comparison");
+  assert.equal(saveViewPreferences(WORKSPACE_A,{view:"proposal"},storage),true);
+  assert.equal(loadViewPreferences(WORKSPACE_A,storage).view,"proposal");
   assert.equal(loadViewPreferences(WORKSPACE_B,storage).view,"dashboard");
   assert.equal(normalizeViewPreferences({view:"untrusted-page"}).view,"dashboard");
 });

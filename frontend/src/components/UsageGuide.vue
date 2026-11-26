@@ -3,13 +3,13 @@
     <header class="guide-heading">
       <div>
         <p class="guide-kicker">使用说明</p>
-        <h2 id="usage-guide-title">从本地数据到月度趋势</h2>
+        <h2 id="usage-guide-title">系统操作与指标说明</h2>
         <p class="guide-intro">
-          Windows 用户可直接启动桌面程序；源码用户可运行单端口本地应用。运行前检查不会联网或写任务；确认创建分析任务，或在任务中心明确重试失败任务后，任务才会访问 GitHub。
+          包含桌面端与源码启动方式、五维健康度与常规看板操作指引、指标统计口径说明及常见问题解答。
         </p>
       </div>
       <button class="return-button" type="button" @click="emit('show-dashboard')">
-        返回数据看板
+        返回看板
         <span aria-hidden="true">→</span>
       </button>
     </header>
@@ -113,7 +113,7 @@ python -m project_health app</code></pre>
               </article>
               <article class="action-item">
                 <span class="action-mark">05</span>
-                <div><h4>切换主题</h4><p>页面右上角可选择浅色、深色或跟随系统。主题设置用于当前界面，不会改变本地分析数据。</p></div>
+                <div><h4>切换主题与导航</h4><p>通过左侧边栏在数据看板、五维评估、运行对比、新增分析、工作台与使用说明间切换，并在边栏底部切换浅色、深色或跟随系统主题。</p></div>
               </article>
               <article class="action-item">
                 <span class="action-mark">06</span>

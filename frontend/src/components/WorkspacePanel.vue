@@ -2,9 +2,9 @@
   <section class="workspace-panel" aria-labelledby="workspace-title">
     <div class="workspace-hero panel">
       <div>
-        <p class="section-kicker">LOCAL APPLICATION WORKSPACE</p>
-        <h2 id="workspace-title">本地应用工作台</h2>
-        <p>集中查看分析任务、已有数据和本机运行条件。读取页面不会访问代码托管平台，也不会修改历史结果。</p>
+        <p class="section-kicker">WORKSPACE</p>
+        <h2 id="workspace-title">工作台</h2>
+        <p>集中管理本地分析任务、数据资料库、ZIP 归档备份及运行诊断信息。</p>
       </div>
       <div class="workspace-data-actions">
         <button

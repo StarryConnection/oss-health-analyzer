@@ -1,10 +1,10 @@
 <template>
   <section class="archive-panel" aria-labelledby="archive-title">
     <div class="archive-heading">
-      <div><p class="section-kicker">LOCAL CURATED BACKUP</p><h3 id="archive-title">成果备份与恢复</h3></div>
-      <span>已选择 {{ selectedRuns.length }} / 32 个运行</span>
+      <div><p class="section-kicker">CURATED ARCHIVE</p><h3 id="archive-title">成果备份与恢复</h3></div>
+      <span>已选 {{ selectedRuns.length }} / 32</span>
     </div>
-    <p>勾选资料卡中的运行后生成 ZIP。归档保留成果身份、来源、指标和模型快照；私有仓库身份也会随成果保存，请选择合适的本地位置。</p>
+    <p>勾选上方运行记录即可打包导出 ZIP 归档（含指标、来源与模型快照），或从本地 ZIP 文件预览并恢复到当前工作区。</p>
     <p v-if="!nativeReady" class="archive-note">文件选择与保存需要桌面应用。浏览器可生成归档摘要；命令行可使用 <code>python -m project_health backup --help</code> 查看离线入口。</p>
     <p v-if="!actionAllowed" class="archive-note" role="status">{{ actionMessage || '请先读取工作区状态，等待分析任务和其他工作区操作完成。' }}</p>
     <div class="archive-actions">

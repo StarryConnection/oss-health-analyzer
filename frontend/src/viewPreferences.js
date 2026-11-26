@@ -22,7 +22,7 @@ const SEARCH_SECRET_PATTERNS = [
 ];
 const LOCAL_PATH_PATTERN = /(?:^|[\s"'(])(?:[a-z]:[\\/]|\\\\|\/\S|\.\.?[\\/]|~[\\/]|file:[\\/])/i;
 
-const VIEWS = new Set(["dashboard", "analysis", "workspace", "comparison", "guide"]);
+const VIEWS = new Set(["dashboard", "proposal", "comparison", "analysis", "workspace", "guide"]);
 const TABS = new Set(["tasks", "data", "diagnostics"]);
 
 const EMPTY_PREFERENCES = Object.freeze({

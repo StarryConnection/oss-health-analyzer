@@ -1,732 +1,784 @@
 <template>
-  <div class="app-shell" :data-theme="activeTheme">
-    <header class="topbar">
-      <div class="brand-block">
-        <p class="eyebrow">OPEN SOURCE PROJECT INTELLIGENCE</p>
-        <h1>开源软件项目活跃度与健康度趋势分析</h1>
-        <p class="brand-description">
-          基于月度开发行为数据的本地分析看板，帮助快速理解项目活跃度、协作度与响应度变化。
-        </p>
-      </div>
-      <div class="topbar-actions">
-        <nav class="view-switcher" aria-label="页面导航">
-          <button
-            type="button"
-            :class="{ active: activeView === 'dashboard' }"
-            :aria-current="activeView === 'dashboard' ? 'page' : undefined"
-            @click="setActiveView('dashboard')"
-          >
-            数据看板
-          </button>
-          <button
-            type="button"
-            :class="{ active: activeView === 'analysis' }"
-            :aria-current="activeView === 'analysis' ? 'page' : undefined"
-            @click="setActiveView('analysis')"
-          >
-            新增分析
-          </button>
-          <button
-            type="button"
-            :class="{ active: activeView === 'workspace' }"
-            :aria-current="activeView === 'workspace' ? 'page' : undefined"
-            @click="setActiveView('workspace')"
-          >
-            本地工作台
-          </button>
-          <button
-            type="button"
-            :class="{ active: activeView === 'comparison' }"
-            :aria-current="activeView === 'comparison' ? 'page' : undefined"
-            @click="setActiveView('comparison')"
-          >运行比较</button>
-          <button
-            type="button"
-            :class="{ active: activeView === 'guide' }"
-            :aria-current="activeView === 'guide' ? 'page' : undefined"
-            @click="setActiveView('guide')"
-          >
-            使用说明
-          </button>
-        </nav>
-        <div class="read-only-badge">
-          <span class="lock-mark">▣</span>
-          <div>
-            <strong>{{ activeViewInfo.title }}</strong>
-            <small>{{ activeViewInfo.detail }}</small>
-          </div>
+  <div class="app-layout" :data-theme="activeTheme">
+    <aside class="app-sidebar" :class="{ open: sidebarOpen }" aria-label="主导航">
+      <div class="sidebar-brand">
+        <div class="brand-mark" aria-hidden="true">OH</div>
+        <div class="brand-text">
+          <h1>开源健康度</h1>
+          <p>活跃度与趋势评估</p>
         </div>
-        <label class="theme-control">
-          <span>界面主题</span>
-          <FluentSelect
-            v-model="themePreference"
-            :options="themeOptions"
-            aria-label="界面主题"
-          />
-        </label>
-      </div>
-    </header>
-
-    <main class="page-content">
-      <template v-if="activeView === 'dashboard'">
-      <section class="control-panel panel">
-        <div class="control-heading">
-          <div>
-            <p class="section-kicker">EXPERIMENT RUN</p>
-            <h2>选择分析运行</h2>
-          </div>
-          <button class="secondary-button" type="button" :disabled="loading || loadingRuns" @click="resetFilters">
-            <span>↻</span>
-            重置筛选
-          </button>
-        </div>
-
-        <div class="controls-grid">
-          <label class="field field-wide">
-            <span>运行结果</span>
-            <FluentSelect
-              :model-value="selectedKey"
-              :options="runOptions"
-              :disabled="loadingRuns || !runs.length"
-              :placeholder="loadingRuns ? '正在读取运行列表…' : runs.length ? '请选择运行结果' : '暂无可选运行结果'"
-              aria-label="运行结果"
-              @update:model-value="selectRun"
-            />
-          </label>
-          <div class="field field-wide period-field">
-            <div class="field-label-row">
-              <span>时间范围</span>
-              <span class="period-granularity">按月统计</span>
-            </div>
-            <button
-              class="period-picker-trigger"
-              :class="{ open: periodPickerOpen }"
-              type="button"
-              :disabled="periodPickerDisabled"
-              aria-haspopup="dialog"
-              :aria-expanded="periodPickerOpen"
-              @click.stop="togglePeriodPicker"
-            >
-              <span class="period-trigger-icon">▣</span>
-              <span class="period-trigger-value">{{ periodRangeLabel }}</span>
-              <span class="period-trigger-chevron" :class="{ rotated: periodPickerOpen }">⌄</span>
-            </button>
-            <div v-if="periodPickerOpen" class="period-picker-popover" role="dialog" aria-label="时间范围选择" @click.stop>
-              <aside class="period-presets">
-                <p class="period-presets-title">时间维度</p>
-                <button
-                  type="button"
-                  :class="{ active: pickerPreset === 'all' }"
-                  @click="applyPeriodPreset('all')"
-                >
-                  全部时间
-                  <span v-if="pickerPreset === 'all'" class="preset-check">✓</span>
-                </button>
-                <button
-                  type="button"
-                  :class="{ active: pickerPreset === 'recent-3' }"
-                  @click="applyPeriodPreset('recent-3')"
-                >最近 3 个月</button>
-                <button
-                  type="button"
-                  :class="{ active: pickerPreset === 'recent-6' }"
-                  @click="applyPeriodPreset('recent-6')"
-                >最近 6 个月</button>
-                <button
-                  type="button"
-                  :class="{ active: pickerPreset === 'recent-12' }"
-                  @click="applyPeriodPreset('recent-12')"
-                >最近 12 个月</button>
-                <button
-                  type="button"
-                  :class="{ active: pickerPreset === 'custom' }"
-                  @click="activateCustomPreset"
-                >
-                  自定义
-                  <span v-if="pickerPreset === 'custom'" class="preset-check">✓</span>
-                </button>
-              </aside>
-              <section class="period-calendar-panel">
-                <div class="period-calendar-toolbar">
-                  <button
-                    class="calendar-nav-button"
-                    type="button"
-                    :disabled="!canPreviousCalendar"
-                    aria-label="查看更早月份"
-                    @click="moveCalendar(-1)"
-                  >‹</button>
-                  <div class="period-calendar-title">
-                    <strong>{{ periodMonthPageLabel }}</strong>
-                  </div>
-                  <button
-                    class="calendar-nav-button"
-                    type="button"
-                    :disabled="!canNextCalendar"
-                    aria-label="查看更晚月份"
-                    @click="moveCalendar(1)"
-                  >›</button>
-                </div>
-                <div v-if="calendarMonths.length" class="period-month-view">
-                  <div class="period-month-view-header">
-                    <span>选择月份</span>
-                    <small>当前数据 {{ availablePeriods.length }} 个月</small>
-                  </div>
-                  <div class="month-chip-grid">
-                    <button
-                      v-for="month in calendarMonths"
-                      :key="month.period"
-                      class="month-chip"
-                      :class="{
-                        'in-range': isPeriodInPickerRange(month.period),
-                        'range-start': isPickerRangeStart(month.period),
-                        'range-end': isPickerRangeEnd(month.period)
-                      }"
-                      type="button"
-                      :aria-label="month.label + '，按月统计'"
-                      @click="selectMonth(month.period)"
-                    >
-                      <span class="month-chip-name">{{ month.shortLabel }}</span>
-                      <small>{{ month.yearLabel }}</small>
-                    </button>
-                  </div>
-                </div>
-                <p class="period-picker-hint">选择两个月份后会自动应用筛选，也可以使用下方按钮操作。</p>
-                <div class="period-picker-footer">
-                  <div class="period-picker-selection">
-                    <span>已选范围</span>
-                    <strong>{{ pendingPeriodRangeLabel }}</strong>
-                  </div>
-                  <div class="period-picker-actions">
-                    <button class="text-button" type="button" @click="clearPickerRange">清除</button>
-                    <button class="secondary-button" type="button" @click="closePeriodPicker">取消</button>
-                    <button class="primary-button" type="button" :disabled="pickerApplyDisabled" @click="applyPickerRange">应用</button>
-                  </div>
-                </div>
-              </section>
-            </div>
-            <div v-if="!availablePeriods.length" class="period-picker-placeholder">
-              {{ periodRangeEmptyLabel }}
-            </div>
-          </div>
-        </div>
-
-        <div v-if="selectedRun" class="run-meta">
-          <span class="meta-label">当前运行</span>
-          <strong>{{ runRepositoryLabel(selectedRun) }}</strong>
-          <span>{{ selectedRun.source_run_id }}</span>
-          <span class="dot-separator">·</span>
-          <span>{{ formatRunPeriodRange(selectedRun) }}</span>
-          <span class="dot-separator">·</span>
-          <span>{{ selectedRun.period_count }} 个月</span>
-          <span class="commit-time-basis-label">Commit 时间口径：{{ commitTimeBasis.label }}</span>
-          <span class="health-availability" :class="{ available: selectedRun.health_available }">
-            <i></i>{{ selectedRun.health_available ? "健康度结果可用" : "暂无健康度结果" }}
-          </span>
-          <span class="health-availability" :class="{ available: selectedRun.candidate_health_available === true }">
-            <i></i>{{ selectedRun.candidate_health_available === true ? "candidate-v1 已生成 · 未完成真实校准" : "candidate-v1 未生成" }}
-          </span>
-        </div>
-        <p v-if="filterError" class="inline-error">{{ filterError }}</p>
-      </section>
-
-      <aside v-if="platformLimitations.length" class="health-notice platform-limitations" role="note" aria-label="平台结果存储限制">
-        <span class="notice-icon" aria-hidden="true">i</span>
-        <div>
-          <strong>平台结果存储限制</strong>
-          <span v-for="limitation in platformLimitations" :key="limitation">{{ limitation }}</span>
-        </div>
-      </aside>
-
-      <div v-if="loadingRuns" class="state-card panel">
-        <span class="spinner"></span>
-        正在读取本地运行列表…
-      </div>
-
-      <div v-else-if="runs.length === 0 && !globalError" class="state-card panel empty-state dashboard-empty-state" role="status" aria-live="polite">
-        <span class="state-icon" aria-hidden="true">◌</span>
-        <div class="empty-state-content">
-          <strong>当前没有可供查看的分析运行</strong>
-          <p>运行结果和时间范围筛选暂不可用。这表示当前没有可显示的本地运行，不是加载失败。</p>
-          <p>可前往“新增分析”查看创建流程，或打开“使用说明”了解本地数据看板。</p>
-          <div class="empty-state-actions">
-            <button class="primary-button" type="button" @click="setActiveView('analysis')">查看新增分析</button>
-            <button class="secondary-button" type="button" @click="setActiveView('guide')">查看使用说明</button>
-          </div>
-        </div>
-      </div>
-
-      <div v-if="globalError" class="state-card panel error-state">
-        <span class="state-icon">!</span>
-        <div>
-          <strong>数据加载失败</strong>
-          <p>{{ globalError }}</p>
-        </div>
-        <button class="secondary-button" type="button" @click="runsListError ? loadRuns() : retryDetails()">
-          {{ runsListError ? "重新读取运行列表" : "重试" }}
+        <button
+          class="sidebar-mobile-toggle"
+          type="button"
+          :aria-expanded="sidebarOpen"
+          aria-label="展开或收起导航"
+          @click="sidebarOpen = !sidebarOpen"
+        >
+          {{ sidebarOpen ? "✕" : "☰" }}
         </button>
       </div>
 
-      <template v-if="selectedRun && !globalError">
-        <section class="section-block">
-          <div class="section-title-row">
-            <div>
-              <p class="section-kicker">AT A GLANCE</p>
-              <h2>当前范围概览</h2>
-            </div>
-            <span v-if="loading" class="loading-caption"><span class="spinner small"></span>更新中</span>
-            <span v-else class="range-caption">{{ rangeCaption }}</span>
-          </div>
+      <nav class="sidebar-nav" aria-label="页面导航">
+        <button
+          type="button"
+          :class="{ active: activeView === 'dashboard' }"
+          :aria-current="activeView === 'dashboard' ? 'page' : undefined"
+          @click="setActiveView('dashboard')"
+        >
+          <span class="nav-icon" aria-hidden="true">◫</span>
+          <span>数据看板</span>
+        </button>
+        <button
+          type="button"
+          :class="{ active: activeView === 'proposal' }"
+          :aria-current="activeView === 'proposal' ? 'page' : undefined"
+          @click="setActiveView('proposal')"
+        >
+          <span class="nav-icon" aria-hidden="true">◈</span>
+          <span>五维评估</span>
+        </button>
+        <button
+          type="button"
+          :class="{ active: activeView === 'comparison' }"
+          :aria-current="activeView === 'comparison' ? 'page' : undefined"
+          @click="setActiveView('comparison')"
+        >
+          <span class="nav-icon" aria-hidden="true">⇄</span>
+          <span>运行对比</span>
+        </button>
+        <button
+          type="button"
+          :class="{ active: activeView === 'analysis' }"
+          :aria-current="activeView === 'analysis' ? 'page' : undefined"
+          @click="setActiveView('analysis')"
+        >
+          <span class="nav-icon" aria-hidden="true">＋</span>
+          <span>新增分析</span>
+        </button>
+        <button
+          type="button"
+          :class="{ active: activeView === 'workspace' }"
+          :aria-current="activeView === 'workspace' ? 'page' : undefined"
+          @click="setActiveView('workspace')"
+        >
+          <span class="nav-icon" aria-hidden="true">▤</span>
+          <span>工作台</span>
+        </button>
+        <button
+          type="button"
+          :class="{ active: activeView === 'guide' }"
+          :aria-current="activeView === 'guide' ? 'page' : undefined"
+          @click="setActiveView('guide')"
+        >
+          <span class="nav-icon" aria-hidden="true">?</span>
+          <span>使用说明</span>
+        </button>
+      </nav>
 
-          <aside class="health-notice" role="note" aria-label="评分证据与质量限制">
-            <span class="notice-icon" aria-hidden="true">!</span>
-            <div><strong>评分质量未验证</strong><span>来源完整、有效权重达标只表示具备算法证据，不代表评分准确。独立真人参考仍不足；不把缺失补零，不启用 candidate-v2，默认模型保持不变。</span></div>
-          </aside>
-          <CoveragePanel
-            :coverage="coverage"
-            :resource-provenance="summary?.source?.resource_provenance"
-            :message="coverageMessage"
-            :pull-request-label="pullRequestLabel"
-            :loading="loading"
-            :error="coverageError"
-          />
-          <aside v-if="dashboardCommitTimeBasisNotice" class="health-notice" role="note">
-            <span class="notice-icon" aria-hidden="true">!</span>
-            <div>
-              <strong>指标与健康数据已暂时隐藏</strong>
-              <span>{{ dashboardCommitTimeBasisNotice }}</span>
-            </div>
-          </aside>
-
-          <div class="summary-grid">
-            <article class="summary-card primary-card">
-              <div class="card-label">健康度总分 <span class="info-dot">i</span></div>
-              <div class="card-value score-value">{{ formatScore(currentHealth?.overall_score) }}<small v-if="currentHealth?.overall_score !== null && currentHealth?.overall_score !== undefined"> / 100</small></div>
-              <div class="card-footnote">当前筛选范围重新计算</div>
-            </article>
-            <article class="summary-card">
-              <div class="card-label">健康等级 <span class="info-dot">i</span></div>
-              <div class="card-value level-value">
-                <span v-if="currentHealth" class="level-badge" :class="'level-' + healthLevel(currentHealth.overall_level)">
-                  {{ levelLabel(currentHealth.overall_level) }}
-                </span>
-                <span v-else class="muted-value">暂无数据</span>
-              </div>
-              <div class="card-footnote">{{ currentHealth ? "baseline-v1 · 本地结果" : "暂无健康度结果" }}</div>
-            </article>
-            <article class="summary-card">
-              <div class="card-label">最新月份分数 <span class="info-dot">i</span></div>
-              <div class="card-value">{{ formatScore(currentHealth?.latest_score) }}</div>
-              <div class="card-footnote">{{ currentHealth?.latest_period || "暂无数据" }}</div>
-            </article>
-            <article class="summary-card">
-              <div class="card-label">整体趋势 <span class="info-dot">i</span></div>
-              <div class="card-value trend-value" :class="'trend-' + trendDirection(currentHealth)">
-                {{ trendLabel(currentHealth) }}
-              </div>
-              <div class="card-footnote">按当前范围首尾月份比较</div>
-            </article>
-            <article class="summary-card">
-              <div class="card-label">Commit 总数</div>
-              <div class="card-value">{{ formatCount(rangeTotals.commit_count) }}</div>
-              <div class="card-footnote">{{ rangeTotalsFootnote }}</div>
-            </article>
-            <article class="summary-card">
-              <div class="card-label">{{ pullRequestLabel }} 合并数</div>
-              <div class="card-value">{{ formatCount(rangeTotals.pr_merged_count) }}</div>
-              <div class="card-footnote">{{ rangeTotalsFootnote }}</div>
-            </article>
-            <article class="summary-card">
-              <div class="card-label">活跃贡献者峰值</div>
-              <div class="card-value">{{ formatCount(rangeTotals.active_contributor_peak) }}</div>
-              <div class="card-footnote">{{ rangeTotalsFootnote }}</div>
-            </article>
-            <article class="summary-card">
-              <div class="card-label">Contributor 快照 <span class="info-dot">i</span></div>
-              <div class="card-value">{{ formatCount(snapshotContributorCount) }}</div>
-              <div class="card-footnote">采集时快照数据</div>
-            </article>
-          </div>
-        </section>
-
-        <div v-if="healthError" class="health-notice">
-          <span class="notice-icon">i</span>
-          <div>
-            <strong>健康度结果暂不可用</strong>
-            <span>{{ healthError }}</span>
-          </div>
-          <button type="button" class="text-button" @click="retryHealth">重试</button>
+      <div class="sidebar-footer">
+        <div class="sidebar-status">
+          <strong>{{ activeViewInfo.title }}</strong>
+          <small>{{ activeViewInfo.detail }}</small>
         </div>
+        <div class="theme-segmented" role="group" aria-label="界面主题">
+          <button
+            v-for="opt in themeOptions"
+            :key="opt.value"
+            type="button"
+            :class="{ active: themePreference === opt.value }"
+            :aria-pressed="themePreference === opt.value"
+            @click="themePreference = opt.value"
+          >
+            {{ opt.shortLabel }}
+          </button>
+        </div>
+      </div>
+    </aside>
 
-        <section class="model-comparison-panel panel">
-          <p v-if="calibrationNotice" class="platform-calibration-note" role="note">{{ calibrationNotice }}</p>
-          <div class="model-comparison-heading">
-            <div>
-              <p class="section-kicker">MODEL COMPARISON</p>
-              <h2>健康度模型对比</h2>
+    <div class="app-main-wrap">
+      <main class="page-content">
+        <template v-if="activeView === 'dashboard'">
+          <section class="control-panel panel">
+            <div class="control-heading">
+              <div>
+                <p class="section-kicker">DASHBOARD</p>
+                <h2>项目健康度看板</h2>
+              </div>
+              <button class="secondary-button compact" type="button" :disabled="loading || loadingRuns" @click="resetFilters">
+                重置筛选
+              </button>
             </div>
-            <span class="range-caption">同一运行 · 当前筛选范围</span>
-            <button
-              class="secondary-button compact"
-              type="button"
-              :aria-pressed="candidateAreaVisible"
-              aria-controls="candidate-health-area"
-              @click="candidateAreaVisible = !candidateAreaVisible"
-            >
-              {{ candidateAreaVisible ? "隐藏 candidate-v1 区" : "显示 candidate-v1 区" }}
+
+            <div class="controls-grid">
+              <label class="field field-wide">
+                <span>分析运行</span>
+                <FluentSelect
+                  :model-value="selectedKey"
+                  :options="runOptions"
+                  :disabled="loadingRuns || !runs.length"
+                  :placeholder="loadingRuns ? '读取运行列表…' : runs.length ? '请选择分析运行' : '暂无可选运行'"
+                  aria-label="运行结果"
+                  @update:model-value="selectRun"
+                />
+              </label>
+              <div class="field field-wide period-field">
+                <div class="field-label-row">
+                  <span>时间范围</span>
+                  <span class="period-granularity">按月统计</span>
+                </div>
+                <button
+                  class="period-picker-trigger"
+                  :class="{ open: periodPickerOpen }"
+                  type="button"
+                  :disabled="periodPickerDisabled"
+                  aria-haspopup="dialog"
+                  :aria-expanded="periodPickerOpen"
+                  @click.stop="togglePeriodPicker"
+                >
+                  <span class="period-trigger-value">{{ periodRangeLabel }}</span>
+                  <span class="period-trigger-chevron" :class="{ rotated: periodPickerOpen }">⌄</span>
+                </button>
+                <div v-if="periodPickerOpen" class="period-picker-popover" role="dialog" aria-label="时间范围选择" @click.stop>
+                  <aside class="period-presets">
+                    <p class="period-presets-title">快捷范围</p>
+                    <button type="button" :class="{ active: pickerPreset === 'all' }" @click="applyPeriodPreset('all')">
+                      全部时间
+                      <span v-if="pickerPreset === 'all'" class="preset-check">✓</span>
+                    </button>
+                    <button type="button" :class="{ active: pickerPreset === 'recent-3' }" @click="applyPeriodPreset('recent-3')">最近 3 个月</button>
+                    <button type="button" :class="{ active: pickerPreset === 'recent-6' }" @click="applyPeriodPreset('recent-6')">最近 6 个月</button>
+                    <button type="button" :class="{ active: pickerPreset === 'recent-12' }" @click="applyPeriodPreset('recent-12')">最近 12 个月</button>
+                    <button type="button" :class="{ active: pickerPreset === 'custom' }" @click="activateCustomPreset">
+                      自定义
+                      <span v-if="pickerPreset === 'custom'" class="preset-check">✓</span>
+                    </button>
+                  </aside>
+                  <section class="period-calendar-panel">
+                    <div class="period-calendar-toolbar">
+                      <button class="calendar-nav-button" type="button" :disabled="!canPreviousCalendar" aria-label="查看更早月份" @click="moveCalendar(-1)">‹</button>
+                      <div class="period-calendar-title"><strong>{{ periodMonthPageLabel }}</strong></div>
+                      <button class="calendar-nav-button" type="button" :disabled="!canNextCalendar" aria-label="查看更晚月份" @click="moveCalendar(1)">›</button>
+                    </div>
+                    <div v-if="calendarMonths.length" class="period-month-view">
+                      <div class="period-month-view-header">
+                        <span>选择起止月份</span>
+                        <small>共 {{ availablePeriods.length }} 个月</small>
+                      </div>
+                      <div class="month-chip-grid">
+                        <button
+                          v-for="month in calendarMonths"
+                          :key="month.period"
+                          class="month-chip"
+                          :class="{
+                            'in-range': isPeriodInPickerRange(month.period),
+                            'range-start': isPickerRangeStart(month.period),
+                            'range-end': isPickerRangeEnd(month.period)
+                          }"
+                          type="button"
+                          :aria-label="month.label + '，按月统计'"
+                          @click="selectMonth(month.period)"
+                        >
+                          <span class="month-chip-name">{{ month.shortLabel }}</span>
+                          <small>{{ month.yearLabel }}</small>
+                        </button>
+                      </div>
+                    </div>
+                    <div class="period-picker-footer">
+                      <div class="period-picker-selection">
+                        <span>已选</span>
+                        <strong>{{ pendingPeriodRangeLabel }}</strong>
+                      </div>
+                      <div class="period-picker-actions">
+                        <button class="text-button" type="button" @click="clearPickerRange">清除</button>
+                        <button class="secondary-button compact" type="button" @click="closePeriodPicker">取消</button>
+                        <button class="primary-button compact" type="button" :disabled="pickerApplyDisabled" @click="applyPickerRange">应用</button>
+                      </div>
+                    </div>
+                  </section>
+                </div>
+                <div v-if="!availablePeriods.length" class="period-picker-placeholder">
+                  {{ periodRangeEmptyLabel }}
+                </div>
+              </div>
+            </div>
+
+            <div v-if="selectedRun" class="run-meta">
+              <strong>{{ runRepositoryLabel(selectedRun) }}</strong>
+              <span class="run-id-tag">{{ selectedRun.source_run_id }}</span>
+              <span class="dot-separator">·</span>
+              <span>{{ formatRunPeriodRange(selectedRun) }}（{{ selectedRun.period_count }} 个月）</span>
+              <span class="dot-separator">·</span>
+              <span>Commit 口径：{{ commitTimeBasis.label }}</span>
+              <span class="health-availability" :class="{ available: selectedRun.health_available }">
+                <i></i>{{ selectedRun.health_available ? "健康度可用" : "无健康度" }}
+              </span>
+              <span v-if="selectedRun.candidate_health_available === true" class="health-availability available">
+                <i></i>candidate-v1 已生成
+              </span>
+            </div>
+            <p v-if="filterError" class="inline-error">{{ filterError }}</p>
+          </section>
+
+          <aside v-if="platformLimitations.length" class="health-notice platform-limitations" role="note" aria-label="平台说明">
+            <span class="notice-icon" aria-hidden="true">i</span>
+            <div>
+              <strong>平台说明</strong>
+              <span v-for="limitation in platformLimitations" :key="limitation">{{ limitation }}</span>
+            </div>
+          </aside>
+
+          <div v-if="loadingRuns" class="state-card panel">
+            <span class="spinner"></span>
+            正在读取本地运行列表…
+          </div>
+
+          <div v-else-if="runs.length === 0 && !globalError" class="state-card panel empty-state dashboard-empty-state" role="status" aria-live="polite">
+            <span class="state-icon" aria-hidden="true">◌</span>
+            <div class="empty-state-content">
+              <strong>暂无本地分析运行</strong>
+              <p>当前工作区还没有已完成的仓库运行，可新建采集任务或查看使用说明。</p>
+              <div class="empty-state-actions">
+                <button class="primary-button" type="button" @click="setActiveView('analysis')">新增分析</button>
+                <button class="secondary-button" type="button" @click="setActiveView('guide')">使用说明</button>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="globalError" class="state-card panel error-state">
+            <span class="state-icon">!</span>
+            <div>
+              <strong>数据加载失败</strong>
+              <p>{{ globalError }}</p>
+            </div>
+            <button class="secondary-button" type="button" @click="runsListError ? loadRuns() : retryDetails()">
+              {{ runsListError ? "重新读取" : "重试" }}
             </button>
           </div>
-          <div class="model-comparison-grid">
-            <article class="model-card model-card-baseline">
-              <div class="model-card-heading">
-                <span class="model-dot model-baseline"></span>
-                <strong>baseline-v1</strong>
-                <span class="model-role">默认模型</span>
-              </div>
-              <div class="model-card-score">{{ formatScore(currentHealth?.overall_score) }}</div>
-              <div class="model-card-meta">
-                <span>{{ levelLabel(currentHealth?.overall_level) }}</span>
-                <span>最新 {{ formatScore(currentHealth?.latest_score) }}</span>
-                <span>{{ trendLabel(currentHealth) }}</span>
-              </div>
-            </article>
-            <article class="model-card model-card-candidate">
-              <div class="model-card-heading">
-                <span class="model-dot model-candidate"></span>
-                <strong>calibrated-v1</strong>
-                <span class="model-role">候选模型</span>
-              </div>
-              <div class="model-card-score">{{ formatScore(currentCalibratedHealth?.overall_score) }}</div>
-              <div class="model-card-meta">
-                <span>{{ levelLabel(currentCalibratedHealth?.overall_level) }}</span>
-                <span>最新 {{ formatScore(currentCalibratedHealth?.latest_score) }}</span>
-                <span>{{ trendLabel(currentCalibratedHealth) }}</span>
-              </div>
-            </article>
-            <div class="model-delta-card">
-              <span>整体分数差</span>
-              <strong :class="deltaClass(modelScoreDelta)">{{ signedScore(modelScoreDelta) }}</strong>
-              <small>calibrated-v1 − baseline-v1</small>
-              <span v-if="calibratedHealthError" class="model-error">{{ calibratedHealthError }}</span>
-            </div>
-          </div>
-          <div class="component-comparison">
-            <div class="component-comparison-heading">
-              <span>最新月份组件分数</span>
-              <span>baseline-v1</span>
-              <span>calibrated-v1</span>
-            </div>
-            <div v-for="row in modelComponentRows" :key="row.key" class="component-comparison-row">
-              <span>{{ row.label }}</span>
-              <strong>{{ formatScore(row.baseline) }}</strong>
-              <strong class="candidate-score">{{ formatScore(row.calibrated) }}</strong>
-            </div>
-            <small>按各模型结果中的最新月份展示；暂无模型或组件数据时保留缺失状态。</small>
-          </div>
-        </section>
 
-        <section v-if="candidateAreaVisible" id="candidate-health-area" class="model-comparison-panel panel" aria-labelledby="candidate-health-title">
-          <div class="model-comparison-heading">
-            <div>
-              <p class="section-kicker">OPTIONAL CANDIDATE MODEL</p>
-              <h2 id="candidate-health-title">candidate-v1 · 候选／未完成真实校准</h2>
-              <p>独立于旧双模型展示；不替代 baseline-v1 或 calibrated-v1，也不参与旧默认图表。</p>
-            </div>
-            <span class="range-caption">{{ rangeCaption }}</span>
-          </div>
-          <p v-if="!candidateHealthRequested" class="comparison-hint" role="status">
-            当前运行未生成 candidate-v1。旧运行不会自动重算，也不会联网补算。
-          </p>
-          <p v-else-if="candidateHealthLoading" class="comparison-hint" role="status" aria-live="polite">
-            正在成对读取候选健康结果与评分解释…
-          </p>
-          <div v-else-if="candidateHealthError" class="health-notice" role="alert">
-            <span class="notice-icon" aria-hidden="true">!</span>
-            <div>
-              <strong>候选成果读取或校验失败</strong>
-              <span>{{ candidateHealthError }}</span>
-            </div>
-            <button type="button" class="text-button" @click="retryDetails">重新读取</button>
-          </div>
-          <template v-else-if="currentCandidateHealth">
-            <article class="model-card model-card-candidate">
-              <div class="model-card-heading">
-                <span class="model-dot model-candidate"></span>
-                <strong>candidate-v1</strong>
-                <span class="model-role">候选 · 未完成真实校准</span>
+          <template v-if="selectedRun && !globalError">
+            <nav class="subtab-bar" aria-label="看板视图切换">
+              <button
+                type="button"
+                :class="{ active: dashboardTab === 'overview' }"
+                :aria-current="dashboardTab === 'overview' ? 'page' : undefined"
+                @click="setDashboardTab('overview')"
+              >概览与图表</button>
+              <button
+                type="button"
+                :class="{ active: dashboardTab === 'details' }"
+                :aria-current="dashboardTab === 'details' ? 'page' : undefined"
+                @click="setDashboardTab('details')"
+              >月度明细</button>
+              <button
+                type="button"
+                :class="{ active: dashboardTab === 'models' }"
+                :aria-current="dashboardTab === 'models' ? 'page' : undefined"
+                @click="setDashboardTab('models')"
+              >模型与诊断</button>
+              <button
+                type="button"
+                :class="{ active: dashboardTab === 'coverage' }"
+                :aria-current="dashboardTab === 'coverage' ? 'page' : undefined"
+                @click="setDashboardTab('coverage')"
+              >覆盖与扩展</button>
+              <span v-if="loading" class="loading-caption subtab-meta"><span class="spinner small"></span>更新中</span>
+              <span v-else class="range-caption subtab-meta">{{ rangeCaption }}</span>
+            </nav>
+
+            <aside v-if="dashboardCommitTimeBasisNotice" class="health-notice" role="note">
+              <span class="notice-icon" aria-hidden="true">!</span>
+              <div>
+                <strong>数据展示已暂停</strong>
+                <span>{{ dashboardCommitTimeBasisNotice }}</span>
               </div>
-              <div class="model-card-score">{{ formatScore(currentCandidateHealth.overall_score) }}</div>
-              <div class="model-card-meta">
-                <span>{{ levelLabel(currentCandidateHealth.overall_level) }}</span>
-                <span>最新 {{ formatScore(currentCandidateHealth.latest_score) }}</span>
-                <span>{{ currentCandidateHealth.latest_period || "暂无可用月份" }}</span>
-                <span>有效月份 {{ currentCandidateHealth.scored_period_count ?? "无可用值" }} / {{ currentCandidateHealth.period_count ?? "无可用值" }}</span>
+            </aside>
+
+            <div v-if="healthError" class="health-notice">
+              <span class="notice-icon">i</span>
+              <div>
+                <strong>健康度暂不可用</strong>
+                <span>{{ healthError }}</span>
               </div>
-            </article>
-            <ScoreExplanation
-              id="candidate-score-explanation"
-              tabindex="-1"
-              model-label="candidate-v1"
-              :pull-request-label="pullRequestLabel"
-              :explanation="dashboardDataAllowed ? candidateHealthExplanation : null"
-              :health-document="dashboardDataAllowed ? candidateHealth : null"
-              :loading="candidateHealthLoading"
-              :error="candidateHealthError"
-            />
+              <button type="button" class="text-button" @click="retryHealth">重试</button>
+            </div>
+
+            <template v-if="dashboardTab === 'overview'">
+              <div class="summary-grid">
+                <article class="summary-card primary-card">
+                  <div class="card-label">健康度总分</div>
+                  <div class="card-value score-value">{{ formatScore(currentHealth?.overall_score) }}<small v-if="currentHealth?.overall_score !== null && currentHealth?.overall_score !== undefined"> / 100</small></div>
+                  <div class="card-footnote">当前筛选区间均值</div>
+                </article>
+                <article class="summary-card">
+                  <div class="card-label">健康等级</div>
+                  <div class="card-value level-value">
+                    <span v-if="currentHealth" class="level-badge" :class="'level-' + healthLevel(currentHealth.overall_level)">
+                      {{ levelLabel(currentHealth.overall_level) }}
+                    </span>
+                    <span v-else class="muted-value">暂无</span>
+                  </div>
+                  <div class="card-footnote">{{ currentHealth ? "baseline-v1" : "无健康度数据" }}</div>
+                </article>
+                <article class="summary-card">
+                  <div class="card-label">最新月评分</div>
+                  <div class="card-value">{{ formatScore(currentHealth?.latest_score) }}</div>
+                  <div class="card-footnote">{{ currentHealth?.latest_period || "暂无" }}</div>
+                </article>
+                <article class="summary-card">
+                  <div class="card-label">整体趋势</div>
+                  <div class="card-value trend-value" :class="'trend-' + trendDirection(currentHealth)">
+                    {{ trendLabel(currentHealth) }}
+                  </div>
+                  <div class="card-footnote">区间首尾对比</div>
+                </article>
+                <article class="summary-card">
+                  <div class="card-label">Commit 总数</div>
+                  <div class="card-value">{{ formatCount(rangeTotals.commit_count) }}</div>
+                  <div class="card-footnote">{{ rangeTotalsFootnote }}</div>
+                </article>
+                <article class="summary-card">
+                  <div class="card-label">{{ pullRequestLabel }} 合并数</div>
+                  <div class="card-value">{{ formatCount(rangeTotals.pr_merged_count) }}</div>
+                  <div class="card-footnote">{{ rangeTotalsFootnote }}</div>
+                </article>
+                <article class="summary-card">
+                  <div class="card-label">月活贡献者峰值</div>
+                  <div class="card-value">{{ formatCount(rangeTotals.active_contributor_peak) }}</div>
+                  <div class="card-footnote">{{ rangeTotalsFootnote }}</div>
+                </article>
+                <article class="summary-card">
+                  <div class="card-label">Contributor 快照</div>
+                  <div class="card-value">{{ formatCount(snapshotContributorCount) }}</div>
+                  <div class="card-footnote">采集时刻总量</div>
+                </article>
+              </div>
+
+              <section class="charts-grid health-chart-grid">
+                <ChartPanel
+                  title="健康度趋势"
+                  subtitle="总分与活跃度、协作度、响应度变化"
+                  :option="healthChartOption"
+                  :empty="!currentHealth || !periodRows.length"
+                  height="340px"
+                />
+                <ChartPanel
+                  title="开发活动总量"
+                  :subtitle="`Commit、Issue、${pullRequestLabel} 与 Release 数量`"
+                  :option="activityChartOption"
+                  :empty="!periodRows.length"
+                  height="340px"
+                />
+              </section>
+
+              <section class="charts-grid lower-chart-grid">
+                <ChartPanel
+                  title="协作效率"
+                  :subtitle="`活跃贡献者、${pullRequestLabel} 处理量与合并率`"
+                  :option="collaborationChartOption"
+                  :empty="!periodRows.length"
+                  height="310px"
+                />
+                <ChartPanel
+                  title="响应时长"
+                  :subtitle="`Issue 关闭与 ${pullRequestLabel} 合并中位数（天）`"
+                  :option="responsivenessChartOption"
+                  :empty="!periodRows.length"
+                  height="310px"
+                />
+              </section>
+
+              <InsightPanel :summary="dashboardInsights" :loading="loading" @evidence="openInsightEvidence" />
+            </template>
+
+            <template v-else-if="dashboardTab === 'details'">
+              <section class="table-panel panel">
+                <div class="table-heading">
+                  <div>
+                    <p class="section-kicker">MONTHLY DETAILS</p>
+                    <h2>月度明细数据</h2>
+                  </div>
+                  <div class="dashboard-export-tools">
+                    <span class="table-count">{{ periodRows.length }} 个月</span>
+                    <button class="secondary-button compact" type="button" :disabled="!canExport || exportBusy" @click="exportDashboard('csv')">
+                      {{ exportBusy ? "保存中…" : "导出 CSV" }}
+                    </button>
+                    <button class="secondary-button compact" type="button" :disabled="!canExport || exportBusy" @click="exportDashboard('html')">
+                      {{ exportBusy ? "保存中…" : "导出 HTML" }}
+                    </button>
+                  </div>
+                </div>
+                <p
+                  v-if="exportNotice"
+                  id="dashboard-export-status"
+                  class="dashboard-export-status"
+                  :class="`status-${exportNoticeKind}`"
+                  role="status"
+                  aria-live="polite"
+                >{{ exportNotice }}</p>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>月份</th>
+                        <th>健康度</th>
+                        <th>候选分数</th>
+                        <th>等级</th>
+                        <th>候选等级</th>
+                        <th>Commit</th>
+                        <th>Issue</th>
+                        <th>{{ pullRequestLabel }}</th>
+                        <th>活跃贡献者</th>
+                        <th>{{ pullRequestLabel }} 合并率</th>
+                        <th>Issue 关闭时长</th>
+                        <th>{{ pullRequestLabel }} 合并时长</th>
+                        <th>Release</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="row in periodRows" :key="row.period" :id="`metrics-period-${row.period}`" tabindex="-1">
+                        <td class="period-cell">{{ row.period }}</td>
+                        <td class="score-cell">{{ formatScore(row.health?.score) }}</td>
+                        <td class="score-cell candidate-score">{{ formatScore(row.calibratedHealth?.score) }}</td>
+                        <td>
+                          <span class="level-badge compact" :class="'level-' + healthLevel(row.health?.level)">
+                            {{ levelLabel(row.health?.level) }}
+                          </span>
+                        </td>
+                        <td>
+                          <span class="level-badge compact" :class="'level-' + healthLevel(row.calibratedHealth?.level)">
+                            {{ levelLabel(row.calibratedHealth?.level) }}
+                          </span>
+                        </td>
+                        <td>{{ formatCount(row.commit_count) }}</td>
+                        <td>{{ formatCount(row.issue_opened_count) }}</td>
+                        <td>{{ formatCount(row.pr_opened_count) }}</td>
+                        <td>{{ formatCount(row.active_contributor_count) }}</td>
+                        <td>{{ formatRate(row.pr_merge_rate) }}</td>
+                        <td>{{ formatDays(row.issue_closed_median_days, row.issue_closed_duration_sample_count) }}</td>
+                        <td>{{ formatDays(row.pr_merged_median_days, row.pr_merged_duration_sample_count) }}</td>
+                        <td>{{ formatCount(row.release_count) }}</td>
+                      </tr>
+                      <tr v-if="!periodRows.length">
+                        <td colspan="13" class="table-empty">当前筛选范围没有月度记录。</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </template>
+
+            <template v-else-if="dashboardTab === 'models'">
+              <section class="model-comparison-panel panel">
+                <p v-if="calibrationNotice" class="platform-calibration-note" role="note">{{ calibrationNotice }}</p>
+                <div class="model-comparison-heading">
+                  <div>
+                    <p class="section-kicker">MODEL COMPARISON</p>
+                    <h2>健康度模型对比</h2>
+                  </div>
+                  <button
+                    class="secondary-button compact"
+                    type="button"
+                    :aria-pressed="candidateAreaVisible"
+                    aria-controls="candidate-health-area"
+                    @click="candidateAreaVisible = !candidateAreaVisible"
+                  >
+                    {{ candidateAreaVisible ? "收起 candidate-v1" : "查看 candidate-v1" }}
+                  </button>
+                </div>
+                <div class="model-comparison-grid">
+                  <article class="model-card model-card-baseline">
+                    <div class="model-card-heading">
+                      <span class="model-dot model-baseline"></span>
+                      <strong>baseline-v1</strong>
+                      <span class="model-role">默认</span>
+                    </div>
+                    <div class="model-card-score">{{ formatScore(currentHealth?.overall_score) }}</div>
+                    <div class="model-card-meta">
+                      <span>{{ levelLabel(currentHealth?.overall_level) }}</span>
+                      <span>最新 {{ formatScore(currentHealth?.latest_score) }}</span>
+                      <span>{{ trendLabel(currentHealth) }}</span>
+                    </div>
+                  </article>
+                  <article class="model-card model-card-candidate">
+                    <div class="model-card-heading">
+                      <span class="model-dot model-candidate"></span>
+                      <strong>calibrated-v1</strong>
+                      <span class="model-role">对比</span>
+                    </div>
+                    <div class="model-card-score">{{ formatScore(currentCalibratedHealth?.overall_score) }}</div>
+                    <div class="model-card-meta">
+                      <span>{{ levelLabel(currentCalibratedHealth?.overall_level) }}</span>
+                      <span>最新 {{ formatScore(currentCalibratedHealth?.latest_score) }}</span>
+                      <span>{{ trendLabel(currentCalibratedHealth) }}</span>
+                    </div>
+                  </article>
+                  <div class="model-delta-card">
+                    <span>模型分差</span>
+                    <strong :class="deltaClass(modelScoreDelta)">{{ signedScore(modelScoreDelta) }}</strong>
+                    <small>calibrated-v1 − baseline-v1</small>
+                    <span v-if="calibratedHealthError" class="model-error">{{ calibratedHealthError }}</span>
+                  </div>
+                </div>
+                <div class="component-comparison">
+                  <div class="component-comparison-heading">
+                    <span>最新月份组件得分</span>
+                    <span>baseline-v1</span>
+                    <span>calibrated-v1</span>
+                  </div>
+                  <div v-for="row in modelComponentRows" :key="row.key" class="component-comparison-row">
+                    <span>{{ row.label }}</span>
+                    <strong>{{ formatScore(row.baseline) }}</strong>
+                    <strong class="candidate-score">{{ formatScore(row.calibrated) }}</strong>
+                  </div>
+                </div>
+              </section>
+
+              <section v-if="candidateAreaVisible" id="candidate-health-area" class="model-comparison-panel panel" aria-labelledby="candidate-health-title">
+                <div class="model-comparison-heading">
+                  <div>
+                    <p class="section-kicker">CANDIDATE MODEL</p>
+                    <h2 id="candidate-health-title">candidate-v1 · 候选模型</h2>
+                  </div>
+                  <span class="range-caption">{{ rangeCaption }}</span>
+                </div>
+                <p v-if="!candidateHealthRequested" class="comparison-hint" role="status">
+                  当前运行未生成 candidate-v1。
+                </p>
+                <p v-else-if="candidateHealthLoading" class="comparison-hint" role="status" aria-live="polite">
+                  正在读取候选结果与评分解释…
+                </p>
+                <div v-else-if="candidateHealthError" class="health-notice" role="alert">
+                  <span class="notice-icon" aria-hidden="true">!</span>
+                  <div>
+                    <strong>候选结果读取或校验失败</strong>
+                    <span>{{ candidateHealthError }}</span>
+                  </div>
+                  <button type="button" class="text-button" @click="retryDetails">重试</button>
+                </div>
+                <template v-else-if="currentCandidateHealth">
+                  <article class="model-card model-card-candidate">
+                    <div class="model-card-heading">
+                      <span class="model-dot model-candidate"></span>
+                      <strong>candidate-v1</strong>
+                      <span class="model-role">平滑曲线候选</span>
+                    </div>
+                    <div class="model-card-score">{{ formatScore(currentCandidateHealth.overall_score) }}</div>
+                    <div class="model-card-meta">
+                      <span>{{ levelLabel(currentCandidateHealth.overall_level) }}</span>
+                      <span>最新 {{ formatScore(currentCandidateHealth.latest_score) }}</span>
+                      <span>{{ currentCandidateHealth.latest_period || "暂无月份" }}</span>
+                      <span>有效月份 {{ currentCandidateHealth.scored_period_count ?? "—" }} / {{ currentCandidateHealth.period_count ?? "—" }}</span>
+                    </div>
+                  </article>
+                  <ScoreExplanation
+                    id="candidate-score-explanation"
+                    tabindex="-1"
+                    model-label="candidate-v1"
+                    :pull-request-label="pullRequestLabel"
+                    :explanation="dashboardDataAllowed ? candidateHealthExplanation : null"
+                    :health-document="dashboardDataAllowed ? candidateHealth : null"
+                    :loading="candidateHealthLoading"
+                    :error="candidateHealthError"
+                  />
+                </template>
+                <p v-else class="comparison-hint" role="status">
+                  暂无可展示的候选配对结果。
+                </p>
+              </section>
+
+              <section class="score-explanations-grid" aria-label="逐月评分解释">
+                <ScoreExplanation
+                  id="baseline-score-explanation"
+                  tabindex="-1"
+                  model-label="baseline-v1"
+                  :pull-request-label="pullRequestLabel"
+                  :explanation="dashboardDataAllowed ? healthExplanation : null"
+                  :loading="loading"
+                  :error="healthExplanationError"
+                />
+                <ScoreExplanation
+                  id="calibrated-score-explanation"
+                  tabindex="-1"
+                  model-label="calibrated-v1"
+                  :pull-request-label="pullRequestLabel"
+                  :explanation="dashboardDataAllowed ? calibratedHealthExplanation : null"
+                  :loading="loading"
+                  :error="calibratedExplanationError"
+                />
+              </section>
+
+              <ActivityAlertsPanel
+                :key="viewPreferenceWorkspaceId + selectedKey"
+                :run="selectedRun"
+                :allowed="dashboardDataAllowed"
+                :scope-key="viewPreferenceWorkspaceId"
+                :start-period="startPeriod"
+                :end-period="endPeriod"
+              />
+
+              <ContributorStructurePanel
+                :structure="dashboardDataAllowed ? contributorStructure : null"
+                :notice="contributorStructureMessage"
+                :loading="loading"
+              />
+            </template>
+
+            <template v-else-if="dashboardTab === 'coverage'">
+              <CoveragePanel
+                :coverage="coverage"
+                :resource-provenance="summary?.source?.resource_provenance"
+                :message="coverageMessage"
+                :pull-request-label="pullRequestLabel"
+                :loading="loading"
+                :error="coverageError"
+              />
+              <ExperimentPanel
+                :experiment-reports="experimentReports"
+                :annotation-reports="annotationReports"
+                :selected-experiment-report-id="selectedExperimentReportId"
+                :selected-annotation-report-id="selectedAnnotationReportId"
+                :experiment-report="experimentReport"
+                :annotation-report="annotationReport"
+                :loading="reportsLoading"
+                :error="reportsError"
+                @select-experiment="handleExperimentReportChange"
+                @select-annotation="handleAnnotationReportChange"
+                @retry="retryReports"
+              />
+              <HiveWarehousePanel
+                :reports="hiveReports"
+                :selected-report-key="selectedHiveReportKey"
+                :report="hiveReport"
+                :loading="hiveReportsLoading || hiveReportLoading"
+                :error="hiveReportsError"
+                @select-report="handleHiveReportChange"
+                @retry="retryHiveReports"
+              />
+              <HiveActivityPanel :report="hiveReport" :theme="activeTheme" />
+            </template>
           </template>
-          <p v-else class="comparison-hint" role="status">
-            运行清单标记候选成果已生成，但当前没有可展示的有效配对结果；旧模型结果保持独立。
-          </p>
-        </section>
+        </template>
 
-        <ActivityAlertsPanel
-          :key="viewPreferenceWorkspaceId + selectedKey"
-          :run="selectedRun"
-          :allowed="dashboardDataAllowed"
-          :scope-key="viewPreferenceWorkspaceId"
-          :start-period="startPeriod"
-          :end-period="endPeriod"
-        />
-        <InsightPanel :summary="dashboardInsights" :loading="loading" @evidence="openInsightEvidence" />
-        <ContributorStructurePanel
-          :structure="dashboardDataAllowed ? contributorStructure : null"
-          :notice="contributorStructureMessage"
-          :loading="loading"
-        />
-
-        <section class="score-explanations-grid" aria-label="逐月评分解释">
-          <ScoreExplanation
-            id="baseline-score-explanation"
-            tabindex="-1"
-            model-label="baseline-v1"
-            :pull-request-label="pullRequestLabel"
-            :explanation="dashboardDataAllowed ? healthExplanation : null"
-            :loading="loading"
-            :error="healthExplanationError"
-          />
-          <ScoreExplanation
-            id="calibrated-score-explanation"
-            tabindex="-1"
-            model-label="calibrated-v1"
-            :pull-request-label="pullRequestLabel"
-            :explanation="dashboardDataAllowed ? calibratedHealthExplanation : null"
-            :loading="loading"
-            :error="calibratedExplanationError"
-          />
-        </section>
-
-        <section class="charts-grid health-chart-grid">
-          <ChartPanel
-            title="健康度趋势"
-            subtitle="总分与活跃度、协作度、响应度组件变化"
-            :option="healthChartOption"
-            :empty="!currentHealth || !periodRows.length"
-            height="360px"
-          />
-          <ChartPanel
-            title="社区活跃度"
-            :subtitle="`Commit、Issue、${pullRequestLabel} 创建和 Release 数量`"
-            :option="activityChartOption"
-            :empty="!periodRows.length"
-            height="360px"
-          />
-        </section>
-
-        <section class="charts-grid lower-chart-grid">
-          <ChartPanel
-            title="协作度分析"
-            :subtitle="`活跃贡献者、${pullRequestLabel} 合并率与处理数量`"
-            :option="collaborationChartOption"
-            :empty="!periodRows.length"
-            height="320px"
-          />
-          <ChartPanel
-            title="响应度分析"
-            :subtitle="`Issue 关闭与 ${pullRequestLabel} 合并的中位时长（天）`"
-            :option="responsivenessChartOption"
-            :empty="!periodRows.length"
-            height="320px"
-          />
-        </section>
-
-        <section class="table-panel panel">
-          <div class="table-heading">
+        <template v-else-if="activeView === 'proposal'">
+          <section class="panel view-header-panel">
             <div>
-              <p class="section-kicker">MONTHLY DETAILS</p>
-              <h2>月度明细数据</h2>
+              <p class="section-kicker">FIVE-DIMENSIONAL EVALUATION</p>
+              <h2>五维健康度与趋势评估</h2>
+              <p class="view-subtitle">基于 DA / IM / PR / CA / RM 五维 AHP 权重与固定历史基期开展单月对比及跨月趋势分析。</p>
             </div>
-            <div class="dashboard-export-tools">
-              <span class="table-count">{{ periodRows.length }} 个月</span>
+            <nav class="subtab-bar compact-subtabs" aria-label="五维评估功能切换">
               <button
-                class="secondary-button compact"
                 type="button"
-                :disabled="!canExport || exportBusy"
-                @click="exportDashboard('csv')"
-              >{{ exportBusy ? "正在保存" : "导出 CSV" }}</button>
+                :class="{ active: proposalTab === 'batch' }"
+                :aria-current="proposalTab === 'batch' ? 'page' : undefined"
+                @click="setProposalTab('batch')"
+              >单月五维评分</button>
               <button
-                class="secondary-button compact"
                 type="button"
-                :disabled="!canExport || exportBusy"
-                @click="exportDashboard('html')"
-              >{{ exportBusy ? "正在保存" : "导出 HTML" }}</button>
+                :class="{ active: proposalTab === 'trend' }"
+                :aria-current="proposalTab === 'trend' ? 'page' : undefined"
+                @click="setProposalTab('trend')"
+              >固定基期趋势</button>
+            </nav>
+          </section>
+
+          <ProposalBatchPanel
+            v-if="proposalTab === 'batch'"
+            :runs="runs"
+            :workspace-id="viewPreferenceWorkspaceId || ''"
+            :calculate-batch="calculateProposalBatch"
+          />
+          <ProposalFixedTrendPanel
+            v-else
+            :runs="runs"
+            :theme="activeTheme"
+            :workspace-id="viewPreferenceWorkspaceId || ''"
+            :calculate-trend="calculateProposalFixedTrend"
+            :calculate-compare="calculateProposalFixedTrendCompare"
+          />
+        </template>
+
+        <template v-else-if="activeView === 'comparison'">
+          <KeepAlive :max="1">
+            <ComparisonPanel
+              :runs="runs"
+              :workspace-id="viewPreferenceWorkspaceId || ''"
+              :library-metadata="libraryMetadata"
+              :read-snapshot="readRunSnapshot"
+              :export-available="!pywebviewPresent || pywebviewSaveAvailable"
+              @open-evidence="openComparisonEvidence"
+              @export-snapshot="prepareComparisonExport"
+            />
+          </KeepAlive>
+          <section v-if="pendingComparisonExport" class="panel comparison-export-actions" aria-label="保存比较快照">
+            <div>
+              <strong>比较快照已就绪</strong>
+              <p>已选择 {{ pendingComparisonExport.comparison.selectedCount }} 项，有效 {{ pendingComparisonExport.comparison.successfulCount }} 项。</p>
             </div>
+            <button type="button" class="primary-button" :disabled="comparisonExportBusy" @click="saveComparisonExport('csv')">保存 CSV</button>
+            <button type="button" class="primary-button" :disabled="comparisonExportBusy" @click="saveComparisonExport('html')">保存 HTML</button>
+            <button type="button" class="secondary-button" :disabled="comparisonExportBusy" @click="pendingComparisonExport = null">取消</button>
+          </section>
+          <p v-if="comparisonExportMessage" class="panel comparison-export-actions" role="status">{{ comparisonExportMessage }}</p>
+        </template>
+
+        <AnalysisWizard
+          v-else-if="activeView === 'analysis'"
+          @show-dashboard="setActiveView('dashboard')"
+          @job-created="rememberCreatedJob"
+          @show-workspace="showJobInWorkspace"
+        />
+
+        <WorkspacePanel
+          v-else-if="activeView === 'workspace'"
+          :runs="runs"
+          :runs-loading="loadingRuns"
+          :runs-error="runsListError"
+          :focus-job-id="focusJobId"
+          :reload-runs="loadRuns"
+          :view-preference-tab="workspacePreferenceTab"
+          :view-preference-search="workspacePreferenceSearch"
+          :view-preference-reset-available="viewPreferenceWorkspaceReady && viewPreferencesReady"
+          :workspace-id="viewPreferenceWorkspaceId || ''"
+          :library-metadata="libraryMetadata"
+          :library-metadata-ready="libraryMetadataReady"
+          :library-metadata-busy="libraryMetadataBusy"
+          :library-metadata-message="libraryMetadataMessage"
+          :diagnostic-coverage="diagnosticCoverage"
+          @show-analysis="setActiveView('analysis')"
+          @open-run="openRunFromWorkspace"
+          @retry-runs="loadRuns"
+          @update:view-preference-tab="updateWorkspacePreferenceTab"
+          @update:view-preference-search="updateWorkspacePreferenceSearch"
+          @reset-view-preferences="resetWorkspaceViewPreferences"
+          @retry-library-metadata="loadWorkspaceLibraryMetadata"
+          @change-repository-metadata="changeRepositoryMetadata"
+          @save-library-metadata-edit="saveLibraryMetadataEdit"
+          @clean-library-metadata="cleanLibraryMetadata"
+        />
+
+        <UsageGuide v-else-if="activeView === 'guide'" @show-dashboard="setActiveView('dashboard')" />
+
+        <aside
+          v-if="viewPreferenceMessage"
+          class="view-preference-message"
+          :class="viewPreferenceMessageKind === 'success' ? 'workspace-inline-success' : 'health-notice'"
+          role="status"
+        >
+          <span v-if="viewPreferenceMessageKind !== 'success'" class="notice-icon" aria-hidden="true">!</span>
+          <div>
+            <strong v-if="viewPreferenceMessageKind === 'error'">视图偏好未保存</strong>
+            <strong v-else-if="viewPreferenceMessageKind === 'info'">视图偏好已回退</strong>
+            <span>{{ viewPreferenceMessage }}</span>
           </div>
-          <p
-            v-if="exportNotice"
-            id="dashboard-export-status"
-            class="dashboard-export-status"
-            :class="`status-${exportNoticeKind}`"
-            role="status"
-            aria-live="polite"
-          >{{ exportNotice }}</p>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>月份</th>
-                  <th>健康度</th>
-                  <th>候选分数</th>
-                  <th>等级</th>
-                  <th>候选等级</th>
-                  <th>Commit</th>
-                  <th>Issue</th>
-                  <th>{{ pullRequestLabel }}</th>
-                  <th>活跃贡献者</th>
-                  <th>{{ pullRequestLabel }} 合并率</th>
-                  <th>Issue 关闭时长</th>
-                  <th>{{ pullRequestLabel }} 合并时长</th>
-                  <th>Release</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="row in periodRows" :key="row.period" :id="`metrics-period-${row.period}`" tabindex="-1">
-                  <td class="period-cell">{{ row.period }}</td>
-                  <td class="score-cell">{{ formatScore(row.health?.score) }}</td>
-                  <td class="score-cell candidate-score">{{ formatScore(row.calibratedHealth?.score) }}</td>
-                  <td>
-                    <span class="level-badge compact" :class="'level-' + healthLevel(row.health?.level)">
-                      {{ levelLabel(row.health?.level) }}
-                    </span>
-                  </td>
-                  <td>
-                    <span class="level-badge compact" :class="'level-' + healthLevel(row.calibratedHealth?.level)">
-                      {{ levelLabel(row.calibratedHealth?.level) }}
-                    </span>
-                  </td>
-                  <td>{{ formatCount(row.commit_count) }}</td>
-                  <td>{{ formatCount(row.issue_opened_count) }}</td>
-                  <td>{{ formatCount(row.pr_opened_count) }}</td>
-                  <td>{{ formatCount(row.active_contributor_count) }}</td>
-                  <td>{{ formatRate(row.pr_merge_rate) }}</td>
-                  <td>{{ formatDays(row.issue_closed_median_days, row.issue_closed_duration_sample_count) }}</td>
-                  <td>{{ formatDays(row.pr_merged_median_days, row.pr_merged_duration_sample_count) }}</td>
-                  <td>{{ formatCount(row.release_count) }}</td>
-                </tr>
-                <tr v-if="!periodRows.length">
-                  <td colspan="13" class="table-empty">当前筛选范围没有月度记录。</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-      </template>
+        </aside>
+      </main>
 
-      <ExperimentPanel
-        :experiment-reports="experimentReports"
-        :annotation-reports="annotationReports"
-        :selected-experiment-report-id="selectedExperimentReportId"
-        :selected-annotation-report-id="selectedAnnotationReportId"
-        :experiment-report="experimentReport"
-        :annotation-report="annotationReport"
-        :loading="reportsLoading"
-        :error="reportsError"
-        @select-experiment="handleExperimentReportChange"
-        @select-annotation="handleAnnotationReportChange"
-        @retry="retryReports"
-      />
-
-      <HiveWarehousePanel
-        :reports="hiveReports"
-        :selected-report-key="selectedHiveReportKey"
-        :report="hiveReport"
-        :loading="hiveReportsLoading || hiveReportLoading"
-        :error="hiveReportsError"
-        @select-report="handleHiveReportChange"
-        @retry="retryHiveReports"
-      />
-
-      <HiveActivityPanel :report="hiveReport" :theme="activeTheme" />
-      </template>
-
-      <AnalysisWizard
-        v-else-if="activeView === 'analysis'"
-        @show-dashboard="setActiveView('dashboard')"
-        @job-created="rememberCreatedJob"
-        @show-workspace="showJobInWorkspace"
-      />
-      <WorkspacePanel
-        v-else-if="activeView === 'workspace'"
-        :runs="runs"
-        :runs-loading="loadingRuns"
-        :runs-error="runsListError"
-        :focus-job-id="focusJobId"
-        :reload-runs="loadRuns"
-        :view-preference-tab="workspacePreferenceTab"
-        :view-preference-search="workspacePreferenceSearch"
-        :view-preference-reset-available="viewPreferenceWorkspaceReady && viewPreferencesReady"
-        :workspace-id="viewPreferenceWorkspaceId || ''"
-        :library-metadata="libraryMetadata"
-        :library-metadata-ready="libraryMetadataReady"
-        :library-metadata-busy="libraryMetadataBusy"
-        :library-metadata-message="libraryMetadataMessage"
-        :diagnostic-coverage="diagnosticCoverage"
-        @show-analysis="setActiveView('analysis')"
-        @open-run="openRunFromWorkspace"
-        @retry-runs="loadRuns"
-        @update:view-preference-tab="updateWorkspacePreferenceTab"
-        @update:view-preference-search="updateWorkspacePreferenceSearch"
-        @reset-view-preferences="resetWorkspaceViewPreferences"
-        @retry-library-metadata="loadWorkspaceLibraryMetadata"
-        @change-repository-metadata="changeRepositoryMetadata"
-        @save-library-metadata-edit="saveLibraryMetadataEdit"
-        @clean-library-metadata="cleanLibraryMetadata"
-      />
-      <UsageGuide v-else-if="activeView === 'guide'" @show-dashboard="setActiveView('dashboard')" />
-      <KeepAlive :max="1">
-        <ComparisonPanel v-if="activeView === 'comparison'" :runs="runs" :workspace-id="viewPreferenceWorkspaceId || ''"
-          :library-metadata="libraryMetadata" :read-snapshot="readRunSnapshot"
-          :export-available="!pywebviewPresent || pywebviewSaveAvailable"
-          @open-evidence="openComparisonEvidence" @export-snapshot="prepareComparisonExport" />
-      </KeepAlive>
-      <ProposalBatchPanel v-if="activeView === 'comparison'" :runs="runs"
-        :workspace-id="viewPreferenceWorkspaceId || ''" :calculate-batch="calculateProposalBatch" />
-      <ProposalFixedTrendPanel v-if="activeView === 'comparison'" :runs="runs" :theme="activeTheme"
-        :workspace-id="viewPreferenceWorkspaceId || ''" :calculate-trend="calculateProposalFixedTrend" :calculate-compare="calculateProposalFixedTrendCompare" />
-      <section v-if="pendingComparisonExport" class="panel comparison-export-actions" aria-label="保存冻结的比较快照">
-        <div><strong>当前比较快照已冻结</strong><p>后续选择或月份变更不会修改本次待保存的内容。选择 {{ pendingComparisonExport.comparison.selectedCount }} 项，成功 {{ pendingComparisonExport.comparison.successfulCount }} 项。</p></div>
-        <button type="button" class="primary-button" :disabled="comparisonExportBusy" @click="saveComparisonExport('csv')">保存比较 CSV</button>
-        <button type="button" class="primary-button" :disabled="comparisonExportBusy" @click="saveComparisonExport('html')">保存比较 HTML</button>
-        <button type="button" class="secondary-button" :disabled="comparisonExportBusy" @click="pendingComparisonExport = null">关闭待保存快照</button>
-      </section>
-      <p v-if="comparisonExportMessage" class="panel comparison-export-actions" role="status">{{ comparisonExportMessage }}</p>
-      <aside
-        v-if="viewPreferenceMessage"
-        class="view-preference-message"
-        :class="viewPreferenceMessageKind === 'success' ? 'workspace-inline-success' : 'health-notice'"
-        role="status"
-      >
-        <span v-if="viewPreferenceMessageKind !== 'success'" class="notice-icon" aria-hidden="true">!</span>
-        <div>
-          <strong v-if="viewPreferenceMessageKind === 'error'">视图偏好未能完整应用</strong>
-          <strong v-else-if="viewPreferenceMessageKind === 'info'">视图偏好已回退</strong>
-          <span>{{ viewPreferenceMessage }}</span>
-        </div>
-      </aside>
-    </main>
-
-    <footer class="footer">
-      <span>看板与资料库保持只读；新增或重试任务仅在明确操作后访问所选平台 API。</span>
-      <span>毕业设计 · 开源软件项目活跃度与健康度趋势评估</span>
-    </footer>
+      <footer class="footer">
+        <span>本地分析看板 · 基于 GitHub / Gitee / GitLab 开发活动数据</span>
+        <span>开源软件项目活跃度与健康度趋势评估系统</span>
+      </footer>
+    </div>
   </div>
 </template>
 
@@ -819,7 +871,7 @@ import {
   hasControlSession
 } from "./api.js";
 
-const VIEW_IDS = new Set(["dashboard", "analysis", "workspace", "comparison", "guide"]);
+const VIEW_IDS = new Set(["dashboard", "proposal", "comparison", "analysis", "workspace", "guide"]);
 const WORKSPACE_TABS = new Set(["tasks", "data", "diagnostics"]);
 const VIEW_PREFERENCE_FIELDS = new Set(["runIdentity", "periodRange", "view", "tab", "search"]);
 const runs = ref([]);
@@ -834,6 +886,9 @@ const pickerEndPeriod = ref("");
 const calendarStartIndex = ref(0);
 const themePreference = ref("system");
 const activeView = ref(readViewFromHash());
+const dashboardTab = ref("overview");
+const proposalTab = ref("batch");
+const sidebarOpen = ref(false);
 const workspacePreferenceTab = ref("tasks");
 const workspacePreferenceSearch = ref("");
 const viewPreferenceWorkspaceId = ref("");
@@ -1083,9 +1138,9 @@ const runSelection = createRunSelectionController({
   resetDetails: resetSelectedRunDetails
 });
 const themeOptions = [
-  { value: "system", label: "跟随系统" },
-  { value: "light", label: "浅色模式" },
-  { value: "dark", label: "黑夜模式" }
+  { value: "light", label: "浅色模式", shortLabel: "浅色" },
+  { value: "dark", label: "深色模式", shortLabel: "深色" },
+  { value: "system", label: "跟随系统", shortLabel: "自动" }
 ];
 const runOptions = computed(() =>
   runs.value.map((run) => ({
@@ -1104,12 +1159,13 @@ const activeTheme = computed(() => {
   return systemPrefersDark.value ? "dark" : "light";
 });
 const activeViewInfo = computed(() => ({
-  dashboard: { title: "本地只读数据", detail: "数据来自本地文件 · 不写入源数据" },
-  analysis: { title: "显式本地任务", detail: "最终确认后才访问所选平台" },
-  workspace: { title: "本地应用状态", detail: "任务、数据与诊断集中查看" },
-  comparison: { title: "本地运行比较", detail: "同平台实例 · 来源与模型证据" },
-  guide: { title: "内置使用说明", detail: "查看操作方法与数据边界" }
-}[activeView.value] || { title: "本地只读数据", detail: "不写入源数据" }));
+  dashboard: { title: "数据看板", detail: "本地聚合与图表" },
+  proposal: { title: "五维评估", detail: "AHP 与固定基期" },
+  comparison: { title: "运行对比", detail: "多仓库横向对比" },
+  analysis: { title: "新增分析", detail: "新建采集与计算" },
+  workspace: { title: "工作台", detail: "任务、资料与设置" },
+  guide: { title: "使用说明", detail: "流程与指标说明" }
+}[activeView.value] || { title: "数据看板", detail: "本地聚合与图表" }));
 
 const PERIOD_MONTH_PAGE_SIZE = 12;
 const periodPickerDisabled = computed(
@@ -1181,35 +1237,35 @@ const periodRangeLabel = computed(() => {
 const chartPalette = computed(() => {
   if (activeTheme.value === "dark") {
     return {
-      primary: "#4aa7ff",
-      navy: "#82c7ff",
-      teal: "#5bd2c9",
-      blue: "#74b9ff",
-      slate: "#91a9c5",
-      amber: "#f6c453",
-      violet: "#b39bff",
-      axis: "#9fb1c8",
-      line: "#3b506a",
-      split: "#2a3b52",
-      tooltip: "#0d1d32",
-      legend: "#b4c3d5",
-      colors: ["#4aa7ff", "#5bd2c9", "#91a9c5", "#f6c453"]
+      primary: "#60a5fa",
+      navy: "#93c5fd",
+      teal: "#2dd4bf",
+      blue: "#38bdf8",
+      slate: "#94a3b8",
+      amber: "#f59e0b",
+      violet: "#a78bfa",
+      axis: "#94a3b8",
+      line: "#334155",
+      split: "#1e293b",
+      tooltip: "#0f172a",
+      legend: "#cbd5e1",
+      colors: ["#60a5fa", "#2dd4bf", "#94a3b8", "#f59e0b"]
     };
   }
   return {
-    primary: "#176fc1",
-    navy: "#163d73",
-    teal: "#159b9b",
-    blue: "#45a8dc",
-    slate: "#8aa6d8",
-    amber: "#e5a52b",
-    violet: "#7965c5",
-    axis: "#738198",
-    line: "#dbe3ed",
-    split: "#edf1f5",
-    tooltip: "#102744",
-    legend: "#68758b",
-    colors: ["#176fc1", "#54b9b3", "#8aa6d8", "#e5a52b"]
+    primary: "#1e40af",
+    navy: "#0f172a",
+    teal: "#0f766e",
+    blue: "#2563eb",
+    slate: "#64748b",
+    amber: "#b45309",
+    violet: "#6d28d9",
+    axis: "#64748b",
+    line: "#cbd5e1",
+    split: "#f1f5f9",
+    tooltip: "#0f172a",
+    legend: "#475569",
+    colors: ["#1e40af", "#0f766e", "#64748b", "#b45309"]
   };
 });
 
@@ -2127,6 +2183,20 @@ function cleanLibraryMetadata() {
     repositoryKeys:runs.value.map(repositoryMetadataKey),runIdentities:runs.value.map(runMetadataKey)}));
 }
 
+function setDashboardTab(tab) {
+  dashboardTab.value = tab;
+  if (typeof window !== "undefined") {
+    void nextTick(() => window.dispatchEvent(new Event("resize")));
+  }
+}
+
+function setProposalTab(tab) {
+  proposalTab.value = tab;
+  if (typeof window !== "undefined") {
+    void nextTick(() => window.dispatchEvent(new Event("resize")));
+  }
+}
+
 function setActiveView(view, { userInitiated = true } = {}) {
   if (!VIEW_IDS.has(view)) {
     return;
@@ -2136,7 +2206,10 @@ function setActiveView(view, { userInitiated = true } = {}) {
     markViewPreferenceInteraction("view");
   }
   activeView.value = view;
-  if (view === "comparison") void nextTick(() => window.dispatchEvent(new Event("resize")));
+  sidebarOpen.value = false;
+  if (["comparison", "proposal", "dashboard"].includes(view)) {
+    void nextTick(() => window.dispatchEvent(new Event("resize")));
+  }
   closePeriodPicker();
   if (typeof window !== "undefined") {
     window.history.replaceState(null, "", `#${view}`);
@@ -2219,6 +2292,7 @@ async function openComparisonEvidence({run,startPeriod:requestedStart,endPeriod:
   const key = runKey(run);
   runSelection.invalidateListRequests(); loadingRuns.value = false;
   setActiveView("dashboard",{userInitiated:false});
+  dashboardTab.value = modelId ? "models" : "details";
   if (modelId === "candidate-v1") candidateAreaVisible.value = true;
   const initial = await selectRun(key,{userInitiated:false,force:true});
   if (!viewPreferenceRestore.isCurrentInteraction(intent) || selectedKey.value !== key || initial.status !== "success" || globalError.value) return;

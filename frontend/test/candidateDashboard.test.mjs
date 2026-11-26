@@ -57,7 +57,7 @@ test("候选读取失败、404错配和无候选分别呈现；冻结快照总�
   assert.match(APP, /candidateHealthReadFailed: candidateHealthReadFailed\.value/);
   assert.match(APP, /candidateExplanationReadFailed: candidateExplanationReadFailed\.value/);
   assert.match(APP, /candidateExplanationNotFound: candidateExplanationNotFound\.value/);
-  assert.match(APP, /当前运行未生成 candidate-v1。旧运行不会自动重算/);
+  assert.match(APP, /当前运行未生成 candidate-v1。/);
   assert.match(APP, /这不是“未生成”状态，已阻止导出/);
   assert.match(APP, /均返回 404；候选成果状态不一致，已阻止导出/);
   assert.match(APP, /candidateHealth: candidateHealth\.value,[\s\S]*?candidateExplanation: candidateHealthExplanation\.value/);
@@ -73,7 +73,7 @@ test("旧双模型图表和变量槽保持独立，候选在可选独立区且�
   assert.match(APP, /modelId === "candidate-v1"\) candidateAreaVisible\.value = true/);
   assert.match(APP, /: "candidate-score-explanation"/);
   assert.match(APP, /:model-label="candidate-v1"|model-label="candidate-v1"/);
-  assert.match(APP, /candidate-v1 · 候选／未完成真实校准/);
+  assert.match(APP, /candidate-v1 · 候选模型/);
 });
 
 test("候选解释将参考量与耗时封顶区分，并展示保存的历史基期、0 与 null", () => {

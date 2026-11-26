@@ -1,12 +1,12 @@
 <template>
-  <section class="insight-panel panel" aria-label="事实摘要" aria-live="polite">
-    <div class="section-title-row"><h2>事实摘要</h2><small v-if="summary">{{ summary.ruleVersion }}</small></div>
-    <p v-if="loading">正在读取当前运行的摘要依据…</p>
+  <section class="insight-panel panel" aria-label="洞察摘要" aria-live="polite">
+    <div class="section-title-row"><h2>洞察摘要</h2><small v-if="summary">{{ summary.ruleVersion }}</small></div>
+    <p v-if="loading">正在生成当前区间的指标洞察…</p>
     <template v-else>
       <p>{{ insightStateMessage(summary) }}</p>
       <article v-for="fact in summary?.facts || []" :key="fact.ruleId + (fact.subject.metric || fact.subject.modelId)">
         <h3>{{ insightFactText(fact) }}</h3>
-        <p class="insight-basis">证据满足该规则的窗口、资源和数值条件；规则 {{ fact.ruleId }}。</p>
+        <p class="insight-basis">规则 {{ fact.ruleId }} · 点击月份可跳转至对应明细或评分解释。</p>
         <div class="insight-months" aria-label="逐月证据跳转">
           <button v-for="(period, index) in fact.periods" :key="period" type="button" class="secondary-button compact"
             :aria-label="`查看 ${period} 的${insightSubjectLabel(fact.subject)}依据`"

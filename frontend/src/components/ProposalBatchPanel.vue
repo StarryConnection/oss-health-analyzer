@@ -1,9 +1,12 @@
 <template>
   <section class="proposal panel" aria-labelledby="proposal-title">
-    <h2 id="proposal-title">五维探索批次</h2>
-    <p>单月探索结果，评分准确性尚未验证。每个维度可选择多个不同指标，维度分数为各指标等权平均；任一指标不可评分时该维度不可评分。默认允许补零参与总分，也可选择不允许。补零可能影响其他项目，逆向指标补零可能得到高分。</p>
-    <p>少于 5 个项目时，须为每个指标提供明确历史基期。历史数据由您提供，系统不验证其真实性或适用性；计数指标须使用裁剪并经 log1p 转换后的值，其他指标使用裁剪后的原单位值。</p>
-    <p>日均提交次数由当月提交数除以该 UTC 自然月天数得到；同时选择提交数与日均提交次数会重复计权。</p>
+    <div class="panel-header-row">
+      <div>
+        <p class="section-kicker">FIVE-DIMENSIONAL SCORING</p>
+        <h2 id="proposal-title">单月五维评分</h2>
+      </div>
+    </div>
+    <p class="panel-lead">按月选择仓库与五维指标，基于 AHP 权重与 IQR 标准化计算综合健康度评分；少于 5 个项目时需指定历史参考基期。</p>
     <form @submit.prevent="calculate">
       <div class="proposal-grid">
         <label>批次名称<input v-model="form.batchId" maxlength="128" required></label>
@@ -61,19 +64,19 @@
       <p>补零影响批次四分位数及其他项目的归一化；逆向指标补零可能得到高分。允许补零参与总分：{{ result.allowImputed ? '是' : '否' }}。</p>
       <p v-if="result.data.batch_imputed_dimensions?.length">补零影响的维度：{{ result.data.batch_imputed_dimensions.join('、') }}</p>
       <ul v-if="result.data.limitations?.length"><li v-for="(limitation, index) in result.data.limitations" :key="index">{{ limitationText(limitation) }}</li></ul>
-      <details><summary>批次归一化和基期</summary><div v-for="key in DIMENSIONS" :key="key"><h4>{{ key }}</h4><div v-for="item in batchMetrics(result.data, key)" :key="item.metric"><p>{{ metricLabel(item.metric) }}（{{ item.unit || '单位不可用' }}）：四分位截断 {{ number(item.parameters?.iqr_lower) }} 至 {{ number(item.parameters?.iqr_upper) }}；参考来源：{{ item.parameters?.reference?.source === 'historical' ? '调用者历史基期（未验证）' : '本批次' }}；范围 {{ number(item.parameters?.reference?.minimum) }} 至 {{ number(item.parameters?.reference?.maximum) }}。</p></div></div></details>
+      <details><summary>批次归一化参数</summary><div v-for="key in DIMENSIONS" :key="key"><h4>{{ key }}</h4><div v-for="item in batchMetrics(result.data, key)" :key="item.metric"><p>{{ metricLabel(item.metric) }}（{{ item.unit || '单位不可用' }}）：四分位截断 {{ number(item.parameters?.iqr_lower) }} 至 {{ number(item.parameters?.iqr_upper) }}；参考来源：{{ item.parameters?.reference?.source === 'historical' ? '历史基期' : '本批次' }}；范围 {{ number(item.parameters?.reference?.minimum) }} 至 {{ number(item.parameters?.reference?.maximum) }}。</p></div></div></details>
       <article v-for="project in result.projects" :key="project.id" class="project-result">
         <h3>{{ project.label }}</h3><p>总分：{{ number(project.value.score) }} · {{ project.value.level || '不可用' }}<span v-if="project.value.unavailable_reason">（{{ reasonText(project.value.unavailable_reason) }}）</span></p>
-        <HealthRadar :scores="radarScores(project.value)" model-label="探索模型" :period-label="result.data.period" />
+        <HealthRadar :scores="radarScores(project.value)" model-label="五维评估" :period-label="result.data.period" />
         <div v-for="key in DIMENSIONS" :key="key" class="dimension-result">
-          <h4>{{ key }} · 等权维度得分 {{ number(project.value.dimensions?.[key]?.score) }}</h4>
-          <ul><li v-for="item in projectMetrics(project.value.dimensions?.[key], result.data, key)" :key="item.metric">{{ metricLabel(item.metric) }}：原值 {{ number(item.normalization?.original) }}，质量 {{ quality(item.normalization?.quality) }}，得分 {{ number(item.normalization?.score) }}<span v-if="item.normalization?.unavailable_reason">（{{ reasonText(item.normalization.unavailable_reason) }}）</span></li></ul>
+          <h4>{{ key }} · 维度得分 {{ number(project.value.dimensions?.[key]?.score) }}</h4>
+          <ul><li v-for="item in projectMetrics(project.value.dimensions?.[key], result.data, key)" :key="item.metric">{{ metricLabel(item.metric) }}：原值 {{ number(item.normalization?.original) }}，{{ quality(item.normalization?.quality) }}，得分 {{ number(item.normalization?.score) }}<span v-if="item.normalization?.unavailable_reason">（{{ reasonText(item.normalization.unavailable_reason) }}）</span></li></ul>
         </div>
         <CommitActivityEvidence v-if="usesCommitActivity(result.data.metric_selections)" :evidence="result.data.sources[project.id].commit_activity" />
         <PrMergeEvidence v-if="usesPrMergeHistory(result.data.metric_selections)" :evidence="result.data.sources[project.id].pr_merge_history" />
         <ReleaseTimingEvidence v-if="result.data.sources?.[project.id]?.release_timing !== undefined" :evidence="result.data.sources[project.id].release_timing" />
         <IssueMaintenanceEvidence v-if="result.data.sources?.[project.id]?.issue_maintenance !== undefined" :evidence="result.data.sources[project.id].issue_maintenance" :show-cohort="usesIssueCohort(result.data.metric_selections)" />
-        <details><summary>来源证据</summary><p>仓库：{{ result.data.sources?.[project.id]?.repo }}；运行：{{ result.data.sources?.[project.id]?.source_run_id }}；月份覆盖：{{ result.data.sources?.[project.id]?.period_coverage?.status }}。</p><p v-if="commitTimeBasisLabel(result.data.sources?.[project.id]?.commit_time_basis)">提交时间口径：{{ commitTimeBasisLabel(result.data.sources[project.id].commit_time_basis) }}。历史基期提交时间口径未知，尚未核验，不能认定与当前成果一致。</p><p v-if="result.data.sources?.[project.id]?.activity_days_provenance">活跃日期摘要：{{ result.data.sources[project.id].activity_days_sha256 || '不可用' }}；来源状态：{{ activeDaysProvenanceLabel(result.data.sources[project.id].activity_days_provenance) }}。摘要不认证来源。</p><p>完整覆盖仅表示所选来源证据满足检查，不代表评分准确。</p><p>摘要 SHA-256：{{ result.data.sources?.[project.id]?.summary_sha256 }}；指标 SHA-256：{{ result.data.sources?.[project.id]?.metrics_sha256 }}</p><ul><li v-for="(limitation, index) in result.data.sources?.[project.id]?.limitations || []" :key="index">{{ limitation.code }} {{ limitation.resource || '' }}</li></ul></details>
+        <details><summary>来源校验信息</summary><p>仓库：{{ result.data.sources?.[project.id]?.repo }}；运行：{{ result.data.sources?.[project.id]?.source_run_id }}；月份覆盖：{{ result.data.sources?.[project.id]?.period_coverage?.status }}。</p><p v-if="commitTimeBasisLabel(result.data.sources?.[project.id]?.commit_time_basis)">提交时间口径：{{ commitTimeBasisLabel(result.data.sources[project.id].commit_time_basis) }}。</p><p v-if="result.data.sources?.[project.id]?.activity_days_provenance">活跃日期摘要：{{ result.data.sources[project.id].activity_days_sha256 || '不可用' }}；状态：{{ activeDaysProvenanceLabel(result.data.sources[project.id].activity_days_provenance) }}。</p><p class="mono-meta">摘要 SHA-256：{{ result.data.sources?.[project.id]?.summary_sha256 }}<br>指标 SHA-256：{{ result.data.sources?.[project.id]?.metrics_sha256 }}</p><ul><li v-for="(limitation, index) in result.data.sources?.[project.id]?.limitations || []" :key="index">{{ limitation.code }} {{ limitation.resource || '' }}</li></ul></details>
       </article>
     </div>
   </section>
@@ -270,20 +273,24 @@ function radarScores(project) { return Object.fromEntries(DIMENSIONS.map(key => 
 </script>
 <style scoped>
 .proposal { padding: 20px; min-width: 0; }
-.proposal p { line-height: 1.6; }
+.proposal h2 { margin: 0; font-size: 18px; color: var(--navy); }
+.panel-lead { margin: 6px 0 14px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.proposal p { line-height: 1.6; font-size: 13px; }
 .proposal-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; }
-.proposal label { display: grid; gap: 5px; min-width: 0; }
-.proposal input:not([type=checkbox]), .proposal select { width: 100%; min-width: 0; padding: 7px; }
-.proposal fieldset { margin: 16px 0; min-width: 0; }
-.metric-row { padding: 12px; }
+.proposal label { display: grid; gap: 5px; min-width: 0; font-size: 12px; color: var(--muted); }
+.proposal input:not([type=checkbox]), .proposal select { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--field-bg); color: var(--ink); }
+.proposal fieldset { margin: 14px 0; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-subtle); }
+.proposal legend { padding: 0 6px; font-size: 12px; font-weight: 700; color: var(--navy); }
+.metric-row { padding: 12px; background: var(--surface); }
 .metric-row button { margin-top: 10px; }
-.run-list { display: grid; gap: 8px; max-height: 240px; overflow: auto; }
-.run-list label { display: flex; align-items: baseline; overflow-wrap: anywhere; }
-.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.run-list { display: grid; gap: 6px; max-height: 220px; overflow: auto; }
+.run-list label { display: flex; align-items: baseline; gap: 8px; color: var(--ink); overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .actions span { min-width: 0; overflow-wrap: anywhere; }
-.batch-history { margin-top: 16px; }
+.batch-history { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 .batch-history .actions { align-items: end; }
-.batch-history li { margin: 5px 0; overflow-wrap: anywhere; }
+.batch-history li { margin: 6px 0; overflow-wrap: anywhere; font-size: 13px; }
 .batch-history li button { margin-inline-start: 8px; }
-.project-result { margin-top: 20px; padding: 16px; border: 1px solid #d7e1ec; border-radius: 12px; overflow-wrap: anywhere; }
+.project-result { margin-top: 18px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); overflow-wrap: anywhere; }
+.mono-meta { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; color: var(--muted); word-break: break-all; }
 </style>

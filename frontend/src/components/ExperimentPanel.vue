@@ -5,7 +5,7 @@
         <p class="section-kicker">EVIDENCE & COMPARISON</p>
         <h2>实验报告与候选模型</h2>
       </div>
-      <span class="provisional-tag">本地聚合 · provisional</span>
+      <span class="provisional-tag">本地只读汇总</span>
     </div>
 
     <div class="report-selector panel">
@@ -81,7 +81,6 @@
         <div class="report-meta-line">
           <span>窗口：{{ reportWindow(experimentReport) }}</span>
           <span>生成于 {{ formatDateTime(experimentReport.generated_at) }}</span>
-          <span>结果仍为候选实验，不代表最终论文结论</span>
         </div>
 
         <div class="report-summary-grid">

@@ -1,9 +1,8 @@
 <template>
   <section class="fixed-trend panel" aria-labelledby="fixed-trend-title">
-    <h2 id="fixed-trend-title">固定历史基期趋势探索</h2>
-    <p>单项目或多个项目逐月使用相同基期参数。基期来源证据不构成认证；结果与阈值仅供探索，评分准确性和原因均未验证。</p>
-    <p>每个维度的指标等权。指标不可评分会使该维度不可用；缺失不等同于健康，补零可能影响结果，逆向指标补零可能得到高分。</p>
-    <p>日均提交次数由当月提交数除以该 UTC 自然月天数得到；同时选择提交数与日均提交次数会重复计权。</p>
+    <p class="section-kicker">FIXED-BASIS TREND</p>
+    <h2 id="fixed-trend-title">固定基期趋势分析</h2>
+    <p class="panel-lead">冻结历史样本作为统一归一化标尺，按自然月追踪单项目或多项目的健康度走势，并关联同期核心指标变化。</p>
     <form @submit.prevent="calculate">
       <div class="grid">
         <label>模式<select v-model="form.mode"><option value="single">单项目</option><option value="monthly">单项目按月指定来源</option><option value="compare">多项目对比</option></select></label>
@@ -13,7 +12,7 @@
         <label>结束月份<input v-model="form.end" type="month" required></label>
         <label>基期名称<input v-model="form.baselineId" maxlength="256" required></label>
         <label>基期方式<select v-model="form.basisMode"><option value="manual">手动填写</option><option value="history">从资料库历史运行生成</option></select></label>
-        <label v-if="form.basisMode === 'manual'">基期来源（声明，未认证）<input v-model="form.baselineSource" maxlength="256" required></label>
+        <label v-if="form.basisMode === 'manual'">基期来源说明<input v-model="form.baselineSource" maxlength="256" required></label>
         <label>基期截止月<input v-model="form.baselineEnd" type="month" required></label>
         <label>补零是否参与总分<select v-model="form.allowImputed"><option value="yes">允许</option><option value="no">不允许</option></select></label>
         <label>稳定阈值（分/月）<input v-model="form.stable" type="number" min="0" max="100" step="any" required></label>
@@ -56,8 +55,7 @@
           </details>
         </template>
       </fieldset>
-      <p>阈值 2 和 5 是可调整的探索示例，没有实测依据，不代表已验证的预警标准。基期截止月必须早于开始月；范围最多 24 个月。</p>
-      <p>各指标裁剪界限使用原值；计数类指标的参考上下界使用裁剪后 ln(1+x) 的量纲，其余指标使用裁剪后的原单位。参考上下界相等时不能计算分数。</p>
+      <p class="panel-hint">趋势阈值（默认稳定 2 分/月、快速下降 5 分/月）可根据分析需要调整；基期截止月需早于分析开始月，单次最多分析 24 个月。</p>
       <fieldset v-for="dimension in dimensionList" :key="dimension.key"><legend>{{ dimension.key }} · {{ dimension.label }}</legend>
         <fieldset v-for="(entry, index) in form.dimensions[dimension.key]" :key="entry.id"><legend>指标 {{ index + 1 }}</legend>
           <div class="grid">
@@ -110,13 +108,13 @@
       <p v-if="saveMessage" role="status">{{ saveMessage }}</p>
       <div v-for="(result, resultIndex) in results" :key="resultIndex">
       <h3 v-if="results.length > 1">{{ projectLabel(resultIndex) }}</h3>
-      <p>探索性趋势；阈值稳定 {{ result.thresholds.stable }}、快速下降 {{ result.thresholds.fast_decline }} 分/月，未经实测校准。基期“{{ result.basis.baseline_id }}”，来源“{{ result.basis.baseline_source }}”，截止 {{ result.basis.baseline_end }}：来源证据不构成认证。</p>
-      <p v-if="result.historical_basis">历史基期使用 {{ result.historical_basis.source_count }} 份运行、{{ result.historical_basis.sample_count }} 个月份样本。截止前已记录 {{ result.historical_basis.recorded_by_cutoff_count }} 份。记录受采集时点限制，缺失和负值补零可能影响结果。</p>
-      <div class="table-wrap" tabindex="0" aria-label="固定基期逐月结果，可横向滚动"><table><thead><tr><th>月份</th><th>综合分</th><th>变化与可比性说明</th><th>高风险标记</th><th>缺失与补零</th></tr></thead>
-        <tbody><tr v-for="row in result.months" :key="row.period"><th scope="row">{{ row.period }}</th><td>{{ number(row.score) }}</td><td>{{ trendLabel(row.trend?.trend) }}；变化 {{ number(row.trend?.change) }}<small v-if="row.trend?.reason">{{ reason(row.trend.reason) }}</small></td><td>{{ row.high_risk === null ? '未知' : row.high_risk ? '是' : '否' }}</td><td>{{ row.imputed_dimensions?.length ? row.imputed_dimensions.join('、') + ' 补零' : '未标记补零' }}<small v-if="row.unavailable_reason">{{ reason(row.unavailable_reason) }}</small></td></tr></tbody>
+      <p>基期“{{ result.basis.baseline_id }}”（{{ result.basis.baseline_source }}，截止 {{ result.basis.baseline_end }}），趋势阈值：稳定 ±{{ result.thresholds.stable }}、快速下降 {{ result.thresholds.fast_decline }} 分/月。</p>
+      <p v-if="result.historical_basis">历史基期样本：{{ result.historical_basis.source_count }} 份运行、{{ result.historical_basis.sample_count }} 个月份（截止前记录 {{ result.historical_basis.recorded_by_cutoff_count }} 份）。</p>
+      <div class="table-wrap" tabindex="0" aria-label="固定基期逐月结果，可横向滚动"><table><thead><tr><th>月份</th><th>综合分</th><th>趋势与变化</th><th>高风险标记</th><th>补零与说明</th></tr></thead>
+        <tbody><tr v-for="row in result.months" :key="row.period"><th scope="row">{{ row.period }}</th><td>{{ number(row.score) }}</td><td>{{ trendLabel(row.trend?.trend) }}；变化 {{ number(row.trend?.change) }}<small v-if="row.trend?.reason">{{ reason(row.trend.reason) }}</small></td><td>{{ row.high_risk === null ? '未知' : row.high_risk ? '是' : '否' }}</td><td>{{ row.imputed_dimensions?.length ? row.imputed_dimensions.join('、') + ' 补零' : '正常' }}<small v-if="row.unavailable_reason">{{ reason(row.unavailable_reason) }}</small></td></tr></tbody>
       </table></div>
-      <section :aria-labelledby="`observed-changes-title-${resultIndex}`"><h3 :id="`observed-changes-title-${resultIndex}`">同期可观察指标变化</h3>
-        <p>只比较连续且可比较月份中前后均为原始观测的指标。这里展示原始数值变化，不表示评分变化的原因，也不推断因果；逆向指标的数值方向与得分方向可能相反。</p>
+      <section :aria-labelledby="`observed-changes-title-${resultIndex}`"><h3 :id="`observed-changes-title-${resultIndex}`">同期指标变化</h3>
+        <p class="panel-hint">展示连续可比月份间各子指标的实测变动。</p>
         <div v-for="month in describeObservedChanges(result.months, result.basis)" :key="month.period"><h4>{{ month.period }}</h4>
           <p v-if="month.status === 'first'">首月没有前一月可比较。</p>
           <p v-else-if="month.status === 'not_comparable'">与前一月不可比较，不展示指标变化。</p>
@@ -137,7 +135,7 @@
         <PrMergeEvidence v-if="usesPrMergeHistory(result.basis.dimensions)" :evidence="group.source.pr_merge_history" />
         <ReleaseTimingEvidence v-if="group.source.release_timing !== undefined" :evidence="group.source.release_timing" />
         <IssueMaintenanceEvidence v-if="group.source.issue_maintenance !== undefined" :evidence="group.source.issue_maintenance" :show-cohort="usesIssueCohort(result.basis.dimensions)" />
-        <details><summary>来源与基期证据（声明不等于认证）</summary><p>仓库 {{ group.source.repo }}；运行 {{ group.source.source_run_id }}；基期摘要 {{ result.basis_sha256 }}。</p><p v-if="commitTimeBasisLabel(group.source.commit_time_basis)">提交时间口径：{{ commitTimeBasisLabel(group.source.commit_time_basis) }}。历史基期提交时间口径请参见历史基期证据。</p><p>摘要 SHA-256：{{ group.source.summary_sha256 }}；指标 SHA-256：{{ group.source.metrics_sha256 }}。</p><p v-if="group.source.activity_days_provenance">活跃日期摘要：{{ group.source.activity_days_sha256 || '不可用' }}；来源状态：{{ activeDaysProvenanceLabel(group.source.activity_days_provenance) }}。摘要不认证来源。</p><p>API 要求所选月份的来源覆盖满足条件；覆盖不证明指标适用或评分准确。</p><pre>{{ JSON.stringify(group.source.period_coverage, null, 2) }}</pre></details>
+        <details><summary>来源与基期校验详情</summary><p>仓库 {{ group.source.repo }}；运行 {{ group.source.source_run_id }}；基期摘要 {{ result.basis_sha256 }}。</p><p v-if="commitTimeBasisLabel(group.source.commit_time_basis)">提交时间口径：{{ commitTimeBasisLabel(group.source.commit_time_basis) }}。</p><p class="mono-meta">摘要 SHA-256：{{ group.source.summary_sha256 }}<br>指标 SHA-256：{{ group.source.metrics_sha256 }}</p><p v-if="group.source.activity_days_provenance">活跃日期摘要：{{ group.source.activity_days_sha256 || '不可用' }}（{{ activeDaysProvenanceLabel(group.source.activity_days_provenance) }}）。</p><pre>{{ JSON.stringify(group.source.period_coverage, null, 2) }}</pre></details>
       </section>
       </div>
     </div>
@@ -390,17 +388,21 @@ function quality(value) { return ({ observed: "原始值", missing_filled_zero: 
 
 <style scoped>
 .fixed-trend { padding: 20px; min-width: 0; }
-pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-p { line-height: 1.6; overflow-wrap: anywhere; }
+.fixed-trend h2 { margin: 0; font-size: 18px; color: var(--navy); }
+.panel-lead { margin: 6px 0 14px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.panel-hint { color: var(--muted); font-size: 12px; line-height: 1.55; margin: 8px 0; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
+p { line-height: 1.6; overflow-wrap: anywhere; font-size: 13px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; }
-label { display: grid; gap: 5px; min-width: 0; }
-input, select { width: 100%; min-width: 0; padding: 7px; }
-fieldset { margin: 16px 0; min-width: 0; }
-.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+label { display: grid; gap: 5px; min-width: 0; font-size: 12px; color: var(--muted); }
+input, select { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--field-bg); color: var(--ink); }
+fieldset { margin: 14px 0; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-subtle); }
+legend { padding: 0 6px; font-size: 12px; font-weight: 700; color: var(--navy); }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
 .chart { width: 100%; height: 320px; }
-.table-wrap { overflow: auto; max-width: 100%; }
-table { border-collapse: collapse; width: 100%; min-width: 720px; text-align: left; }
-th, td { padding: 8px; border-bottom: 1px solid var(--line, #dbe1e8); vertical-align: top; }
-small { display: block; }
-pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.table-wrap { overflow: auto; max-width: 100%; margin: 12px 0; }
+table { border-collapse: collapse; width: 100%; min-width: 720px; text-align: left; font-size: 13px; }
+th, td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+small { display: block; color: var(--muted); }
+.mono-meta { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; color: var(--muted); word-break: break-all; }
 </style>

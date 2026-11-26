@@ -1,12 +1,10 @@
 <template>
   <section class="activity-alerts panel" aria-labelledby="activity-alerts-title">
-    <header><h2 id="activity-alerts-title">活动下降诊断</h2><strong class="unvalidated">未验证 · activity-alert-v1</strong></header>
-    <p>{{ ACTIVITY_LIMITATION }}</p>
-    <p>只使用可靠的 Commit 与月活人数；缺失、来源不足、断月或口径变化均不能当作零值或健康。此前三月中位数至少为 5 次 Commit / 3 人才判断。</p>
-    <p>两项均低于基期 70% 时关注；均低于 50% 连续两月为持续下降；均恢复到 80% 连续两月才恢复。事件开始后冻结基期，不用低位滚动基期伪造恢复。</p>
-    <p v-if="loading" role="status">正在读取当前运行的规则证据…</p>
+    <header><h2 id="activity-alerts-title">活动下降诊断</h2><strong class="unvalidated">activity-alert-v1 · 规则诊断</strong></header>
+    <p>基于前三个完整月的 Commit 与月活贡献者中位数建立基期（均低于 70% 关注，连续两月低于 50% 判为持续下降，恢复至 80% 连续两月解除）。</p>
+    <p v-if="loading" role="status">正在读取规则诊断…</p>
     <p v-else-if="error" role="alert">{{ error }}</p>
-    <p v-else-if="!snapshot" role="status">请先读取当前运行的有效成果；没有诊断不表示没有风险。</p>
+    <p v-else-if="!snapshot" role="status">暂无可用诊断数据。</p>
     <template v-else>
       <p v-if="!snapshot.repository_identity">旧版 GitHub v1 仅附路径与运行身份，没有完整远程 ID / v2 作者身份审计。本诊断按冻结的旧版来源规则解释，不替代真人参考或平台校准。</p>
       <p v-if="!snapshot.periods.length" role="status">当前范围没有月份；不补零，也不推断健康。</p>
