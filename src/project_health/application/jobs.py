@@ -386,6 +386,8 @@ class JobStore:
                 original = self._get_unlocked(job_id)
                 if original.status not in RETRYABLE_JOB_STATUSES:
                     raise JobStateError("job is not retryable")
+                if original.plan.segmented_plan_id is not None and (reuse_complete_resources or resume_commit_pages):
+                    raise JobStateError("segmented jobs do not support resource reuse or page resume")
                 if resume_commit_pages and (not original.plan.page_resume_v2 or reuse_complete_resources or original.collection_batch_id is None):
                     raise JobStateError("no recorded public page checkpoint is available for this retry")
                 if reuse_complete_resources and original.plan.page_resume_v2:
@@ -402,6 +404,7 @@ class JobStore:
                     page_resume_v2=original.plan.page_resume_v2, issue_history=original.plan.issue_history,
                     pr_merge_history=original.plan.pr_merge_history,
                     resume_source_job_id=original.job_id if resume_commit_pages else None,
+                    segmented_plan_id=original.plan.segmented_plan_id,
                 )
                 record = self._new_record(plan, retry_of=original.job_id)
                 if self._path_for(record.job_id).exists():
@@ -735,14 +738,21 @@ class SerialJobRunner:
         stage_callback: Callable[[str], None],
     ) -> AnalysisResult:
         token = (self.credential_provider(record.plan)
-                 if self.credential_provider is not None and not record.plan.page_resume_v2 else None)
+                 if self.credential_provider is not None and not record.plan.page_resume_v2
+                 and record.plan.segmented_plan_id is None else None)
         try:
+            segmented_plan = None
+            if record.plan.segmented_plan_id is not None:
+                from .github_segmented_batch import load_saved_segmented_plan
+                request = record.plan.to_batch_config().request_for(record.plan.repositories[0], self.paths.raw_root)
+                segmented_plan = load_saved_segmented_plan(self.store.root.parent, record.plan.segmented_plan_id, request)
             return run_analysis(
                 record.plan,
                 paths=self.paths,
                 model_config=self.model_config,
                 cancel_check=cancel_check,
                 stage_callback=stage_callback,
+                **({"segmented_plan": segmented_plan} if segmented_plan is not None else {}),
                 **({"reuse_source_runs": resolve_retry_source_runs(self.store, record.plan, self.paths.raw_root)}
                    if record.plan.reuse_source_job_id is not None else {}),
                 **({"resume_source_runs": resolve_page_resume_runs(self.store, record.plan, self.paths.raw_root)}
@@ -1075,11 +1085,16 @@ def _record_from_payload(payload: Any) -> JobRecord:
         "max_pages",
     }
     platform_fields = {"platform", "instance_id", "instance_url"}
-    optional_fields = {"reuse_source_job_id", "page_resume_v2", "issue_history", "pr_merge_history", "resume_source_job_id"}
+    optional_fields = {"reuse_source_job_id", "page_resume_v2", "issue_history", "pr_merge_history", "resume_source_job_id", "segmented_plan_id"}
     if (not isinstance(request, Mapping) or not request_fields.issubset(request)
             or set(request) - request_fields - platform_fields - optional_fields
             or (set(request) & platform_fields and not platform_fields.issubset(request))):
         raise JobStoreError("job request is invalid")
+    segmented_plan_id = request.get("segmented_plan_id")
+    if "segmented_plan_id" in request and (
+        not isinstance(segmented_plan_id, str) or not re.fullmatch(r"[0-9a-f]{64}", segmented_plan_id)
+    ):
+        raise JobStoreError("job segmented plan ID is invalid")
     try:
         plan = preflight_analysis(
             request.get("repositories"),
@@ -1092,6 +1107,7 @@ def _record_from_payload(payload: Any) -> JobRecord:
             page_resume_v2=request.get("page_resume_v2", False), issue_history=request.get("issue_history", False),
             pr_merge_history=request.get("pr_merge_history", False),
             resume_source_job_id=request.get("resume_source_job_id"),
+            segmented_plan_id=segmented_plan_id,
         )
     except (TypeError, ValueError) as exc:
         raise JobStoreError("job request is invalid") from exc
@@ -1414,6 +1430,8 @@ def preview_retry_resource_reuse(store: JobStore, job_id: str, raw_root: Path) -
     )
 
     original = store.get(job_id)
+    if original.plan.segmented_plan_id is not None:
+        raise JobStateError("segmented jobs do not support resource reuse")
     plan = replace(original.plan, repositories=tuple(_retry_repositories(original)), reuse_source_job_id=job_id)
     sources = resolve_retry_source_runs(store, plan, raw_root)
     items = []

@@ -320,9 +320,12 @@ class ControlRuntime:
             if original.status not in RETRYABLE_JOB_STATUSES:
                 raise JobStateError("job is not retryable")
             _ensure_platform_backend(original.plan)
+            if original.plan.segmented_plan_id is not None and (reuse_complete_resources or resume_commit_pages):
+                raise JobStateError("segmented jobs do not support resource reuse or page resume")
             try:
                 self.platforms.check_plan(original.plan)
-                if not original.plan.page_resume_v2 and not self.credential_for_plan(original.plan):
+                if (not original.plan.page_resume_v2 and original.plan.segmented_plan_id is None
+                        and not self.credential_for_plan(original.plan)):
                     raise JobStateError("platform credential is not configured")
             except ValueError as exc:
                 raise JobStateError(str(exc)) from exc
@@ -922,7 +925,7 @@ def create_control_router(runtime: ControlRuntime) -> APIRouter:
 
 
 def _ensure_platform_backend(plan: AnalysisPlan) -> None:
-    if (plan.platform != "github" or plan.page_resume_v2) and data_access.get_backend() != "files":
+    if (plan.platform != "github" or plan.page_resume_v2 or plan.segmented_plan_id is not None) and data_access.get_backend() != "files":
         raise HTTPException(409, detail={"code": "unsupported_platform_backend", "message": "此 v2 分析与读取需要 files 后端；MySQL 暂未支持"})
 
 

@@ -8,7 +8,7 @@ from datetime import date
 import json
 from pathlib import Path
 import re
-from typing import Any
+from typing import Any, TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from project_health.ingestion.batch import (
@@ -19,6 +19,10 @@ from project_health.ingestion.batch import (
 from project_health.ingestion.collector import CollectionRequest
 from project_health.pipeline import run_batch_pipeline
 from project_health.platforms import DEFAULT_INSTANCES, DEFAULT_URLS, normalize_instance_url, normalize_platform_repository, validate_instance_id
+
+
+if TYPE_CHECKING:
+    from project_health.ingestion.github_segmented_run import SegmentedPlan
 
 
 _SAFE_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
@@ -49,6 +53,7 @@ class AnalysisPlan:
     issue_history: bool = False
     pr_merge_history: bool = False
     resume_source_job_id: str | None = None
+    segmented_plan_id: str | None = None
 
     def to_batch_config(self) -> BatchConfig:
         if self.platform != "github":
@@ -88,6 +93,8 @@ class AnalysisPlan:
             payload["page_resume_v2"] = True
         if self.resume_source_job_id is not None:
             payload["resume_source_job_id"] = self.resume_source_job_id
+        if self.segmented_plan_id is not None:
+            payload["segmented_plan_id"] = self.segmented_plan_id
         return payload
 
 
@@ -224,11 +231,19 @@ def preflight_analysis(
     issue_history: bool = False,
     pr_merge_history: bool = False,
     resume_source_job_id: str | None = None,
+    segmented_plan_id: str | None = None,
 ) -> AnalysisPlan:
     """Validate inputs without credentials, network access, or filesystem writes."""
 
     values = [repositories] if isinstance(repositories, str) else list(repositories)
     try:
+        if segmented_plan_id is not None:
+            if not isinstance(segmented_plan_id, str) or not re.fullmatch(r"[0-9a-f]{64}", segmented_plan_id):
+                raise AnalysisRequestError("segmented plan ID is invalid")
+            if (platform != "github" or len(values) != 1 or per_page != 100
+                    or max_pages > 10000 or page_resume_v2 or issue_history or pr_merge_history
+                    or reuse_source_job_id is not None or resume_source_job_id is not None):
+                raise AnalysisRequestError("segmented collection requires one public GitHub repository and cannot be combined with other modes")
         if type(pr_merge_history) is not bool:
             raise AnalysisRequestError("PR merge history mode must be a boolean")
         if pr_merge_history and (platform != "github" or page_resume_v2):
@@ -290,6 +305,7 @@ def preflight_analysis(
         platform=platform, instance_id=selected_id, instance_url=selected_url,
         reuse_source_job_id=reuse_source_job_id,
         page_resume_v2=page_resume_v2, issue_history=issue_history, pr_merge_history=pr_merge_history, resume_source_job_id=resume_source_job_id,
+        segmented_plan_id=segmented_plan_id,
     )
 
 
@@ -305,13 +321,40 @@ def run_analysis(
     resume_source_runs: Mapping[str, Path | None] | None = None,
     batch_created: Callable[[str], None] | None = None,
     run_registered: Callable[[str, str], None] | None = None,
+    segmented_plan: SegmentedPlan | None = None,
 ) -> AnalysisResult:
     """Collect and process one validated batch into dashboard-ready results."""
 
     selected_paths = paths or AnalysisPaths()
     _check_cancelled(cancel_check)
     _emit_stage(stage_callback, "collection")
-    if plan.page_resume_v2:
+    if plan.segmented_plan_id is not None:
+        from .github_segmented_batch import collect_github_segmented_batch, segmented_plan_id
+        from project_health.ingestion.github_segmented_run import SegmentedPlan
+        validated = preflight_analysis(
+            plan.repositories, plan.since.isoformat(), plan.until.isoformat(),
+            per_page=plan.per_page, max_pages=plan.max_pages, platform=plan.platform,
+            instance_id=plan.instance_id, instance_url=plan.instance_url,
+            reuse_source_job_id=plan.reuse_source_job_id, page_resume_v2=plan.page_resume_v2,
+            issue_history=plan.issue_history, pr_merge_history=plan.pr_merge_history,
+            resume_source_job_id=plan.resume_source_job_id, segmented_plan_id=plan.segmented_plan_id,
+        )
+        if (not isinstance(segmented_plan, SegmentedPlan) or token is not None
+                or reuse_source_runs is not None or resume_source_runs is not None
+                or batch_created is not None or run_registered is not None):
+            raise AnalysisRequestError("segmented collection requires anonymous access and a validated plan")
+        request = CollectionRequest(repo=validated.repositories[0], since=validated.since, until=validated.until,
+                                    per_page=validated.per_page, max_pages=validated.max_pages)
+        if (segmented_plan_id(segmented_plan) != plan.segmented_plan_id
+                or segmented_plan.identity.get("path") != request.repo
+                or segmented_plan.window_start != request.window_start.isoformat(timespec="seconds").replace("+00:00", "Z")
+                or segmented_plan.window_end_exclusive != request.window_end.isoformat(timespec="seconds").replace("+00:00", "Z")):
+            raise AnalysisRequestError("segmented plan does not match analysis request")
+        batch_dir = collect_github_segmented_batch(plan, segmented_plan, selected_paths.raw_root,
+                                                   cancel_check=cancel_check)
+    elif segmented_plan is not None:
+        raise AnalysisRequestError("segmented plan requires segmented collection mode")
+    elif plan.page_resume_v2:
         if token is not None or reuse_source_runs is not None:
             raise AnalysisRequestError("public page mode requires anonymous access")
         from .github_page_batch import collect_github_page_batch

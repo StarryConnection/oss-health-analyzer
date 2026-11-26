@@ -110,6 +110,7 @@ def build_parser() -> argparse.ArgumentParser:
     analyze.add_argument("--platform", choices=("github", "gitee", "gitlab"), default="github")
     analyze.add_argument("--instance-id", help="registered platform instance ID")
     analyze.add_argument("--pr-merge-history", action="store_true", help="collect public PRs by merge month")
+    analyze.add_argument("--segmented-commits-plan", type=Path, help="JSON plan for anonymous fixed-SHA Commit segments")
     analyze.add_argument("--issue-history", action="store_true", help="collect issue history for public GitHub repositories (additional page requests)")
     analyze.add_argument(
         "--dry-run",
@@ -329,6 +330,8 @@ def _doctor_command(args: argparse.Namespace) -> int:
 
 def _analyze_command(args: argparse.Namespace) -> int:
     if args.batch_id is not None:
+        if args.segmented_commits_plan is not None:
+            return _input_error("--batch-id cannot be combined with --segmented-commits-plan")
         if args.since or args.until or args.dry_run or args.enqueue or args.platform != "github" or args.instance_id or args.issue_history or args.pr_merge_history:
             return _input_error(
                 "--batch-id cannot be combined with --since, --until, --dry-run, or --enqueue"
@@ -359,6 +362,26 @@ def _analyze_command(args: argparse.Namespace) -> int:
 
     if args.dry_run and args.enqueue:
         return _input_error("--dry-run cannot be combined with --enqueue")
+    segmented_plan = None
+    if args.segmented_commits_plan is not None:
+        if (plan.platform != "github" or len(plan.repositories) != 1 or plan.per_page != 100
+                or plan.max_pages > 10000 or plan.issue_history or plan.pr_merge_history
+                or plan.page_resume_v2 or plan.reuse_source_job_id is not None
+                or plan.resume_source_job_id is not None):
+            return _input_error("segmented collection requires one public GitHub repository and cannot be combined with other modes")
+        try:
+            from .application.github_segmented_batch import segmented_plan_id
+            from .ingestion.collector import CollectionRequest
+            from .ingestion.github_segmented_run import load_segmented_plan
+            request = CollectionRequest(repo=plan.repositories[0], since=plan.since, until=plan.until,
+                                        per_page=plan.per_page, max_pages=plan.max_pages)
+            segmented_plan = load_segmented_plan(args.segmented_commits_plan, request)
+            plan = preflight_analysis(plan.repositories, args.since, args.until, per_page=plan.per_page,
+                                      max_pages=plan.max_pages, platform=plan.platform, instance_id=plan.instance_id,
+                                      instance_url=plan.instance_url, segmented_plan_id=segmented_plan_id(segmented_plan))
+        except (OSError, ValueError, TypeError, OverflowError):
+            return _input_error("segmented Commit plan could not be validated")
+
     if args.dry_run:
         _print_payload(
             {"status": "ready", "network_checked": False, "plan": plan.to_dict()},
@@ -366,12 +389,16 @@ def _analyze_command(args: argparse.Namespace) -> int:
         )
         return 0
     if args.enqueue:
-        return _enqueue_plan(plan, as_json=args.json)
+        return _enqueue_plan(plan, as_json=args.json, segmented_plan=segmented_plan)
 
-    load_dotenv(Path.cwd() / ".env", override=False)
+    if segmented_plan is None:
+        load_dotenv(Path.cwd() / ".env", override=False)
     try:
-        result = run_analysis(plan)
+        result = (run_analysis(plan, segmented_plan=segmented_plan) if segmented_plan is not None
+                  else run_analysis(plan))
     except (OSError, RuntimeError, ValueError) as exc:
+        if segmented_plan is not None:
+            return _runtime_error(RuntimeError("segmented Commit collection or processing failed"))
         return _runtime_error(exc)
     return _finish_result(result, as_json=args.json)
 
@@ -462,6 +489,8 @@ def _jobs_run_next_command(args: argparse.Namespace) -> int:
         cancel_check: Callable[[], bool],
         stage_callback: Callable[[str], None],
     ) -> AnalysisResult:
+        if record.plan.segmented_plan_id is not None:
+            return runner._execute_analysis(record, cancel_check, stage_callback)
         load_dotenv(Path.cwd() / ".env", override=False)
         from .application.platform_registry import PlatformRegistry
         PlatformRegistry(Path.cwd()).check_plan(record.plan)
@@ -476,7 +505,9 @@ def _jobs_run_next_command(args: argparse.Namespace) -> int:
         )
 
     try:
-        record = SerialJobRunner(JobStore(), executor=execute).run_next()
+        store = JobStore()
+        runner = SerialJobRunner(store, executor=execute)
+        record = runner.run_next()
     except RunnerBusyError as exc:
         return _runtime_error(exc)
     except JobStoreError as exc:
@@ -685,9 +716,18 @@ def _app_command(args: argparse.Namespace) -> int:
     return 0
 
 
-def _enqueue_plan(plan: AnalysisPlan, *, as_json: bool) -> int:
+def _enqueue_plan(plan: AnalysisPlan, *, as_json: bool, segmented_plan=None) -> int:
     try:
-        record = JobStore().create(plan)
+        store = JobStore()
+        if segmented_plan is not None:
+            from .application.github_segmented_batch import save_segmented_plan
+            try:
+                saved_id = save_segmented_plan(store.root.parent, segmented_plan)
+                if saved_id != plan.segmented_plan_id:
+                    raise ValueError("saved plan identity differs")
+            except (OSError, ValueError, TypeError, OverflowError):
+                return _input_error("segmented Commit plan could not be saved")
+        record = store.create(plan)
     except JobStoreError as exc:
         return _runtime_error(exc)
     _print_job_record(record, as_json=as_json)
