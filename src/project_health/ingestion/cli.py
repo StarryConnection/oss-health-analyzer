@@ -36,13 +36,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--max-pages",
         type=int,
         default=100,
-        help="maximum pages per resource (default: 100)",
+        help="maximum pages per resource; per segment in segmented mode (default: 100; segmented total limit: 10000)",
     )
     parser.add_argument("--public-commit-pages", action="store_true", help="enable experimental anonymous public commits page checkpoints")
     parser.add_argument("--pr-merge-history", action="store_true", help="collect public PRs by merge month (additional requests)")
     parser.add_argument("--issue-history", action="store_true", help="collect issue history for public GitHub repositories (additional page requests)")
     parser.add_argument("--page-resume-v2", action="store_true", help="verify and resume pages for all five public GitHub resources")
     parser.add_argument("--resume-commit-run", type=Path, help="explicit prior v4 checkpoint run")
+    parser.add_argument("--segmented-commits-plan", type=Path, help="JSON plan for anonymous fixed-SHA Commit segments")
     return parser
 
 
@@ -61,6 +62,33 @@ def main(argv: list[str] | None = None) -> int:
         )
     except ValueError as exc:
         parser.error(str(exc))
+
+    if args.segmented_commits_plan is not None:
+        if (args.public_commit_pages or args.pr_merge_history or args.issue_history
+                or args.page_resume_v2 or args.resume_commit_run is not None):
+            parser.error("--segmented-commits-plan cannot be combined with other collection modes")
+        if args.per_page != 100 or args.max_pages > 10000:
+            parser.error("segmented collection requires --per-page 100 and --max-pages at most 10000")
+        try:
+            from .github_segmented_run import collect_segmented_run, load_segmented_plan
+            plan = load_segmented_plan(args.segmented_commits_plan, request)
+        except Exception:
+            print("Collection failed: segmented Commit plan could not be validated", file=sys.stderr)
+            return 1
+        try:
+            client = GitHubClient(base_url="https://api.github.com", token=None)
+            run_dir = collect_segmented_run(client, request, plan)
+        except GitHubApiError as exc:
+            status = exc.status
+            suffix = f" (HTTP {status})" if type(status) is int and 100 <= status <= 599 else ""
+            print(f"Collection failed: segmented Commit GitHub request failed{suffix}", file=sys.stderr)
+            return 1
+        except Exception:
+            # Input paths, URLs, response bodies, and credentials are never echoed.
+            print("Collection failed: segmented Commit collection or publication could not be verified", file=sys.stderr)
+            return 1
+        print(f"Collection completed (partial: only Commits verified): {run_dir}")
+        return 0
 
     if args.pr_merge_history and args.public_commit_pages:
         parser.error("--pr-merge-history cannot be combined with --public-commit-pages")
