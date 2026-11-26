@@ -9,8 +9,8 @@
       <p v-if="!snapshot.repository_identity">旧版 GitHub v1 仅附路径与运行身份，没有完整远程 ID / v2 作者身份审计。本诊断按冻结的旧版来源规则解释，不替代真人参考或平台校准。</p>
       <p v-if="!snapshot.periods.length" role="status">当前范围没有月份；不补零，也不推断健康。</p>
       <div class="actions">
-        <button type="button" :disabled="!canSave" @click="save('csv')">导出活动诊断 CSV</button>
-        <button type="button" :disabled="!canSave" @click="save('html')">导出活动诊断 HTML</button>
+        <button type="button" class="secondary-button" :disabled="!canSave" @click="save('csv')">导出活动诊断 CSV</button>
+        <button type="button" class="secondary-button" :disabled="!canSave" @click="save('html')">导出活动诊断 HTML</button>
         <span role="status">{{ saveMessage }}</span>
       </div>
       <p v-if="snapshot.periods.length">表格可横向滚动。比值是相对冻结事件基期的显示近似值（无事件时相对滚动基期），规则采用精确比较；事件状态保留至恢复或证据失效，不表示每月新增事件。</p>
@@ -87,8 +87,6 @@ h2 { margin: 0; color: var(--navy); font-size: 16px; }
 table { border-collapse: collapse; width: 100%; min-width: 1040px; text-align: left; }
 th, td { padding: 9px; border-bottom: 1px solid var(--line, #dbe1e8); vertical-align: top; overflow-wrap: anywhere; }
 small { display: block; font-weight: normal; }
-summary, button { cursor: pointer; }
-button { padding: 7px 10px; }
-button:disabled { cursor: not-allowed; opacity: .5; }
+summary { cursor: pointer; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto; font-size: 11px; }
 </style>

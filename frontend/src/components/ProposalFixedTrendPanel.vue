@@ -27,10 +27,12 @@
         <div v-for="(entry, index) in form.historyRuns" :key="entry.id" class="grid">
           <label>历史运行 {{ index + 1 }}<select v-model="entry.selected"><option value="" disabled>请选择</option><option v-for="run in validRuns" :key="run.key" :value="run.key">{{ run.label }}</option></select></label>
           <label>历史开始月<input v-model="entry.start" type="month"></label><label>历史结束月<input v-model="entry.end" type="month"></label>
-          <button type="button" :disabled="form.historyRuns.length === 1" @click="form.historyRuns.splice(index, 1)">删除历史运行</button>
+          <button type="button" class="danger-button compact" :disabled="form.historyRuns.length === 1" @click="form.historyRuns.splice(index, 1)">删除历史运行</button>
         </div>
-        <button type="button" :disabled="form.historyRuns.length >= 20" @click="form.historyRuns.push(newHistoryRun())">添加历史运行</button>
-        <button type="button" :disabled="previewLoading" @click="previewHistory">{{ previewLoading ? '预览中…' : '预览历史基期' }}</button>
+        <div class="actions">
+          <button type="button" class="secondary-button compact" :disabled="form.historyRuns.length >= 20" @click="form.historyRuns.push(newHistoryRun())">添加历史运行</button>
+          <button type="button" class="secondary-button compact" :disabled="previewLoading" @click="previewHistory">{{ previewLoading ? '预览中…' : '预览历史基期' }}</button>
+        </div>
         <p v-if="previewError" role="alert">{{ previewError }}</p>
         <template v-if="historyBasis">
           <p role="status">已预览 {{ historyBasis.historical_basis.source_count }} 份运行、{{ historyBasis.historical_basis.sample_count }} 个月份样本。截止前已记录 {{ historyBasis.historical_basis.recorded_by_cutoff_count }} 份。</p>
@@ -72,38 +74,48 @@
           <p v-if="isReleaseTimingMetric(entry.metric)">{{ RELEASE_TIMING_HELP }}</p>
           <p v-if="isIssueCohortMetric(entry.metric)">{{ ISSUE_COHORT_HELP }}</p>
           <p v-else-if="isIssueMaintenanceMetric(entry.metric)">{{ ISSUE_MAINTENANCE_HELP }}</p>
-          <button type="button" :disabled="form.dimensions[dimension.key].length === 1" :aria-label="`删除 ${dimension.key} 的指标 ${index + 1}`" @click="removeMetric(dimension.key, index)">删除指标</button>
+          <button type="button" class="danger-button compact" :disabled="form.dimensions[dimension.key].length === 1" :aria-label="`删除 ${dimension.key} 的指标 ${index + 1}`" @click="removeMetric(dimension.key, index)">删除指标</button>
         </fieldset>
-        <button type="button" :disabled="form.dimensions[dimension.key].length >= METRICS.length" :aria-label="`为 ${dimension.key} 添加指标`" @click="addMetric(dimension.key)">添加指标</button>
+        <button type="button" class="secondary-button compact" :disabled="form.dimensions[dimension.key].length >= METRICS.length" :aria-label="`为 ${dimension.key} 添加指标`" @click="addMetric(dimension.key)">添加指标</button>
       </fieldset>
       <p v-if="form.basisMode === 'history' && !historyBasis">预览当前历史基期后即可计算趋势。</p>
-      <div class="actions"><button type="submit" :disabled="loading || !validRuns.length || (form.basisMode === 'history' && !historyBasis)">{{ loading ? '计算中…' : '计算固定基期趋势' }}</button><button v-if="loading" type="button" @click="cancel">取消</button></div>
+      <div class="actions"><button type="submit" class="primary-button" :disabled="loading || !validRuns.length || (form.basisMode === 'history' && !historyBasis)">{{ loading ? '计算中…' : '计算固定基期趋势' }}</button><button v-if="loading" type="button" class="secondary-button" @click="cancel">取消</button></div>
     </form>
     <p v-if="!validRuns.length" role="status">资料库暂无可选择的运行。</p>
     <p v-if="status" role="status">{{ status }}</p><p v-if="error" role="alert">{{ error }}</p>
     <section aria-labelledby="trend-history-title">
       <h3 id="trend-history-title">已保存的趋势结果</h3>
-      <button type="button" :disabled="!workspaceValid || historyLoading" @click="loadHistory">{{ historyLoading ? '读取中…' : '刷新历史结果' }}</button>
+      <div class="actions">
+        <button type="button" class="secondary-button compact" :disabled="!workspaceValid || historyLoading" @click="loadHistory">{{ historyLoading ? '读取中…' : '刷新历史结果' }}</button>
+      </div>
       <label>按快照编号打开<input v-model.trim="snapshotIdInput" maxlength="32" placeholder="32 位小写十六进制编号"></label>
-      <button type="button" :disabled="!workspaceValid || !/^[a-f0-9]{32}$/.test(snapshotIdInput)" @click="openSnapshot(snapshotIdInput)">按编号打开</button>
+      <div class="actions">
+        <button type="button" class="secondary-button compact" :disabled="!workspaceValid || !/^[a-f0-9]{32}$/.test(snapshotIdInput)" @click="openSnapshot(snapshotIdInput)">按编号打开</button>
+      </div>
       <p>迁移前请先在目标工作区恢复对应的来源资料。</p>
       <label>选择趋势快照 JSON 文件<input ref="transferInput" type="file" accept=".json,application/json" :disabled="!workspaceValid || transferBusy" @change="selectTransferFile"></label>
-      <button type="button" :disabled="!workspaceValid || !transferFile || transferBusy" @click="importSnapshot">{{ transferBusy ? '处理中…' : '导入趋势快照' }}</button>
+      <div class="actions">
+        <button type="button" class="secondary-button compact" :disabled="!workspaceValid || !transferFile || transferBusy" @click="importSnapshot">{{ transferBusy ? '处理中…' : '导入趋势快照' }}</button>
+      </div>
       <p v-if="transferMessage" role="status">{{ transferMessage }}</p>
       <p v-if="historyMessage" role="status">{{ historyMessage }}</p>
-      <ul v-if="history.length"><li v-for="item in history" :key="item.snapshot_id">{{ item.created_at }} · {{ item.mode === 'single' ? '单项目' : '多项目' }} · {{ item.snapshot_id }} <button type="button" @click="openSnapshot(item.snapshot_id)">打开</button></li></ul>
+      <ul v-if="history.length"><li v-for="item in history" :key="item.snapshot_id">{{ item.created_at }} · {{ item.mode === 'single' ? '单项目' : '多项目' }} · {{ item.snapshot_id }} <button type="button" class="text-button" @click="openSnapshot(item.snapshot_id)">打开</button></li></ul>
     </section>
     <div v-if="results.length" class="results">
       <p v-if="snapshot" role="status">历史快照 {{ snapshot.snapshot_id }} · {{ snapshot.created_at }}。{{ snapshot.verification === 'verified' ? '本次检查时，当前来源摘要及该请求的重算结果与保存结果一致；基期声明未认证。' : '来源或计算规则已变化，或来源不可用；显示的是原保存结果，不能核验当前来源。' }}</p>
       <p v-else>当前表单计算结果，尚未保存为历史快照。</p>
-      <button v-if="!snapshot" type="button" :disabled="snapshotBusy || !workspaceValid" @click="saveSnapshot">{{ snapshotBusy ? '保存中…' : '保存结果到当前工作区' }}</button>
-      <button v-if="snapshot" type="button" :disabled="!workspaceValid || transferBusy" @click="downloadSnapshot">备份快照 JSON</button>
+      <div class="actions">
+        <button v-if="!snapshot" type="button" class="primary-button" :disabled="snapshotBusy || !workspaceValid" @click="saveSnapshot">{{ snapshotBusy ? '保存中…' : '保存结果到当前工作区' }}</button>
+        <button v-if="snapshot" type="button" class="secondary-button" :disabled="!workspaceValid || transferBusy" @click="downloadSnapshot">备份快照 JSON</button>
+      </div>
       <p v-if="snapshotMessage" role="status">{{ snapshotMessage }}</p>
       <p v-if="results.length > 1">各项目使用同一组基期与参数。</p>
       <p>缺失值或月份之间不可比较时折线断开；断点两侧保留数据点。</p>
       <div v-if="results.some(item => item.months.some(row => row.score !== null))" ref="chartRoot" class="chart" role="img" aria-label="各项目固定基期逐月综合分趋势图，缺失及不可比较处断线"></div>
       <p v-else role="status">没有可绘制的综合分；不可用值不按零显示。</p>
-      <button type="button" :disabled="saving || snapshot?.verification === 'source_changed_or_unavailable'" @click="saveTrend">{{ saving ? '正在保存…' : '保存离线 HTML' }}</button>
+      <div class="actions">
+        <button type="button" class="secondary-button" :disabled="saving || snapshot?.verification === 'source_changed_or_unavailable'" @click="saveTrend">{{ saving ? '正在保存…' : '保存离线 HTML' }}</button>
+      </div>
       <p v-if="snapshot?.verification === 'source_changed_or_unavailable'">当前来源或重算结果无法核验，暂不能导出离线 HTML，以免报告遗漏这一状态。</p>
       <p v-if="saveMessage" role="status">{{ saveMessage }}</p>
       <div v-for="(result, resultIndex) in results" :key="resultIndex">

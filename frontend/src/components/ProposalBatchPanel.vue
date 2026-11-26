@@ -33,23 +33,23 @@
           <p v-if="isReleaseTimingMetric(entry.metric)">{{ RELEASE_TIMING_HELP }}</p>
           <p v-if="isIssueCohortMetric(entry.metric)">{{ ISSUE_COHORT_HELP }}</p>
           <p v-else-if="isIssueMaintenanceMetric(entry.metric)">{{ ISSUE_MAINTENANCE_HELP }}</p>
-          <button type="button" :disabled="form.dimensions[dimension.key].length === 1" :aria-label="`删除 ${dimension.key} 的指标 ${index + 1}`" @click="removeMetric(dimension.key, index)">删除指标</button>
+          <button type="button" class="danger-button compact" :disabled="form.dimensions[dimension.key].length === 1" :aria-label="`删除 ${dimension.key} 的指标 ${index + 1}`" @click="removeMetric(dimension.key, index)">删除指标</button>
         </fieldset>
-        <button type="button" :disabled="form.dimensions[dimension.key].length >= METRICS.length" :aria-label="`为 ${dimension.key} 添加指标`" @click="addMetric(dimension.key)">添加指标</button>
+        <button type="button" class="secondary-button compact" :disabled="form.dimensions[dimension.key].length >= METRICS.length" :aria-label="`为 ${dimension.key} 添加指标`" @click="addMetric(dimension.key)">添加指标</button>
       </fieldset>
-      <div class="actions"><button type="submit" :disabled="!!pending || !validRuns.length">{{ pending === 'calculate' ? "计算中…" : "计算探索批次" }}</button><button v-if="pending === 'calculate'" type="button" @click="cancel">取消</button></div>
+      <div class="actions"><button type="submit" class="primary-button" :disabled="!!pending || !validRuns.length">{{ pending === 'calculate' ? "计算中…" : "计算探索批次" }}</button><button v-if="pending === 'calculate'" type="button" class="secondary-button" @click="cancel">取消</button></div>
     </form>
     <section v-if="workspaceReady" class="batch-history" aria-labelledby="proposal-batch-history">
       <h3 id="proposal-batch-history">已保存的月度评分</h3>
       <form class="actions" @submit.prevent="loadSavedBatches">
         <label>查询月份<input v-model="historyMonth" type="month" required></label>
-        <button type="submit" :disabled="historyBusy || !!pending || !historyMonth">{{ historyBusy ? '查询中…' : '查询已保存批次' }}</button>
+        <button type="submit" class="secondary-button" :disabled="historyBusy || !!pending || !historyMonth">{{ historyBusy ? '查询中…' : '查询已保存批次' }}</button>
       </form>
       <p v-if="historyMessage" role="status">{{ historyMessage }}</p>
       <ul v-if="savedBatches.length">
         <li v-for="item in savedBatches" :key="item.snapshot_id">
           <span>{{ item.batch_id }} · {{ item.period }} · {{ item.created_at }}</span>
-          <button type="button" :disabled="!!pending || historyBusy" @click="openSavedBatch(item)">打开批次</button>
+          <button type="button" class="text-button" :disabled="!!pending || historyBusy" @click="openSavedBatch(item)">打开批次</button>
         </li>
       </ul>
     </section>
@@ -57,7 +57,7 @@
     <p v-if="status" role="status">{{ status }}</p>
     <div v-if="result" class="results">
       <div class="actions">
-        <button v-if="result.evaluationDigest" type="button" :disabled="!!pending" @click="saveCurrentBatch">{{ pending === 'save' ? '正在保存…' : result.snapshotId ? '重试数据库写入' : '保存本月评分' }}</button>
+        <button v-if="result.evaluationDigest" type="button" class="primary-button" :disabled="!!pending" @click="saveCurrentBatch">{{ pending === 'save' ? '正在保存…' : result.snapshotId ? '重试数据库写入' : '保存本月评分' }}</button>
         <span v-if="result.snapshotId">已保存批次 {{ result.snapshotId }}</span>
       </div>
       <p v-if="result.verification === 'source_changed_or_unavailable'" role="status">以下为保存时的评分。当前来源已变化或无法核对。</p>

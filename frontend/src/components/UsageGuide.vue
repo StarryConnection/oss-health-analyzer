@@ -8,7 +8,7 @@
           包含桌面端与源码启动方式、五维健康度与常规看板操作指引、指标统计口径说明及常见问题解答。
         </p>
       </div>
-      <button class="return-button" type="button" @click="emit('show-dashboard')">
+      <button class="secondary-button return-button" type="button" @click="emit('show-dashboard')">
         返回看板
         <span aria-hidden="true">→</span>
       </button>
@@ -336,28 +336,15 @@ function handleTabKeydown(event, currentIndex) {
 }
 
 .return-button {
-  display: inline-flex;
   flex: 0 0 auto;
-  align-items: center;
-  gap: 12px;
-  min-height: 42px;
-  padding: 0 16px;
-  border: 1px solid rgba(0, 120, 212, 0.28);
-  border-radius: 11px;
-  background: rgba(0, 120, 212, 0.08);
-  color: var(--blue);
-  font-size: 12px;
-  font-weight: 800;
-  transition: background-color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard);
-}
-
-.return-button:hover {
-  transform: translateY(-1px);
-  background: rgba(0, 120, 212, 0.14);
+  min-height: 38px;
+  padding: 0 15px;
+  gap: 8px;
 }
 
 .return-button span {
-  font-size: 17px;
+  font-size: 15px;
+  line-height: 1;
 }
 
 .guide-layout {
@@ -372,14 +359,14 @@ function handleTabKeydown(event, currentIndex) {
 .guide-content {
   min-width: 0;
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: 12px;
   background: var(--panel);
   box-shadow: var(--shadow);
 }
 
 .guide-nav {
   display: grid;
-  gap: 5px;
+  gap: 4px;
   padding: 10px;
 }
 
@@ -388,27 +375,32 @@ function handleTabKeydown(event, currentIndex) {
   grid-template-columns: 26px minmax(0, 1fr) 16px;
   align-items: center;
   gap: 8px;
-  min-height: 48px;
+  min-height: 44px;
   padding: 8px 10px;
   border: 1px solid transparent;
-  border-radius: 11px;
+  border-radius: 8px;
   background: transparent;
   color: var(--muted);
   text-align: left;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
 }
 
 .guide-tab:hover {
-  background: var(--surface);
+  background: var(--surface-subtle);
   color: var(--ink);
 }
 
 .guide-tab.active {
-  border-color: rgba(0, 120, 212, 0.18);
-  background: rgba(0, 120, 212, 0.1);
-  color: var(--blue);
+  border-color: rgba(43, 87, 167, 0.2);
+  background: rgba(43, 87, 167, 0.1);
+  color: var(--primary);
+}
+
+:global(:root[data-theme="dark"] .guide-tab.active) {
+  border-color: rgba(110, 163, 240, 0.26);
+  background: rgba(110, 163, 240, 0.14);
 }
 
 .guide-tab:focus-visible,

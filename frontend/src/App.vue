@@ -1,8 +1,18 @@
 <template>
   <div class="app-layout" :data-theme="activeTheme">
-    <aside class="app-sidebar" :class="{ open: sidebarOpen }" aria-label="主导航">
+    <aside
+      class="app-sidebar"
+      :class="{ open: sidebarOpen, 'is-compact': sidebarCompact, 'is-resizing': sidebarResizing }"
+      :style="sidebarStyle"
+      aria-label="主导航"
+    >
       <div class="sidebar-brand">
-        <div class="brand-mark" aria-hidden="true">OH</div>
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 13h4l2.5-6 4 11 3-7H21" />
+            <circle cx="19" cy="11" r="1.4" fill="currentColor" stroke="none" />
+          </svg>
+        </div>
         <div class="brand-text">
           <h1>开源健康度</h1>
           <p>活跃度与趋势评估</p>
@@ -23,55 +33,97 @@
           type="button"
           :class="{ active: activeView === 'dashboard' }"
           :aria-current="activeView === 'dashboard' ? 'page' : undefined"
+          :title="sidebarCompact ? '数据看板' : undefined"
           @click="setActiveView('dashboard')"
         >
-          <span class="nav-icon" aria-hidden="true">◫</span>
-          <span>数据看板</span>
+          <span class="nav-icon-badge tone-blue" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="8" height="8" rx="2" />
+              <rect x="13" y="3" width="8" height="5" rx="1.5" />
+              <rect x="13" y="10" width="8" height="11" rx="2" />
+              <rect x="3" y="13" width="8" height="8" rx="2" />
+            </svg>
+          </span>
+          <span class="nav-label">数据看板</span>
         </button>
         <button
           type="button"
           :class="{ active: activeView === 'proposal' }"
           :aria-current="activeView === 'proposal' ? 'page' : undefined"
+          :title="sidebarCompact ? '五维评估' : undefined"
           @click="setActiveView('proposal')"
         >
-          <span class="nav-icon" aria-hidden="true">◈</span>
-          <span>五维评估</span>
+          <span class="nav-icon-badge tone-violet" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="12 2.5 21 9 17.5 20 6.5 20 3 9 12 2.5" />
+              <circle cx="12" cy="12" r="2.5" />
+            </svg>
+          </span>
+          <span class="nav-label">五维评估</span>
         </button>
         <button
           type="button"
           :class="{ active: activeView === 'comparison' }"
           :aria-current="activeView === 'comparison' ? 'page' : undefined"
+          :title="sidebarCompact ? '运行对比' : undefined"
           @click="setActiveView('comparison')"
         >
-          <span class="nav-icon" aria-hidden="true">⇄</span>
-          <span>运行对比</span>
+          <span class="nav-icon-badge tone-teal" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M16 3l4 4-4 4" />
+              <path d="M4 7h16" />
+              <path d="M8 21l-4-4 4-4" />
+              <path d="M20 17H4" />
+            </svg>
+          </span>
+          <span class="nav-label">运行对比</span>
         </button>
         <button
           type="button"
           :class="{ active: activeView === 'analysis' }"
           :aria-current="activeView === 'analysis' ? 'page' : undefined"
+          :title="sidebarCompact ? '新增分析' : undefined"
           @click="setActiveView('analysis')"
         >
-          <span class="nav-icon" aria-hidden="true">＋</span>
-          <span>新增分析</span>
+          <span class="nav-icon-badge tone-emerald" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 8v8" />
+              <path d="M8 12h8" />
+            </svg>
+          </span>
+          <span class="nav-label">新增分析</span>
         </button>
         <button
           type="button"
           :class="{ active: activeView === 'workspace' }"
           :aria-current="activeView === 'workspace' ? 'page' : undefined"
+          :title="sidebarCompact ? '工作台' : undefined"
           @click="setActiveView('workspace')"
         >
-          <span class="nav-icon" aria-hidden="true">▤</span>
-          <span>工作台</span>
+          <span class="nav-icon-badge tone-amber" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3l9 4.5-9 4.5-9-4.5L12 3z" />
+              <path d="M3 12l9 4.5 9-4.5" />
+              <path d="M3 16.5L12 21l9-4.5" />
+            </svg>
+          </span>
+          <span class="nav-label">工作台</span>
         </button>
         <button
           type="button"
           :class="{ active: activeView === 'guide' }"
           :aria-current="activeView === 'guide' ? 'page' : undefined"
+          :title="sidebarCompact ? '使用说明' : undefined"
           @click="setActiveView('guide')"
         >
-          <span class="nav-icon" aria-hidden="true">?</span>
-          <span>使用说明</span>
+          <span class="nav-icon-badge tone-indigo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H11v17H4.5A2.5 2.5 0 0 0 2 22V5.5z" />
+              <path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H13v17h6.5a2.5 2.5 0 0 1 2.5 2.5V5.5z" />
+            </svg>
+          </span>
+          <span class="nav-label">使用说明</span>
         </button>
       </nav>
 
@@ -80,7 +132,7 @@
           <strong>{{ activeViewInfo.title }}</strong>
           <small>{{ activeViewInfo.detail }}</small>
         </div>
-        <div class="theme-segmented" role="group" aria-label="界面主题">
+        <div v-if="!sidebarCompact" class="theme-segmented" role="group" aria-label="界面主题">
           <button
             v-for="opt in themeOptions"
             :key="opt.value"
@@ -92,7 +144,29 @@
             {{ opt.shortLabel }}
           </button>
         </div>
+        <button
+          v-else
+          class="theme-compact-btn"
+          type="button"
+          :title="`切换界面主题（当前：${currentThemeOption.label}）`"
+          :aria-label="`切换界面主题（当前：${currentThemeOption.label}）`"
+          @click="cycleTheme"
+        >
+          {{ currentThemeOption.shortLabel }}
+        </button>
       </div>
+
+      <div
+        class="sidebar-resizer"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="拖动调整左侧导航栏宽度，双击切换仅图标模式"
+        :aria-valuenow="sidebarWidth"
+        :aria-valuemin="SIDEBAR_MIN_WIDTH"
+        :aria-valuemax="SIDEBAR_MAX_WIDTH"
+        @pointerdown="startSidebarResize"
+        @dblclick="toggleSidebarCompact"
+      />
     </aside>
 
     <div class="app-main-wrap">
@@ -359,14 +433,14 @@
                   subtitle="总分与活跃度、协作度、响应度变化"
                   :option="healthChartOption"
                   :empty="!currentHealth || !periodRows.length"
-                  height="340px"
+                  height="380px"
                 />
                 <ChartPanel
                   title="开发活动总量"
                   :subtitle="`Commit、Issue、${pullRequestLabel} 与 Release 数量`"
                   :option="activityChartOption"
                   :empty="!periodRows.length"
-                  height="340px"
+                  height="380px"
                 />
               </section>
 
@@ -376,14 +450,14 @@
                   :subtitle="`活跃贡献者、${pullRequestLabel} 处理量与合并率`"
                   :option="collaborationChartOption"
                   :empty="!periodRows.length"
-                  height="310px"
+                  height="350px"
                 />
                 <ChartPanel
                   title="响应时长"
                   :subtitle="`Issue 关闭与 ${pullRequestLabel} 合并中位数（天）`"
                   :option="responsivenessChartOption"
                   :empty="!periodRows.length"
-                  height="310px"
+                  height="350px"
                 />
               </section>
 
@@ -888,7 +962,19 @@ const themePreference = ref("system");
 const activeView = ref(readViewFromHash());
 const dashboardTab = ref("overview");
 const proposalTab = ref("batch");
+const SIDEBAR_WIDTH_STORAGE_KEY = "project-health-sidebar-width";
+const SIDEBAR_MIN_WIDTH = 68;
+const SIDEBAR_MAX_WIDTH = 300;
+const SIDEBAR_DEFAULT_WIDTH = 224;
+const SIDEBAR_COMPACT_THRESHOLD = 116;
 const sidebarOpen = ref(false);
+const sidebarWidth = ref(SIDEBAR_DEFAULT_WIDTH);
+const sidebarResizing = ref(false);
+const sidebarCompact = computed(() => sidebarWidth.value <= SIDEBAR_COMPACT_THRESHOLD);
+const sidebarStyle = computed(() => ({
+  width: `${sidebarWidth.value}px`,
+  flexBasis: `${sidebarWidth.value}px`
+}));
 const workspacePreferenceTab = ref("tasks");
 const workspacePreferenceSearch = ref("");
 const viewPreferenceWorkspaceId = ref("");
@@ -1142,6 +1228,95 @@ const themeOptions = [
   { value: "dark", label: "深色模式", shortLabel: "深色" },
   { value: "system", label: "跟随系统", shortLabel: "自动" }
 ];
+const currentThemeOption = computed(
+  () => themeOptions.find((opt) => opt.value === themePreference.value) || themeOptions[2]
+);
+function cycleTheme() {
+  const index = themeOptions.findIndex((opt) => opt.value === themePreference.value);
+  themePreference.value = themeOptions[(index + 1) % themeOptions.length].value;
+}
+function clampSidebarWidth(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) {
+    return SIDEBAR_DEFAULT_WIDTH;
+  }
+  return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(num)));
+}
+function readSidebarWidth() {
+  if (typeof window === "undefined") {
+    return SIDEBAR_DEFAULT_WIDTH;
+  }
+  try {
+    const raw = window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY);
+    return raw === null ? SIDEBAR_DEFAULT_WIDTH : clampSidebarWidth(raw);
+  } catch {
+    return SIDEBAR_DEFAULT_WIDTH;
+  }
+}
+function persistSidebarWidth(value) {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    window.localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(clampSidebarWidth(value)));
+  } catch {
+    // Local storage may be unavailable in private browsing.
+  }
+}
+let sidebarResizeStartX = 0;
+let sidebarResizeStartWidth = SIDEBAR_DEFAULT_WIDTH;
+let sidebarResizeRaf = 0;
+function scheduleChartResize() {
+  if (typeof window === "undefined" || sidebarResizeRaf) {
+    return;
+  }
+  sidebarResizeRaf = window.requestAnimationFrame(() => {
+    sidebarResizeRaf = 0;
+    window.dispatchEvent(new Event("resize"));
+  });
+}
+function handleSidebarResizeMove(event) {
+  if (!sidebarResizing.value) {
+    return;
+  }
+  const nextWidth = clampSidebarWidth(sidebarResizeStartWidth + (event.clientX - sidebarResizeStartX));
+  if (nextWidth !== sidebarWidth.value) {
+    sidebarWidth.value = nextWidth;
+    scheduleChartResize();
+  }
+}
+function stopSidebarResize() {
+  if (!sidebarResizing.value) {
+    return;
+  }
+  sidebarResizing.value = false;
+  persistSidebarWidth(sidebarWidth.value);
+  scheduleChartResize();
+  if (typeof window !== "undefined") {
+    window.removeEventListener("pointermove", handleSidebarResizeMove);
+    window.removeEventListener("pointerup", stopSidebarResize);
+    window.removeEventListener("pointercancel", stopSidebarResize);
+  }
+}
+function startSidebarResize(event) {
+  if (typeof window === "undefined" || window.innerWidth <= 900) {
+    return;
+  }
+  event.preventDefault();
+  sidebarResizing.value = true;
+  sidebarResizeStartX = event.clientX;
+  sidebarResizeStartWidth = sidebarWidth.value;
+  window.addEventListener("pointermove", handleSidebarResizeMove);
+  window.addEventListener("pointerup", stopSidebarResize);
+  window.addEventListener("pointercancel", stopSidebarResize);
+}
+function toggleSidebarCompact() {
+  sidebarWidth.value = sidebarCompact.value ? SIDEBAR_DEFAULT_WIDTH : SIDEBAR_MIN_WIDTH;
+  persistSidebarWidth(sidebarWidth.value);
+  if (typeof window !== "undefined") {
+    window.setTimeout(scheduleChartResize, 130);
+  }
+}
 const runOptions = computed(() =>
   runs.value.map((run) => ({
     value: runKey(run),
@@ -1237,35 +1412,39 @@ const periodRangeLabel = computed(() => {
 const chartPalette = computed(() => {
   if (activeTheme.value === "dark") {
     return {
-      primary: "#60a5fa",
-      navy: "#93c5fd",
-      teal: "#2dd4bf",
-      blue: "#38bdf8",
-      slate: "#94a3b8",
-      amber: "#f59e0b",
-      violet: "#a78bfa",
-      axis: "#94a3b8",
-      line: "#334155",
-      split: "#1e293b",
-      tooltip: "#0f172a",
-      legend: "#cbd5e1",
-      colors: ["#60a5fa", "#2dd4bf", "#94a3b8", "#f59e0b"]
+      card: "#1e2636",
+      primary: "#6ea3f0",
+      navy: "#dce3ee",
+      teal: "#45c4b4",
+      blue: "#4ea8f5",
+      slate: "#8d9bb0",
+      amber: "#df9f46",
+      violet: "#9e84eb",
+      axis: "#8d9bb0",
+      line: "#36445d",
+      split: "#283347",
+      tooltip: "#141923",
+      tooltipText: "#dce3ee",
+      legend: "#b7c3d6",
+      colors: ["#6ea3f0", "#45c4b4", "#8d9bb0", "#df9f46"]
     };
   }
   return {
-    primary: "#1e40af",
-    navy: "#0f172a",
-    teal: "#0f766e",
-    blue: "#2563eb",
-    slate: "#64748b",
-    amber: "#b45309",
-    violet: "#6d28d9",
-    axis: "#64748b",
-    line: "#cbd5e1",
-    split: "#f1f5f9",
-    tooltip: "#0f172a",
-    legend: "#475569",
-    colors: ["#1e40af", "#0f766e", "#64748b", "#b45309"]
+    card: "#f7f8fa",
+    primary: "#2b57a7",
+    navy: "#243144",
+    teal: "#177b72",
+    blue: "#3468c4",
+    slate: "#5e6d82",
+    amber: "#a86416",
+    violet: "#6842b8",
+    axis: "#5e6d82",
+    line: "#c7d0de",
+    split: "#e3e8f0",
+    tooltip: "#243144",
+    tooltipText: "#f7f8fa",
+    legend: "#435166",
+    colors: ["#2b57a7", "#177b72", "#5e6d82", "#a86416"]
   };
 });
 
@@ -1384,16 +1563,20 @@ const healthChartOption = computed(() => {
   const rows = periodRows.value;
   const palette = chartPalette.value;
   const series = [
-    lineSeries("baseline-v1 总分", rows.map((row) => row.health?.score ?? null), palette.navy, 3),
-    lineSeries("活跃度", rows.map((row) => row.health?.components?.activity ?? null), palette.teal),
-    lineSeries("协作度", rows.map((row) => row.health?.components?.collaboration ?? null), palette.blue),
-    lineSeries("响应度", rows.map((row) => row.health?.components?.responsiveness ?? null), palette.amber)
+    lineSeries("baseline-v1 总分", rows.map((row) => row.health?.score ?? null), palette.navy, 2.8, {
+      areaStyle: {
+        color: activeTheme.value === "dark" ? "rgba(220, 227, 238, 0.08)" : "rgba(36, 49, 68, 0.06)"
+      }
+    }),
+    lineSeries("活跃度", rows.map((row) => row.health?.components?.activity ?? null), palette.teal, 2.2),
+    lineSeries("协作度", rows.map((row) => row.health?.components?.collaboration ?? null), palette.blue, 2.2),
+    lineSeries("响应度", rows.map((row) => row.health?.components?.responsiveness ?? null), palette.amber, 2.2)
   ];
   if (currentCalibratedHealth.value) {
     series.splice(
       1,
       0,
-      lineSeries("calibrated-v1 总分", rows.map((row) => row.calibratedHealth?.score ?? null), palette.violet, 2)
+      lineSeries("calibrated-v1 总分", rows.map((row) => row.calibratedHealth?.score ?? null), palette.violet, 2.4)
     );
   }
   return baseChartOption({
@@ -1401,7 +1584,8 @@ const healthChartOption = computed(() => {
       min: 0,
       max: 100,
       interval: 20,
-      axisLabel: { color: palette.axis }
+      axisLabel: { color: palette.axis },
+      splitLine: { lineStyle: { color: palette.split } }
     },
     series
   });
@@ -1412,6 +1596,11 @@ const activityChartOption = computed(() => {
   const palette = chartPalette.value;
   const pullRequest = pullRequestLabel.value;
   return baseChartOption({
+    yAxis: {
+      type: "value",
+      axisLabel: { color: palette.axis },
+      splitLine: { lineStyle: { color: palette.split } }
+    },
     series: [
       barSeries("Commit", rows.map((row) => row.commit_count), palette.primary),
       barSeries("新建 Issue", rows.map((row) => row.issue_opened_count), palette.teal),
@@ -1439,6 +1628,7 @@ const collaborationChartOption = computed(() => {
         name: "合并率",
         min: 0,
         max: 100,
+        nameTextStyle: { color: palette.axis },
         axisLabel: { color: palette.axis, formatter: "{value}%" },
         splitLine: { show: false }
       }
@@ -1455,8 +1645,9 @@ const collaborationChartOption = computed(() => {
         connectNulls: false,
         symbol: "circle",
         symbolSize: 7,
-        itemStyle: { color: palette.amber },
-        lineStyle: { width: 2, color: palette.amber },
+        itemStyle: { color: palette.amber, borderColor: palette.card, borderWidth: 1.5 },
+        lineStyle: { width: 2.5, color: palette.amber },
+        emphasis: { focus: "series" },
         data: rows.map((row) => (row.pr_merge_rate === null || row.pr_merge_rate === undefined ? null : row.pr_merge_rate * 100))
       }
     ]
@@ -2383,12 +2574,13 @@ function baseChartOption({ yAxis = {}, series = [] }) {
     animationEasing: "cubicOut",
     animationEasingUpdate: "cubicOut",
     color: palette.colors,
-    grid: { left: 45, right: 24, top: 36, bottom: 42, containLabel: true },
+    grid: { left: 48, right: 26, top: 38, bottom: 44, containLabel: true },
     tooltip: {
       trigger: "axis",
       backgroundColor: palette.tooltip,
-      borderWidth: 0,
-      textStyle: { color: "#fff" },
+      borderWidth: 1,
+      borderColor: palette.line,
+      textStyle: { color: palette.tooltipText },
       valueFormatter: (value) => (value === null || value === undefined ? "暂无数据" : value)
     },
     legend: {
@@ -2396,6 +2588,7 @@ function baseChartOption({ yAxis = {}, series = [] }) {
       icon: "roundRect",
       itemWidth: 12,
       itemHeight: 8,
+      itemGap: 16,
       textStyle: { color: palette.legend, fontSize: 12 }
     },
     xAxis: {
@@ -2404,23 +2597,26 @@ function baseChartOption({ yAxis = {}, series = [] }) {
       data: chartPeriods.value,
       axisLine: { lineStyle: { color: palette.line } },
       axisTick: { show: false },
-      axisLabel: { color: palette.axis, interval: "auto" }
+      axisLabel: { color: palette.axis, interval: "auto", margin: 12 }
     },
     yAxis,
     series
   };
 }
 
-function lineSeries(name, data, color, width = 2) {
+function lineSeries(name, data, color, width = 2.5, extra = {}) {
+  const palette = chartPalette.value;
   return {
     name,
     type: "line",
     smooth: true,
     connectNulls: false,
     symbol: "circle",
-    symbolSize: 6,
-    itemStyle: { color },
+    symbolSize: 7,
+    itemStyle: { color, borderColor: palette.card, borderWidth: 1.5 },
     lineStyle: { color, width },
+    emphasis: { focus: "series", scale: 1.15 },
+    ...extra,
     data
   };
 }
@@ -2429,8 +2625,11 @@ function barSeries(name, data, color) {
   return {
     name,
     type: "bar",
-    barMaxWidth: 16,
-    itemStyle: { color, borderRadius: [4, 4, 0, 0] },
+    barMaxWidth: 26,
+    barGap: "22%",
+    barCategoryGap: "34%",
+    itemStyle: { color, borderRadius: [5, 5, 0, 0] },
+    emphasis: { focus: "series" },
     data
   };
 }
@@ -3074,6 +3273,7 @@ function retryHiveReports() {
 
 onMounted(() => {
   themePreference.value = readThemePreference();
+  sidebarWidth.value = readSidebarWidth();
   refreshPywebviewAvailability();
   window.addEventListener("pywebviewready", refreshPywebviewAvailability);
   if (typeof window !== "undefined" && window.matchMedia) {
@@ -3101,6 +3301,11 @@ onBeforeUnmount(() => {
   candidateHealthAbortController?.abort();
   candidateHealthAbortController = null;
   candidateHealthGeneration += 1;
+  stopSidebarResize();
+  if (typeof window !== "undefined" && sidebarResizeRaf) {
+    window.cancelAnimationFrame(sidebarResizeRaf);
+    sidebarResizeRaf = 0;
+  }
   dashboardExportAction.invalidate();
   viewPreferenceRestore.cancel();
   viewPreferenceDisposed = true;
