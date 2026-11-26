@@ -1,6 +1,8 @@
 <template>
   <div ref="root" class="fluent-select-wrap" :class="{ open }">
     <button
+      :id="id || undefined"
+      ref="triggerButton"
       class="fluent-select"
       :class="{ open }"
       type="button"
@@ -49,6 +51,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 const props = defineProps({
+  id: {
+    type: String,
+    default: ""
+  },
   modelValue: {
     type: [String, Number],
     default: ""
@@ -73,8 +79,13 @@ const props = defineProps({
 
 const emit = defineEmits(["update:modelValue", "change"]);
 const root = ref(null);
+const triggerButton = ref(null);
 const open = ref(false);
 const focusedIndex = ref(-1);
+
+defineExpose({
+  focus: () => triggerButton.value?.focus()
+});
 
 const selectedOption = computed(
   () => props.options.find((option) => String(option.value) === String(props.modelValue)) || null

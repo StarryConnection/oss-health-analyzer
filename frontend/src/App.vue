@@ -1423,8 +1423,10 @@ const chartPalette = computed(() => {
       axis: "#8d9bb0",
       line: "#36445d",
       split: "#283347",
-      tooltip: "#141923",
+      tooltip: "rgba(26, 34, 48, 0.97)",
+      tooltipBorder: "#3a4863",
       tooltipText: "#dce3ee",
+      tooltipShadow: "0 10px 28px rgba(0, 0, 0, 0.42)",
       legend: "#b7c3d6",
       colors: ["#6ea3f0", "#45c4b4", "#8d9bb0", "#df9f46"]
     };
@@ -1441,8 +1443,10 @@ const chartPalette = computed(() => {
     axis: "#5e6d82",
     line: "#c7d0de",
     split: "#e3e8f0",
-    tooltip: "#243144",
-    tooltipText: "#f7f8fa",
+    tooltip: "rgba(247, 248, 250, 0.97)",
+    tooltipBorder: "#c7d0de",
+    tooltipText: "#243144",
+    tooltipShadow: "0 8px 24px rgba(24, 33, 52, 0.12)",
     legend: "#435166",
     colors: ["#2b57a7", "#177b72", "#5e6d82", "#a86416"]
   };
@@ -2579,8 +2583,10 @@ function baseChartOption({ yAxis = {}, series = [] }) {
       trigger: "axis",
       backgroundColor: palette.tooltip,
       borderWidth: 1,
-      borderColor: palette.line,
-      textStyle: { color: palette.tooltipText },
+      borderColor: palette.tooltipBorder,
+      padding: [10, 14],
+      textStyle: { color: palette.tooltipText, fontSize: 12 },
+      extraCssText: `border-radius: 10px; box-shadow: ${palette.tooltipShadow}; backdrop-filter: blur(6px);`,
       valueFormatter: (value) => (value === null || value === undefined ? "暂无数据" : value)
     },
     legend: {

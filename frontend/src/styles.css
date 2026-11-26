@@ -717,35 +717,35 @@ h2 {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  min-height: 42px;
-  padding: 0 38px 0 14px;
+  min-height: 38px;
+  padding: 0 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   outline: none;
   appearance: none;
   -webkit-appearance: none;
   background-color: var(--field-bg);
   color: var(--ink);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
   text-align: left;
   transition:
     border-color var(--motion-fast) var(--ease-standard),
     background-color var(--motion-fast) var(--ease-standard),
-    box-shadow var(--motion-fast) var(--ease-standard),
-    transform var(--motion-fast) var(--ease-emphasized);
+    box-shadow var(--motion-fast) var(--ease-standard);
 }
 
 .fluent-select:hover:not(:disabled) {
-  border-color: rgba(0, 120, 212, 0.58);
-  background-color: rgba(0, 120, 212, 0.1);
+  border-color: var(--primary);
+  background-color: var(--panel);
 }
 
-.fluent-select:focus-visible {
-  border-color: var(--blue);
+.fluent-select:focus-visible,
+.fluent-select.open {
+  border-color: var(--primary);
   box-shadow: var(--focus-ring);
 }
 
@@ -753,10 +753,11 @@ h2 {
   position: relative;
   z-index: 1;
   width: 100%;
+  min-width: 0;
 }
 
 .fluent-select-wrap.open {
-  z-index: 80;
+  z-index: 120;
 }
 
 .fluent-select-value {
@@ -769,37 +770,41 @@ h2 {
 
 .fluent-select-value.placeholder {
   color: var(--soft-muted);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .fluent-select-chevron {
   flex: 0 0 auto;
   color: var(--muted);
-  font-size: 18px;
+  font-size: 16px;
   line-height: 1;
   transform: translateY(-2px);
   transition: transform var(--motion-base) var(--ease-emphasized), color var(--motion-fast) var(--ease-standard);
 }
 
 .fluent-select-chevron.rotated {
-  color: var(--blue);
+  color: var(--primary);
   transform: translateY(2px) rotate(180deg);
 }
 
 .fluent-select-menu {
   position: absolute;
-  top: calc(100% + 8px);
+  top: calc(100% + 6px);
   right: 0;
   left: 0;
-  z-index: 120;
+  z-index: 140;
   max-height: min(300px, 42vh);
   overflow-y: auto;
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--surface);
-  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
+  background: var(--panel);
+  box-shadow: 0 12px 28px rgba(24, 33, 52, 0.14);
   animation: select-menu-enter var(--motion-base) var(--ease-emphasized) both;
+}
+
+:root[data-theme="dark"] .fluent-select-menu {
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
 }
 
 @keyframes select-menu-enter {
@@ -818,21 +823,20 @@ h2 {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
-  min-height: 38px;
-  padding: 8px 10px;
+  min-height: 36px;
+  padding: 7px 10px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 7px;
   background: transparent;
   color: var(--ink);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   text-align: left;
   transition:
     background-color var(--motion-fast) var(--ease-standard),
-    color var(--motion-fast) var(--ease-standard),
-    transform var(--motion-fast) var(--ease-emphasized);
+    color var(--motion-fast) var(--ease-standard);
 }
 
 .fluent-select-option > span:first-child {
@@ -843,8 +847,13 @@ h2 {
 
 .fluent-select-option:hover,
 .fluent-select-option.focused {
-  background: rgba(0, 120, 212, 0.1);
-  color: var(--blue);
+  background: rgba(43, 87, 167, 0.1);
+  color: var(--primary);
+}
+
+:root[data-theme="dark"] .fluent-select-option:hover,
+:root[data-theme="dark"] .fluent-select-option.focused {
+  background: rgba(110, 163, 240, 0.14);
 }
 
 .fluent-select-option:active {
@@ -852,15 +861,19 @@ h2 {
 }
 
 .fluent-select-option.selected {
-  background: rgba(0, 120, 212, 0.14);
-  color: var(--blue);
-  font-weight: 800;
+  background: rgba(43, 87, 167, 0.14);
+  color: var(--primary);
+  font-weight: 700;
+}
+
+:root[data-theme="dark"] .fluent-select-option.selected {
+  background: rgba(110, 163, 240, 0.2);
 }
 
 .fluent-select-check {
   flex: 0 0 auto;
-  font-size: 15px;
-  line-height: 1;
+  font-size: 14px;
+  line-height: 1.2;
 }
 
 .fluent-select-empty {
@@ -2862,9 +2875,7 @@ tbody tr {
 }
 
 .hive-activity-range {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  display: block;
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -2873,14 +2884,10 @@ tbody tr {
 
 .hive-activity-range legend {
   margin-bottom: 7px;
+  padding: 0;
   color: var(--muted);
   font-size: 11px;
   font-weight: 700;
-}
-
-.hive-activity-range input {
-  min-width: 0;
-  padding: 0 8px;
 }
 
 .hive-activity-query {
@@ -4642,4 +4649,362 @@ tbody tr {
   .workspace-job-actions {
     flex-direction: column;
   }
+
+  .month-picker-popover {
+    min-width: min(296px, calc(100vw - 32px));
+    max-width: calc(100vw - 32px);
+  }
+}
+
+/* Unified Section Cards (Fieldset + Interior Legend) */
+.panel fieldset:not(.hive-activity-range),
+.comparison-panel fieldset {
+  display: block;
+  min-width: 0;
+  margin: 14px 0;
+  padding: 16px 18px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  overflow: visible;
+}
+
+.panel fieldset:not(.hive-activity-range) > legend,
+.comparison-panel fieldset > legend {
+  float: left;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--navy);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.panel fieldset:not(.hive-activity-range) > legend::before,
+.comparison-panel fieldset > legend::before {
+  content: "";
+  width: 3px;
+  height: 14px;
+  flex: 0 0 auto;
+  border-radius: 2px;
+  background: var(--primary);
+}
+
+.panel fieldset:not(.hive-activity-range) > legend + *,
+.comparison-panel fieldset > legend + * {
+  clear: both;
+}
+
+.panel fieldset fieldset {
+  margin: 10px 0 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  box-shadow: none;
+}
+
+.panel fieldset fieldset > legend {
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.panel fieldset fieldset > legend::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--soft-muted);
+}
+
+/* Unified Modern Month Picker */
+.month-picker-wrap {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  min-width: 0;
+}
+
+.month-picker-wrap.open {
+  z-index: 130;
+}
+
+.month-picker-trigger-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.month-picker-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field-bg);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  transition:
+    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.month-picker-trigger.has-clear {
+  padding-right: 32px;
+}
+
+.month-picker-trigger:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--panel);
+}
+
+.month-picker-trigger.open,
+.month-picker-trigger:focus-visible {
+  border-color: var(--primary);
+  box-shadow: var(--focus-ring);
+}
+
+.month-picker-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  color: var(--muted);
+}
+
+.month-picker-trigger.open .month-picker-icon {
+  color: var(--primary);
+}
+
+.month-picker-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.month-picker-value.placeholder {
+  color: var(--soft-muted);
+  font-weight: 500;
+}
+
+.month-picker-chevron {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  transform: translateY(-2px);
+  transition: transform var(--motion-base) var(--ease-emphasized), color var(--motion-fast) var(--ease-standard);
+}
+
+.month-picker-chevron.rotated {
+  color: var(--primary);
+  transform: translateY(2px) rotate(180deg);
+}
+
+.month-picker-clear-inline {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.month-picker-clear-inline:hover {
+  background: var(--surface-subtle);
+  color: var(--ink);
+}
+
+.month-picker-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 150;
+  width: 296px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 14px 32px rgba(24, 33, 52, 0.14);
+  animation: select-menu-enter var(--motion-base) var(--ease-emphasized) both;
+}
+
+:root[data-theme="dark"] .month-picker-popover {
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.48);
+}
+
+.month-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.month-picker-year-label {
+  color: var(--navy);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.month-picker-year-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-subtle);
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.month-picker-year-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.month-picker-hint {
+  margin: 8px 0 10px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.month-picker-hint strong {
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.month-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.month-picker-cell {
+  position: relative;
+  height: 36px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard);
+}
+
+.month-picker-cell:hover:not(:disabled) {
+  background: rgba(43, 87, 167, 0.1);
+  color: var(--primary);
+}
+
+:root[data-theme="dark"] .month-picker-cell:hover:not(:disabled) {
+  background: rgba(110, 163, 240, 0.14);
+}
+
+.month-picker-cell.today:not(.selected) {
+  border-color: rgba(43, 87, 167, 0.35);
+}
+
+:root[data-theme="dark"] .month-picker-cell.today:not(.selected) {
+  border-color: rgba(110, 163, 240, 0.4);
+}
+
+.month-picker-cell.in-range {
+  background: rgba(43, 87, 167, 0.12);
+  color: var(--primary);
+  border-radius: 6px;
+}
+
+:root[data-theme="dark"] .month-picker-cell.in-range {
+  background: rgba(110, 163, 240, 0.16);
+}
+
+.month-picker-cell.selected {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #f7f8fa;
+  font-weight: 700;
+}
+
+:root[data-theme="dark"] .month-picker-cell.selected {
+  color: #141923;
+}
+
+.month-picker-cell.disabled {
+  color: var(--soft-muted);
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.month-picker-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.month-picker-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.month-picker-preset-btn {
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.month-picker-preset-btn:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.month-picker-clear-btn {
+  font-size: 11px;
+  flex: 0 0 auto;
 }

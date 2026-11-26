@@ -56,28 +56,17 @@
 
           <fieldset class="hive-activity-range">
             <legend>月份范围</legend>
-            <label class="field">
-              <span>开始月份</span>
-              <input
-                v-model="startPeriod"
-                type="month"
-                :min="monthBounds.start"
-                :max="monthBounds.end"
-                :disabled="!selectedExperimentId"
-                aria-label="开始月份"
-              />
-            </label>
-            <label class="field">
-              <span>结束月份</span>
-              <input
-                v-model="endPeriod"
-                type="month"
-                :min="monthBounds.start"
-                :max="monthBounds.end"
-                :disabled="!selectedExperimentId"
-                aria-label="结束月份"
-              />
-            </label>
+            <MonthPicker
+              v-model:start="startPeriod"
+              v-model:end="endPeriod"
+              mode="range"
+              clearable
+              :min="monthBounds.start"
+              :max="monthBounds.end"
+              :disabled="!selectedExperimentId"
+              placeholder="选择月份范围"
+              aria-label="月份范围"
+            />
           </fieldset>
 
           <button class="primary-button hive-activity-query" type="submit" :disabled="!canQuery || loading">
@@ -198,6 +187,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { fetchHiveMonthlyMetrics } from "../api.js";
 import ChartPanel from "./ChartPanel.vue";
 import FluentSelect from "./FluentSelect.vue";
+import MonthPicker from "./MonthPicker.vue";
 
 const props = defineProps({
   report: { type: Object, default: null },
@@ -245,29 +235,33 @@ const reportIdentity = computed(() => [
   props.report?.attempt_id
 ].join("/"));
 const chartPalette = computed(() => props.theme === "dark" ? {
-  primary: "#4aa7ff",
-  teal: "#5bd2c9",
-  blue: "#74b9ff",
-  slate: "#91a9c5",
-  amber: "#f6c453",
-  axis: "#9fb1c8",
-  line: "#3b506a",
-  split: "#2a3b52",
-  tooltip: "#0d1d32",
-  legend: "#b4c3d5",
-  colors: ["#4aa7ff", "#5bd2c9", "#91a9c5", "#f6c453"]
+  primary: "#6ea3f0",
+  teal: "#45c4b4",
+  blue: "#4ea8f5",
+  slate: "#8d9bb0",
+  amber: "#df9f46",
+  axis: "#8d9bb0",
+  line: "#36445d",
+  split: "#283347",
+  tooltip: "rgba(26, 34, 48, 0.97)",
+  tooltipText: "#dce3ee",
+  tooltipShadow: "0 10px 28px rgba(0, 0, 0, 0.42)",
+  legend: "#b7c3d6",
+  colors: ["#6ea3f0", "#45c4b4", "#8d9bb0", "#df9f46"]
 } : {
-  primary: "#176fc1",
-  teal: "#159b9b",
-  blue: "#45a8dc",
-  slate: "#8aa6d8",
-  amber: "#e5a52b",
-  axis: "#738198",
-  line: "#dbe3ed",
-  split: "#edf1f5",
-  tooltip: "#102744",
-  legend: "#68758b",
-  colors: ["#176fc1", "#54b9b3", "#8aa6d8", "#e5a52b"]
+  primary: "#2b57a7",
+  teal: "#177b72",
+  blue: "#3468c4",
+  slate: "#5e6d82",
+  amber: "#a86416",
+  axis: "#5e6d82",
+  line: "#c7d0de",
+  split: "#e3e8f0",
+  tooltip: "rgba(247, 248, 250, 0.97)",
+  tooltipText: "#243144",
+  tooltipShadow: "0 8px 24px rgba(24, 33, 52, 0.12)",
+  legend: "#435166",
+  colors: ["#2b57a7", "#177b72", "#5e6d82", "#a86416"]
 });
 const experimentOptions = computed(() =>
   (props.report?.experiment_ids || []).map((experimentId) => ({
@@ -531,8 +525,11 @@ function monthlyChartOption(fields, yAxis = {}) {
     tooltip: {
       trigger: "axis",
       backgroundColor: palette.tooltip,
-      borderWidth: 0,
-      textStyle: { color: "#fff" },
+      borderWidth: 1,
+      borderColor: palette.line,
+      padding: [10, 14],
+      textStyle: { color: palette.tooltipText, fontSize: 12 },
+      extraCssText: `border-radius: 10px; box-shadow: ${palette.tooltipShadow};`,
       formatter: (params) => {
         const points = Array.isArray(params) ? params : [params];
         const title = points[0]?.axisValueLabel || "";

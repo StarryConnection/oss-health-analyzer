@@ -20,57 +20,50 @@
     <div class="comparison-controls">
       <fieldset class="comparison-mode">
         <legend>比较方式</legend>
-        <label>
-          <input
-            type="radio"
-            name="comparison-mode"
-            value="repositories"
-            :checked="mode === 'repositories'"
-            @change="changeMode('repositories')"
-          >
-          不同仓库
-        </label>
-        <label>
-          <input
-            type="radio"
-            name="comparison-mode"
-            value="runs"
-            :checked="mode === 'runs'"
-            @change="changeMode('runs')"
-          >
-          同一仓库的不同运行
-        </label>
+        <div class="comparison-mode-row">
+          <label>
+            <input
+              type="radio"
+              name="comparison-mode"
+              value="repositories"
+              :checked="mode === 'repositories'"
+              @change="changeMode('repositories')"
+            >
+            不同仓库
+          </label>
+          <label>
+            <input
+              type="radio"
+              name="comparison-mode"
+              value="runs"
+              :checked="mode === 'runs'"
+              @change="changeMode('runs')"
+            >
+            同一仓库的不同运行
+          </label>
+        </div>
       </fieldset>
 
       <fieldset class="comparison-window">
         <legend>UTC 月份窗口</legend>
-        <label>
-          <span>起始月</span>
-          <input
-            type="month"
-            :value="startPeriod"
-            aria-label="比较窗口起始月份"
-            @input="startPeriod = $event.target.value"
+        <div class="comparison-window-row">
+          <MonthPicker
+            v-model:start="startPeriod"
+            v-model:end="endPeriod"
+            mode="range"
+            clearable
+            placeholder="选择起始月 — 结束月"
+            aria-label="UTC 月份窗口"
+          />
+          <button
+            class="text-button"
+            type="button"
+            :disabled="!startPeriod && !endPeriod"
+            @click="clearWindow"
           >
-        </label>
-        <span class="window-separator" aria-hidden="true">至</span>
-        <label>
-          <span>结束月</span>
-          <input
-            type="month"
-            :value="endPeriod"
-            aria-label="比较窗口结束月份"
-            @input="endPeriod = $event.target.value"
-          >
-        </label>
-        <button
-          class="text-button"
-          type="button"
-          :disabled="!startPeriod && !endPeriod"
-          @click="clearWindow"
-        >
-          清除窗口
-        </button>
+            清除窗口
+          </button>
+        </div>
       </fieldset>
     </div>
 
@@ -97,23 +90,16 @@
       <div class="comparison-slots">
         <article v-for="(slot, index) in slots" :key="slot.id" class="comparison-slot">
           <label :for="slot.id">{{ mode === 'runs' ? `运行 ${index + 1}` : `仓库 ${index + 1}` }}</label>
-          <select
+          <FluentSelect
             :id="slot.id"
             :ref="element => setSelectRef(slot.id, element)"
-            :value="slot.runIdentity"
+            :model-value="slot.runIdentity"
+            :options="slotSelectOptions(index)"
             :disabled="!trustedWorkspaceId || candidateOptions(index).length === 0"
-            @change="chooseRun(index, $event.target.value)"
-          >
-            <option value="">选择一个已有运行…</option>
-            <option
-              v-for="candidate in candidateOptions(index)"
-              :key="candidate.key"
-              :value="candidate.key"
-              :title="candidateOptionLabel(candidate.run)"
-            >
-              {{ candidateOptionLabel(candidate.run) }}
-            </option>
-          </select>
+            placeholder="选择一个已有运行…"
+            :aria-label="mode === 'runs' ? `运行 ${index + 1}` : `仓库 ${index + 1}`"
+            @update:model-value="value => chooseRun(index, value)"
+          />
           <button
             class="text-button comparison-remove"
             type="button"
@@ -213,11 +199,11 @@
           </div>
           <label class="comparison-field comparison-metric-picker">
             <span>趋势指标</span>
-            <select v-model="selectedMetric">
-              <option v-for="metric in metricDefinitions" :key="metric.key" :value="metric.key">
-                {{ metricLabel(metric) }}
-              </option>
-            </select>
+            <FluentSelect
+              v-model="selectedMetric"
+              :options="metricSelectOptions"
+              aria-label="趋势指标"
+            />
           </label>
         </div>
         <ChartPanel
@@ -490,6 +476,8 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import ChartPanel from "./ChartPanel.vue";
+import FluentSelect from "./FluentSelect.vue";
+import MonthPicker from "./MonthPicker.vue";
 import { buildComparisonSnapshot } from "../comparison.js";
 import { commitTimeBasisLabel, resolveSnapshotCommitTimeBasis } from "../commitTimeBasis.js";
 import { createComparisonLoader, COMPARISON_ITEM_LIMIT } from "../comparisonLoader.js";
@@ -729,6 +717,20 @@ function candidateOptions(index) {
   return candidateRows.value.filter((candidate) => candidateAllowed(index, candidate.run));
 }
 
+function slotSelectOptions(index) {
+  return candidateOptions(index).map((candidate) => {
+    const label = candidateOptionLabel(candidate.run);
+    return { value: candidate.key, label, title: label };
+  });
+}
+
+const metricSelectOptions = computed(() =>
+  metricDefinitions.map((metric) => ({
+    value: metric.key,
+    label: metricLabel(metric)
+  }))
+);
+
 function selectedConflict(runs) {
   if (runs.length > MAX_REPOSITORY_ITEMS) return "最多选择 4 个运行。";
   if (!runs.length) return "";
@@ -824,8 +826,11 @@ const trendChartOption = computed(() => {
     tooltip: {
       trigger: "axis",
       backgroundColor: palette.tooltip,
-      borderWidth: 0,
-      textStyle: { color: palette.ink },
+      borderWidth: 1,
+      borderColor: palette.line,
+      padding: [10, 14],
+      textStyle: { color: palette.ink, fontSize: 12 },
+      extraCssText: `border-radius: 10px; box-shadow: ${palette.shadow};`,
       valueFormatter: (value) => value === null || value === undefined
         ? "无可用值"
         : `${formatNumber(value)}${metric.type === "rate" ? "%" : ""}`
@@ -858,18 +863,27 @@ const trendChartOption = computed(() => {
 
 function readChartPalette(_revision) {
   if (typeof document === "undefined") {
-    return { colors: ["#0078d4", "#159b9b", "#e5a52b", "#7965c5"], ink: "#172945", muted: "#62758d", line: "#dce7f2", tooltip: "#ffffff" };
+    return {
+      colors: ["#2b57a7", "#177b72", "#a86416", "#6842b8"],
+      ink: "#243144",
+      muted: "#5e6d82",
+      line: "#c7d0de",
+      tooltip: "rgba(247, 248, 250, 0.97)",
+      shadow: "0 8px 24px rgba(24, 33, 52, 0.12)"
+    };
   }
+  const isDark = document.documentElement.dataset.theme === "dark";
   const style = getComputedStyle(document.documentElement);
   const value = (name, fallback) => style.getPropertyValue(name).trim() || fallback;
   return {
     colors: ["--blue", "--teal", "--amber", "--violet"].map((name, index) =>
-      value(name, ["#0078d4", "#159b9b", "#e5a52b", "#7965c5"][index])
+      value(name, ["#2b57a7", "#177b72", "#a86416", "#6842b8"][index])
     ),
-    ink: value("--ink", "#172945"),
-    muted: value("--muted", "#62758d"),
-    line: value("--line", "#dce7f2"),
-    tooltip: value("--surface-strong", "#ffffff")
+    ink: value("--ink", isDark ? "#cfd8e6" : "#243144"),
+    muted: value("--muted", isDark ? "#8d9bb0" : "#5e6d82"),
+    line: value("--line", isDark ? "#323e54" : "#c7d0de"),
+    tooltip: value("--panel", isDark ? "#1e2636" : "#f7f8fa"),
+    shadow: isDark ? "0 10px 28px rgba(0, 0, 0, 0.42)" : "0 8px 24px rgba(24, 33, 52, 0.12)"
   };
 }
 
@@ -1278,24 +1292,22 @@ onBeforeUnmount(() => {
 
 .comparison-mode,
 .comparison-window {
+  min-width: 0;
+  margin: 0;
+  padding: 14px 16px;
+}
+
+.comparison-mode-row,
+.comparison-window-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px 16px;
-  min-width: 0;
-  margin: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--panel);
+  clear: both;
 }
 
-.comparison-mode legend,
-.comparison-window legend {
-  padding: 0 5px;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 700;
+.comparison-window-row .month-picker-wrap {
+  flex: 1 1 220px;
 }
 
 .comparison-mode label,
@@ -1307,26 +1319,6 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 
-.comparison-window label span {
-  color: var(--muted);
-}
-
-.comparison-window input,
-.comparison-slot select,
-.comparison-metric-picker select {
-  min-width: 0;
-  max-width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--field-bg);
-  color: var(--ink);
-  font: inherit;
-}
-
-.comparison-window input:focus-visible,
-.comparison-slot select:focus-visible,
-.comparison-metric-picker select:focus-visible,
 .comparison-table-scroll:focus-visible,
 .comparison-score-scroll:focus-visible {
   outline: none;

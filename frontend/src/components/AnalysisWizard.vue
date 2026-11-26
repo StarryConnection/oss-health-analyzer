@@ -79,11 +79,13 @@
       <div class="analysis-platform-settings">
         <label class="field">
           <span>平台实例</span>
-          <select v-model="selectedInstanceId" :disabled="busy || platformsLoading || !platformInstances.length">
-            <option v-for="instance in platformInstances" :key="instance.instance_id" :value="instance.instance_id">
-              {{ instance.name }} · {{ instance.base_url }}
-            </option>
-          </select>
+          <FluentSelect
+            v-model="selectedInstanceId"
+            :options="instanceSelectOptions"
+            :disabled="busy || platformsLoading || !platformInstances.length"
+            placeholder="选择平台实例"
+            aria-label="平台实例"
+          />
           <small>当前任务固定使用所选实例；切换实例不会转发其他实例的凭据。</small>
         </label>
 
@@ -487,6 +489,7 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import FluentSelect from "./FluentSelect.vue";
 import {
   ApiError,
   createRepositoryAnalysisJob,
@@ -568,6 +571,13 @@ const busy = ref(false);
 const platformOptions = computed(() => platformCatalog.value);
 const platformInstances = computed(() =>
   instanceCatalog.value.filter((instance) => instance.platform === selectedPlatform.value)
+);
+const instanceSelectOptions = computed(() =>
+  platformInstances.value.map((instance) => ({
+    value: instance.instance_id,
+    label: `${instance.name} · ${instance.base_url}`,
+    title: `${instance.name} · ${instance.base_url}`
+  }))
 );
 const currentPlatform = computed(() =>
   platformCatalog.value.find((item) => item.platform === selectedPlatform.value) || null

@@ -5,28 +5,30 @@
     <p class="panel-lead">冻结历史样本作为统一归一化标尺，按自然月追踪单项目或多项目的健康度走势，并关联同期核心指标变化。</p>
     <form @submit.prevent="calculate">
       <div class="grid">
-        <label>模式<select v-model="form.mode"><option value="single">单项目</option><option value="monthly">单项目按月指定来源</option><option value="compare">多项目对比</option></select></label>
-        <label v-if="form.mode === 'single'">资料库运行<select v-model="form.selected" required><option value="" disabled>请选择</option><option v-for="run in validRuns" :key="run.key" :value="run.key">{{ run.label }}</option></select></label>
-        <label v-else-if="form.mode === 'compare'">资料库运行（选择 2 至 20 个）<select v-model="form.selectedProjects" multiple size="6"><option v-for="run in validRuns" :key="run.key" :value="run.key">{{ run.label }}</option></select></label>
-        <label>开始月份<input v-model="form.start" type="month" required></label>
-        <label>结束月份<input v-model="form.end" type="month" required></label>
+        <label>模式<FluentSelect v-model="form.mode" :options="modeSelectOptions" aria-label="趋势模式" /></label>
+        <label v-if="form.mode === 'single'">资料库运行<FluentSelect v-model="form.selected" :options="runSelectOptions" :disabled="!validRuns.length" placeholder="请选择资料库运行" aria-label="资料库运行" /></label>
+        <label class="grid-span-wide">分析月份范围<MonthPicker v-model:start="form.start" v-model:end="form.end" mode="range" placeholder="选择开始至结束月份" aria-label="分析月份范围" /></label>
         <label>基期名称<input v-model="form.baselineId" maxlength="256" required></label>
-        <label>基期方式<select v-model="form.basisMode"><option value="manual">手动填写</option><option value="history">从资料库历史运行生成</option></select></label>
+        <label>基期方式<FluentSelect v-model="form.basisMode" :options="basisModeSelectOptions" aria-label="基期方式" /></label>
         <label v-if="form.basisMode === 'manual'">基期来源说明<input v-model="form.baselineSource" maxlength="256" required></label>
-        <label>基期截止月<input v-model="form.baselineEnd" type="month" required></label>
-        <label>补零是否参与总分<select v-model="form.allowImputed"><option value="yes">允许</option><option value="no">不允许</option></select></label>
+        <label>基期截止月<MonthPicker v-model="form.baselineEnd" mode="single" placeholder="选择基期截止月" aria-label="基期截止月" /></label>
+        <label>补零是否参与总分<FluentSelect v-model="form.allowImputed" :options="allowImputedSelectOptions" aria-label="补零是否参与总分" /></label>
         <label>稳定阈值（分/月）<input v-model="form.stable" type="number" min="0" max="100" step="any" required></label>
         <label>快速下降阈值（分/月）<input v-model="form.fast" type="number" min="0" max="100" step="any" required></label>
       </div>
+      <fieldset v-if="form.mode === 'compare'"><legend>选择对比项目（{{ form.selectedProjects.length }} / 20，至少选 2 个）</legend>
+        <p v-if="!validRuns.length">资料库暂无可选择的运行。</p>
+        <div v-else class="run-list"><label v-for="run in validRuns" :key="run.key"><input v-model="form.selectedProjects" type="checkbox" :value="run.key"> {{ run.label }}</label></div>
+      </fieldset>
       <fieldset v-if="form.mode === 'monthly'" class="monthly-source-picker"><legend>每月资料库运行</legend>
         <p>选择 2 至 24 个连续月，为每月选择同一仓库的一份运行。至少使用两次独立采集。窗口起点不同的运行，只能使用统计口径一致的指标。</p>
-        <div class="grid"><label v-for="period in monthlyPeriods" :key="period">{{ period }} 来源运行<select v-model="form.monthlyRuns[period]" required><option value="" disabled>请选择</option><option v-for="run in validRuns" :key="run.key" :value="run.key">{{ run.label }}</option></select></label></div>
+        <div class="grid"><label v-for="period in monthlyPeriods" :key="period">{{ period }} 来源运行<FluentSelect v-model="form.monthlyRuns[period]" :options="runSelectOptions" :disabled="!validRuns.length" placeholder="请选择来源运行" :aria-label="`${period} 来源运行`" /></label></div>
       </fieldset>
       <fieldset v-if="form.basisMode === 'history'"><legend>历史基期资料（1 至 20 份运行）</legend>
         <p>为每份运行选择连续月份，最多 24 个月，且不晚于基期截止月。历史只反映采集时可见记录；缺失和负值会补零。</p>
-        <div v-for="(entry, index) in form.historyRuns" :key="entry.id" class="grid">
-          <label>历史运行 {{ index + 1 }}<select v-model="entry.selected"><option value="" disabled>请选择</option><option v-for="run in validRuns" :key="run.key" :value="run.key">{{ run.label }}</option></select></label>
-          <label>历史开始月<input v-model="entry.start" type="month"></label><label>历史结束月<input v-model="entry.end" type="month"></label>
+        <div v-for="(entry, index) in form.historyRuns" :key="entry.id" class="grid history-run-row">
+          <label>历史运行 {{ index + 1 }}<FluentSelect v-model="entry.selected" :options="runSelectOptions" :disabled="!validRuns.length" placeholder="请选择历史运行" :aria-label="`历史运行 ${index + 1}`" /></label>
+          <label>历史月份范围<MonthPicker v-model:start="entry.start" v-model:end="entry.end" mode="range" clearable placeholder="选择历史起止月" :aria-label="`历史运行 ${index + 1} 月份范围`" /></label>
           <button type="button" class="danger-button compact" :disabled="form.historyRuns.length === 1" @click="form.historyRuns.splice(index, 1)">删除历史运行</button>
         </div>
         <div class="actions">
@@ -61,8 +63,8 @@
       <fieldset v-for="dimension in dimensionList" :key="dimension.key"><legend>{{ dimension.key }} · {{ dimension.label }}</legend>
         <fieldset v-for="(entry, index) in form.dimensions[dimension.key]" :key="entry.id"><legend>指标 {{ index + 1 }}</legend>
           <div class="grid">
-            <label>指标<select v-model="entry.metric" required><option value="" disabled>请选择</option><option v-for="metric in METRICS" :key="metric[0]" :value="metric[0]">{{ metric[1] }}</option></select></label>
-            <label>方向<select v-model="entry.direction" required><option value="" disabled>请选择</option><option value="higher">数值越高得分越高</option><option value="lower">数值越低得分越高</option></select></label>
+            <label>指标<FluentSelect v-model="entry.metric" :options="metricSelectOptions" placeholder="请选择指标" :aria-label="`${dimension.key} 指标 ${index + 1}`" /></label>
+            <label>方向<FluentSelect v-model="entry.direction" :options="directionSelectOptions" placeholder="请选择方向" :aria-label="`${dimension.key} 方向 ${index + 1}`" /></label>
             <label v-if="form.basisMode === 'manual'">裁剪下界<input v-model="entry.lower" type="number" step="any" required></label>
             <label v-if="form.basisMode === 'manual'">裁剪上界<input v-model="entry.upper" type="number" step="any" required></label>
             <label v-if="form.basisMode === 'manual'">参考下界<input v-model="entry.min" type="number" min="0" step="any" required></label>
@@ -164,6 +166,8 @@ import {
   isIssueCohortMetric, ISSUE_COHORT_HELP, usesIssueCohort,
   isPrMergeMetric, usesPrMergeHistory, PR_MERGE_HELP,
 } from "../proposalBatch.js";
+import FluentSelect from "./FluentSelect.vue";
+import MonthPicker from "./MonthPicker.vue";
 import CommitActivityEvidence from "./CommitActivityEvidence.vue";
 import PrMergeEvidence from "./PrMergeEvidence.vue";
 import ReleaseTimingEvidence from "./ReleaseTimingEvidence.vue";
@@ -175,12 +179,18 @@ import { buildTrendSeries, createFixedTrendHtml, createCompareFixedTrendHtml, co
 
 const props = defineProps({ theme: { type: String, default: "light" }, workspaceId: { type: String, default: "" }, runs: { type: Array, default: () => [] }, calculateTrend: { type: Function, required: true }, calculateCompare: { type: Function, required: true } });
 const dimensionList = [{ key: "DA", label: "开发活跃度" }, { key: "IM", label: "Issue 维护效率" }, { key: "PR", label: "Pull Request 协作" }, { key: "CA", label: "社区活跃度" }, { key: "RM", label: "版本维护" }];
+const modeSelectOptions = [{ value: "single", label: "单项目" }, { value: "monthly", label: "单项目按月指定来源" }, { value: "compare", label: "多项目对比" }];
+const basisModeSelectOptions = [{ value: "manual", label: "手动填写" }, { value: "history", label: "从资料库历史运行生成" }];
+const allowImputedSelectOptions = [{ value: "yes", label: "允许" }, { value: "no", label: "不允许" }];
+const metricSelectOptions = METRICS.map(([value, label]) => ({ value, label }));
+const directionSelectOptions = [{ value: "higher", label: "数值越高得分越高" }, { value: "lower", label: "数值越低得分越高" }];
 let id = 0;
 function newMetric() { return { id: ++id, metric: "", direction: "", lower: "", upper: "", min: "", max: "" }; }
 function newHistoryRun() { return { id: ++id, selected: "", start: "", end: "" }; }
 const form = reactive({ basisMode: "manual", historyRuns: [newHistoryRun()], mode: "single", selected: "", selectedProjects: [], monthlyRuns: {}, start: "", end: "", baselineId: "", baselineSource: "", baselineEnd: "", allowImputed: "yes", stable: "2", fast: "5", dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, [newMetric()]])) });
 const monthlyPeriods = computed(() => trendMonths(form.start, form.end));
 const validRuns = computed(() => props.runs.map(runFromAnalysisItem).filter(Boolean).map(run => ({ key: runIdentity(run), label: `${run.repo} · ${run.schema_version === 2 ? `${run.repository_identity.platform} · ${run.repository_identity.instance_url}` : 'GitHub'} · ${run.source_run_id}` })));
+const runSelectOptions = computed(() => validRuns.value.map(run => ({ value: run.key, label: run.label })));
 const historyBasis = ref(null), historyPayload = ref(null), previewLoading = ref(false), previewError = ref("");
 let previewGeneration = 0, previewController = null;
 function invalidatePreview() { previewGeneration++; previewController?.abort(); previewController = null; previewLoading.value = false; historyBasis.value = null; historyPayload.value = null; previewError.value = ""; }
@@ -210,11 +220,26 @@ window.addEventListener("resize", resizeChart);
 function resizeChart() { chart?.resize(); }
 function applyChartTheme() {
   if (!chart) return;
+  const isDark = props.theme === "dark";
   const style = getComputedStyle(document.documentElement);
-  const ink = style.getPropertyValue("--ink").trim() || (props.theme === "dark" ? "#e8f1fb" : "#172945");
-  const muted = style.getPropertyValue("--muted").trim() || (props.theme === "dark" ? "#a7b9cd" : "#62758d");
-  const line = style.getPropertyValue("--line").trim() || (props.theme === "dark" ? "#2a3e57" : "#dce7f2");
-  chart.setOption({ legend: { textStyle: { color: ink }, pageTextStyle: { color: ink }, pageIconColor: ink, pageIconInactiveColor: muted }, xAxis: { axisLabel: { color: muted }, axisLine: { lineStyle: { color: line } } }, yAxis: { nameTextStyle: { color: ink }, axisLabel: { color: muted }, splitLine: { lineStyle: { color: line } } } });
+  const ink = style.getPropertyValue("--ink").trim() || (isDark ? "#cfd8e6" : "#243144");
+  const muted = style.getPropertyValue("--muted").trim() || (isDark ? "#8d9bb0" : "#5e6d82");
+  const line = style.getPropertyValue("--line").trim() || (isDark ? "#323e54" : "#c7d0de");
+  const panel = style.getPropertyValue("--panel").trim() || (isDark ? "#1e2636" : "#f7f8fa");
+  const shadow = isDark ? "0 10px 28px rgba(0, 0, 0, 0.42)" : "0 8px 24px rgba(24, 33, 52, 0.12)";
+  chart.setOption({
+    tooltip: {
+      backgroundColor: panel,
+      borderColor: line,
+      borderWidth: 1,
+      padding: [10, 14],
+      textStyle: { color: ink, fontSize: 12 },
+      extraCssText: `border-radius: 10px; box-shadow: ${shadow};`
+    },
+    legend: { textStyle: { color: ink }, pageTextStyle: { color: ink }, pageIconColor: ink, pageIconInactiveColor: muted },
+    xAxis: { axisLabel: { color: muted }, axisLine: { lineStyle: { color: line } } },
+    yAxis: { nameTextStyle: { color: ink }, axisLabel: { color: muted }, splitLine: { lineStyle: { color: line } } }
+  });
 }
 watch(() => props.theme, async () => { await nextTick(); if (!disposed) applyChartTheme(); });
 function addMetric(key) { if (form.dimensions[key].length < METRICS.length) form.dimensions[key].push(newMetric()); }
@@ -406,10 +431,13 @@ function quality(value) { return ({ observed: "原始值", missing_filled_zero: 
 pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
 p { line-height: 1.6; overflow-wrap: anywhere; font-size: 13px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; }
+.grid-span-wide { grid-column: span 2; }
+@media (max-width: 720px) { .grid-span-wide { grid-column: span 1; } }
+.history-run-row { align-items: end; margin-bottom: 10px; }
 label { display: grid; gap: 5px; min-width: 0; font-size: 12px; color: var(--muted); }
-input, select { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--field-bg); color: var(--ink); }
-fieldset { margin: 14px 0; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-subtle); }
-legend { padding: 0 6px; font-size: 12px; font-weight: 700; color: var(--navy); }
+input:not([type=checkbox]) { width: 100%; min-width: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--field-bg); color: var(--ink); min-height: 38px; }
+.run-list { display: grid; gap: 6px; max-height: 220px; overflow: auto; }
+.run-list label { display: flex; align-items: baseline; gap: 8px; color: var(--ink); overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
 .chart { width: 100%; height: 320px; }
 .table-wrap { overflow: auto; max-width: 100%; margin: 12px 0; }

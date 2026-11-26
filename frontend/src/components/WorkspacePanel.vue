@@ -504,8 +504,17 @@
         <label class="field"><span>完整性</span><FluentSelect v-model="libraryCoverage" :options="coverageOptions" aria-label="筛选完整性" /></label>
         <label class="field"><span>健康度</span><FluentSelect v-model="libraryHealth" :options="healthOptions" aria-label="筛选健康度" /></label>
         <label class="field"><span>月份窗口</span><FluentSelect v-model="libraryWindow" :options="windowOptions" aria-label="筛选月份窗口" /></label>
-        <label v-if="libraryWindow === 'range'" class="field"><span>起始月份</span><input v-model="libraryStart" type="month" aria-label="筛选起始月份" /></label>
-        <label v-if="libraryWindow === 'range'" class="field"><span>结束月份</span><input v-model="libraryEnd" type="month" aria-label="筛选结束月份" /></label>
+        <label v-if="libraryWindow === 'range'" class="field">
+          <span>起止月份</span>
+          <MonthPicker
+            v-model:start="libraryStart"
+            v-model:end="libraryEnd"
+            mode="range"
+            clearable
+            placeholder="选择起止月份"
+            aria-label="筛选起止月份"
+          />
+        </label>
         <label class="library-favorite-filter"><input v-model="favoritesOnly" type="checkbox" :disabled="!libraryMetadataReady" />仅收藏</label>
         <button type="button" class="secondary-button compact" @click="clearLibraryFilters">清空所有筛选</button>
       </div>
@@ -676,6 +685,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import DiagnosticReportPanel from "./DiagnosticReportPanel.vue";
 import ArchivePanel from "./ArchivePanel.vue";
 import FluentSelect from "./FluentSelect.vue";
+import MonthPicker from "./MonthPicker.vue";
 import { filterAndSortRuns } from "../runLibrary.js";
 import { repositoryMetadataKey, runMetadataKey } from "../libraryMetadata.js";
 import {

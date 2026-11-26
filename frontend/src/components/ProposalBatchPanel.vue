@@ -10,8 +10,8 @@
     <form @submit.prevent="calculate">
       <div class="proposal-grid">
         <label>批次名称<input v-model="form.batchId" maxlength="128" required></label>
-        <label>共同月份<input v-model="form.period" type="month" required></label>
-        <label>补零是否参与总分<select v-model="form.allowImputed" required><option value="" disabled>请选择</option><option value="no">不允许</option><option value="yes">允许</option></select></label>
+        <label>共同月份<MonthPicker v-model="form.period" mode="single" placeholder="选择共同月份" aria-label="共同月份" /></label>
+        <label>补零是否参与总分<FluentSelect v-model="form.allowImputed" :options="allowImputedOptions" placeholder="请选择" aria-label="补零是否参与总分" /></label>
       </div>
       <fieldset><legend>选择资料库运行（{{ form.selected.length }} / 50）</legend>
         <p v-if="!validRuns.length">资料库暂无可选择的运行。</p>
@@ -22,8 +22,8 @@
         <fieldset v-for="(entry, index) in form.dimensions[dimension.key]" :key="entry.id" class="metric-row">
           <legend>指标 {{ index + 1 }}</legend>
           <div class="proposal-grid">
-            <label>指标<select v-model="entry.metric" required><option value="" disabled>请选择</option><option v-for="metric in METRICS" :key="metric[0]" :value="metric[0]">{{ metric[1] }}</option></select></label>
-            <label>方向<select v-model="entry.direction" required><option value="" disabled>请选择</option><option value="higher">数值越高得分越高</option><option value="lower">数值越低得分越高</option></select></label>
+            <label>指标<FluentSelect v-model="entry.metric" :options="metricOptions" placeholder="请选择指标" :aria-label="`${dimension.key} 指标 ${index + 1}`" /></label>
+            <label>方向<FluentSelect v-model="entry.direction" :options="directionOptions" placeholder="请选择方向" :aria-label="`${dimension.key} 方向 ${index + 1}`" /></label>
             <label>历史基期名称<input v-model="entry.historyId" maxlength="128" :required="form.selected.length > 0 && form.selected.length < 5"></label>
             <label>历史值（逗号或空格分隔）<input v-model="entry.history" :required="form.selected.length > 0 && form.selected.length < 5"></label>
           </div>
@@ -42,7 +42,7 @@
     <section v-if="workspaceReady" class="batch-history" aria-labelledby="proposal-batch-history">
       <h3 id="proposal-batch-history">已保存的月度评分</h3>
       <form class="actions" @submit.prevent="loadSavedBatches">
-        <label>查询月份<input v-model="historyMonth" type="month" required></label>
+        <label>查询月份<MonthPicker v-model="historyMonth" mode="single" placeholder="选择查询月份" aria-label="查询月份" /></label>
         <button type="submit" class="secondary-button" :disabled="historyBusy || !!pending || !historyMonth">{{ historyBusy ? '查询中…' : '查询已保存批次' }}</button>
       </form>
       <p v-if="historyMessage" role="status">{{ historyMessage }}</p>
@@ -83,6 +83,8 @@
 </template>
 <script setup>
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
+import FluentSelect from "./FluentSelect.vue";
+import MonthPicker from "./MonthPicker.vue";
 import HealthRadar from "./HealthRadar.vue";
 import CommitActivityEvidence from "./CommitActivityEvidence.vue";
 import PrMergeEvidence from "./PrMergeEvidence.vue";
@@ -99,6 +101,9 @@ import { runFromAnalysisItem, runIdentity } from "../workspace.js";
 
 const props = defineProps({ workspaceId: { type: String, default: "" }, runs: { type: Array, default: () => [] }, calculateBatch: { type: Function, required: true } });
 const dimensionList = [{ key: "DA", label: "开发活跃度" }, { key: "IM", label: "Issue 维护效率" }, { key: "PR", label: "Pull Request 协作" }, { key: "CA", label: "社区活跃度" }, { key: "RM", label: "版本维护" }];
+const allowImputedOptions = [{ value: "no", label: "不允许" }, { value: "yes", label: "允许" }];
+const metricOptions = METRICS.map(([value, label]) => ({ value, label }));
+const directionOptions = [{ value: "higher", label: "数值越高得分越高" }, { value: "lower", label: "数值越低得分越高" }];
 let nextMetricId = 0;
 function newMetric() { return { id: ++nextMetricId, metric: "", direction: "", history: "", historyId: "" }; }
 const form = reactive({ batchId: "", period: "", allowImputed: "yes", selected: [], dimensions: Object.fromEntries(DIMENSIONS.map(key => [key, [newMetric()]])) });
@@ -278,11 +283,8 @@ function radarScores(project) { return Object.fromEntries(DIMENSIONS.map(key => 
 .proposal p { line-height: 1.6; font-size: 13px; }
 .proposal-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; }
 .proposal label { display: grid; gap: 5px; min-width: 0; font-size: 12px; color: var(--muted); }
-.proposal input:not([type=checkbox]), .proposal select { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--field-bg); color: var(--ink); }
-.proposal fieldset { margin: 14px 0; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-subtle); }
-.proposal legend { padding: 0 6px; font-size: 12px; font-weight: 700; color: var(--navy); }
-.metric-row { padding: 12px; background: var(--surface); }
-.metric-row button { margin-top: 10px; }
+.proposal input:not([type=checkbox]) { width: 100%; min-width: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--field-bg); color: var(--ink); min-height: 38px; }
+.metric-row button:not(.fluent-select):not(.fluent-select-option):not(.month-picker-trigger):not(.month-picker-cell):not(.month-picker-year-btn):not(.month-picker-preset-btn):not(.month-picker-clear-inline):not(.month-picker-clear-btn) { margin-top: 10px; }
 .run-list { display: grid; gap: 6px; max-height: 220px; overflow: auto; }
 .run-list label { display: flex; align-items: baseline; gap: 8px; color: var(--ink); overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }

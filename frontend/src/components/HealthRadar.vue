@@ -53,9 +53,22 @@ function renderChart() {
       return;
     }
     if (!chart) chart = echarts.init(chartRoot.value);
+    const isDark = typeof document !== "undefined" && document.documentElement.dataset.theme === "dark";
+    const style = typeof document !== "undefined" ? getComputedStyle(document.documentElement) : null;
+    const ink = style?.getPropertyValue("--ink").trim() || (isDark ? "#cfd8e6" : "#243144");
+    const muted = style?.getPropertyValue("--muted").trim() || (isDark ? "#8d9bb0" : "#5e6d82");
+    const line = style?.getPropertyValue("--line").trim() || (isDark ? "#323e54" : "#c7d0de");
+    const panel = style?.getPropertyValue("--panel").trim() || (isDark ? "#1e2636" : "#f7f8fa");
     chart.setOption({
-      tooltip: { trigger: "item" },
-      radar: { indicator: dimensions.map((item) => ({ name: item.key, max: 100 })), radius: "60%", axisName: { color: "#475569" } },
+      tooltip: {
+        trigger: "item",
+        backgroundColor: panel,
+        borderColor: line,
+        borderWidth: 1,
+        padding: [10, 14],
+        textStyle: { color: ink, fontSize: 12 }
+      },
+      radar: { indicator: dimensions.map((item) => ({ name: item.key, max: 100 })), radius: "60%", axisName: { color: muted } },
       series: [{ type: "radar", data: [{ value: values.value.map((item) => item.value), name: props.modelLabel }] }]
     }, true);
     chart.resize();
