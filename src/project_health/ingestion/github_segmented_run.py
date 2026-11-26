@@ -115,7 +115,7 @@ def _now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-def collect_segmented_run(client, request, plan: SegmentedPlan) -> Path:
+def collect_segmented_run(client, request, plan: SegmentedPlan, *, cancel_check=None) -> Path:
     """Collect privately, replay evidence, then publish without replacement."""
     if client.base_url != "https://api.github.com" or getattr(client, "token", None):
         raise ValueError("segmented collection requires anonymous GitHub")
@@ -136,6 +136,7 @@ def collect_segmented_run(client, request, plan: SegmentedPlan) -> Path:
         client, target, identity=plan.identity, window_start=plan.window_start,
         window_end_exclusive=plan.window_end_exclusive, segment_ends=plan.segment_ends,
         anchor=plan.anchor, reference_bytes=plan.reference_bytes, max_pages=request.max_pages,
+        cancel_check=cancel_check,
     )
     proof = validate_commit_segments(result.proof, identity=plan.identity, repo=request.repo,
                                      window={"start": plan.window_start, "end_exclusive": plan.window_end_exclusive})
@@ -171,7 +172,11 @@ def collect_segmented_run(client, request, plan: SegmentedPlan) -> Path:
     with verified_resource_page_snapshots(manifest, target, source_run_id=run_id) as (_, verified):
         if set(verified) != {"commits"}:
             raise ValueError("Commit proof verification failed")
+    if cancel_check is not None and cancel_check():
+        raise ValueError("segmented collection cancelled")
     RunStorage(target).write_manifest(manifest)
+    if cancel_check is not None and cancel_check():
+        raise ValueError("segmented collection cancelled")
     destination = repository_dir / run_id
     try:
         _publish_directory_without_replace(target, destination)
