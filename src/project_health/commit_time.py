@@ -9,6 +9,14 @@ LEGACY_COMMIT_TIME = "authored_with_committer_fallback"
 COMMITTED_TIME = "committed_at"
 COMMITTED_TIME_FIELDS = {"gitee": "commit.committer.date", "gitlab": "committed_date"}
 GITHUB_COMMITTED_TIME_FIELD = "commit.committer.date"
+GITHUB_SEGMENTED_COMMITS = "segmented_commits"
+
+
+def segmented_commit_entry(document: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    provenance = document.get("resource_provenance")
+    resources = provenance.get("resources") if isinstance(provenance, Mapping) else None
+    commits = resources.get("commits") if isinstance(resources, Mapping) else None
+    return commits if isinstance(commits, Mapping) and commits.get("source") == GITHUB_SEGMENTED_COMMITS else None
 
 
 def github_timestamp(value: Any) -> datetime | None:
@@ -95,6 +103,14 @@ def validate_commit_time_basis(
         commits = resources.get("commits") if isinstance(resources, Mapping) else None
         request = commits.get("request") if isinstance(commits, Mapping) else None
         if isinstance(request, Mapping) and "commit_time_basis" in request:
+            if (type(provenance.get("schema_version")) is int and provenance["schema_version"] == 1
+                    and commits.get("source") == GITHUB_SEGMENTED_COMMITS
+                    and request.get("commit_time_basis") == document.get("commit_time_basis") == COMMITTED_TIME
+                    and field == GITHUB_COMMITTED_TIME_FIELD):
+                from project_health.ingestion.github_commit_segments import validate_commit_segments
+
+                validate_commit_segments(commits)
+                return COMMITTED_TIME
             if (type(provenance.get("schema_version")) is int and provenance["schema_version"] == 2
                     and commits.get("source") == "page_resumed"
                     and request.get("commit_time_basis") == COMMITTED_TIME

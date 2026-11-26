@@ -8,7 +8,11 @@ import re
 from typing import Any
 
 from project_health.platforms import validate_repository_identity
-from project_health.commit_time import COMMITTED_TIME, validate_commit_time_basis, validate_github_v1_commit_time_basis
+from project_health.commit_time import COMMITTED_TIME, GITHUB_SEGMENTED_COMMITS, segmented_commit_entry, validate_commit_time_basis, validate_github_v1_commit_time_basis
+from project_health.ingestion.github_commit_segments import require_segment_collection, validate_commit_segments
+from project_health.ingestion.github_contributor_snapshot import (
+    GITHUB_CONTRIBUTOR_SNAPSHOT, contributor_snapshot_entry, require_contributor_collection, validate_contributor_snapshot,
+)
 from project_health.analytics.resource_provenance import (
     ResourceProvenanceError,
     validate_resource_provenance_extension,
@@ -112,7 +116,7 @@ def validate_source(
         has_reused = (
             isinstance(provenance_resources, Mapping)
             and any(
-                isinstance(entry, Mapping) and entry.get("source") in {"reused", "page_resumed"}
+                isinstance(entry, Mapping) and entry.get("source") in {"reused", "page_resumed", GITHUB_SEGMENTED_COMMITS, GITHUB_CONTRIBUTOR_SNAPSHOT}
                 for entry in provenance_resources.values()
             )
         )
@@ -156,6 +160,27 @@ def validate_source(
     resources = source.get("resources")
     if not isinstance(resources, Mapping) or set(resources) != set(RESOURCE_NAMES):
         raise ValueError("summary source resources are invalid")
+    segmented = segmented_commit_entry(canonical_source)
+    if segmented is not None:
+        if version != 2 or repository_identity is None:
+            raise ValueError("segmented Commits require canonical GitHub identity")
+        validate_commit_segments(segmented, identity=repository_identity, repo=repo, window=window)
+        if not isinstance(resources["commits"], Mapping) or not isinstance(resources["commits"].get("collection"), Mapping):
+            raise ValueError("segmented Commit collection evidence is missing")
+        require_segment_collection(segmented, resources["commits"]["collection"])
+        verified_resources = {"commits"}
+        snapshot = contributor_snapshot_entry(canonical_source)
+        if snapshot is not None:
+            validate_contributor_snapshot(snapshot, identity=repository_identity, repo=repo)
+            contributor = resources["contributors"]
+            collection = contributor.get("collection") if isinstance(contributor, Mapping) else None
+            require_contributor_collection(snapshot, collection)
+            verified_resources.add("contributors")
+        for name in set(RESOURCE_NAMES) - verified_resources:
+            resource = resources[name].get("collection") if isinstance(resources[name], Mapping) else None
+            if (not isinstance(resource, Mapping) or resource.get("status") not in {"unavailable", "incomplete"}
+                    or resource.get("end_reached") is not False):
+                raise ValueError("unverified GitHub resource claims complete coverage")
     page_extension = canonical_source.get("resource_provenance", {})
     if page_extension.get("schema_version") == 2:
         if version != 2:

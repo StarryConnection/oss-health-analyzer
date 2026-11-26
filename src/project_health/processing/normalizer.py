@@ -21,10 +21,11 @@ from project_health.analytics.resource_provenance import (
 )
 from project_health.platforms import validate_repository_identity
 from project_health.ingestion.release_history import validate_release_history
+from project_health.ingestion.github_contributor_snapshot import GITHUB_CONTRIBUTOR_SNAPSHOT
 from project_health.ingestion.platform_collector import _read_small_file, _safe_existing_child
 from project_health.ingestion.resource_reuse import build_resource_reuse_contract
 from project_health.commit_time import (
-    COMMITTED_TIME, GITHUB_COMMITTED_TIME_FIELD, github_committer_timestamp,
+    COMMITTED_TIME, GITHUB_COMMITTED_TIME_FIELD, GITHUB_SEGMENTED_COMMITS, github_committer_timestamp,
     github_timestamp, validate_commit_time_basis, validate_github_v1_raw_commit_time_basis,
 )
 
@@ -398,9 +399,9 @@ def _read_source_metadata(source_dir: Path, snapshots: ExitStack) -> SourceMetad
     except ResourceProvenanceError as exc:
         raise ProcessingError("source resource provenance is invalid") from exc
 
-    page_resumed = (resource_provenance or {}).get("resources", {}).get("commits", {}).get("source") == "page_resumed"
-    if page_resumed != (verified_commits_bytes is not None):
-        raise ProcessingError("page resume validation did not provide a valid snapshot")
+    commit_source = (resource_provenance or {}).get("resources", {}).get("commits", {}).get("source")
+    if (commit_source in {"page_resumed", GITHUB_SEGMENTED_COMMITS}) != (verified_commits_bytes is not None):
+        raise ProcessingError("Commit provenance did not provide a valid snapshot")
     release_history = None
     verified_releases_bytes = None
     if "release_history" in manifest:
@@ -997,6 +998,9 @@ def _normalize_platform_contributor(
             "contributions": contributions,
         }
     )
+    proof = (metadata.resource_provenance or {}).get("resources", {}).get("contributors", {})
+    if proof.get("source") == GITHUB_CONTRIBUTOR_SNAPSHOT:
+        result["collected_at"] = proof["snapshot_at"]
     return result
 
 

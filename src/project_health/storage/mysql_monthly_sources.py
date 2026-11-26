@@ -11,9 +11,10 @@ from project_health.analytics.commit_activity import CommitActivity, validate_co
 from project_health.analytics.coverage import build_coverage
 from project_health.analytics.issue_maintenance import build_issue_maintenance, validate_issue_maintenance
 from project_health.analytics.metrics import _build_source_metadata
-from project_health.commit_time import LEGACY_COMMIT_TIME, validate_github_v1_commit_time_basis, validate_github_v1_raw_commit_time_basis
+from project_health.commit_time import GITHUB_COMMITTED_TIME_FIELD, LEGACY_COMMIT_TIME, github_committer_timestamp, github_timestamp, segmented_commit_entry, validate_github_v1_commit_time_basis, validate_github_v1_raw_commit_time_basis
 from project_health.analytics.release_timing import build_release_timing, validate_release_timing
 from project_health.ingestion.release_history import validate_release_history
+from project_health.ingestion.github_contributor_snapshot import contributor_snapshot_entry
 from project_health.platforms import validate_repository_identity
 from project_health.processing.normalizer import (
     ProcessingError, complete_github_month_window, validate_raw_issue_history, validate_raw_pr_merge_history,
@@ -116,6 +117,16 @@ def prepare_bundle(raw_run: Path, processed_run: Path, curated_run: Path, stagin
     rows = [_loads(line) for line in metrics_bytes.splitlines()]
     coverage = build_coverage(summary, rows)
     processed_index = indexes["processed"]
+    segment_entries = tuple(map(segmented_commit_entry, (manifest, processed_index["source_metadata"], summary.get("source") or {})))
+    if any(entry is not None for entry in segment_entries):
+        if segment_entries[0] is None or not (segment_entries[0] == segment_entries[1] == segment_entries[2]):
+            raise PartitionError("segmented Commit proof differs across stored layers")
+        _check_segmented_commit_dates(staging, raw_index, processed_index)
+    snapshot_entries = tuple(map(contributor_snapshot_entry, (manifest, processed_index["source_metadata"], summary.get("source") or {})))
+    if any(entry is not None for entry in snapshot_entries):
+        if snapshot_entries[0] is None or not (snapshot_entries[0] == snapshot_entries[1] == snapshot_entries[2]):
+            raise PartitionError("contributor snapshot proof differs across stored layers")
+        _check_contributor_snapshot(staging, processed_index, snapshot_entries[0])
     if version == 1:
         metadata = processed_index["source_metadata"]
         source = summary.get("source") or {}
@@ -233,6 +244,24 @@ def prepare_bundle(raw_run: Path, processed_run: Path, curated_run: Path, stagin
             "source_run_id": run_id, "repository_identity": identity, "coverage": coverage, "files": files}
 
 
+def _check_segmented_commit_dates(staging: Path, raw_index: dict, processed_index: dict) -> None:
+    raw_files = {bucket + "/commits.jsonl" for bucket in raw_index["resources"]["commits"]["files"]}
+    processed_files = {name for name in processed_index["files"] if name.endswith("/commits.jsonl")}
+    if processed_files != raw_files:
+        raise PartitionError("segmented raw and processed Commit months differ")
+    for name in raw_files:
+        relative = Path(name)
+        raw = _read(staging / "raw" / relative)
+        expected = {row["sha"]: github_committer_timestamp(row) for row in map(_loads, raw.splitlines())}
+        records = _read_partition(staging / "processed", processed_index, relative)
+        if len(expected) != len(records) or any(
+            row.get("event_time_basis") != GITHUB_COMMITTED_TIME_FIELD
+            or github_timestamp(row.get("event_time")) != expected.pop(row.get("sha"), None)
+            for row in records
+        ) or expected:
+            raise PartitionError("segmented Commit timestamps differ across stored layers")
+
+
 def _commit_activity_accumulator(index: dict, summary: dict, rows: list[dict]) -> CommitActivity | None:
     try:
         if validate_commit_activity(summary, rows) is None:
@@ -248,3 +277,19 @@ def _commit_activity_accumulator(index: dict, summary: dict, rows: list[dict]) -
         return CommitActivity(summary.get("repository_identity"), start, end)
     except (KeyError, TypeError, ValueError, OverflowError) as exc:
         raise PartitionError("commit activity differs from the stored source") from exc
+
+
+def _check_contributor_snapshot(staging: Path, processed_index: dict, proof: dict) -> None:
+    raw_path = staging / "raw" / "snapshot" / "contributors.jsonl"
+    raw_rows = list(map(_loads, _read(raw_path).splitlines())) if proof["record_count"] else []
+    cooked = _read_partition(staging / "processed", processed_index, Path("snapshots") / "contributors.jsonl")
+    expected = {row["id"]: row for row in raw_rows}
+    if len(expected) != len(cooked) or any(
+        row.get("event_time") is not None
+        or row.get("collected_at") != proof["snapshot_at"]
+        or row.get("raw") != expected.pop(row.get("user_id"), None)
+        or row.get("login") != row["raw"].get("login")
+        or row.get("contributions") != row["raw"].get("contributions")
+        for row in cooked
+    ) or expected:
+        raise PartitionError("contributor snapshot rows differ across stored layers")

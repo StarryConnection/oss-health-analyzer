@@ -17,6 +17,8 @@ from project_health.analytics.candidate_health import (
 )
 from project_health.analytics.health_explanation import explain_health
 from project_health.analytics.metrics_staging import is_metrics_staging_name
+from project_health.commit_time import segmented_commit_entry
+from project_health.ingestion.github_contributor_snapshot import contributor_snapshot_entry
 from project_health.platforms import REPOSITORY_ID_PATTERN, validate_repository_identity
 from . import curated
 
@@ -53,7 +55,7 @@ def validate_summary_v2(summary: Mapping[str, Any], *, expected_repo: str | None
         validate_source(summary["source"], repository_identity=summary.get("repository_identity"), repo=summary.get("repo"))
     except (ValueError, TypeError) as exc:
         raise curated.CuratedDataError(500, "platform source or identity is invalid") from exc
-    if identity["platform"] == "github":
+    if identity["platform"] == "github" and segmented_commit_entry(summary["source"]) is None:
         source = summary["source"]
         provenance = source.get("resource_provenance", {})
         page = provenance.get("resources", {}).get("commits", {})
@@ -97,6 +99,13 @@ def validate_summary_v2(summary: Mapping[str, Any], *, expected_repo: str | None
         _number(summary["snapshot"][key], count=True)
     if summary["snapshot"]["collected_at"] is not None:
         curated._parse_timestamp(summary["snapshot"]["collected_at"], "collected_at")
+    proof = contributor_snapshot_entry(summary["source"])
+    if proof is not None and summary["snapshot"] != {
+        "contributor_count": proof["record_count"],
+        "contribution_total": proof["contribution_total"],
+        "collected_at": proof["snapshot_at"],
+    }:
+        _invalid("platform contributor summary differs from the verified snapshot")
 
 
 def _check_merge_rate(row: Mapping[str, Any]) -> None:

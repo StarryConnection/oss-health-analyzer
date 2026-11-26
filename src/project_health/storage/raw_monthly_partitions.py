@@ -17,8 +17,13 @@ from io import BytesIO
 from pathlib import Path
 
 from project_health.analytics.metrics import _publish_directory_without_replace
+from project_health.analytics.resource_provenance import verified_resource_page_snapshots
 from project_health.commit_time import (
-    COMMITTED_TIME, github_committer_timestamp, validate_commit_time_basis, validate_github_v1_raw_commit_time_basis,
+    COMMITTED_TIME, github_committer_timestamp, segmented_commit_entry, validate_commit_time_basis, validate_github_v1_raw_commit_time_basis,
+)
+from project_health.ingestion.github_commit_segments import require_segment_collection, validate_commit_segments
+from project_health.ingestion.github_contributor_snapshot import (
+    contributor_snapshot_entry, require_contributor_collection, validate_contributor_snapshot,
 )
 from project_health.ingestion.platform_collector import (
     _ReuseSourceChanged, _read_small_file, _require_plain_file, _safe_existing_child, _same_file_stat,
@@ -80,6 +85,8 @@ def _loads(data: bytes):
 
 
 def _semantics(manifest: dict) -> tuple[str | None, str | None]:
+    if segmented_commit_entry(manifest) is not None:
+        return "github", COMMITTED_TIME
     try:
         desc = validate_request_descriptor(manifest['resource_reuse']['request'])
         if manifest.get('repo') != desc['repository_identity']['path']:
@@ -95,6 +102,34 @@ def _semantics(manifest: dict) -> tuple[str | None, str | None]:
         return platform, COMMITTED_TIME
     except (KeyError, TypeError, ValueError):
         return None, None
+
+
+def _segmented_projection_proofs(manifest):
+    entry = segmented_commit_entry(manifest)
+    snapshot = contributor_snapshot_entry(manifest)
+    if entry is None:
+        if snapshot is not None:
+            raise PartitionError("contributor snapshot requires a segmented Commit projection")
+        return {}
+    try:
+        if (type(manifest.get("schema_version")) is not int or manifest["schema_version"] != 2
+                or manifest.get("status") != "partial_failure" or manifest.get("api_url") != "https://api.github.com"
+                or manifest.get("resource_reuse") is not None):
+            raise ValueError("segmented Commit projection requires partial GitHub evidence")
+        identity = validate_repository_identity(manifest.get("repository_identity"))
+        proof = validate_commit_segments(entry, identity=identity, repo=manifest["repo"], window=manifest["window"])
+        stats = manifest["resources"]["commits"]
+        validate_commit_time_basis(manifest, stats, "github")
+        require_segment_collection(proof, stats, page_key="pages")
+        proofs = {"commits": proof}
+        if snapshot is not None:
+            proof = validate_contributor_snapshot(snapshot, identity=identity, repo=manifest["repo"])
+            require_contributor_collection(proof, manifest["resources"]["contributors"], page_key="pages")
+            proofs["contributors"] = proof
+        return {name: {"sha256": proof["output_sha256"], "byte_count": proof["byte_count"], "record_count": proof["record_count"]}
+                for name, proof in proofs.items()}
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise PartitionError("invalid segmented Commit projection proof") from exc
 
 
 def _bucket(resource: str, record: dict, platform: str | None, basis: str | None) -> str:
@@ -245,6 +280,15 @@ def create_raw_monthly_projection(
         proofs = checked_contract['resources']
         if proofs and platform is None:
             raise PartitionError('raw resource proof conflicts with source identity')
+    segmented = _segmented_projection_proofs(manifest)
+    if segmented:
+        try:
+            with verified_resource_page_snapshots(manifest, source, source_run_id=source.name) as (_, snapshots):
+                if set(snapshots) != set(segmented):
+                    raise ValueError('verified resource snapshot is missing')
+        except (TypeError, ValueError, OSError) as exc:
+            raise PartitionError('segmented source archives could not be verified') from exc
+        proofs.update(segmented)
     resources = manifest.get('resources')
     if not isinstance(resources, dict):
         raise PartitionError('invalid source resources')
@@ -320,6 +364,7 @@ def _validate_raw_contents(read_file: Callable[[str, int], bytes], resource: str
     if not isinstance(manifest_obj, dict):
         raise PartitionError('invalid source manifest')
     platform, basis = _semantics(manifest_obj)
+    segmented = _segmented_projection_proofs(manifest_obj)
     if 'platform' not in index or 'commit_time_basis' not in index or index['platform'] != platform or index['commit_time_basis'] != basis:
         raise PartitionError('projection source semantics mismatch')
     if resource == 'manifest':
@@ -346,7 +391,7 @@ def _validate_raw_contents(read_file: Callable[[str, int], bytes], resource: str
         if total_bytes != declared_bytes:
             raise ValueError()
         contract = manifest_obj.get('resource_reuse')
-        proof = None
+        proof = segmented.get(resource)
         if contract is not None:
             if not isinstance(contract, dict) or set(contract) != {'schema_version', 'request', 'resources'} or type(contract.get('schema_version')) is not int or contract['schema_version'] != 1:
                 raise ValueError()
@@ -354,9 +399,9 @@ def _validate_raw_contents(read_file: Callable[[str, int], bytes], resource: str
             if checked != contract or (checked['resources'] and platform is None):
                 raise ValueError()
             proof = checked['resources'].get(resource)
-            if proof is not None and (proof['sha256'] != entry['sha256'] or proof['byte_count'] != declared_bytes
-                                      or proof['record_count'] != len(order)):
-                raise ValueError()
+        if proof is not None and (proof['sha256'] != entry['sha256'] or proof['byte_count'] != declared_bytes
+                                  or proof['record_count'] != len(order)):
+            raise ValueError()
         if type(entry.get('proof_validated')) is not bool or entry['proof_validated'] != (proof is not None):
             raise ValueError()
         resource_platform = platform if proof is not None else None

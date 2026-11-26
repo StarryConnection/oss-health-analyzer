@@ -19,8 +19,14 @@ import stat
 from typing import Any, BinaryIO, Iterator
 from urllib.parse import urlsplit
 
-from project_health.commit_time import COMMITTED_TIME, validate_commit_time_basis
+from project_health.commit_time import COMMITTED_TIME, GITHUB_SEGMENTED_COMMITS, validate_commit_time_basis
 from project_health.ingestion.github_commit_page_rebuild import build_public_page_request, iter_rebuilt_resource_lines
+from project_health.ingestion.github_commit_segments import rebuild_commit_segments, require_segment_collection, validate_commit_segments
+from project_health.ingestion.github_contributor_snapshot import (
+    GITHUB_CONTRIBUTOR_SNAPSHOT, contributor_snapshot_entry, rebuild_contributor_snapshot,
+    require_contributor_collection, validate_contributor_snapshot,
+)
+from project_health.ingestion.github_client import GitHubApiError
 from project_health.ingestion.github_page_checkpoint import GitHubPageCheckpointV4, PAGE_RESUME_COPY_MARKER, PageCheckpointError
 from project_health.ingestion.resource_reuse import (
     RESOURCE_FILENAMES,
@@ -156,6 +162,20 @@ def validate_resource_provenance_extension(
                 if not isinstance(reason_code, str) or reason_code not in _REASON_CODES:
                     raise ResourceProvenanceError("collected provenance reason is unsupported")
                 entry["reason_code"] = reason_code
+        elif source == GITHUB_SEGMENTED_COMMITS:
+            if version != 1 or name != "commits":
+                raise ResourceProvenanceError("segmented provenance is only valid for Commits")
+            try:
+                entry = validate_commit_segments(raw_entry, identity=target_identity, repo=repo)
+            except (ValueError, TypeError, OverflowError) as exc:
+                raise ResourceProvenanceError("invalid segmented Commit provenance") from exc
+        elif source == GITHUB_CONTRIBUTOR_SNAPSHOT:
+            if version != 1 or name != "contributors":
+                raise ResourceProvenanceError("contributor snapshot proof has an invalid resource or version")
+            try:
+                entry = validate_contributor_snapshot(raw_entry, identity=target_identity, repo=repo)
+            except (ValueError, TypeError, OverflowError) as exc:
+                raise ResourceProvenanceError("invalid contributor snapshot provenance") from exc
         elif source == "page_resumed":
             fields = {"source", "schema_version", "request", "request_sha256", "checkpoint_index_sha256", "output_sha256", "page_count", "first_observed_at", "last_observed_at", "origin_run_ids", "source_run_id", "limitation"}
             if (version == 1 and name != "commits") or set(raw_entry) != fields or type(raw_entry["schema_version"]) is not int or raw_entry["schema_version"] != 1:
@@ -270,6 +290,9 @@ def validate_resource_provenance_extension(
         else:
             raise ResourceProvenanceError("resource provenance source is unsupported")
         result["resources"][name] = entry
+    if (result["resources"].get("contributors", {}).get("source") == GITHUB_CONTRIBUTOR_SNAPSHOT
+            and result["resources"].get("commits", {}).get("source") != GITHUB_SEGMENTED_COMMITS):
+        raise ResourceProvenanceError("contributor snapshot requires a segmented Commit source")
     return result
 
 
@@ -407,6 +430,18 @@ def validate_raw_resource_provenance(
             if _page_output is None or _snapshot_stack is None:
                 raise ResourceProvenanceError("page provenance requires verified byte consumption")
             _page_output[name] = _validate_page_provenance(manifest, Path(raw_run_dir), name, provenance, stats, source_run_id, snapshot_stack=_snapshot_stack)
+        if provenance["source"] == GITHUB_SEGMENTED_COMMITS:
+            if proof is not None or _page_output is None or _snapshot_stack is None:
+                raise ResourceProvenanceError("segmented Commit proof requires verified byte consumption")
+            _page_output[name] = _validate_segmented_commits(
+                manifest, Path(raw_run_dir), provenance, stats, _snapshot_stack,
+            )
+        if provenance["source"] == GITHUB_CONTRIBUTOR_SNAPSHOT:
+            if proof is not None or _page_output is None or _snapshot_stack is None:
+                raise ResourceProvenanceError("contributor snapshot proof requires verified byte consumption")
+            _page_output[name] = _validate_contributor_archive(
+                manifest, Path(raw_run_dir), provenance, stats, completed_at, _snapshot_stack,
+            )
         if proof is not None:
             _require_complete_resource(stats, raw_schema, name)
             expected_snapshot = stats.get("snapshot_at")
@@ -422,6 +457,73 @@ def validate_raw_resource_provenance(
                 raise ResourceProvenanceError("resource bytes do not match proof")
 
     return extension
+
+
+def _validate_segmented_commits(manifest, directory, proof, stats, snapshots):
+    try:
+        if (type(manifest.get("schema_version")) is not int or manifest["schema_version"] != 2
+                or manifest.get("status") != "partial_failure" or manifest.get("api_url") != "https://api.github.com"
+                or manifest.get("resource_reuse") is not None):
+            raise ValueError("segmented Commits require a partial GitHub source")
+        identity = validate_repository_identity(manifest.get("repository_identity"))
+        proof = validate_commit_segments(proof, identity=identity, repo=manifest["repo"], window=manifest["window"])
+        detail = manifest["repository_detail"]
+        if (not isinstance(detail, Mapping) or type(detail.get("id")) is not int
+                or str(detail["id"]) != identity["remote_id"] or detail.get("full_name") != identity["path"]
+                or detail.get("private") is not False):
+            raise ValueError("segmented Commit repository evidence disagrees")
+        require_segment_collection(proof, stats, page_key="pages")
+        verified_resources = {"commits"}
+        if contributor_snapshot_entry(manifest) is not None:
+            verified_resources.add("contributors")
+        for name in RESOURCE_FILENAMES.keys() - verified_resources:
+            resource = manifest["resources"][name]
+            if resource.get("status") not in {"unavailable", "incomplete"} or resource.get("end_reached") is not False:
+                raise ValueError("unverified GitHub resource claims complete coverage")
+
+        output = snapshots.enter_context(tempfile.TemporaryFile())
+        fetched = rebuild_commit_segments(proof, _local_archive_reader(directory), output)
+        _match_archived_output(directory, "commits", proof)
+        if fetched != stats.get("fetched"):
+            raise ValueError("segmented Commit statistics or raw bytes differ")
+        return output
+    except (GitHubApiError, PageCheckpointError, OSError, KeyError, ValueError, TypeError, AttributeError, RecursionError, OverflowError) as exc:
+        raise ResourceProvenanceError("segmented Commit pages cannot be verified") from exc
+
+
+def _validate_contributor_archive(manifest, directory, proof, stats, completed_at, snapshots):
+    try:
+        identity = validate_repository_identity(manifest.get("repository_identity"))
+        proof = validate_contributor_snapshot(proof, identity=identity, repo=manifest["repo"])
+        require_contributor_collection(proof, stats, page_key="pages")
+        if _validate_timestamp(proof["snapshot_at"], "contributor snapshot") > completed_at:
+            raise ValueError("contributor observation follows collection completion")
+        output = snapshots.enter_context(tempfile.TemporaryFile())
+        rebuild_contributor_snapshot(proof, _local_archive_reader(directory), output)
+        _match_archived_output(directory, "contributors", proof)
+        return output
+    except (GitHubApiError, PageCheckpointError, OSError, KeyError, ValueError, TypeError, AttributeError, RecursionError, OverflowError) as exc:
+        raise ResourceProvenanceError("contributor snapshot pages cannot be verified") from exc
+
+
+def _local_archive_reader(directory):
+    def read_evidence(relative, limit, digest):
+        path = _plain_resource_path(directory / relative)
+        before = _stat_signature(path.lstat())
+        with path.open("rb") as handle:
+            data = handle.read(limit + 1)
+            after = _stat_signature(os.fstat(handle.fileno()))
+        if (before != after or after != _stat_signature(path.lstat()) or len(data) > limit
+                or hashlib.sha256(data).hexdigest() != digest):
+            raise ValueError("local GitHub archive changed or exceeds its bounds")
+        return data
+    return read_evidence
+
+
+def _match_archived_output(directory, resource, proof):
+    observed = _measure_resource_file(directory / RESOURCE_FILENAMES[resource], max_bytes=proof["byte_count"])
+    if observed != {"sha256": proof["output_sha256"], "byte_count": proof["byte_count"], "record_count": proof["record_count"]}:
+        raise ValueError(f"archived {resource} output bytes differ")
 
 
 def validate_raw_resource_provenance_with_resource_pages(manifest: Mapping[str, Any], raw_run_dir: Path, *, source_run_id: str) -> tuple[dict[str, Any] | None, dict[str, bytes]]:
