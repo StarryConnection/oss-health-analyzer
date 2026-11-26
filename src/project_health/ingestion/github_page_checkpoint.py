@@ -101,7 +101,16 @@ def _query(url: str) -> dict[str, str] | None:
         pairs = parse_qsl(parsed.query, keep_blank_values=True, strict_parsing=True,
                           encoding="utf-8", errors="strict", max_num_fields=8)
         values = dict(pairs)
-        if len(values) != len(pairs) or set(values) - {"per_page", "page", "since", "until", "state", "sort", "direction", "after", "before"}:
+        if len(values) != len(pairs) or set(values) - {"per_page", "page", "since", "until", "state", "sort", "direction", "after", "before", "sha"}:
+            return None
+        if "sha" in values and (
+            not re.fullmatch(r"[0-9a-f]{40}", values["sha"])
+            or _origin(url) != _origin("https://api.github.com")
+            or not re.fullmatch(r"/(?:repos/[^/]+/[^/]+|repositories/[1-9][0-9]*)/commits", parsed.path)
+            or set(values) - {"sha", "per_page", "since", "until", "page"}
+            or not {"sha", "per_page", "since", "until"} <= set(values)
+            or values["per_page"] != "100"
+        ):
             return None
         cursors = {name for name in ("after", "before") if name in values}
         if cursors:

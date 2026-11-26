@@ -209,6 +209,8 @@ class GitHubClient:
         if (not _url_ok(initial, initial) or initial_query is None
                 or int(initial_query.get("page", "1")) != 1):
             raise ValueError("invalid initial page request")
+        if "sha" in initial_query and resume_url is not None:
+            raise ValueError("fixed-head Commit page resume is not supported")
         url = initial if resume_url is None else resume_url
         if not url_ok(url):
             raise ValueError("invalid resume page URL")
@@ -220,6 +222,7 @@ class GitHubClient:
         if page_number > max_pages:
             raise ValueError("resume page exceeds pagination limit")
         opener = build_opener(_NoPageRedirectHandler())
+        expect_empty_end = False
         while url:
             if page_number > max_pages:
                 raise GitHubApiError("pagination limit reached before the last page", url=url)
@@ -289,12 +292,19 @@ class GitHubClient:
             if last_page is not None and (last_page < page_number or
                     (next_url is None and last_page > page_number)):
                 raise GitHubApiError("inconsistent pagination last page", url=url)
+            if expect_empty_end and (payload or next_url is not None):
+                raise GitHubApiError("expected an empty terminal Commit page", url=url)
             if next_url is not None:
                 next_query = _query(next_url)
                 if (not url_ok(next_url) or next_query is None
-                        or int(next_query.get("page", "1")) != page_number + 1
-                        or (last_page is not None and int(next_query.get("page", "1")) > last_page)):
+                        or int(next_query.get("page", "1")) != page_number + 1):
                     raise GitHubApiError("invalid pagination next page", url=url)
+                if last_page is not None and int(next_query.get("page", "1")) > last_page:
+                    # A fixed-head Commit list can expose one empty page after a full final page.
+                    if ("sha" not in initial_query or last_page != page_number
+                            or len(payload) != int(initial_query.get("per_page", "30"))):
+                        raise GitHubApiError("invalid pagination next page", url=url)
+                    expect_empty_end = True
             yield {"url": url, "records": payload, "next_url": next_url}
             url = next_url
             page_number += 1
