@@ -36,4 +36,6 @@
 
 阶段 1、阶段 2 和阶段 3 的采集 CLI 已合入。剩余范围为分析与后台任务接线、真实在线补采、应用 MySQL 模式详情和实库验收。当前 Windows 候选包所含源码仍为 `3ba0915`。
 
+同日后续已接通分析及后台任务，详见[分段分析任务计划](github_segmented_analysis_jobs_2026-11-26.md)。
+
 见 [本轮复验](../experiments/github_large_repository_backend_2026-11-26.md)、[开题对齐计划](proposal_remaining_alignment_2026-11-06.md) 和 [大仓真实资料复验](../experiments/proposal_public_scale_cohort_2026-11-23.md)。

@@ -1,3 +1,7 @@
+# 2026-11-26 分段提交分析和后台任务
+
+已接通 `analyze`、排队和后台重试。下一轮在可连接官方 GitHub 的环境用冻结的 2025-07 计划补采 Home Assistant，再验证 MySQL 模式详情和实际入库。固定 SHA 页级续传独立实施。[本轮计划](docs/plans/github_segmented_analysis_jobs_2026-11-26.md) · [复验](docs/experiments/github_segmented_analysis_jobs_2026-11-26.md)
+
 # 2026-11-26 GitHub 大仓采集后端
 
 固定 SHA 分页、来源消费、证据生成和源码采集命令均已接入。下一阶段将分段计划绑定到分析和后台任务，核对受控中断恢复，再以 Home Assistant 实际补采、MySQL 接口读回及覆盖验收收口。[本轮计划](docs/plans/github_large_repository_backend_2026-11-26.md) · [复验](docs/experiments/github_large_repository_backend_2026-11-26.md)
