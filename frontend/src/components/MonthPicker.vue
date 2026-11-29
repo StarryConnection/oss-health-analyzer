@@ -127,6 +127,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { createPopoverMember } from "../popoverCoordinator.js";
 
 const YM_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -185,6 +186,9 @@ const triggerButton = ref(null);
 const open = ref(false);
 const draftStart = ref("");
 const hoverPeriod = ref("");
+const popover = createPopoverMember(() => {
+  open.value = false;
+});
 
 const now = new Date();
 const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -208,6 +212,7 @@ defineExpose({
 
 watch(open, (isOpen) => {
   if (isOpen) {
+    popover.notifyOpen();
     activeYear.value = initialYear();
     draftStart.value = "";
     hoverPeriod.value = "";
@@ -413,6 +418,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  popover.dispose();
   document.removeEventListener("click", handleDocumentClick);
   document.removeEventListener("keydown", handleDocumentKeydown);
 });

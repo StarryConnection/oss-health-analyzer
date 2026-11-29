@@ -885,6 +885,7 @@ import { validateCandidateSnapshot } from "./candidateHealth.js";
 import { buildComparisonExportSnapshot, comparisonRowsAsCsv, comparisonHtmlReport,
   comparisonExportFilename } from "./comparisonExport.js";
 import { generateDashboardExport, saveDashboardExport } from "./export.js";
+import { createPopoverMember } from "./popoverCoordinator.js";
 import { resolveCommitTimeBasis, resolveSnapshotCommitTimeBasis } from "./commitTimeBasis.js";
 import { defaultViewPreferences } from "./viewPreferences.js";
 import { createNativeViewPreferences } from "./nativeViewPreferences.js";
@@ -1936,6 +1937,10 @@ function togglePeriodPicker() {
   }
 }
 
+const periodPopover = createPopoverMember(() => {
+  closePeriodPicker();
+});
+
 function openPeriodPicker() {
   const firstPeriod = availablePeriods.value[0];
   const currentStart = startPeriod.value || firstPeriod;
@@ -1948,6 +1953,7 @@ function openPeriodPicker() {
     ? Math.floor(defaultCalendarIndex / PERIOD_MONTH_PAGE_SIZE) * PERIOD_MONTH_PAGE_SIZE
     : maxStart;
   calendarStartIndex.value = Math.min(Math.max(pageStart, 0), maxStart);
+  periodPopover.notifyOpen();
   periodPickerOpen.value = true;
 }
 
@@ -3307,6 +3313,7 @@ onBeforeUnmount(() => {
   candidateHealthAbortController?.abort();
   candidateHealthAbortController = null;
   candidateHealthGeneration += 1;
+  periodPopover.dispose();
   stopSidebarResize();
   if (typeof window !== "undefined" && sidebarResizeRaf) {
     window.cancelAnimationFrame(sidebarResizeRaf);

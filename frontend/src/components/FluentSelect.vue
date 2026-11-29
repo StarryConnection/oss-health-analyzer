@@ -49,6 +49,7 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { createPopoverMember } from "../popoverCoordinator.js";
 
 const props = defineProps({
   id: {
@@ -82,6 +83,9 @@ const root = ref(null);
 const triggerButton = ref(null);
 const open = ref(false);
 const focusedIndex = ref(-1);
+const popover = createPopoverMember(() => {
+  open.value = false;
+});
 
 defineExpose({
   focus: () => triggerButton.value?.focus()
@@ -96,6 +100,7 @@ watch(open, (isOpen) => {
     focusedIndex.value = -1;
     return;
   }
+  popover.notifyOpen();
   const selectedIndex = props.options.findIndex(
     (option) => String(option.value) === String(props.modelValue)
   );
@@ -188,6 +193,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  popover.dispose();
   document.removeEventListener("click", handleDocumentClick);
 });
 </script>
