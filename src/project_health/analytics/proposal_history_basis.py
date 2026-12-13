@@ -178,12 +178,12 @@ def history_trend_parameters(basis: Mapping) -> dict:
 
 def evaluate_trend_on_history_basis(
     run: Path | Mapping[str, Path], trend_config: Mapping, basis: Mapping, *,
-    history_observations: Sequence[CuratedObservations] = (),
+    history_observations: Sequence[CuratedObservations] = (), legacy_imputation: bool = False,
 ) -> dict:
     """Apply one fitted basis and verify that the target uses the same time conventions."""
     if _month(basis["baseline_end"]) >= _month(trend_config["start_period"]):
         raise ValueError("historical basis must end before the first scored month")
-    result, contributor_basis = read_curated_trend(run, {**trend_config, **history_trend_parameters(basis)})
+    result, contributor_basis = read_curated_trend(run, {**trend_config, **history_trend_parameters(basis)}, legacy_imputation)
     source = result["source"]
     if source.get("commit_time_basis") != basis["commit_time_basis"]:
         raise ValueError("scored and historical commit time basis mismatch")

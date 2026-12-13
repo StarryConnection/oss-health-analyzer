@@ -13,7 +13,7 @@ from .proposal_cli import _unique_object, evaluate_batch
 from .proposal_curated import build_proposal_batch
 
 
-def evaluate_curated_config(data: Mapping[str, Any]) -> dict[str, Any]:
+def evaluate_curated_config(data: Mapping[str, Any], *, legacy_imputation: bool = False) -> dict[str, Any]:
     """Bridge explicit curated runs to the standalone proposal scorer."""
     required = {"batch_id", "period", "allow_imputed", "dimensions", "runs"}
     if not isinstance(data, Mapping) or set(data) != required:
@@ -33,7 +33,7 @@ def evaluate_curated_config(data: Mapping[str, Any]) -> dict[str, Any]:
         runs, period=data["period"], batch_id=data["batch_id"],
         dimensions=data["dimensions"], allow_imputed=data["allow_imputed"],
     )
-    result = evaluate_batch(bridge["batch"])
+    result = evaluate_batch(bridge["batch"], legacy_imputation=legacy_imputation)
     result["sources"] = bridge["sources"]
     result["metric_selections"] = bridge["metric_selections"]
     result["limitations"].extend(bridge["limitations"])

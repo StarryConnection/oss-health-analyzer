@@ -152,7 +152,7 @@ def evaluate_curated_trend(run: Path | Mapping[str, Path], data: Mapping[str, An
 
 
 def read_curated_trend(
-    run: Path | Mapping[str, Path], data: Mapping[str, Any],
+    run: Path | Mapping[str, Path], data: Mapping[str, Any], legacy_imputation: bool = False,
 ) -> tuple[dict[str, Any], str | None]:
     """Return the result and contributor time evidence for callers comparing runs."""
     required = {"start_period", "end_period", "baseline_id", "baseline_end", "baseline_source",
@@ -205,7 +205,7 @@ def read_curated_trend(
     uses_pr_merge = bool(chosen_metrics & PR_MERGE_METRICS)
     payload = {key: data[key] for key in ("baseline_id", "baseline_end", "baseline_source", "allow_imputed", "stable_threshold", "fast_decline_threshold")}
     payload.update(dimensions=fixed, months=months)
-    result = evaluate_fixed_trend(payload)
+    result = evaluate_fixed_trend(payload, legacy_imputation=legacy_imputation)
     result["limitations"][0] = MANUAL_BASELINE_LIMITATION
     result["source"] = curated.source
     if uses_commits:

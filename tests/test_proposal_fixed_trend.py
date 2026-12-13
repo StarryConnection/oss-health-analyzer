@@ -143,3 +143,19 @@ def test_unified_cli_uses_supplied_fixed_basis_and_hides_input_path(tmp_path):
     result = subprocess.run([sys.executable, "-m", "project_health", "proposal-trend", "--input-file", str(missing)],
                             capture_output=True, text=True, encoding="utf-8")
     assert result.returncode == 1 and "sensitive-name" not in result.stderr
+
+
+def test_missing_reverse_does_not_earn_full_credit_in_fixed_trend():
+    data = fixture()
+    data['dimensions']['IM'][0]['reverse'] = True
+    for month, value in zip(data['months'], (None, 0, -2)):
+        month['values']['IM']['IM'] = value
+    actual = evaluate_fixed_trend(data)
+    previous = evaluate_fixed_trend(data, legacy_imputation=True)
+    assert actual['imputation_policy'] == actual['basis']['imputation_policy'] == 'zero_credit_v2'
+    assert actual['basis_sha256'] != previous['basis_sha256']
+    assert [m['dimensions']['IM']['score'] for m in actual['months']] == [0, 100, 0]
+    assert [m['dimensions']['IM']['score'] for m in previous['months']] == [100, 100, 100]
+    assert actual['months'][1]['trend']['reason'] == 'quality_changed'
+    data['allow_imputed'] = False
+    assert evaluate_fixed_trend(data)['months'][0]['score'] is None

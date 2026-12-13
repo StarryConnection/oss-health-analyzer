@@ -94,7 +94,8 @@ def test_compare_release_basis_mismatch_and_missing_evidence(tmp_path, monkeypat
         values[0]["metric"] = "days_since_latest_release"
     bases = {"a": "published_at", "b": "released_at"}
 
-    def evaluate(item, _root, _history):
+    def evaluate(item, _root, _history, *, legacy_imputation=False):
+        assert not legacy_imputation
         project = item.project
         basis = bases[project.project_id]
         return {"project_id": project.project_id, "result": {"source": {

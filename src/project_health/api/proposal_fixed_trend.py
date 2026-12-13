@@ -163,12 +163,13 @@ def _prepare_pinned_history(body: FixedTrendParameters, root: Path, pinned: Pinn
     return history
 
 
-def _evaluate_in_workspace(body: FixedTrendRequest, workspace_root: Path) -> dict:
-    return _read_in_workspace(body, workspace_root)[0]
+def _evaluate_in_workspace(body: FixedTrendRequest, workspace_root: Path, *, legacy_imputation: bool = False) -> dict:
+    return _read_in_workspace(body, workspace_root, legacy_imputation=legacy_imputation)[0]
 
 
 def _read_in_workspace(
     body: FixedTrendRequest, workspace_root: Path, history: PreparedHistory | None = None,
+    *, legacy_imputation: bool = False,
 ) -> tuple[dict, str | None]:
     item = body.project
     try:
@@ -198,9 +199,12 @@ def _read_in_workspace(
         if single_history:
             history = _prepare_pinned_history(body, workspace_root, body.baseline_history)
         if history is None:
-            result, contributor_basis = read_curated_trend(path, payload)
+            result, contributor_basis = read_curated_trend(path, payload, legacy_imputation)
         else:
-            result = evaluate_trend_on_history_basis(path, payload, history.basis, history_observations=history.observations)
+            result = evaluate_trend_on_history_basis(
+                path, payload, history.basis, history_observations=history.observations,
+                legacy_imputation=legacy_imputation,
+            )
             contributor_basis = history.observations[0].contributor_commit_time_basis
             if single_history:
                 history.recheck()
@@ -225,7 +229,7 @@ def _read_in_workspace(
         raise HTTPException(status_code=400, detail="invalid or unavailable fixed trend") from exc
 
 
-def _evaluate_compare_in_workspace(body: FixedTrendCompareRequest, root: Path) -> dict:
+def _evaluate_compare_in_workspace(body: FixedTrendCompareRequest, root: Path, *, legacy_imputation: bool = False) -> dict:
     projects = body.projects
     ids = [item.project_id for item in projects]
     if len(set(ids)) != len(ids):
@@ -237,7 +241,7 @@ def _evaluate_compare_in_workspace(body: FixedTrendCompareRequest, root: Path) -
     contributor_bases = set()
     for item in projects:
         single = FixedTrendRequest.model_validate({**common, "project": item.model_dump()})
-        evaluated, contributor_basis = _read_in_workspace(single, root, history)
+        evaluated, contributor_basis = _read_in_workspace(single, root, history, legacy_imputation=legacy_imputation)
         contributor_bases.add(contributor_basis)
         source = evaluated["result"]["source"]
         identity = source["repository_identity"]
@@ -356,6 +360,19 @@ def _list_trend_snapshots(workspace_id: str, runtime) -> dict:
     return _snapshot_guarded(runtime, workspace_id, list_items)
 
 
+def _replay_trend(body, root: Path, response: dict) -> dict:
+    """Recompute with the saved rule, then require full response equality."""
+    compare = isinstance(body, FixedTrendCompareRequest)
+    rows = response.get("projects") if compare else [response]
+    if not isinstance(rows, list) or not rows or any(
+        not isinstance(row, dict) or not isinstance(row.get("result"), dict) for row in rows
+    ):
+        raise HTTPException(status_code=409, detail="invalid snapshot results")
+    legacy = all("imputation_policy" not in row["result"] for row in rows)
+    evaluate = _evaluate_compare_in_workspace if compare else _evaluate_in_workspace
+    return evaluate(body, root, legacy_imputation=legacy)
+
+
 def _load_trend_snapshot(snapshot_id: str, workspace_id: str, runtime) -> dict:
     from project_health.application.proposal_trend_snapshots import load_snapshot
 
@@ -371,8 +388,7 @@ def _load_trend_snapshot(snapshot_id: str, workspace_id: str, runtime) -> dict:
         except (ValueError, TypeError, KeyError, OSError, RuntimeError) as exc:
             raise HTTPException(status_code=404, detail="invalid or unavailable trend snapshot") from exc
         try:
-            current = (_evaluate_compare_in_workspace(body, root) if isinstance(body, FixedTrendCompareRequest)
-                       else _evaluate_in_workspace(body, root))
+            current = _replay_trend(body, root, snapshot["response"])
             verified = current == snapshot["response"]
         except HTTPException:
             verified = False
@@ -409,9 +425,8 @@ def _import_trend_snapshot(raw: bytes, workspace_id: str, runtime) -> dict:
         except (ValueError, TypeError, KeyError) as exc:
             raise HTTPException(status_code=400, detail="invalid trend snapshot file") from exc
         body = source_body.model_copy(update={"workspace_id": workspace_id})
-        evaluate = _evaluate_compare_in_workspace if isinstance(body, FixedTrendCompareRequest) else _evaluate_in_workspace
         try:
-            result = evaluate(body, root)
+            result = _replay_trend(body, root, original["response"])
         except HTTPException as exc:
             raise HTTPException(status_code=409, detail="snapshot source is missing or different") from exc
         try:
@@ -423,7 +438,7 @@ def _import_trend_snapshot(raw: bytes, workspace_id: str, runtime) -> dict:
         except (ValueError, OSError, RuntimeError) as exc:
             raise HTTPException(status_code=503, detail="unable to save trend snapshot") from exc
         try:
-            verified = evaluate(body, root) == result
+            verified = _replay_trend(body, root, original["response"]) == result
         except HTTPException:
             verified = False
         return {**snapshot, "import_status": status,

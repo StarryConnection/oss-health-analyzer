@@ -144,3 +144,23 @@ def test_invalid_tampered_guards_and_conflicting_id(tmp_path, monkeypatch):
     conflict = send(dst, dst_id, payload)
     assert conflict.status_code == 409 and 'snapshot ID already exists with different content' in conflict.text
     assert files(target) == before
+
+
+@pytest.mark.parametrize('compare', [False, True])
+def test_unversioned_trends_replay_and_transfer_without_new_policy(tmp_path, monkeypatch, compare):
+    from project_health.api import proposal_fixed_trend as api
+    from project_health.application import proposal_trend_snapshots as snapshots
+
+    source, target, runs, _, dst, _, dst_id, saved, _ = setup_transfer(tmp_path, monkeypatch, compare)
+    body = saved['request']
+    model = api.FixedTrendCompareRequest if compare else api.FixedTrendRequest
+    evaluate = api._evaluate_compare_in_workspace if compare else api._evaluate_in_workspace
+    previous = evaluate(model.model_validate(body), source, legacy_imputation=True)
+    old_id = snapshots.save_snapshot(source, body, previous)
+    old = snapshots.load_snapshot(source, old_id)
+    restore(source, target, runs)
+    response = send(dst, dst_id, json.dumps(old).encode())
+    assert response.status_code == 200, response.text
+    loaded = dst.get(BASE + '/' + old_id, params={'workspace_id': dst_id}, headers=headers()).json()
+    assert loaded['verification'] == 'verified'
+    assert loaded['response'] == {**previous, 'workspace_id': dst_id}

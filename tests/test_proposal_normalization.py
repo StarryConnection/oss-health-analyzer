@@ -11,7 +11,10 @@ def test_fill_zero_keeps_missing_distinct_from_observed_zero() -> None:
     missing = normalize_observation(None, **kwargs)
     observed = normalize_observation(0, **kwargs)
     negative = normalize_observation(-3, **kwargs)
-    assert missing["score"] == observed["score"] == negative["score"] == 100
+    assert observed["score"] == 100
+    assert missing["score"] == negative["score"] == 0
+    assert normalize_observation(None, legacy_imputation=True, **kwargs)["score"] == 100
+    assert normalize_observation(-3, legacy_imputation=True, **kwargs)["score"] == 100
     assert [missing["quality"], observed["quality"], negative["quality"]] == [
         "missing_filled_zero", "observed", "negative_filled_zero"
     ]
@@ -82,3 +85,13 @@ def test_batch_orders_filling_clipping_log_and_reference_selection() -> None:
     assert result["reference"]["source"] == "historical"
     assert result["reference"]["baseline_id"] == "baseline-1"
     assert len(result["reference"]["sample_sha256"]) == 64
+
+
+def test_no_credit_preserves_equal_bounds_and_clipped_imputation_evidence():
+    kwargs = dict(iqr_lower=2, iqr_upper=10, reference_min=0, reference_max=10,
+                  count_metric=False, reverse=False)
+    result = normalize_observation(None, **kwargs)
+    assert result["clipped"] == 2 and result["score"] == 0
+    assert normalize_observation(0, **kwargs)["score"] == 20
+    kwargs.update(reference_min=10, reverse=True)
+    assert normalize_observation(None, **kwargs)["unavailable_reason"] == "equal_reference_bounds"

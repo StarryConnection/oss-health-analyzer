@@ -16,10 +16,10 @@ from typing import Any
 
 from .proposal_ahp import DIMENSIONS
 from .proposal_health import score_dimensions, score_normalized_batches
-from .proposal_normalization import MAX_DIMENSION_METRICS, _values, normalize_batch
+from .proposal_normalization import MAX_DIMENSION_METRICS, _values, normalize_batch, policy_metadata
 
 
-def evaluate_batch(data: Mapping[str, Any]) -> dict[str, Any]:
+def evaluate_batch(data: Mapping[str, Any], *, legacy_imputation: bool = False) -> dict[str, Any]:
     """Evaluate an explicit batch without guessing metrics or imputation policy."""
     required = {"batch_id", "period", "allow_imputed", "dimensions"}
     if not isinstance(data, Mapping) or set(data) != required:
@@ -30,7 +30,7 @@ def evaluate_batch(data: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(data["allow_imputed"], bool):
         raise ValueError("allow_imputed must be specified as a boolean")
     if any(isinstance(spec, Mapping) and "metrics" in spec for spec in dimensions.values()):
-        return _evaluate_multimetric(data)
+        return _evaluate_multimetric(data, legacy_imputation=legacy_imputation)
     batches = {}
     for name in DIMENSIONS:
         spec = dimensions[name]
@@ -43,9 +43,10 @@ def evaluate_batch(data: Mapping[str, Any]) -> dict[str, Any]:
             spec["observations"], count_metric=spec["count_metric"], reverse=spec["reverse"],
             period=data["period"], batch_id=data["batch_id"],
             historical_values=spec.get("historical_values"),
-            historical_baseline_id=spec.get("historical_baseline_id"),
+            historical_baseline_id=spec.get("historical_baseline_id"), legacy_imputation=legacy_imputation,
         )
     result = score_normalized_batches(batches, allow_imputed=data["allow_imputed"])
+    result.update(policy_metadata(legacy_imputation))
     result["model"] = "proposal-standalone-v1"
     result["limitations"] = [
         "Inputs, metric choices and historical baseline are caller supplied and not independently verified.",
@@ -55,7 +56,7 @@ def evaluate_batch(data: Mapping[str, Any]) -> dict[str, Any]:
     return result
 
 
-def _evaluate_multimetric(data: Mapping[str, Any]) -> dict[str, Any]:
+def _evaluate_multimetric(data: Mapping[str, Any], *, legacy_imputation: bool) -> dict[str, Any]:
     """Normalize each submetric separately, then average without dropping any."""
     batches = {}
     projects = None
@@ -89,7 +90,8 @@ def _evaluate_multimetric(data: Mapping[str, Any]) -> dict[str, Any]:
             batch = normalize_batch(item["observations"], count_metric=item["count_metric"], reverse=item["reverse"],
                                     period=data["period"], batch_id=data["batch_id"],
                                     historical_values=item.get("historical_values"),
-                                    historical_baseline_id=item.get("historical_baseline_id"))
+                                    historical_baseline_id=item.get("historical_baseline_id"),
+                                    legacy_imputation=legacy_imputation)
             batch_projects = set(batch["observations"])
             if projects is None:
                 projects = batch_projects
@@ -129,7 +131,8 @@ def _evaluate_multimetric(data: Mapping[str, Any]) -> dict[str, Any]:
             else:
                 result["dimensions"][name]["normalization"] = entries[0][1]["observations"][project]
         results[project] = result
-    return {"batch_id": data["batch_id"], "period": data["period"], "batch_parameters": metadata,
+    return {**policy_metadata(legacy_imputation),
+            "batch_id": data["batch_id"], "period": data["period"], "batch_parameters": metadata,
             "projects": results, "batch_imputed_dimensions": affected, "model": "proposal-multimetric-v1",
             "limitations": ["Inputs, metric choices and historical baseline are caller supplied and not independently verified.",
                             "Imputed values participate in batch IQR calculations and may affect other projects.",

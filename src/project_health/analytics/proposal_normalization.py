@@ -17,6 +17,12 @@ from typing import Any
 from .proposal_metric_units import PROPOSAL_METRIC_UNITS
 
 MAX_DIMENSION_METRICS = len(PROPOSAL_METRIC_UNITS)
+IMPUTATION_POLICY = "zero_credit_v2"
+
+
+def policy_metadata(legacy_imputation: bool) -> dict[str, str]:
+    """Unversioned snapshots retain their original serialized representation."""
+    return {} if legacy_imputation else {"imputation_policy": IMPUTATION_POLICY}
 
 
 def _finite(value: Any, name: str) -> float:
@@ -120,6 +126,7 @@ def normalize_batch(
     reverse: bool, period: str, batch_id: str,
     historical_values: Sequence[float] | None = None,
     historical_baseline_id: str | None = None,
+    legacy_imputation: bool = False,
 ) -> dict[str, Any]:
     """Normalize one metric for one frozen batch, retaining every input.
 
@@ -155,7 +162,7 @@ def normalize_batch(
         project: normalize_observation(
             value, iqr_lower=lower, iqr_upper=upper,
             reference_min=reference["minimum"], reference_max=reference["maximum"],
-            count_metric=count_metric, reverse=reverse,
+            count_metric=count_metric, reverse=reverse, legacy_imputation=legacy_imputation,
         )
         for project, value in observations.items()
     }
@@ -175,6 +182,7 @@ def normalize_observation(
     reference_max: float,
     count_metric: bool,
     reverse: bool,
+    legacy_imputation: bool = False,
 ) -> dict[str, Any]:
     """Apply fill, IQR clipping, optional log1p, and min-max to one value.
 
@@ -199,6 +207,10 @@ def normalize_observation(
         fraction = (transformed - minimum) / (maximum - minimum)
         fraction = min(1.0, max(0.0, fraction))
         score = 100.0 * (1.0 - fraction if reverse else fraction)
+        # Zero days without a sample must not earn full credit for fast work.
+        # Keep the original fitted bounds and measured zeros reproducible.
+        if not legacy_imputation and quality != "observed":
+            score = 0.0
     return {
         "original": original,
         "quality": quality,

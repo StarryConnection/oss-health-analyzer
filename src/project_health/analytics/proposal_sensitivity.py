@@ -14,13 +14,16 @@ from typing import Any
 from .proposal_ahp import DIMENSIONS, evaluate_proposal_matrix
 from .proposal_cli import _unique_object
 from .proposal_health import classify_score, score_dimensions
-from .proposal_normalization import iqr_fences, normalize_observation, reference_bounds
+from .proposal_normalization import IMPUTATION_POLICY, iqr_fences, normalize_observation, reference_bounds
 
 
 def analyze_batch(batch: Mapping[str, Any]) -> dict[str, Any]:
     """Compare twelve weights over precisely the same eligible projects."""
     if not isinstance(batch, Mapping) or batch.get("model") not in ("proposal-standalone-v1", "proposal-multimetric-v1"):
         raise ValueError("expected a proposal evaluation batch")
+    legacy_imputation = "imputation_policy" not in batch
+    if not legacy_imputation and batch["imputation_policy"] != IMPUTATION_POLICY:
+        raise ValueError("unknown imputation policy")
     multi_model = batch["model"] == "proposal-multimetric-v1"
     try:
         canonical = json.dumps(batch, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
@@ -124,7 +127,7 @@ def analyze_batch(batch: Mapping[str, Any]) -> dict[str, Any]:
                         normalization["original"], iqr_lower=metadata["iqr_lower"],
                         iqr_upper=metadata["iqr_upper"], reference_min=reference["minimum"],
                         reference_max=reference["maximum"], count_metric=metadata["count_metric"],
-                        reverse=metadata["reverse"],
+                        reverse=metadata["reverse"], legacy_imputation=legacy_imputation,
                     )
                 except (KeyError, ValueError, TypeError, OverflowError) as exc:
                     raise ValueError("invalid normalization metadata") from exc

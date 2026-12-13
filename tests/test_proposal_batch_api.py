@@ -279,3 +279,23 @@ def test_batch_database_failure_keeps_local_save_and_retry(tmp_path, monkeypatch
     assert second['status'] == 'unchanged'
     assert second['mysql_status'] == 'saved'
     assert attempts[0] == attempts[1]
+
+
+def test_unversioned_batch_snapshot_is_replayed_without_rewriting(tmp_path, monkeypatch):
+    from project_health.api import proposal_batch
+    from project_health.application import proposal_trend_snapshots
+
+    monkeypatch.setenv('API_DATA_BACKEND', 'files')
+    for repo in ('example/a', 'example/b'):
+        add_source(_make_v1_run(tmp_path, repo=repo))
+    client, _, workspace = setup_client(tmp_path)
+    body = request_body(workspace)
+    model = proposal_batch.ProposalBatchRequest.model_validate(body)
+    previous = proposal_batch._evaluate_in_workspace(model, tmp_path, legacy_imputation=True)
+    saved, _ = proposal_trend_snapshots.save_batch_snapshot(tmp_path, body, previous)
+    route = '/api/v1/control/proposal/batch/snapshots/2025-01/' + saved['snapshot_id']
+    response = client.get(route, params={'workspace_id': workspace}, headers=headers())
+    assert response.status_code == 200
+    assert response.json()['verification'] == 'verified'
+    assert response.json()['response'] == previous
+    assert 'imputation_policy' not in previous['result']

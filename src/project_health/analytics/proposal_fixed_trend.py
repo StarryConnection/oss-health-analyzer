@@ -19,7 +19,7 @@ from typing import Any
 from .proposal_ahp import DIMENSIONS
 from .proposal_cli import _unique_object
 from .proposal_health import classify_trend, high_risk_marker, score_dimensions
-from .proposal_normalization import MAX_DIMENSION_METRICS, normalize_observation
+from .proposal_normalization import MAX_DIMENSION_METRICS, normalize_observation, policy_metadata
 
 
 def _month(value: Any) -> int:
@@ -28,7 +28,7 @@ def _month(value: Any) -> int:
     return int(value[:4]) * 12 + int(value[5:])
 
 
-def evaluate_fixed_trend(data: Mapping[str, Any]) -> dict[str, Any]:
+def evaluate_fixed_trend(data: Mapping[str, Any], *, legacy_imputation: bool = False) -> dict[str, Any]:
     """Score ordered months on frozen metric bounds and classify changes.
 
     The baseline's origin and historical cutoff are caller declarations, not
@@ -88,7 +88,7 @@ def evaluate_fixed_trend(data: Mapping[str, Any]) -> dict[str, Any]:
                 raise ValueError("monthly metric identity mismatch")
         periods.append(period)
 
-    basis = {"baseline_id": data["baseline_id"], "baseline_end": data["baseline_end"],
+    basis = {**policy_metadata(legacy_imputation), "baseline_id": data["baseline_id"], "baseline_end": data["baseline_end"],
              "baseline_source": data["baseline_source"], "dimensions": specs,
              "allow_imputed": allow_imputed}
     try:
@@ -104,6 +104,7 @@ def evaluate_fixed_trend(data: Mapping[str, Any]) -> dict[str, Any]:
             details = []
             for spec in specs[name]:
                 norm = normalize_observation(item["values"][name][spec["metric"]],
+                                             legacy_imputation=legacy_imputation,
                                              **{k: v for k, v in spec.items() if k != "metric"})
                 details.append({"metric": spec["metric"], "normalization": norm})
             qualities = [detail["normalization"]["quality"] for detail in details]
@@ -132,7 +133,7 @@ def evaluate_fixed_trend(data: Mapping[str, Any]) -> dict[str, Any]:
             if len(quality_signatures) < 3 or len(set(quality_signatures[-3:])) != 1:
                 risk = None
         record["high_risk"] = risk
-    return {"model": "proposal-fixed-history-trend-v1", "basis": basis,
+    return {**policy_metadata(legacy_imputation), "model": "proposal-fixed-history-trend-v1", "basis": basis,
             "basis_sha256": hashlib.sha256(encoded).hexdigest(),
             "thresholds": {"stable": data["stable_threshold"], "fast_decline": data["fast_decline_threshold"],
                            "status": "exploratory", "unit": "score_points_per_month"},

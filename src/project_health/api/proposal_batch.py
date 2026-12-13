@@ -102,7 +102,7 @@ def _unique_object(pairs):
     return result
 
 
-def _evaluate_in_workspace(body: ProposalBatchRequest, workspace_root: Path) -> dict:
+def _evaluate_in_workspace(body: ProposalBatchRequest, workspace_root: Path, *, legacy_imputation: bool = False) -> dict:
     root = workspace_root / "data" / "curated"
     runs: dict[str, str] = {}
     expected: dict[str, ProjectSelection] = {}
@@ -125,7 +125,7 @@ def _evaluate_in_workspace(body: ProposalBatchRequest, workspace_root: Path) -> 
                   "allow_imputed": body.allow_imputed,
                   "dimensions": {name: selection.model_dump(exclude_none=True) for name, selection in body.dimensions.items()},
                   "runs": runs}
-        result = evaluate_curated_config(config)
+        result = evaluate_curated_config(config, legacy_imputation=legacy_imputation)
         for project, item in expected.items():
             source = result["sources"][project]
             identity = source["repository_identity"]
@@ -181,7 +181,9 @@ async def _read_request(request: Request, model, *, limit=_MAX_BODY):
 
 def _verification(doc, body, root):
     try:
-        response = _evaluate_in_workspace(body, root)
+        saved = doc["response"].get("result")
+        legacy = isinstance(saved, dict) and "imputation_policy" not in saved
+        response = _evaluate_in_workspace(body, root, legacy_imputation=legacy)
     except HTTPException:
         return "source_changed_or_unavailable"
     if snapshots.evaluation_digest(response) != snapshots.evaluation_digest(doc["response"]):

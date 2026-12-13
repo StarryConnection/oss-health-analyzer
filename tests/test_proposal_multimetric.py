@@ -83,3 +83,21 @@ def test_protected_api_multimetric_and_rejections(tmp_path, monkeypatch):
             data["dimensions"]["DA"]["metrics"].append(data["dimensions"]["DA"]["metrics"][0])
             assert (await async_client.post("/api/v1/control/proposal/batch", json=data, headers=headers())).status_code == 400
     asyncio.run(check())
+
+
+def test_reverse_missing_versioned_sensitivity_and_legacy_replay():
+    from project_health.analytics.proposal_sensitivity import analyze_batch
+
+    current = evaluate_batch(batch())
+    legacy = evaluate_batch(batch(), legacy_imputation=True)
+    assert current['imputation_policy'] == 'zero_credit_v2'
+    assert 'imputation_policy' not in legacy
+    for result, expected in [(current, 0), (legacy, 100)]:
+        row = result['projects']['a']
+        assert row['dimensions']['DA']['metrics'][1]['normalization']['score'] == expected
+        assert analyze_batch(result)['projects']['a']['scenarios']['ahp']['score'] == pytest.approx(row['score'])
+    assert current['projects']['b'] == legacy['projects']['b']
+    with pytest.raises(ValueError):
+        analyze_batch({**legacy, 'imputation_policy': 'zero_credit_v2'})
+    with pytest.raises(ValueError, match='unknown imputation policy'):
+        analyze_batch({**current, 'imputation_policy': 'unknown'})
