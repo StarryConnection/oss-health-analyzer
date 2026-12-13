@@ -48,6 +48,33 @@ function validResponse(payload) {
   return { experimental: true, project_id: "project-1", workspace_id: workspaceId, result: { model: "proposal-fixed-history-trend-v1", basis, basis_sha256: "a".repeat(64), thresholds: { status: "exploratory", unit: "score_points_per_month", stable: 2, fast_decline: 5 }, months: [row("2025-01", true), row("2025-02", false)], source } };
 }
 
+test("versioned imputation preserves old inverse scores and checks v2 zero credit", () => {
+  const reverseForm = { ...form, dimensions: { ...form.dimensions, DA: [{ ...entry, direction: "lower" }] } };
+  const payload = makeTrendPayload({ ...args, form: reverseForm });
+  const legacy = validResponse(payload);
+  for (const [index, row] of legacy.result.months.entries()) {
+    row.metrics.DA[0].normalization = { original: null, quality: "missing_filled_zero", filled: 0, clipped: 0, transformed: 0, score: 100, unavailable_reason: null };
+    row.dimensions.DA = { ...row.dimensions.DA, quality: "missing_filled_zero", score: 100 };
+    row.imputed_dimensions = ["DA"]; row.score = 60; row.level = "健康";
+    row.trend.current_score = 60; row.trend.previous_score = index ? 60 : null;
+  }
+  assert.equal(validateTrendResponse(legacy, payload), legacy.result);
+  assert.match(createFixedTrendHtml(legacy.result).content, /历史补零策略/);
+  const current = structuredClone(legacy); current.result.imputation_policy = "zero_credit_v2"; current.result.basis.imputation_policy = "zero_credit_v2";
+  for (const [index, row] of current.result.months.entries()) {
+    row.metrics.DA[0].normalization.score = 0; row.dimensions.DA.score = 0;
+    row.score = 40; row.level = "一般"; row.trend.current_score = 40; row.trend.previous_score = index ? 40 : null;
+  }
+  assert.equal(validateTrendResponse(current, payload), current.result);
+  assert.match(createFixedTrendHtml(current.result).content, /新版补零策略/);
+  const wrong = structuredClone(current); wrong.result.months[0].metrics.DA[0].normalization.score = 100;
+  assert.throws(() => validateTrendResponse(wrong, payload));
+  current.result.basis.imputation_policy = undefined;
+  assert.throws(() => validateTrendResponse(current, payload), /补零策略/);
+  current.result.imputation_policy = "future";
+  assert.throws(() => validateTrendResponse(current, payload), /补零策略/);
+});
+
 test("validates source, fixed basis and ordered complete monthly result", () => {
   const payload = makeTrendPayload(args), response = validResponse(payload);
   assert.equal(validateTrendResponse(response, payload), response.result);

@@ -336,8 +336,16 @@ export function validateActiveDaysSource(source) {
   const hash = source?.activity_days_sha256, provenance = source?.activity_days_provenance;
   if (!((hash === null && provenance === "unavailable") || (typeof hash === "string" && /^[0-9a-f]{64}$/.test(hash) && provenance === "producer_recorded_unverified"))) throw new Error("活跃开发天数来源证据缺失或无效。");
 }
+export function imputationPolicyText(policy) {
+  if (policy === "zero_credit_v2") return "新版补零策略：缺失或负值补零仍参与边界计算；允许参与总分时补零子指标计 0 分，真实观测为 0 按指标方向评分。活动仓也可能因样本不足被低估，分数不能作为真实排名。";
+  return "历史补零策略：补零参与边界计算，逆向指标补零可能得到高分。含补零结果仅供探索，不能作为真实排名。";
+}
+export function validateImputationPolicy(policy) {
+  if (policy !== undefined && policy !== "zero_credit_v2") throw new Error("不支持的补零策略。") ;
+}
 export function validateResponse(response, payload) {
   const result = response?.result;
+  validateImputationPolicy(result?.imputation_policy);
   const expected = payload.projects.map(p => p.project_id).sort();
   if (response?.experimental !== true || response.workspace_id !== payload.workspace_id || result?.period !== payload.period || result?.batch_id !== payload.batch_id || !result.projects || !result.sources || JSON.stringify(Object.keys(result.projects).sort()) !== JSON.stringify(expected) || JSON.stringify(Object.keys(result.sources).sort()) !== JSON.stringify(expected)) throw new Error("结果身份不匹配，请重新计算。");
   if (expected.some(id => !result.projects[id] || typeof result.projects[id] !== "object" || !result.projects[id].dimensions || DIMENSIONS.some(key => !result.projects[id].dimensions[key] || typeof result.projects[id].dimensions[key] !== "object") || !result.sources[id] || typeof result.sources[id] !== "object")) throw new Error("结果结构无效，请重新计算。");

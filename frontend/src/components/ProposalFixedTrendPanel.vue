@@ -122,6 +122,7 @@
       <p v-if="saveMessage" role="status">{{ saveMessage }}</p>
       <div v-for="(result, resultIndex) in results" :key="resultIndex">
       <h3 v-if="results.length > 1">{{ projectLabel(resultIndex) }}</h3>
+      <p>{{ imputationPolicyText(result.imputation_policy) }}</p>
       <p>基期“{{ result.basis.baseline_id }}”（{{ result.basis.baseline_source }}，截止 {{ result.basis.baseline_end }}），趋势阈值：稳定 ±{{ result.thresholds.stable }}、快速下降 {{ result.thresholds.fast_decline }} 分/月。</p>
       <p v-if="result.historical_basis">历史基期样本：{{ result.historical_basis.source_count }} 份运行、{{ result.historical_basis.sample_count }} 个月份（截止前记录 {{ result.historical_basis.recorded_by_cutoff_count }} 份）。</p>
       <div class="table-wrap" tabindex="0" aria-label="固定基期逐月结果，可横向滚动"><table><thead><tr><th>月份</th><th>综合分</th><th>趋势与变化</th><th>高风险标记</th><th>补零与说明</th></tr></thead>
@@ -161,7 +162,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import * as echarts from "echarts";
 import { previewFixedTrendHistoryBasis, saveFixedTrendSnapshot, listFixedTrendSnapshots, getFixedTrendSnapshot, downloadFixedTrendSnapshot, importFixedTrendSnapshot } from "../api.js";
 import {
-  isCommitActivityMetric, usesCommitActivity, COMMIT_ACTIVITY_HELP, DIMENSIONS, METRICS, commitTimeBasisLabel, activeDaysProvenanceLabel, isReleaseTimingMetric,
+  imputationPolicyText, isCommitActivityMetric, usesCommitActivity, COMMIT_ACTIVITY_HELP, DIMENSIONS, METRICS, commitTimeBasisLabel, activeDaysProvenanceLabel, isReleaseTimingMetric,
   RELEASE_TIMING_HELP, isIssueMaintenanceMetric, ISSUE_MAINTENANCE_HELP,
   isIssueCohortMetric, ISSUE_COHORT_HELP, usesIssueCohort,
   isPrMergeMetric, usesPrMergeHistory, PR_MERGE_HELP,

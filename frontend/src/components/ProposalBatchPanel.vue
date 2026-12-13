@@ -61,7 +61,7 @@
         <span v-if="result.snapshotId">已保存批次 {{ result.snapshotId }}</span>
       </div>
       <p v-if="result.verification === 'source_changed_or_unavailable'" role="status">以下为保存时的评分。当前来源已变化或无法核对。</p>
-      <p>补零影响批次四分位数及其他项目的归一化；逆向指标补零可能得到高分。允许补零参与总分：{{ result.allowImputed ? '是' : '否' }}。</p>
+      <p>{{ imputationPolicyText(result.data.imputation_policy) }} 允许补零参与总分：{{ result.allowImputed ? '是' : '否' }}。</p>
       <p v-if="result.data.batch_imputed_dimensions?.length">补零影响的维度：{{ result.data.batch_imputed_dimensions.join('、') }}</p>
       <ul v-if="result.data.limitations?.length"><li v-for="(limitation, index) in result.data.limitations" :key="index">{{ limitationText(limitation) }}</li></ul>
       <details><summary>批次归一化参数</summary><div v-for="key in DIMENSIONS" :key="key"><h4>{{ key }}</h4><div v-for="item in batchMetrics(result.data, key)" :key="item.metric"><p>{{ metricLabel(item.metric) }}（{{ item.unit || '单位不可用' }}）：四分位截断 {{ number(item.parameters?.iqr_lower) }} 至 {{ number(item.parameters?.iqr_upper) }}；参考来源：{{ item.parameters?.reference?.source === 'historical' ? '历史基期' : '本批次' }}；范围 {{ number(item.parameters?.reference?.minimum) }} 至 {{ number(item.parameters?.reference?.maximum) }}。</p></div></div></details>
@@ -82,6 +82,7 @@
   </section>
 </template>
 <script setup>
+import { imputationPolicyText } from "../proposalBatch.js";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import FluentSelect from "./FluentSelect.vue";
 import MonthPicker from "./MonthPicker.vue";

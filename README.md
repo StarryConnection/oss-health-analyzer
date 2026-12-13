@@ -8,11 +8,15 @@
 
 ## 当前状态
 
+2026-12-13 **毕业设计交付版 0.10.2**。新五维评分先在原始尺度按 IQR 截断，再对计数指标取对数。补零子指标计 0 分，实际观测为 0 的指标按方向评分。历史快照保留旧规则。使用随包的 15 仓成果可[离线复算论文第 5 章](docs/experiments/defense_scoring_2026-12-13.md)。后端全量 2,297 项通过、14 项环境跳过，前端 577 项通过。
+
+## 既往版本记录
+
 2026-11-26 **分段提交已接入源码分析和后台任务**。`analyze --segmented-commits-plan FILE` 可直接分析、预检或排队。中断后从冻结计划重试，用保存的 266 页 Home Assistant 响应验证 25,371 条提交、15 个月指标及入库包。真实补采等待本机环境恢复 GitHub 域名解析。[计划与命令](docs/plans/github_segmented_analysis_jobs_2026-11-26.md) · [复验记录](docs/experiments/github_segmented_analysis_jobs_2026-11-26.md)
 
 2026-11-26 **源码采集命令已支持 GitHub 固定 SHA 分段提交**。`--segmented-commits-plan` 用独立提交参考核对分页与提交者时间，验证后发布 v2 部分覆盖运行。Home Assistant 保存响应的 266 页、25,371 条提交及 15 个月的指标和分区已通过复验。后台任务接线与真实联网验收待完成。[命令与计划格式](docs/plans/github_large_repository_backend_2026-11-26.md#源码采集命令) · [复验记录](docs/experiments/github_large_repository_backend_2026-11-26.md)
 
-2026-11-24 **当前 Windows 候选为 `3ba0915`**。版本 `0.10.1`。普通公开 GitHub 的 Issue 与 PR 采集检查创建时间排序及整页窗口边界。后台回归与构建内容已核对，当前包的原生操作待验。[ProjectHealthStudio.exe](dist/windows-proposal-20261124-3ba0915/ProjectHealthStudio.exe) · [构建及核验记录](docs/experiments/proposal_desktop_candidate_2026-11-20.md#3ba0915-分页窗口候选)
+2026-11-24 **当时的 Windows 候选为 `3ba0915`**。版本 `0.10.1`。普通公开 GitHub 的 Issue 与 PR 采集检查创建时间排序及整页窗口边界。后台回归与构建内容已核对，当前包的原生操作待验。[ProjectHealthStudio.exe](dist/windows-proposal-20261124-3ba0915/ProjectHealthStudio.exe) · [构建及核验记录](docs/experiments/proposal_desktop_candidate_2026-11-20.md#3ba0915-分页窗口候选)
 
 2026-11-22，`2b9a401` 在 Windows 用两个公开仓库的成果完成 ZIP 恢复、趋势快照迁移、HTML 保存和重启后按原编号打开。离线报告保存前会重新核对来源。[该候选的构建核对](docs/experiments/proposal_desktop_candidate_2026-11-20.md#2b9a401-候选) · [真实资料迁移](docs/experiments/proposal_trend_transfer_2026-11-20.md#2026-11-22-公开仓库资料原生迁移)
 

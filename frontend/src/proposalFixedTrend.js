@@ -1,3 +1,4 @@
+import { imputationPolicyText } from "./proposalBatch.js";
 import {
   isCommitActivityMetric, usesCommitActivity, validateCommitActivity, commitActivityValue, describeCommitActivity,
   DIMENSIONS, METRICS, commitTimeBasisLabel, usesCommitMetrics, usesActiveDays, validateActiveDaysSource,
@@ -214,7 +215,7 @@ const nonCount = new Set([
 ]);
 const sameList = (actual, expected) => Array.isArray(actual) && actual.length === expected.length && actual.every((value, index) => value === expected[index]);
 function reject() { throw new Error("趋势结果字段不一致或无效。"); }
-function validateRow(row, payload, earlier) {
+function validateRow(row, payload, earlier, policy) {
   if (!scoreValue(row.score) || ![true, false, null].includes(row.high_risk) || row.allow_imputed !== payload.allow_imputed) reject();
   const imputed = [], unavailable = [], signature = [];
   for (const key of DIMENSIONS) {
@@ -233,7 +234,7 @@ function validateRow(row, payload, earlier) {
       if (isUnavailable !== (norm.score === null) || norm.unavailable_reason !== (isUnavailable ? "equal_reference_bounds" : null)) reject();
       if (!isUnavailable) {
         const fraction = Math.max(0, Math.min(1, (transformed - spec.reference_min) / (spec.reference_max - spec.reference_min)));
-        const calculated = 100 * (spec.reverse ? 1 - fraction : fraction);
+        const calculated = policy === "zero_credit_v2" && norm.quality !== "observed" ? 0 : 100 * (spec.reverse ? 1 - fraction : fraction);
         if (!finite(calculated) || !close(norm.score, calculated)) reject();
       }
       qualityList.push(norm.quality); scores.push(norm.score); signature.push(`${key}:${item.metric}:${norm.quality}`);
@@ -397,7 +398,9 @@ function checkedTrendSources(source, project, periods, dimensions) {
 
 export function validateTrendResponse(response, payload) {
   const result = response?.result, source = result?.source, basis = result?.basis;
+  if (result?.imputation_policy !== undefined && result.imputation_policy !== "zero_credit_v2") throw new Error("不支持的补零策略。");
   if (response?.experimental !== true || response.project_id !== payload.project.project_id || response.workspace_id !== payload.workspace_id || result?.model !== "proposal-fixed-history-trend-v1" || !source || !basis || !Array.isArray(result.months) || !result.thresholds || result.thresholds.status !== "exploratory") throw new Error("趋势结果结构或工作区不匹配。");
+  if (basis?.imputation_policy !== result?.imputation_policy) throw new Error("基期与结果补零策略不一致。");
   if (payload.baseline_history) {
     validateHistoryBasis({ workspace_id: payload.workspace_id, basis: { ...basis, historical_basis: result.historical_basis } }, { workspace_id: payload.workspace_id, baseline_id: payload.baseline_id, baseline_end: payload.baseline_end, runs: payload.baseline_history.runs, dimensions: payload.dimensions });
     if (result.historical_basis.sha256 !== payload.baseline_history.sha256) throw new Error("历史基期摘要不匹配。");
@@ -418,7 +421,7 @@ export function validateTrendResponse(response, payload) {
   const earlier = [];
   for (const row of result.months) {
     const { release, activity, issues, prs, hidesInterval } = sources.get(row.period);
-    earlier.push(validateRow(row, payload, earlier));
+    earlier.push(validateRow(row, payload, earlier, result.imputation_policy));
     if (DIMENSIONS.some(key => row.metrics[key].some(({ metric, normalization }) =>
       isReleaseTimingMetric(metric) && normalization.original !== (release?.[metric] ?? null)))) {
       throw new Error("指标原值与发布时间证据不符，请重新计算。");
@@ -452,7 +455,7 @@ export function createFixedTrendHtml(result) {
   const qualityLabel = value => ({ observed: "原始值", missing_filled_zero: "缺失补零", negative_filled_zero: "负值补零" })[value] || "未知";
   const rows = result.months.map(row => `<tr><th>${escape(row.period)}</th><td>${escape(row.score)}</td><td>${escape(row.level)}</td><td>${escape(trendLabel(row.trend?.trend))}</td><td>${escape(row.trend?.change)}</td><td>${row.high_risk === null ? "未知" : row.high_risk ? "是" : "否"}</td><td>${escape((row.imputed_dimensions || []).join("、") || "无")}</td></tr>`).join("");
   const monthly = result.months.map(row => `<section><h3>${escape(row.period)}</h3>${DIMENSIONS.map(key => `<h4>${key} · 得分 ${escape(row.dimensions?.[key]?.score)} · 质量 ${escape(qualityLabel(row.dimensions?.[key]?.quality))}</h4><table><thead><tr><th>指标</th><th>原值</th><th>质量</th><th>补零后</th><th>裁剪后</th><th>变换后</th><th>得分</th><th>不可用原因</th></tr></thead><tbody>${(row.metrics?.[key] || []).map(item => `<tr><td>${escape(METRICS.find(([id]) => id === item.metric)?.[1] || item.metric)}</td><td>${escape(item.normalization?.original)}</td><td>${escape(qualityLabel(item.normalization?.quality))}</td><td>${escape(item.normalization?.filled)}</td><td>${escape(item.normalization?.clipped)}</td><td>${escape(item.normalization?.transformed)}</td><td>${escape(item.normalization?.score)}</td><td>${escape(item.normalization?.unavailable_reason)}</td></tr>`).join("")}</tbody></table>`).join("")}<p>不可用原因：${escape(row.unavailable_reason)}；趋势不可用原因：${escape(row.trend?.reason)}</p></section>`).join("");
-  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>固定历史基期趋势探索</title><style>body{font:15px/1.6 sans-serif;margin:2rem;max-width:1100px;color:#1d2d42;overflow-wrap:anywhere}table{display:block;overflow-x:auto;border-collapse:collapse;width:100%;margin:1rem 0}th,td{border:1px solid #cbd5e1;padding:.4rem;text-align:left;white-space:nowrap}pre{white-space:pre-wrap;overflow-wrap:anywhere}section{margin:2rem 0}@media print{body{margin:0}section{break-inside:avoid}}</style></head><body><h1>固定历史基期趋势探索</h1><p>单项目逐月探索，基期名称、来源与截止月由使用者声明，尚未认证。阈值仅供探索，未经实测校准；评分准确性和原因未验证。补零可能影响结果，逆向指标补零可能得到高分。</p><p>平台 ${escape(platformLabel)}；仓库 ${escape(result.source.repo)}；${sourceLabel}；提交时间口径 ${escape(commitTimeBasisLabel(result.source.commit_time_basis))}；基期 ${escape(result.basis.baseline_id)}；来源 ${escape(result.basis.baseline_source)}；截止月 ${escape(result.basis.baseline_end)}。</p><p>稳定阈值 ${escape(result.thresholds.stable)}；快速下降阈值 ${escape(result.thresholds.fast_decline)} 分/月；允许补零参与总分：${result.basis.allow_imputed ? "是" : "否"}。</p><p>基期摘要 ${escape(result.basis_sha256)}。${digestLabel}覆盖不证明指标适用或评分准确。</p>${!monthlySources && usesActiveDays(result.basis.dimensions) ? `<p>活跃开发天数来自处理时记录的活跃提交 UTC 日期数；旧成果缺该证据为未知，启用缺失补零时会标记且可能影响评分。活跃日期摘要 ${escape(result.source.activity_days_sha256)}；来源状态 ${escape(activeDaysProvenanceLabel(result.source.activity_days_provenance))}；摘要不认证来源。</p>` : ""}<h2>逐月汇总</h2><table><thead><tr><th>月份</th><th>综合分</th><th>等级</th><th>趋势</th><th>变化</th><th>高风险</th><th>补零维度</th></tr></thead><tbody>${rows}</tbody></table><h2>逐月维度及指标质量</h2>${monthly}<h2>基期参数与来源证据</h2><pre>${detail({ basis: result.basis, source: result.source, thresholds: result.thresholds, limitations: result.limitations ?? [] })}</pre><p>缺失值不等于零；不可比月份不能推断变化原因。历史基期提交时间口径未知，尚未核验，不能认定与当前成果一致。来源证据与基期声明不构成认证。</p></body></html>`;
+  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>固定历史基期趋势探索</title><style>body{font:15px/1.6 sans-serif;margin:2rem;max-width:1100px;color:#1d2d42;overflow-wrap:anywhere}table{display:block;overflow-x:auto;border-collapse:collapse;width:100%;margin:1rem 0}th,td{border:1px solid #cbd5e1;padding:.4rem;text-align:left;white-space:nowrap}pre{white-space:pre-wrap;overflow-wrap:anywhere}section{margin:2rem 0}@media print{body{margin:0}section{break-inside:avoid}}</style></head><body><h1>固定历史基期趋势探索</h1><p>单项目逐月探索，基期名称、来源与截止月由使用者声明，尚未认证。阈值仅供探索，未经实测校准；评分准确性和原因未验证。${escape(imputationPolicyText(result.imputation_policy))}</p><p>平台 ${escape(platformLabel)}；仓库 ${escape(result.source.repo)}；${sourceLabel}；提交时间口径 ${escape(commitTimeBasisLabel(result.source.commit_time_basis))}；基期 ${escape(result.basis.baseline_id)}；来源 ${escape(result.basis.baseline_source)}；截止月 ${escape(result.basis.baseline_end)}。</p><p>稳定阈值 ${escape(result.thresholds.stable)}；快速下降阈值 ${escape(result.thresholds.fast_decline)} 分/月；允许补零参与总分：${result.basis.allow_imputed ? "是" : "否"}。</p><p>基期摘要 ${escape(result.basis_sha256)}。${digestLabel}覆盖不证明指标适用或评分准确。</p>${!monthlySources && usesActiveDays(result.basis.dimensions) ? `<p>活跃开发天数来自处理时记录的活跃提交 UTC 日期数；旧成果缺该证据为未知，启用缺失补零时会标记且可能影响评分。活跃日期摘要 ${escape(result.source.activity_days_sha256)}；来源状态 ${escape(activeDaysProvenanceLabel(result.source.activity_days_provenance))}；摘要不认证来源。</p>` : ""}<h2>逐月汇总</h2><table><thead><tr><th>月份</th><th>综合分</th><th>等级</th><th>趋势</th><th>变化</th><th>高风险</th><th>补零维度</th></tr></thead><tbody>${rows}</tbody></table><h2>逐月维度及指标质量</h2>${monthly}<h2>基期参数与来源证据</h2><pre>${detail({ basis: result.basis, source: result.source, thresholds: result.thresholds, limitations: result.limitations ?? [] })}</pre><p>缺失值不等于零；不可比月份不能推断变化原因。历史基期提交时间口径未知，尚未核验，不能认定与当前成果一致。来源证据与基期声明不构成认证。</p></body></html>`;
   const timing = result.source.release_timing;
   let content = html;
   if (result.historical_basis) {
