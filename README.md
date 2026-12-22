@@ -1,6 +1,41 @@
-# 开源软件项目活跃度与健康度分析系统
+# OSS Health Analyzer · 开源项目活跃度与健康度分析系统
 
-本项目对应毕业设计《开源软件项目活跃度分析与健康度趋势评估系统设计与实现》，支持 GitHub、Gitee 与 GitLab 仓库开发活动分析，计算月度活跃度指标和候选健康度结果，并通过本地 Web 看板展示。
+一个项目的提交量在增长，维护者处理 Issue 的速度也跟上了吗？本系统将 GitHub、Gitee 和 GitLab 的仓库活动按月汇总，在本地看板中展示活跃度、健康度评分和趋势，帮助使用者回到原始指标解释变化。
+
+## 核心功能
+
+- **采集与汇总**　按仓库和时间窗口采集提交、Issue 和合并请求，生成月度指标。
+- **健康度评估**　展示五维评分，区分真实观测的零值与缺失数据补零，并标明趋势是否可比。
+- **对比与导出**　在看板中比较仓库和月份，保存离线 HTML 报告。
+
+后端使用 Python、FastAPI 和 Uvicorn，前端使用 Vue 3、ECharts 和 Vite。基础运行采用本地文件存储，MySQL、Spark 和 HDFS 为可选组件。
+
+## 本地运行
+
+安装 Python 3.10+ 和 Node.js（含 npm），在仓库根目录打开 PowerShell，执行以下命令。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+npm --prefix frontend ci
+npm --prefix frontend run build -- --outDir ../build/frontend-current
+$env:PYTHONPATH = "src"
+.\.venv\Scripts\python.exe -m project_health app --frontend-dist ./build/frontend-current --no-open
+```
+
+打开 [本地看板](http://127.0.0.1:8765/)。仓库不附带本地采集数据。首次分析可按[平台指南](docs/platform_repository_analysis.md)配置仓库与时间窗口。如需访问令牌，请参考 [.env.example](.env.example)，仅在本机填写。
+
+## 效果截图
+
+| 月度活跃度看板 | 健康度趋势对比 |
+| --- | --- |
+| 待补充看板截图 | 待补充趋势截图 |
+
+<!-- 截图脱敏后放入 docs/screenshots/，用相对路径替换上表占位文字。 -->
+
+## 项目文档
+
+本项目对应毕业设计《开源软件项目活跃度分析与健康度趋势评估系统设计与实现》。详见[开发手册](docs/DEVELOPMENT.md)、[评分与趋势复算](docs/experiments/defense_scoring_2026-12-13.md)和 [Windows 桌面版说明](docs/windows_desktop.md)。
 
 整个毕设目录的文件分类、历史归档与后续存放规则见 [目录职责说明](docs/workspace_layout.md)。
 
